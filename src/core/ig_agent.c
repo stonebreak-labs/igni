@@ -82,6 +82,7 @@ struct ig_agent {
     ig_str_buf_t          model;
     float                 temperature;
     uint32_t              max_steps;
+    uint32_t              max_history_bytes;
 
     ag_tool_def_t        *tools;
     uint32_t              tool_count;
@@ -285,6 +286,8 @@ ig_agent_t *ig_agent_create(ig_ctx_t *ctx, const ig_agent_desc_t *desc) {
     ag->temperature = (desc && (desc->has_temperature || desc->temperature > 0.0f))
                     ? desc->temperature : 0.2f;
     ag->max_steps   = (desc && desc->max_steps > 0u) ? desc->max_steps : 6u;
+    ag->max_history_bytes = (desc && desc->max_history_bytes > 0u)
+                          ? desc->max_history_bytes : 14000u;
 
     ig_str_buf_init(&ag->system_prompt, ag->alloc);
     ig_str_buf_init(&ag->endpoint, ag->alloc);

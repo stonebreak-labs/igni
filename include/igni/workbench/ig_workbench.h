@@ -94,6 +94,8 @@ typedef struct {
     char     shader_name[64];
 } ig_wb_comment_summary_t;
 
+#define IG_WB_AUDIT_MAX_ISSUES 5u
+
 typedef struct {
     uint32_t total_issues;
     uint32_t overflow_issues;
@@ -101,6 +103,8 @@ typedef struct {
     uint32_t a11y_issues;
     uint32_t nodes_checked;
     char     first_issue[192];
+    uint32_t issue_count;
+    char     issues[IG_WB_AUDIT_MAX_ISSUES][160];
 } ig_wb_audit_summary_t;
 
 /* ==================== Lifecycle ==================== */

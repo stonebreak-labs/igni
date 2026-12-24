@@ -605,8 +605,9 @@ int main(void) {
                 CHECK(g_mock_http_post_calls == 1u && asan_json_is_valid(g_mock_http_last_body) &&
                       strstr(g_mock_http_last_body, "\"write_studio_code\"") != NULL &&
                       strstr(g_mock_http_last_body, "\"workbench_resolve_pin\"") != NULL &&
+                      strstr(g_mock_http_last_body, "\"workbench_set_theme\"") != NULL &&
                       strstr(g_mock_http_last_body, "\"temperature\":0.0") != NULL,
-                      "ig_agent_send builds valid OpenAI JSON request with all 7 tools and temperature:0.0");
+                      "ig_agent_send builds valid OpenAI JSON request with all 8 tools and temperature:0.0");
                 uint32_t tool_tidx = ig_agent_turn_count(st->agent) - 1u;
 
                 /* Step 1: issue 5 Workbench tools via native delta.tool_calls */
@@ -905,6 +906,129 @@ int main(void) {
                 studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
 
                 ig_str_buf_free(&test_src);
+                app.studio_compile_fn = saved_cmp;
+            }
+
+            /* 9. Multi-issue stage WCAG/layout audit JSON + workbench_set_theme (dark -> light -> dark) */
+            {
+                site_studio_compile_fn saved_cmp = app.studio_compile_fn;
+                app.studio_compile_fn = mock_studio_compile;
+                g_mock_compile_force_err = NULL;
+
+                studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+                ig_wb_set_dark(st->real_wb, true);
+                CHECK(ig_wb_get_dark(st->real_wb) == true, "workbench starts in dark theme");
+                CHECK(strcmp(studio_tool_stream_label("workbench_set_theme"), "igni ctl theme...") == 0,
+                      "studio_tool_stream_label maps workbench_set_theme to igni ctl theme...");
+
+                /* (a) Clean stage: dark -> light -> dark roundtrip + invalid theme rejection via SSE tool loop */
+                studio_send_ai_prompt(st, "Audit light and dark themes", false);
+                uint32_t th_tidx = ig_agent_turn_count(st->agent) - 1u;
+
+                const char *sse_th =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"t_light\",\"function\":{\"name\":\"workbench_set_theme\",\"arguments\":\"{\\\"theme\\\":\\\"light\\\"}\"}},"
+                    "{\"index\":1,\"id\":\"t_dark\",\"function\":{\"name\":\"workbench_set_theme\",\"arguments\":\"{\\\"theme\\\":\\\"DARK\\\"}\"}},"
+                    "{\"index\":2,\"id\":\"t_bad\",\"function\":{\"name\":\"workbench_set_theme\",\"arguments\":\"{\\\"theme\\\":\\\"neon\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_th, (uint32_t)strlen(sse_th), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+
+                ig_agent_step_info_t th0, th1;
+                bool got_th = ig_agent_step_info(st->agent, th_tidx, 0u, &th0) &&
+                              ig_agent_step_info(st->agent, th_tidx, 1u, &th1);
+                const char *th0_json = got_th ? ig_sig_get_str(ctx, th0.code_sig) : "";
+                const char *th1_json = got_th ? ig_sig_get_str(ctx, th1.code_sig) : "";
+                CHECK(got_th && ig_wb_get_dark(st->real_wb) == true &&
+                      strcmp(ig_sig_get_str(ctx, th0.label_sig), "igni ctl theme light") == 0 &&
+                      strcmp(ig_sig_get_str(ctx, th0.metric_sig), "Light") == 0 &&
+                      th0.state == IG_AGENT_STEP_DONE &&
+                      asan_json_is_valid(th0_json) &&
+                      strstr(th0_json, "\"theme\":\"light\"") != NULL &&
+                      strstr(th0_json, "\"issues\":[]") != NULL &&
+                      strstr(th0_json, "\"first_issue\":\"\"") != NULL,
+                      "workbench_set_theme(light) switches theme, logs igni ctl theme light, and returns valid audit JSON with issues[]");
+                CHECK(got_th &&
+                      strcmp(ig_sig_get_str(ctx, th1.label_sig), "igni ctl theme dark") == 0 &&
+                      strcmp(ig_sig_get_str(ctx, th1.metric_sig), "Dark") == 0 &&
+                      th1.state == IG_AGENT_STEP_DONE &&
+                      asan_json_is_valid(th1_json) &&
+                      strstr(th1_json, "\"theme\":\"dark\"") != NULL &&
+                      strstr(th1_json, "\"issues\":[]") != NULL,
+                      "workbench_set_theme(DARK) restores dark theme case-insensitively with valid audit JSON");
+                CHECK(asan_json_is_valid(g_mock_http_last_body) &&
+                      strstr(g_mock_http_last_body, "invalid theme; use dark or light") != NULL,
+                      "workbench_set_theme rejects invalid theme name cleanly");
+
+                /* (b) Mount intentional multi-issue stage content (>1 WCAG/a11y defects) and verify issues[] array */
+                ig_node_t stage = ig_wb_stage_root(st->real_wb);
+                ig_scope_t defect_sc = ig_scope_create(ctx, app.studio_host_scope);
+                ig_scope_push(ctx, defect_sc);
+                IG_MOUNT(ctx, stage) {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f) }) {
+                        /* 3 unlabeled icon buttons trigger multiple A11Y_LABEL_EMPTY audit issues */
+                        for (int bi = 0; bi < 3; bi++) {
+                            IG_ICON_BUTTON(&(ig_icon_btn_t){
+                                .icon = IG_ICON_PLAY, .variant = IG_BTN_GHOST,
+                            });
+                        }
+                    }
+                }
+                ig_scope_pop(ctx);
+
+                ig_wb_audit_summary_t multi_aud;
+                memset(&multi_aud, 0, sizeof(multi_aud));
+                CHECK(ig_wb_run_stage_audit(st->real_wb, &multi_aud) &&
+                      multi_aud.total_issues >= 2u &&
+                      multi_aud.issue_count >= 2u &&
+                      multi_aud.issue_count <= IG_WB_AUDIT_MAX_ISSUES &&
+                      strstr(multi_aud.issues[0], ": ") != NULL &&
+                      strstr(multi_aud.issues[1], ": ") != NULL,
+                      "ig_wb_run_stage_audit populates up to 5 multi-issue entries formatted as '<RULE>: <detail>'");
+
+                ig_str_buf_t fmt_aud;
+                ig_str_buf_init(&fmt_aud, ig_alloc_default());
+                studio_format_audit_json(&multi_aud, "xs", &fmt_aud);
+                CHECK(asan_json_is_valid(ig_str_buf_cstr(&fmt_aud)) &&
+                      strstr(ig_str_buf_cstr(&fmt_aud), "\"issues\":[") != NULL &&
+                      strstr(ig_str_buf_cstr(&fmt_aud), multi_aud.issues[0]) != NULL &&
+                      strstr(ig_str_buf_cstr(&fmt_aud), multi_aud.issues[1]) != NULL,
+                      "studio_format_audit_json emits valid JSON with populated issues[] array");
+                ig_str_buf_free(&fmt_aud);
+
+                /* Drive workbench_set_theme(light) while multi-issue stage is active -> WARN step + issues[] */
+                const char *sse_warn_th =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"t_warn\",\"function\":{\"name\":\"workbench_set_theme\",\"arguments\":\"{\\\"theme\\\":\\\"light\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_warn_th, (uint32_t)strlen(sse_warn_th), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+
+                ig_agent_step_info_t th_warn;
+                bool got_w = ig_agent_step_info(st->agent, th_tidx, 2u, &th_warn);
+                const char *w_json = got_w ? ig_sig_get_str(ctx, th_warn.code_sig) : "";
+                CHECK(got_w && ig_wb_get_dark(st->real_wb) == false &&
+                      th_warn.state == IG_AGENT_STEP_WARN &&
+                      strstr(ig_sig_get_str(ctx, th_warn.metric_sig), "issues") != NULL &&
+                      asan_json_is_valid(w_json) &&
+                      strstr(w_json, "\"issues\":[") != NULL &&
+                      strstr(w_json, multi_aud.issues[0]) != NULL &&
+                      strstr(w_json, multi_aud.issues[1]) != NULL,
+                      "workbench_set_theme emits WARN step and multi-issue issues[] JSON when stage has defects");
+
+                /* Finish turn and dispose intentional defect scope + restore Dark theme cleanly */
+                const char *sse_th_done =
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Audited themes.\"}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_th_done, (uint32_t)strlen(sse_th_done), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                ig_scope_dispose(ctx, defect_sc);
+                ig_wb_set_dark(st->real_wb, true);
                 app.studio_compile_fn = saved_cmp;
             }
 

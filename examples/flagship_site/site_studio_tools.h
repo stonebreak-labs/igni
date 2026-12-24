@@ -242,6 +242,7 @@ static void studio_tool_set_bp_fn(ig_ctx_t *ctx, ig_agent_t *agent,
                  bp_slug, (unsigned)bp_w, (unsigned)bp_h, (unsigned)st->last_audit_issues);
         ig_str_buf_set_cstr(&res_json, head);
         (void)ig_agent_json_append_escaped(&res_json, st->last_audit_err);
+        studio_append_audit_issues_json(&res_json, &aud);
         ig_str_buf_append_cstr(&res_json, "}");
         char met[32];
         if (st->last_audit_issues > 0u) {
@@ -344,6 +345,65 @@ static void studio_tool_open_ab_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     ig_str_buf_free(&res_json);
 }
 
+static void studio_tool_set_theme_fn(ig_ctx_t *ctx, ig_agent_t *agent,
+                                     const char *call_id, const char *args_json, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st || !ctx || !agent || !st->real_wb) return;
+    uint32_t tidx = studio_tool_begin_step(st, false);
+
+    ig_str_buf_t th_b, res_json;
+    ig_str_buf_init(&th_b,     ig_alloc_default());
+    ig_str_buf_init(&res_json, ig_alloc_default());
+    (void)ig_agent_json_get_str(args_json, "theme", &th_b);
+    const char *ts = ig_str_buf_cstr(&th_b);
+    bool want_dark  = site_str_icontains(ts, "dark");
+    bool want_light = site_str_icontains(ts, "light");
+    bool valid      = (want_dark != want_light);
+
+    if (!valid) {
+        ig_str_buf_set_cstr(&res_json, "{\"ok\":false,\"error\":\"invalid theme; use dark or light\"}");
+    } else {
+        bool is_dark = want_dark;
+        ig_wb_set_dark(st->real_wb, is_dark);
+        ig_wb_audit_summary_t aud;
+        memset(&aud, 0, sizeof(aud));
+        st->last_audit_issues = ig_wb_run_stage_audit(st->real_wb, &aud) ? aud.total_issues : 0u;
+        if (st->last_audit_issues > 0u) {
+            snprintf(st->last_audit_err, sizeof(st->last_audit_err), "%s",
+                     aud.first_issue[0] ? aud.first_issue : "Stage WCAG audit reported issues.");
+        } else {
+            st->last_audit_err[0] = '\0';
+        }
+        char head[128];
+        snprintf(head, sizeof(head),
+                 "{\"ok\":true,\"theme\":\"%s\",\"audit_issues\":%u",
+                 is_dark ? "dark" : "light", (unsigned)st->last_audit_issues);
+        ig_str_buf_set_cstr(&res_json, head);
+        studio_append_audit_issues_json(&res_json, &aud);
+        ig_str_buf_append_cstr(&res_json, ",\"first_issue\":");
+        (void)ig_agent_json_append_escaped(&res_json, st->last_audit_err);
+        ig_str_buf_append_cstr(&res_json, "}");
+
+        char met[32];
+        if (st->last_audit_issues > 0u) {
+            snprintf(met, sizeof(met), "%u %s", (unsigned)st->last_audit_issues,
+                     st->last_audit_issues == 1u ? "issue" : "issues");
+        } else {
+            snprintf(met, sizeof(met), "%s", is_dark ? "Dark" : "Light");
+        }
+        if (tidx != STUDIO_STEP_NONE) {
+            (void)ig_agent_add_step(ctx, agent, tidx,
+                                    st->last_audit_issues == 0u ? IG_AGENT_STEP_DONE : IG_AGENT_STEP_WARN,
+                                    is_dark ? "igni ctl theme dark" : "igni ctl theme light",
+                                    met, "json", ig_str_buf_cstr(&res_json));
+        }
+    }
+    ig_str_buf_free(&th_b);
+    studio_sync_context_and_mobile(st);
+    ig_agent_tool_finish(ctx, agent, call_id, ig_str_buf_cstr(&res_json));
+    ig_str_buf_free(&res_json);
+}
+
 /* ==================== ig_agent_t Transport & Lifecycle Callbacks ==================== */
 
 static void studio_agent_send_http(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token,
@@ -400,7 +460,7 @@ static void studio_agent_on_status(ig_ctx_t *ctx, ig_agent_t *agent, const char 
 }
 
 static const char *studio_tool_stream_label(const char *tool_name) {
-    static const char *const k_map[7][2] = {
+    static const char *const k_map[8][2] = {
         { "write_studio_code",        "Writing studio.c..." },
         { "patch_studio_code",        "Patching studio.c..." },
         { "read_studio_code",         "Reading studio.c..." },
@@ -408,9 +468,10 @@ static const char *studio_tool_stream_label(const char *tool_name) {
         { "workbench_get_pins",       "igni ctl comments --open..." },
         { "workbench_resolve_pin",    "igni ctl comment-resolve..." },
         { "workbench_open_ab",        "igni ctl ab..." },
+        { "workbench_set_theme",      "igni ctl theme..." },
     };
     if (tool_name && tool_name[0]) {
-        for (uint32_t i = 0u; i < 7u; i++) {
+        for (uint32_t i = 0u; i < 8u; i++) {
             if (strcmp(tool_name, k_map[i][0]) == 0) return k_map[i][1];
         }
     }
@@ -588,7 +649,7 @@ static void studio_on_http_event(uint32_t token, uint32_t kind,
 }
 
 static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
-    const ig_agent_tool_t tools[7] = {
+    const ig_agent_tool_t tools[8] = {
         {
             .name        = "read_studio_code",
             .description = "Read live studio.c with line numbers.",
@@ -638,6 +699,13 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
             .execute     = studio_tool_open_ab_fn,
             .ud          = st,
         },
+        {
+            .name        = "workbench_set_theme",
+            .description = "Switch Workbench theme to dark or light and run stage WCAG audit.",
+            .params_json = "{\"type\":\"object\",\"properties\":{\"theme\":{\"type\":\"string\",\"enum\":[\"dark\",\"light\"]}},\"required\":[\"theme\"]}",
+            .execute     = studio_tool_set_theme_fn,
+            .ud          = st,
+        },
     };
     const ig_agent_desc_t desc = {
         .system_prompt   = k_studio_ai_system_prompt,
@@ -647,7 +715,7 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
         .has_temperature = true,
         .max_steps       = 6u,
         .tools          = tools,
-        .tool_count     = 7u,
+        .tool_count     = 8u,
         .send_request   = studio_agent_send_http,
         .cancel_request = studio_agent_cancel_http,
         .on_turn_done   = studio_agent_on_turn_done,

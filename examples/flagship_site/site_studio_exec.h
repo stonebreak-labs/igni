@@ -60,7 +60,7 @@ static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double comp
         snprintf(head, sizeof(head), "{\"ok\":false,\"compile_ms\":%.1f,\"error\":", compile_ms);
         ig_str_buf_set_cstr(&rj, head);
         (void)ig_agent_json_append_escaped(&rj, compact_err);
-        ig_str_buf_append_cstr(&rj, ",\"audit_issues\":0,\"first_issue\":\"\"}");
+        ig_str_buf_append_cstr(&rj, ",\"audit_issues\":0,\"issues\":[],\"first_issue\":\"\"}");
         ig_agent_tool_finish(ctx, st->agent, cid, ig_str_buf_cstr(&rj));
         ig_str_buf_free(&rj);
         studio_sync_context_and_mobile(st);
@@ -284,6 +284,7 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         }
         ig_str_buf_append_cstr(&rj, "],\"first_issue\":");
         (void)ig_agent_json_append_escaped(&rj, st->last_audit_err);
+        studio_append_audit_issues_json(&rj, &aud);
         ig_str_buf_append_cstr(&rj, "}");
         studio_add_audit_step(ctx, st->agent, st->compile_turn_idx, st->last_audit_issues, ig_str_buf_cstr(&rj));
         studio_sync_context_and_mobile(st);

@@ -76,7 +76,8 @@ static const char k_studio_ai_system_prompt[] =
     "Workflow:\n"
     "- ALWAYS use Workbench tools: write_studio_code({ code }) for new UIs, or read_studio_code() then patch_studio_code({ search, replace }) for small edits.\n"
     "- NEVER emit ```c fences, raw JSON, or <tool_response> tags; reply in 1-2 plain-English sentences.\n"
-    "- write/patch compiles live and audits WCAG ({ ok, compile_ms, error, audit_issues, open_pins, open_pin_ids, first_issue }). If ok is false or audit_issues > 0, you MUST call write_studio_code with a fixed complete file before replying (never loop patch_studio_code).\n"
+    "- write/patch compiles live and audits WCAG ({ ok, compile_ms, error, audit_issues, issues, open_pins, open_pin_ids, first_issue }). If ok is false or audit_issues > 0, you MUST call write_studio_code with a fixed complete file before replying (never loop patch_studio_code).\n"
+    "- Use workbench_set_breakpoint / workbench_set_theme({ theme: \"dark\"|\"light\" }) to audit responsive widths and Dark/Light contrast.\n"
     "- If open_pins > 0: FIRST fix studio.c, THEN call workbench_resolve_pin({ id, reply }) for each ID in open_pin_ids.\n"
     "Igni C11 (<igni/short.h>) API:\n"
     "- Header: `#include <igni/short.h>` (ZERO OS/POSIX/stdio/stdlib/math.h headers; no log10f/powf -- use simple arithmetic like `dB = -60 + (int)(v * 0.6f)`). Entry: `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`. State: `my_t *s = STATE(ctx, my_t);`.\n"
@@ -361,6 +362,20 @@ static void studio_add_audit_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tid
     }
 }
 
+static void studio_append_audit_issues_json(ig_str_buf_t *out, const ig_wb_audit_summary_t *aud) {
+    if (!out) return;
+    ig_str_buf_append_cstr(out, ",\"issues\":[");
+    if (aud) {
+        uint32_t n = aud->issue_count;
+        if (n > IG_WB_AUDIT_MAX_ISSUES) n = IG_WB_AUDIT_MAX_ISSUES;
+        for (uint32_t i = 0u; i < n; i++) {
+            if (i > 0u) ig_str_buf_append_cstr(out, ",");
+            (void)ig_agent_json_append_escaped(out, aud->issues[i]);
+        }
+    }
+    ig_str_buf_append_cstr(out, "]");
+}
+
 #if STUDIO_HAS_DEMOS
 static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
                                      const char *bp_slug, ig_str_buf_t *out) {
@@ -375,6 +390,7 @@ static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
              (unsigned)(aud ? aud->nodes_checked : 0u));
     ig_str_buf_set_cstr(out, head);
     (void)ig_agent_json_append_escaped(out, (aud && aud->first_issue[0]) ? aud->first_issue : "");
+    studio_append_audit_issues_json(out, aud);
     ig_str_buf_append_cstr(out, "}");
 }
 #endif /* STUDIO_HAS_DEMOS */

@@ -1062,6 +1062,275 @@ static void test_control_tag_suppression(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== G. Pin-Preserving Context-Budget History Compaction ==================== */
+
+static void agt_skip_ws(const char **p) {
+    while (**p == ' ' || **p == '\t' || **p == '\n' || **p == '\r') (*p)++;
+}
+static bool agt_json_val(const char **p, int depth);
+static bool agt_json_str(const char **p) {
+    if (**p != '"') return false;
+    (*p)++;
+    while (**p && **p != '"') {
+        if ((unsigned char)**p < 0x20u) return false;
+        if (**p == '\\') { (*p)++; if (!**p) return false; }
+        (*p)++;
+    }
+    if (**p != '"') return false;
+    (*p)++;
+    return true;
+}
+static bool agt_json_val(const char **p, int depth) {
+    if (depth > 24) return false;
+    agt_skip_ws(p);
+    if (**p == '"') return agt_json_str(p);
+    if (**p == '{') {
+        (*p)++; agt_skip_ws(p);
+        if (**p == '}') { (*p)++; return true; }
+        for (;;) {
+            agt_skip_ws(p);
+            if (!agt_json_str(p)) return false;
+            agt_skip_ws(p);
+            if (**p != ':') return false;
+            (*p)++;
+            if (!agt_json_val(p, depth + 1)) return false;
+            agt_skip_ws(p);
+            if (**p == ',') { (*p)++; continue; }
+            if (**p == '}') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (**p == '[') {
+        (*p)++; agt_skip_ws(p);
+        if (**p == ']') { (*p)++; return true; }
+        for (;;) {
+            if (!agt_json_val(p, depth + 1)) return false;
+            agt_skip_ws(p);
+            if (**p == ',') { (*p)++; continue; }
+            if (**p == ']') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (strncmp(*p, "true", 4) == 0)  { *p += 4; return true; }
+    if (strncmp(*p, "false", 5) == 0) { *p += 5; return true; }
+    if (strncmp(*p, "null", 4) == 0)  { *p += 4; return true; }
+    if (**p == '-') (*p)++;
+    if (**p < '0' || **p > '9') return false;
+    while (**p >= '0' && **p <= '9') (*p)++;
+    if (**p == '.') { (*p)++; if (**p < '0' || **p > '9') return false; while (**p >= '0' && **p <= '9') (*p)++; }
+    return true;
+}
+static bool agt_json_is_valid(const char *s) {
+    if (!s || !s[0]) return false;
+    const char *p = s;
+    if (!agt_json_val(&p, 0)) return false;
+    agt_skip_ws(&p);
+    return *p == '\0';
+}
+
+/* Walks "messages":[...] and checks structural invariants:
+ * - first non-system message is "user" (never an orphaned "tool" or "assistant")
+ * - every "tool" message immediately follows either an assistant message with "tool_calls" or another "tool" message
+ */
+static bool agt_messages_have_no_orphans(const char *body, bool expect_sys) {
+    const char *mp = strstr(body, "\"messages\":[");
+    if (!mp) return false;
+    const char *p = mp + 12;
+    char prev_role[24] = "";
+    bool prev_had_tcs = false;
+    uint32_t idx = 0u;
+    for (;;) {
+        agt_skip_ws(&p);
+        if (*p == ']') break;
+        if (*p != '{') return false;
+        const char *obj_s = p;
+        if (!agt_json_val(&p, 0)) return false;
+        size_t olen = (size_t)(p - obj_s);
+        char *slice = (char *)malloc(olen + 1u);
+        if (!slice) return false;
+        memcpy(slice, obj_s, olen);
+        slice[olen] = '\0';
+
+        ig_str_buf_t role_b;
+        ig_str_buf_init(&role_b, ig_alloc_default());
+        bool ok_r = ig_agent_json_get_str(slice, "role", &role_b);
+        const char *role = ok_r ? ig_str_buf_cstr(&role_b) : "";
+        bool has_tcs = (strstr(slice, "\"tool_calls\":[") != NULL);
+
+        bool valid = ok_r;
+        if (idx == 0u && expect_sys) {
+            valid = valid && (strcmp(role, "system") == 0);
+        } else if ((idx == 0u && !expect_sys) || (idx == 1u && expect_sys)) {
+            valid = valid && (strcmp(role, "user") == 0);
+        }
+        if (strcmp(role, "tool") == 0) {
+            bool after_tc = (strcmp(prev_role, "assistant") == 0 && prev_had_tcs) ||
+                            (strcmp(prev_role, "tool") == 0);
+            valid = valid && after_tc;
+        }
+        snprintf(prev_role, sizeof(prev_role), "%s", role);
+        prev_had_tcs = has_tcs;
+        ig_str_buf_free(&role_b);
+        free(slice);
+        if (!valid) return false;
+        idx++;
+        agt_skip_ws(&p);
+        if (*p == ',') { p++; continue; }
+        if (*p == ']') break;
+        return false;
+    }
+    return idx > 0u;
+}
+
+static void tool_bulky_echo(ig_ctx_t *ctx, ig_agent_t *agent, const char *call_id,
+                            const char *args_json, void *ud) {
+    mock_transport_t *m = (mock_transport_t *)ud;
+    record_tool(m, "bulky_tool", call_id, args_json);
+    char big_res[700];
+    memset(big_res, 'R', sizeof(big_res));
+    memcpy(big_res, "{\"ok\":true,\"payload\":\"", 22u);
+    snprintf(big_res + 580, sizeof(big_res) - 580u, "_%s\"}", call_id ? call_id : "x");
+    ig_agent_tool_finish(ctx, agent, call_id, big_res);
+}
+
+static void run_bulky_turn(ig_ctx_t *ctx, ig_agent_t *ag, mock_transport_t *m,
+                           const char *user_msg, const char *call_id,
+                           const char *marker, const char *final_reply) {
+    CHECK(ig_agent_send(ctx, ag, user_msg, NULL), "compaction turn send");
+    char big_code[520];
+    memset(big_code, 'X', sizeof(big_code));
+    snprintf(big_code + 480, sizeof(big_code) - 480u, "_%s", marker);
+    char sse[1024];
+    snprintf(sse, sizeof(sse),
+             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"%s\","
+             "\"function\":{\"name\":\"bulky_tool\",\"arguments\":\"{\\\"code\\\":\\\"%s\\\"}\"}}]}}]}\n"
+             "data: [DONE]\n",
+             call_id, big_code);
+    ig_agent_feed_sse(ctx, ag, m->last_req_token, sse, strlen(sse));
+    ig_agent_feed_eof(ctx, ag, m->last_req_token);
+
+    char fin[256];
+    snprintf(fin, sizeof(fin),
+             "data: {\"choices\":[{\"delta\":{\"content\":\"%s\"}}]}\ndata: [DONE]\n",
+             final_reply);
+    ig_agent_feed_sse(ctx, ag, m->last_req_token, fin, strlen(fin));
+    ig_agent_feed_eof(ctx, ag, m->last_req_token);
+}
+
+static void test_history_compaction(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    ig_agent_tool_t tools[1] = {
+        { .name = "bulky_tool", .description = "Bulky tool",
+          .params_json = "{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"}}}",
+          .execute = tool_bulky_echo, .ud = &m },
+    };
+
+    /* 1. Pass 1: compact bulky earlier tool args & results while preserving system prompt & active turn */
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .system_prompt     = "PINNED_SYSTEM_PROMPT_V1",
+        .endpoint          = "http://localhost:11434/v1/chat/completions",
+        .model             = "qwen2.5-coder:14b",
+        .max_history_bytes = 1000u,
+        .tools             = tools,
+        .tool_count        = 1u,
+        .send_request      = mock_send_req,
+        .on_turn_done      = mock_turn_done,
+        .ud                = &m,
+    });
+    run_bulky_turn(ctx, ag, &m, "TURN1_USER_PROMPT", "call_t1", "TURN1_CODE_MARK", "TURN1_REPLY");
+
+    /* Start Turn 2 with its own bulky tool call (> 384 B) to verify active turn stays verbatim while Turn 1 compacts */
+    CHECK(ig_agent_send(ctx, ag, "TURN2_ACTIVE_USER", NULL), "turn 2 send");
+    const char *body_t2_step0 = ig_str_buf_cstr(&m.last_body);
+    CHECK(agt_json_is_valid(body_t2_step0) && agt_messages_have_no_orphans(body_t2_step0, true),
+          "Pass 1 request JSON is valid RFC 8259 with zero orphaned tool messages");
+    CHECK(strstr(body_t2_step0, "PINNED_SYSTEM_PROMPT_V1") != NULL,
+          "Pass 1 preserves pinned system prompt verbatim");
+    CHECK(strstr(body_t2_step0, "TURN1_USER_PROMPT") != NULL &&
+          strstr(body_t2_step0, "TURN1_REPLY") != NULL &&
+          strstr(body_t2_step0, "TURN2_ACTIVE_USER") != NULL,
+          "Pass 1 keeps earlier turn conversation text and active turn user prompt");
+    CHECK(strstr(body_t2_step0, "TURN1_CODE_MARK") == NULL &&
+          strstr(body_t2_step0, "_call_t1") == NULL &&
+          strstr(body_t2_step0, "\\\"omitted\\\":") != NULL,
+          "Pass 1 compacts bulky (>384B) earlier tool args & results into valid JSON placeholders");
+
+    /* Active turn bulky tool call + bulky tool result MUST stay verbatim in step 1 POST */
+    char big_active[520];
+    memset(big_active, 'A', sizeof(big_active));
+    snprintf(big_active + 470, sizeof(big_active) - 470u, "_ACTIVE_TURN2_CODE");
+    char sse_t2[1024];
+    snprintf(sse_t2, sizeof(sse_t2),
+             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_t2\","
+             "\"function\":{\"name\":\"bulky_tool\",\"arguments\":\"{\\\"code\\\":\\\"%s\\\"}\"}}]}}]}\n"
+             "data: [DONE]\n",
+             big_active);
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, sse_t2, strlen(sse_t2));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    const char *body_t2_step1 = ig_str_buf_cstr(&m.last_body);
+    CHECK(agt_json_is_valid(body_t2_step1) && agt_messages_have_no_orphans(body_t2_step1, true),
+          "active-turn step 1 POST is valid JSON with zero orphans");
+    CHECK(strstr(body_t2_step1, "PINNED_SYSTEM_PROMPT_V1") != NULL &&
+          strstr(body_t2_step1, "_ACTIVE_TURN2_CODE") != NULL &&
+          strstr(body_t2_step1, "_call_t2") != NULL,
+          "active turn bulky tool arguments and tool result stay verbatim (never compacted mid-turn)");
+
+    const char *fin_t2 = "data: {\"choices\":[{\"delta\":{\"content\":\"TURN2_REPLY\"}}]}\ndata: [DONE]\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, fin_t2, strlen(fin_t2));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* 2. Pass 2: very tight budget forces dropping oldest completed turn groups cleanly at user boundaries */
+    ig_agent_t *ag2 = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .system_prompt     = "PINNED_SYS_TIGHT",
+        .endpoint          = "http://localhost:11434/v1/chat/completions",
+        .model             = "qwen2.5-coder:14b",
+        .max_history_bytes = 700u,
+        .tools             = tools,
+        .tool_count        = 1u,
+        .send_request      = mock_send_req,
+        .on_turn_done      = mock_turn_done,
+        .ud                = &m,
+    });
+    run_bulky_turn(ctx, ag2, &m, "OLD_TURN_1", "c_old1", "MARK1", "OLD_REPLY_1");
+    run_bulky_turn(ctx, ag2, &m, "MID_TURN_2", "c_old2", "MARK2", "MID_REPLY_2");
+    CHECK(ig_agent_send(ctx, ag2, "LATEST_ACTIVE_TURN_3", NULL), "tight turn 3 send");
+    const char *body_tight = ig_str_buf_cstr(&m.last_body);
+    CHECK(agt_json_is_valid(body_tight) && agt_messages_have_no_orphans(body_tight, true),
+          "Pass 2 turn-group drop produces valid JSON with zero orphaned tool messages");
+    CHECK(strstr(body_tight, "PINNED_SYS_TIGHT") != NULL &&
+          strstr(body_tight, "LATEST_ACTIVE_TURN_3") != NULL,
+          "Pass 2 preserves system prompt and active turn verbatim");
+    CHECK(strstr(body_tight, "OLD_TURN_1") == NULL && strstr(body_tight, "c_old1") == NULL,
+          "Pass 2 drops oldest completed turn group completely (user + assistant tool_calls + tool)");
+    CHECK(ig_agent_turn_count(ag2) == 6u,
+          "UI turn timeline stays completely untouched by wire-time compaction");
+
+    /* 3. 0xFFFFFFFFu disables compaction completely */
+    ig_agent_t *ag3 = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .system_prompt     = "SYS_NOCOMPACT",
+        .endpoint          = "http://localhost:11434/v1/chat/completions",
+        .model             = "qwen2.5-coder:14b",
+        .max_history_bytes = 0xFFFFFFFFu,
+        .tools             = tools,
+        .tool_count        = 1u,
+        .send_request      = mock_send_req,
+        .on_turn_done      = mock_turn_done,
+        .ud                = &m,
+    });
+    run_bulky_turn(ctx, ag3, &m, "KEEP_ALL_1", "c_keep1", "KEEP_MARK_1", "KEEP_REPLY_1");
+    CHECK(ig_agent_send(ctx, ag3, "KEEP_ALL_2", NULL), "disabled compaction turn 2 send");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "KEEP_MARK_1") != NULL &&
+          strstr(ig_str_buf_cstr(&m.last_body), "_c_keep1") != NULL,
+          "max_history_bytes == 0xFFFFFFFFu disables compaction completely");
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_sse_chunk_splits_and_formats();
     test_native_tool_calls_streaming();
@@ -1070,6 +1339,7 @@ int main(void) {
     test_lifecycle_async_cancel_rollback_dispose();
     test_partial_tool_call_streaming();
     test_control_tag_suppression();
+    test_history_compaction();
     test_ui_components_and_wcag_audit_matrix();
 
     printf("test_agent: %d passed, %d failed\n", g_pass, g_fail);

@@ -35,6 +35,11 @@ bool ig_wb_run_stage_audit(ig_wb_t *wb, ig_wb_audit_summary_t *out) {
             snprintf(out->first_issue, sizeof(out->first_issue), "[%s] %.140s",
                      ig_audit_code_name(iss->code), iss->detail);
         }
+        if (out->issue_count < IG_WB_AUDIT_MAX_ISSUES) {
+            snprintf(out->issues[out->issue_count], sizeof(out->issues[0]), "%s: %.120s",
+                     ig_audit_code_name(iss->code), iss->detail);
+            out->issue_count++;
+        }
         switch (iss->code) {
             case IG_AUDIT_OVERFLOW_X:
             case IG_AUDIT_CHILD_OVERFLOW_X:

@@ -3,39 +3,146 @@
 
 /* ==================== OpenAI-Compatible Request Builder ==================== */
 
+#define AG_COMPACT_THRESHOLD 384u
+
+static const char k_ag_compact_placeholder[] =
+    "{\"omitted\":\"earlier tool payload omitted; re-read current state if needed\"}";
+
+static size_t ag_json_escaped_len(const char *s, size_t len) {
+    size_t n = 2u;
+    if (!s) return n;
+    for (size_t i = 0u; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c == '"' || c == '\\' || c == '\b' || c == '\f' ||
+            c == '\n' || c == '\r' || c == '\t') {
+            n += 2u;
+        } else if (c < 0x20u) {
+            n += 6u;
+        } else {
+            n += 1u;
+        }
+    }
+    return n;
+}
+
+static size_t ag_msg_serialized_bytes(const ag_msg_t *m, bool compact) {
+    const char *role = m->role ? m->role : "user";
+    size_t sz = 24u + strlen(role);
+    if (!m->has_content) {
+        sz += 4u;
+    } else if (compact && strcmp(role, "tool") == 0 && m->content.len > AG_COMPACT_THRESHOLD) {
+        sz += ag_json_escaped_len(k_ag_compact_placeholder, sizeof(k_ag_compact_placeholder) - 1u);
+    } else {
+        sz += ag_json_escaped_len(m->content.data, m->content.len);
+    }
+    if (m->tool_call_id.len > 0u) {
+        sz += 16u + ag_json_escaped_len(m->tool_call_id.data, m->tool_call_id.len);
+    }
+    if (m->tool_call_count > 0u) {
+        sz += 16u;
+        for (uint32_t k = 0u; k < m->tool_call_count; k++) {
+            const ag_tc_t *tc = &m->tool_calls[k];
+            sz += 56u + ag_json_escaped_len(tc->id.data, tc->id.len)
+                      + ag_json_escaped_len(tc->name.data, tc->name.len);
+            if (compact && tc->arguments.len > AG_COMPACT_THRESHOLD) {
+                sz += ag_json_escaped_len(k_ag_compact_placeholder, sizeof(k_ag_compact_placeholder) - 1u);
+            } else {
+                sz += ag_json_escaped_len(tc->arguments.data, tc->arguments.len);
+            }
+        }
+    }
+    return sz;
+}
+
+static void ag_append_msg_json(ig_str_buf_t *b, const ag_msg_t *m, bool compact) {
+    const char *role = m->role ? m->role : "user";
+    ig_str_buf_append_cstr(b, "{\"role\":");
+    ig_agent_json_append_escaped(b, role);
+    ig_str_buf_append_cstr(b, ",\"content\":");
+    if (!m->has_content) {
+        ig_str_buf_append_cstr(b, "null");
+    } else if (compact && strcmp(role, "tool") == 0 && m->content.len > AG_COMPACT_THRESHOLD) {
+        ig_agent_json_append_escaped(b, k_ag_compact_placeholder);
+    } else {
+        ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->content));
+    }
+    if (m->tool_call_id.len > 0u) {
+        ig_str_buf_append_cstr(b, ",\"tool_call_id\":");
+        ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->tool_call_id));
+    }
+    if (m->tool_call_count > 0u) {
+        ig_str_buf_append_cstr(b, ",\"tool_calls\":[");
+        for (uint32_t k = 0u; k < m->tool_call_count; k++) {
+            const ag_tc_t *tc = &m->tool_calls[k];
+            if (k > 0u) ig_str_buf_append_cstr(b, ",");
+            ig_str_buf_append_cstr(b, "{\"id\":");
+            ig_agent_json_append_escaped(b, ig_str_buf_cstr(&tc->id));
+            ig_str_buf_append_cstr(b, ",\"type\":\"function\",\"function\":{\"name\":");
+            ig_agent_json_append_escaped(b, ig_str_buf_cstr(&tc->name));
+            ig_str_buf_append_cstr(b, ",\"arguments\":");
+            if (compact && tc->arguments.len > AG_COMPACT_THRESHOLD) {
+                ig_agent_json_append_escaped(b, k_ag_compact_placeholder);
+            } else {
+                ig_agent_json_append_escaped(b, ig_str_buf_cstr(&tc->arguments));
+            }
+            ig_str_buf_append_cstr(b, "}}");
+        }
+        ig_str_buf_append_cstr(b, "]");
+    }
+    ig_str_buf_append_cstr(b, "}");
+}
+
 static void ag_build_request_json(ig_agent_t *ag) {
     ig_str_buf_t *b = &ag->req_body_buf;
     ig_str_buf_clear(b);
     ig_str_buf_append_cstr(b, "{\"model\":");
     ig_agent_json_append_escaped(b, ig_str_buf_cstr(&ag->model));
     ig_str_buf_append_cstr(b, ",\"messages\":[");
-    for (uint32_t i = 0u; i < ag->msg_count; i++) {
-        const ag_msg_t *m = &ag->msgs[i];
-        if (i > 0u) ig_str_buf_append_cstr(b, ",");
-        ig_str_buf_append_cstr(b, "{\"role\":");
-        ig_agent_json_append_escaped(b, m->role ? m->role : "user");
-        ig_str_buf_append_cstr(b, ",\"content\":");
-        if (m->has_content) ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->content));
-        else                ig_str_buf_append_cstr(b, "null");
-        if (m->tool_call_id.len > 0u) {
-            ig_str_buf_append_cstr(b, ",\"tool_call_id\":");
-            ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->tool_call_id));
+
+    bool has_sys = (ag->msg_count > 0u && ag->msgs[0].role &&
+                    strcmp(ag->msgs[0].role, "system") == 0);
+    uint32_t hist_start   = has_sys ? 1u : 0u;
+    uint32_t active_start = ag->turn_msg_start;
+    if (active_start < hist_start)    active_start = hist_start;
+    if (active_start > ag->msg_count) active_start = ag->msg_count;
+
+    uint32_t emit_start  = hist_start;
+    bool     compact_old = false;
+    if (ag->max_history_bytes != 0xFFFFFFFFu && active_start > hist_start) {
+        size_t total_raw = 0u;
+        for (uint32_t i = hist_start; i < ag->msg_count; i++) {
+            total_raw += ag_msg_serialized_bytes(&ag->msgs[i], false);
         }
-        if (m->tool_call_count > 0u) {
-            ig_str_buf_append_cstr(b, ",\"tool_calls\":[");
-            for (uint32_t k = 0u; k < m->tool_call_count; k++) {
-                if (k > 0u) ig_str_buf_append_cstr(b, ",");
-                ig_str_buf_append_cstr(b, "{\"id\":");
-                ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->tool_calls[k].id));
-                ig_str_buf_append_cstr(b, ",\"type\":\"function\",\"function\":{\"name\":");
-                ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->tool_calls[k].name));
-                ig_str_buf_append_cstr(b, ",\"arguments\":");
-                ig_agent_json_append_escaped(b, ig_str_buf_cstr(&m->tool_calls[k].arguments));
-                ig_str_buf_append_cstr(b, "}}");
+        if (total_raw > (size_t)ag->max_history_bytes) {
+            compact_old = true;
+            size_t total_comp = 0u;
+            for (uint32_t i = hist_start; i < ag->msg_count; i++) {
+                total_comp += ag_msg_serialized_bytes(&ag->msgs[i], i < active_start);
             }
-            ig_str_buf_append_cstr(b, "]");
+            while (total_comp > (size_t)ag->max_history_bytes && emit_start < active_start) {
+                uint32_t next_u = emit_start + 1u;
+                while (next_u < active_start) {
+                    if (ag->msgs[next_u].role && strcmp(ag->msgs[next_u].role, "user") == 0) break;
+                    next_u++;
+                }
+                for (uint32_t i = emit_start; i < next_u; i++) {
+                    size_t msz = ag_msg_serialized_bytes(&ag->msgs[i], true);
+                    total_comp = (total_comp > msz) ? (total_comp - msz) : 0u;
+                }
+                emit_start = next_u;
+            }
         }
-        ig_str_buf_append_cstr(b, "}");
+    }
+
+    bool emitted_any = false;
+    if (has_sys) {
+        ag_append_msg_json(b, &ag->msgs[0], false);
+        emitted_any = true;
+    }
+    for (uint32_t i = emit_start; i < ag->msg_count; i++) {
+        if (emitted_any) ig_str_buf_append_cstr(b, ",");
+        ag_append_msg_json(b, &ag->msgs[i], compact_old && i < active_start);
+        emitted_any = true;
     }
     char tail[64];
     snprintf(tail, sizeof(tail), "],\"temperature\":%.3f,\"stream\":true", (double)ag->temperature);

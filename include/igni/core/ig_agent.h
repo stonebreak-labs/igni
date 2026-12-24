@@ -84,6 +84,7 @@ typedef struct {
     float                   temperature;     /* default 0.2f unless has_temperature == true */
     bool                    has_temperature; /* set true to allow explicit 0.0f temperature */
     uint32_t                max_steps;       /* max tool-call round-trips per turn (default 6) */
+    uint32_t                max_history_bytes; /* non-system wire history budget (0=14000B, 0xFFFFFFFFu=off) */
     const ig_agent_tool_t  *tools;
     uint32_t                tool_count;
     ig_agent_transport_fn   send_request;
