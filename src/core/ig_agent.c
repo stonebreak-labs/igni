@@ -85,12 +85,13 @@ struct ig_agent {
     ag_tool_def_t        *tools;
     uint32_t              tool_count;
 
-    ig_agent_transport_fn send_request;
-    ig_agent_cancel_fn    cancel_request;
-    ig_agent_turn_done_fn on_turn_done;
-    ig_agent_error_fn     on_error;
-    ig_agent_status_fn    on_status;
-    void                 *ud;
+    ig_agent_transport_fn   send_request;
+    ig_agent_cancel_fn      cancel_request;
+    ig_agent_turn_done_fn   on_turn_done;
+    ig_agent_error_fn       on_error;
+    ig_agent_status_fn      on_status;
+    ig_agent_tool_stream_fn on_tool_stream;
+    void                   *ud;
 
     /* Reactive signals */
     ig_sig_t              busy_sig;
@@ -121,8 +122,12 @@ struct ig_agent {
     uint32_t              active_turn_idx;
     uint32_t              sse_events_parsed;
     uint32_t              delta_count;
-    uint64_t              stream_start_ms;
+    double                stream_start_ms;
     ag_stream_mode_t      stream_mode;
+    size_t                suppress_start;
+    size_t                last_stream_obj_start;
+    size_t                last_stream_arg_bytes;
+    bool                  has_streamed_tool;
 
     ig_str_buf_t          sse_buf;
     ig_str_buf_t          raw_body_buf;
@@ -201,6 +206,10 @@ static void ag_reset_step_buffers(ig_agent_t *ag) {
     ag->sse_done = false;
     ag->sse_events_parsed = 0u;
     ag->stream_mode = AG_STREAM_PROBE;
+    ag->suppress_start = 0u;
+    ag->last_stream_obj_start = 0u;
+    ag->last_stream_arg_bytes = 0u;
+    ag->has_streamed_tool = false;
     ig_str_buf_clear(&ag->sse_buf);
     ig_str_buf_clear(&ag->raw_body_buf);
     ig_str_buf_clear(&ag->step_content);
@@ -295,6 +304,7 @@ ig_agent_t *ig_agent_create(ig_ctx_t *ctx, const ig_agent_desc_t *desc) {
         ag->on_turn_done   = desc->on_turn_done;
         ag->on_error       = desc->on_error;
         ag->on_status      = desc->on_status;
+        ag->on_tool_stream = desc->on_tool_stream;
         ag->ud             = desc->ud;
 
         if (desc->tools && desc->tool_count > 0u) {

@@ -479,6 +479,7 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     st->wb_ab_picked       = -1;
     st->last_compile_ok    = true;
     st->ai_status_step_idx = STUDIO_STEP_NONE;
+    st->ai_stream_step_idx = STUDIO_STEP_NONE;
     ig_str_buf_init(&st->streamer.script_buf, ig_alloc_default());
     ig_str_buf_init(&st->streamer.buf,        ig_alloc_default());
     ig_str_buf_init(&st->streamer.code_buf,   ig_alloc_default());

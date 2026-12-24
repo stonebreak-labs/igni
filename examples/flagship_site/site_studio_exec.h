@@ -784,6 +784,7 @@ static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool au
     st->pending_restore_full_bp      = false;
     st->ai_turn_used_tools           = false;
     st->ai_status_step_idx           = STUDIO_STEP_NONE;
+    st->ai_stream_step_idx           = STUDIO_STEP_NONE;
     st->auto_repair_attempts         = 0u;
     st->guided_step                  = 0u;
     st->guided_auto                  = auto_play && (session_idx < STUDIO_GUIDED_COUNT);

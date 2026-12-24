@@ -3,18 +3,44 @@
 
 /* ==================== Pure-C11 ig_agent_t Workbench Tools & Raw HTTP Bridge ==================== */
 
-static uint32_t studio_tool_begin_step(studio_wb_t *st) {
+static uint32_t studio_tool_begin_step(studio_wb_t *st, bool keep_code_stream) {
     uint32_t tidx = studio_active_turn_idx(st);
     if (!st || !st->ctx || !st->agent || tidx == STUDIO_STEP_NONE) return STUDIO_STEP_NONE;
-    if (!st->ai_turn_used_tools && st->ai_status_step_idx != STUDIO_STEP_NONE) {
+    if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
         (void)ig_agent_pop_step(st->ctx, st->agent, tidx, st->ai_status_step_idx);
         if (st->compile_step_idx == st->ai_status_step_idx) {
             st->compile_step_idx = STUDIO_STEP_NONE;
         }
         st->ai_status_step_idx = STUDIO_STEP_NONE;
     }
+    if (!keep_code_stream && st->ai_stream_step_idx != STUDIO_STEP_NONE) {
+        (void)ig_agent_pop_step(st->ctx, st->agent, tidx, st->ai_stream_step_idx);
+        if (st->compile_step_idx == st->ai_stream_step_idx) {
+            st->compile_step_idx = STUDIO_STEP_NONE;
+        }
+        st->ai_stream_step_idx = STUDIO_STEP_NONE;
+    }
     st->ai_turn_used_tools = true;
     return tidx;
+}
+
+static uint32_t studio_tool_take_code_step(ig_ctx_t *ctx, ig_agent_t *agent, studio_wb_t *st,
+                                           uint32_t tidx, ig_agent_step_state_t state,
+                                           const char *label, const char *metric,
+                                           const char *final_code) {
+    uint32_t sidx = st->ai_stream_step_idx;
+    st->ai_stream_step_idx = STUDIO_STEP_NONE;
+    if (tidx == STUDIO_STEP_NONE) return STUDIO_STEP_NONE;
+    if (sidx != STUDIO_STEP_NONE) {
+        IG_BATCH(ctx) {
+            ig_agent_set_step_code(ctx, agent, tidx, sidx, final_code, false);
+            ig_agent_set_step_streaming(ctx, agent, tidx, sidx, false);
+            ig_agent_update_step(ctx, agent, tidx, sidx, state, label, metric);
+        }
+        return sidx;
+    }
+    return ig_agent_add_step(ctx, agent, tidx, state, label, metric,
+                             final_code ? "studio.c" : NULL, final_code);
 }
 
 static void studio_tool_read_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
@@ -22,7 +48,7 @@ static void studio_tool_read_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     (void)args_json;
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, false);
     const char *cur = ig_str_buf_cstr(&st->current_src);
     if (!cur || !cur[0]) cur = k_studio_build_clean;
 
@@ -64,7 +90,7 @@ static void studio_tool_patch_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
                                       const char *call_id, const char *args_json, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, true);
 
     ig_str_buf_t search_b, replace_b, patched;
     ig_str_buf_init(&search_b,  ig_alloc_default());
@@ -78,10 +104,8 @@ static void studio_tool_patch_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     const char *hit  = (has_s && has_r && srch && srch[0]) ? strstr(cur, srch) : NULL;
 
     if (!hit) {
-        if (tidx != STUDIO_STEP_NONE) {
-            (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_WARN,
-                                    "Patch studio.c \xC2\xB7 search not found", "miss", NULL, NULL);
-        }
+        (void)studio_tool_take_code_step(ctx, agent, st, tidx, IG_AGENT_STEP_WARN,
+                                         "Patch studio.c \xC2\xB7 search not found", "miss", NULL);
         ig_agent_tool_finish(
             ctx, agent, call_id,
             "{\"ok\":false,\"compile_ms\":0,\"error\":\"search string not found in current studio.c; call read_studio_code() first\",\"audit_issues\":0,\"first_issue\":\"\"}");
@@ -90,11 +114,9 @@ static void studio_tool_patch_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
         ig_str_buf_append(&patched, cur, prefix_len);
         ig_str_buf_append(&patched, ig_str_buf_cstr(&replace_b), replace_b.len);
         ig_str_buf_append_cstr(&patched, hit + search_b.len);
-        uint32_t sidx = (tidx != STUDIO_STEP_NONE)
-            ? ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
-                                "Patch studio.c \xC2\xB7 compiling...", "...",
-                                "studio.c", ig_str_buf_cstr(&patched))
-            : STUDIO_STEP_NONE;
+        uint32_t sidx = studio_tool_take_code_step(
+            ctx, agent, st, tidx, IG_AGENT_STEP_ACTIVE,
+            "Patch studio.c \xC2\xB7 compiling...", "...", ig_str_buf_cstr(&patched));
         st->pending_tool_active    = true;
         st->pending_tool_is_patch  = true;
         st->pending_tool_req_token = ig_agent_active_token(agent);
@@ -110,7 +132,7 @@ static void studio_tool_write_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
                                       const char *call_id, const char *args_json, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, true);
 
     ig_str_buf_t code_b, final_code;
     ig_str_buf_init(&code_b,     ig_alloc_default());
@@ -118,21 +140,17 @@ static void studio_tool_write_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     bool has_c = ig_agent_json_get_str(args_json, "code", &code_b);
     const char *cs = ig_str_buf_cstr(&code_b);
     if (!has_c || !cs || !cs[0] || !strstr(cs, "on_mount")) {
-        if (tidx != STUDIO_STEP_NONE) {
-            (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_WARN,
-                                    "Write studio.c \xC2\xB7 missing on_mount()", "error", NULL, NULL);
-        }
+        (void)studio_tool_take_code_step(ctx, agent, st, tidx, IG_AGENT_STEP_WARN,
+                                         "Write studio.c \xC2\xB7 missing on_mount()", "error", NULL);
         ig_agent_tool_finish(
             ctx, agent, call_id,
             "{\"ok\":false,\"compile_ms\":0,\"error\":\"code must define void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)\",\"audit_issues\":0,\"first_issue\":\"\"}");
     } else {
         if (!strstr(cs, "#include")) ig_str_buf_append_cstr(&final_code, "#include <igni/short.h>\n\n");
         ig_str_buf_append_cstr(&final_code, cs);
-        uint32_t sidx = (tidx != STUDIO_STEP_NONE)
-            ? ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
-                                "Write studio.c \xC2\xB7 compiling...", "...",
-                                "studio.c", ig_str_buf_cstr(&final_code))
-            : STUDIO_STEP_NONE;
+        uint32_t sidx = studio_tool_take_code_step(
+            ctx, agent, st, tidx, IG_AGENT_STEP_ACTIVE,
+            "Write studio.c \xC2\xB7 compiling...", "...", ig_str_buf_cstr(&final_code));
         st->pending_tool_active    = true;
         st->pending_tool_is_patch  = false;
         st->pending_tool_req_token = ig_agent_active_token(agent);
@@ -147,7 +165,7 @@ static void studio_tool_set_bp_fn(ig_ctx_t *ctx, ig_agent_t *agent,
                                   const char *call_id, const char *args_json, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent || !st->real_wb) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, false);
 
     ig_str_buf_t bp_b, res_json;
     ig_str_buf_init(&bp_b,     ig_alloc_default());
@@ -208,7 +226,7 @@ static void studio_tool_get_pins_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     (void)args_json;
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent || !st->real_wb) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, false);
     uint32_t open_n = ig_wb_comment_open_count(st->real_wb);
     char step_lbl[64];
     snprintf(step_lbl, sizeof(step_lbl), "Workbench: Read %u open %s",
@@ -234,7 +252,7 @@ static void studio_tool_resolve_pin_fn(ig_ctx_t *ctx, ig_agent_t *agent,
                                        const char *call_id, const char *args_json, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent || !st->real_wb) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, false);
     int32_t pid = 0;
     bool has_id = ig_agent_json_get_i32(args_json, "id", &pid);
     ig_str_buf_t rep_b;
@@ -264,7 +282,7 @@ static void studio_tool_open_ab_fn(ig_ctx_t *ctx, ig_agent_t *agent,
                                    const char *call_id, const char *args_json, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent || !st->real_wb) return;
-    uint32_t tidx = studio_tool_begin_step(st);
+    uint32_t tidx = studio_tool_begin_step(st, false);
     int32_t opt = -1;
     bool has_opt = ig_agent_json_get_i32(args_json, "option", &opt);
     ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
@@ -342,10 +360,96 @@ static void studio_agent_on_status(ig_ctx_t *ctx, ig_agent_t *agent, const char 
     }
 }
 
+static const char *studio_tool_stream_label(const char *tool_name) {
+    if (!tool_name || !tool_name[0]) return "Preparing tool call...";
+    if (strcmp(tool_name, "write_studio_code") == 0)        return "Writing studio.c...";
+    if (strcmp(tool_name, "patch_studio_code") == 0)        return "Patching studio.c...";
+    if (strcmp(tool_name, "read_studio_code") == 0)         return "Reading studio.c...";
+    if (strcmp(tool_name, "workbench_set_breakpoint") == 0) return "Resizing Workbench stage...";
+    if (strcmp(tool_name, "workbench_get_pins") == 0)       return "Reading Workbench review pins...";
+    if (strcmp(tool_name, "workbench_resolve_pin") == 0)    return "Resolving Workbench review pin...";
+    if (strcmp(tool_name, "workbench_open_ab") == 0)        return "Opening Workbench A/B Review...";
+    return "Preparing tool call...";
+}
+
+static void studio_agent_on_tool_stream(ig_ctx_t *ctx, ig_agent_t *agent,
+                                        const char *tool_name, const char *arg_key,
+                                        const char *partial_val, size_t total_arg_bytes,
+                                        void *ud) {
+    (void)arg_key; (void)total_arg_bytes;
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st || !ctx || !agent) return;
+    uint32_t tidx = studio_active_turn_idx(st);
+    if (tidx == STUDIO_STEP_NONE) return;
+
+    const char *label = studio_tool_stream_label(tool_name);
+    bool is_code_tool = tool_name && (strcmp(tool_name, "write_studio_code") == 0 ||
+                                      strcmp(tool_name, "patch_studio_code") == 0);
+
+    if (is_code_tool && partial_val && partial_val[0]) {
+        uint32_t lines = 1u;
+        for (const char *p = partial_val; *p; p++) {
+            if (*p == '\n') lines++;
+        }
+        char metric[32];
+        snprintf(metric, sizeof(metric), "%u %s",
+                 (unsigned)lines, lines == 1u ? "line" : "lines");
+
+        uint32_t sidx = st->ai_stream_step_idx;
+        if (sidx == STUDIO_STEP_NONE) {
+            if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
+                uint32_t old_idx = st->ai_status_step_idx;
+                st->ai_status_step_idx = STUDIO_STEP_NONE;
+                if (st->compile_step_idx == old_idx) st->compile_step_idx = STUDIO_STEP_NONE;
+                IG_BATCH(ctx) {
+                    (void)ig_agent_pop_step(ctx, agent, tidx, old_idx);
+                    sidx = ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
+                                             label, metric, "studio.c", partial_val);
+                    if (sidx != STUDIO_STEP_NONE) {
+                        ig_agent_set_step_streaming(ctx, agent, tidx, sidx, true);
+                        ig_agent_set_step_code(ctx, agent, tidx, sidx, partial_val, true);
+                    }
+                }
+            } else {
+                IG_BATCH(ctx) {
+                    sidx = ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
+                                             label, metric, "studio.c", partial_val);
+                    if (sidx != STUDIO_STEP_NONE) {
+                        ig_agent_set_step_streaming(ctx, agent, tidx, sidx, true);
+                        ig_agent_set_step_code(ctx, agent, tidx, sidx, partial_val, true);
+                    }
+                }
+            }
+            st->ai_stream_step_idx = sidx;
+            return;
+        }
+
+        IG_BATCH(ctx) {
+            ig_agent_update_step(ctx, agent, tidx, sidx, IG_AGENT_STEP_ACTIVE, label, metric);
+            ig_agent_set_step_streaming(ctx, agent, tidx, sidx, true);
+            ig_agent_set_step_code(ctx, agent, tidx, sidx, partial_val, true);
+        }
+        return;
+    }
+
+    if (st->ai_stream_step_idx != STUDIO_STEP_NONE) return;
+    if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
+        ig_agent_update_step(ctx, agent, tidx, st->ai_status_step_idx,
+                             IG_AGENT_STEP_ACTIVE, label, NULL);
+    } else {
+        st->ai_status_step_idx = ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_ACTIVE,
+                                                   label, "SSE", NULL, NULL);
+    }
+}
+
 static void studio_agent_on_turn_done(ig_ctx_t *ctx, ig_agent_t *agent,
                                       uint32_t turn_idx, const char *final_text, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !ctx || !agent) return;
+    if (st->ai_stream_step_idx != STUDIO_STEP_NONE) {
+        ig_agent_set_step_streaming(ctx, agent, turn_idx, st->ai_stream_step_idx, false);
+        st->ai_stream_step_idx = STUDIO_STEP_NONE;
+    }
 
     if (st->ai_turn_used_tools) {
         if (!final_text || !final_text[0]) {
@@ -392,7 +496,14 @@ static void studio_agent_on_error(ig_ctx_t *ctx, ig_agent_t *agent, const char *
     uint32_t tidx = studio_active_turn_idx(st);
     const char *msg = (err_msg && err_msg[0]) ? err_msg : "Local AI request failed.";
     if (tidx != STUDIO_STEP_NONE) {
-        if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
+        if (st->ai_stream_step_idx != STUDIO_STEP_NONE) {
+            IG_BATCH(ctx) {
+                ig_agent_set_step_streaming(ctx, agent, tidx, st->ai_stream_step_idx, false);
+                ig_agent_update_step(ctx, agent, tidx, st->ai_stream_step_idx,
+                                     IG_AGENT_STEP_WARN, "Local AI note", "offline");
+            }
+            st->ai_stream_step_idx = STUDIO_STEP_NONE;
+        } else if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
             ig_agent_update_step(ctx, agent, tidx, st->ai_status_step_idx,
                                  IG_AGENT_STEP_WARN, "Local AI note", "offline");
             st->ai_status_step_idx = STUDIO_STEP_NONE;
@@ -402,6 +513,7 @@ static void studio_agent_on_error(ig_ctx_t *ctx, ig_agent_t *agent, const char *
         }
         ig_agent_set_turn_text(ctx, agent, tidx, msg);
     }
+    st->ai_stream_step_idx = STUDIO_STEP_NONE;
     studio_sync_context_and_mobile(st);
 }
 
@@ -487,6 +599,7 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
         .on_turn_done   = studio_agent_on_turn_done,
         .on_error       = studio_agent_on_error,
         .on_status      = studio_agent_on_status,
+        .on_tool_stream = studio_agent_on_tool_stream,
         .ud             = st,
     };
     return ig_agent_create(ctx, &desc);
@@ -562,6 +675,7 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
     st->ai_turn_used_tools  = false;
     st->pending_tool_active = false;
     st->ai_status_step_idx  = STUDIO_STEP_NONE;
+    st->ai_stream_step_idx  = STUDIO_STEP_NONE;
     (void)ig_agent_send(st->ctx, st->agent, ps, ctx_b.len > 0u ? ig_str_buf_cstr(&ctx_b) : NULL);
 
     ig_str_buf_free(&prompt_b);

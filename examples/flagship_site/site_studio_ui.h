@@ -138,7 +138,14 @@ static void studio_on_composer_cancel(ig_ctx_t *ctx, void *ud) {
     st->auto_repair_attempts = 2u;
     uint32_t tidx = studio_active_turn_idx(st);
     if (tidx != STUDIO_STEP_NONE) {
-        if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
+        if (st->ai_stream_step_idx != STUDIO_STEP_NONE) {
+            IG_BATCH(ctx) {
+                ig_agent_set_step_streaming(ctx, st->agent, tidx, st->ai_stream_step_idx, false);
+                ig_agent_update_step(ctx, st->agent, tidx, st->ai_stream_step_idx,
+                                     IG_AGENT_STEP_WARN, "Stopped by user", "cancelled");
+            }
+            st->ai_stream_step_idx = STUDIO_STEP_NONE;
+        } else if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
             ig_agent_update_step(ctx, st->agent, tidx, st->ai_status_step_idx,
                                  IG_AGENT_STEP_WARN, "Stopped by user", "cancelled");
             st->ai_status_step_idx = STUDIO_STEP_NONE;
@@ -147,6 +154,7 @@ static void studio_on_composer_cancel(ig_ctx_t *ctx, void *ud) {
                                     "Stopped by user", "cancelled", NULL, NULL);
         }
     }
+    st->ai_stream_step_idx = STUDIO_STEP_NONE;
     ig_agent_cancel(ctx, st->agent);
     studio_sync_context_and_mobile(st);
 }

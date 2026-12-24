@@ -70,6 +70,13 @@ typedef void (*ig_agent_error_fn)(ig_ctx_t *ctx, ig_agent_t *agent,
 typedef void (*ig_agent_status_fn)(ig_ctx_t *ctx, ig_agent_t *agent,
                                    const char *status, void *ud);
 
+typedef void (*ig_agent_tool_stream_fn)(ig_ctx_t *ctx, ig_agent_t *agent,
+                                        const char *tool_name,
+                                        const char *arg_key,
+                                        const char *partial_val,
+                                        size_t total_arg_bytes,
+                                        void *ud);
+
 typedef struct {
     const char             *system_prompt;
     const char             *endpoint;
@@ -84,6 +91,7 @@ typedef struct {
     ig_agent_turn_done_fn   on_turn_done;
     ig_agent_error_fn       on_error;
     ig_agent_status_fn      on_status;
+    ig_agent_tool_stream_fn on_tool_stream;
     void                   *ud;
 } ig_agent_desc_t;
 

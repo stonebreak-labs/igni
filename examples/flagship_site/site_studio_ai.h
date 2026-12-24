@@ -280,6 +280,7 @@ typedef struct studio_wb {
     char             pending_tool_call_id[96];
     bool             ai_turn_used_tools;
     uint32_t         ai_status_step_idx;
+    uint32_t         ai_stream_step_idx;
 } studio_wb_t;
 
 static inline studio_wb_t *studio_wb_get(const site_app_t *app) {

@@ -535,6 +535,224 @@ static void test_lifecycle_async_cancel_rollback_dispose(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    mock_transport_t *m;
+    uint32_t          call_count;
+    uint32_t          code_calls;
+    bool              saw_stray_backslash;
+    bool              saw_monotonic_growth;
+    size_t            prev_code_len;
+    size_t            last_total_bytes;
+    char              last_tool[64];
+    char              last_key[32];
+    ig_str_buf_t      last_val;
+} tool_stream_cap_t;
+
+static void on_test_tool_stream(ig_ctx_t *ctx, ig_agent_t *agent,
+                                const char *tool_name, const char *arg_key,
+                                const char *partial_val, size_t total_arg_bytes, void *ud) {
+    (void)ctx; (void)agent;
+    tool_stream_cap_t *c = (tool_stream_cap_t *)ud;
+    c->call_count++;
+    c->last_total_bytes = total_arg_bytes;
+    snprintf(c->last_tool, sizeof(c->last_tool), "%s", tool_name ? tool_name : "");
+    snprintf(c->last_key, sizeof(c->last_key), "%s", arg_key ? arg_key : "");
+    ig_str_buf_set_cstr(&c->last_val, partial_val ? partial_val : "");
+    if (partial_val && partial_val[0]) {
+        size_t len = strlen(partial_val);
+        c->code_calls++;
+        if (len < c->prev_code_len) c->saw_monotonic_growth = false;
+        c->prev_code_len = len;
+        if (partial_val[len - 1u] == '\\') c->saw_stray_backslash = true;
+    }
+}
+
+static void stream_cap_reset(tool_stream_cap_t *c) {
+    c->call_count = 0u;
+    c->code_calls = 0u;
+    c->saw_stray_backslash = false;
+    c->saw_monotonic_growth = true;
+    c->prev_code_len = 0u;
+    c->last_total_bytes = 0u;
+    c->last_tool[0] = '\0';
+    c->last_key[0] = '\0';
+    ig_str_buf_clear(&c->last_val);
+}
+
+static void cap_send_req(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token,
+                         const char *endpoint, const char *model,
+                         const char *body_json, size_t body_len, void *ud) {
+    tool_stream_cap_t *c = (tool_stream_cap_t *)ud;
+    mock_send_req(ctx, agent, req_token, endpoint, model, body_json, body_len, c->m);
+}
+
+static void cap_turn_done(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t turn_idx,
+                          const char *final_text, void *ud) {
+    tool_stream_cap_t *c = (tool_stream_cap_t *)ud;
+    mock_turn_done(ctx, agent, turn_idx, final_text, c->m);
+}
+
+static void tool_patch_code(ig_ctx_t *ctx, ig_agent_t *agent, const char *call_id,
+                            const char *args_json, void *ud) {
+    mock_transport_t *m = (mock_transport_t *)ud;
+    record_tool(m, "patch_studio_code", call_id, args_json);
+    ig_agent_tool_finish(ctx, agent, call_id, "{\"ok\":true,\"patched\":true}");
+}
+
+/* ==================== E2. Real-Time Partial Tool-Call Streaming ==================== */
+
+static void test_partial_tool_call_streaming(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    tool_stream_cap_t cap;
+    memset(&cap, 0, sizeof(cap));
+    cap.m = &m;
+    ig_str_buf_init(&cap.last_val, ig_alloc_default());
+    stream_cap_reset(&cap);
+
+    ig_agent_tool_t tools[2] = {
+        { .name = "write_studio_code", .description = "Write C11 code",
+          .params_json = "{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"}}}",
+          .execute = tool_write_code, .ud = &m },
+        { .name = "patch_studio_code", .description = "Patch C11 code",
+          .params_json = "{\"type\":\"object\",\"properties\":{\"search\":{\"type\":\"string\"},\"replace\":{\"type\":\"string\"}}}",
+          .execute = tool_patch_code, .ud = &m },
+    };
+
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .endpoint       = "http://localhost:11434/v1/chat/completions",
+        .model          = "qwen2.5-coder:7b",
+        .tools          = tools,
+        .tool_count     = 2u,
+        .send_request   = cap_send_req,
+        .on_turn_done   = cap_turn_done,
+        .on_tool_stream = on_test_tool_stream,
+        .ud             = &cap,
+    });
+    CHECK(ag != NULL, "streaming agent created");
+
+    /* 1. Inline JSON write_studio_code streamed chunk-by-chunk with split \n and \" escapes */
+    ig_timers_tick(ctx, 1000u);
+    CHECK(ig_agent_send(ctx, ag, "Build a counter card", NULL), "inline stream send succeeds");
+    uint32_t asst_t = ig_agent_turn_count(ag) - 1u;
+
+    const char *inline_chunks[] = {
+        "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"name\\\":\\\"write_studio_\"}}]}\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"#include <igni/short.h>\\\\\"}}]}\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"nvoid on_mount(void) {\\\\n  TEXT(\\\\\\\"Hi\"}}]}\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\"\\\\\\\");\\\\n}\\\"}}\"}}]}\n",
+    };
+
+    bool leaked_json = false;
+    uint64_t sim_ms = 1000u;
+    for (size_t i = 0u; i < 4u; i++) {
+        sim_ms += 100u;
+        ig_timers_tick(ctx, sim_ms);
+        ig_agent_feed_sse(ctx, ag, m.last_req_token, inline_chunks[i], strlen(inline_chunks[i]));
+        ig_agent_turn_info_t ti;
+        if (ig_agent_turn_info(ag, asst_t, &ti) && ti.text &&
+            (strstr(ti.text, "{") != NULL || strstr(ti.text, "write_studio_code") != NULL)) {
+            leaked_json = true;
+        }
+        if (i == 0u) {
+            CHECK(cap.call_count == 0u, "inline on_tool_stream waits until tool name closing quote");
+        } else if (i == 1u) {
+            CHECK(cap.call_count == 1u && strcmp(cap.last_tool, "write_studio_code") == 0,
+                  "inline on_tool_stream fires once tool name closes");
+            CHECK(strcmp(cap.last_key, "code") == 0 &&
+                  strcmp(ig_str_buf_cstr(&cap.last_val), "#include <igni/short.h>") == 0,
+                  "inline partial code stops cleanly before incomplete trailing backslash");
+        } else if (i == 2u) {
+            CHECK(strcmp(ig_str_buf_cstr(&cap.last_val),
+                         "#include <igni/short.h>\nvoid on_mount(void) {\n  TEXT(\"Hi") == 0,
+                  "inline partial code unescapes \\n and \\\" mid-stream");
+        }
+    }
+    CHECK(!leaked_json, "ZERO raw JSON leaked into turn.text during inline partial tool streaming");
+    CHECK(cap.code_calls == 3u && cap.saw_monotonic_growth && !cap.saw_stray_backslash,
+          "inline partial code grew monotonically with zero stray trailing backslash");
+    CHECK(strcmp(ig_str_buf_cstr(&cap.last_val),
+                 "#include <igni/short.h>\nvoid on_mount(void) {\n  TEXT(\"Hi\");\n}") == 0,
+          "inline partial code matches full unescaped C11 source before EOF");
+
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "write_studio_code") == 0,
+          "inline write_studio_code executed on EOF");
+    const char *fin0 = "data: {\"choices\":[{\"delta\":{\"content\":\"Built counter card.\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, fin0, strlen(fin0));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* 2. Inline patch_studio_code: skips streaming "search", then streams "replace" */
+    stream_cap_reset(&cap);
+    m.tool_exec_count = 0u;
+    ig_timers_tick(ctx, 2000u);
+    CHECK(ig_agent_send(ctx, ag, "Patch title", NULL), "patch stream send succeeds");
+    const char *patch_chunks[] = {
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"patch_studio_code\\\",\\\"arguments\\\":{\\\"search\\\":\\\"Hi\\\"\"}}]}\n",
+        "data: {\"choices\":[{\"delta\":{\"content\":\",\\\"replace\\\":\\\"TEXT(\\\\\\\"Hello\\\\\\\");\\\\n\\\"}}</tool_call>\"}}]}\n",
+    };
+    ig_timers_tick(ctx, 2100u);
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, patch_chunks[0], strlen(patch_chunks[0]));
+    CHECK(cap.call_count == 1u && strcmp(cap.last_tool, "patch_studio_code") == 0 &&
+          cap.last_key[0] == '\0', "patch_studio_code emits tool name while search streams");
+    ig_timers_tick(ctx, 2200u);
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, patch_chunks[1], strlen(patch_chunks[1]));
+    CHECK(strcmp(cap.last_key, "replace") == 0 &&
+          strcmp(ig_str_buf_cstr(&cap.last_val), "TEXT(\"Hello\");\n") == 0,
+          "patch_studio_code streams unescaped replace value cleanly");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "patch_studio_code") == 0,
+          "patch_studio_code executed on EOF");
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, fin0, strlen(fin0));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* 3. Native delta.tool_calls streaming: progressive partial_val + live tok_rate_sig! */
+    stream_cap_reset(&cap);
+    m.tool_exec_count = 0u;
+    ig_timers_tick(ctx, 3000u);
+    CHECK(ig_agent_send(ctx, ag, "Native tool stream", NULL), "native stream send succeeds");
+    uint32_t native_t = ig_agent_turn_count(ag) - 1u;
+
+    const char *native_chunks[] = {
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_n0\",\"function\":{\"name\":\"write_studio_code\",\"arguments\":\"{\\\"code\\\":\\\"#include <igni/short.h>\\\\\"}}]}}]}\n",
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"nvoid on_mount(void) {\\\\n  TEXT(\\\\\\\"OK\\\\\\\");\\\\n}\\\"}\"}}]}}]}\n",
+    };
+
+    ig_timers_tick(ctx, 3100u);
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, native_chunks[0], strlen(native_chunks[0]));
+    CHECK(cap.call_count == 1u && strcmp(cap.last_tool, "write_studio_code") == 0 &&
+          strcmp(cap.last_key, "code") == 0 &&
+          strcmp(ig_str_buf_cstr(&cap.last_val), "#include <igni/short.h>") == 0,
+          "native delta.tool_calls streams partial code and guards incomplete trailing backslash");
+    const char *rate_str = ig_sig_get_str(ctx, ig_agent_tok_rate_sig(ag));
+    CHECK(rate_str != NULL && strstr(rate_str, "tok/s") != NULL,
+          "tok_rate_sig updates live during native delta.tool_calls streaming");
+
+    ig_timers_tick(ctx, 3200u);
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, native_chunks[1], strlen(native_chunks[1]));
+    CHECK(cap.call_count == 2u && cap.code_calls == 2u && cap.saw_monotonic_growth &&
+          !cap.saw_stray_backslash &&
+          strcmp(ig_str_buf_cstr(&cap.last_val),
+                 "#include <igni/short.h>\nvoid on_mount(void) {\n  TEXT(\"OK\");\n}") == 0,
+          "native delta.tool_calls unescapes \\n and \\\" across chunk boundaries");
+
+    ig_agent_turn_info_t nti;
+    CHECK(ig_agent_turn_info(ag, native_t, &nti) && nti.text && nti.text[0] == '\0',
+          "ZERO raw JSON in turn.text during native delta.tool_calls streaming");
+
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "write_studio_code") == 0,
+          "native write_studio_code executed on EOF");
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, fin0, strlen(fin0));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    ig_str_buf_free(&cap.last_val);
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
 /* ==================== F. UI Components, Pin-to-Bottom Scroll & WCAG Audit Matrix ==================== */
 
 static uint32_t run_audit(const ig_ctx_t *ctx, ig_win_t win, const char *tag) {
@@ -731,6 +949,7 @@ int main(void) {
     test_inline_tool_calls_extraction();
     test_mid_turn_suppression_no_leak();
     test_lifecycle_async_cancel_rollback_dispose();
+    test_partial_tool_call_streaming();
     test_ui_components_and_wcag_audit_matrix();
 
     printf("test_agent: %d passed, %d failed\n", g_pass, g_fail);

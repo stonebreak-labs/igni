@@ -60,7 +60,7 @@ static void ag_build_request_json(ig_agent_t *ag) {
 static void ag_start_step_request(ig_ctx_t *ctx, ig_agent_t *ag) {
     ag->active_token++;
     ag->step_msg_start  = ag->msg_count;
-    ag->stream_start_ms = ctx->now_ms;
+    ag->stream_start_ms = ig_now_ms_f64(ctx);
     ag->delta_count     = 0u;
     ag_reset_step_buffers(ag);
     ag_build_request_json(ag);
@@ -157,11 +157,159 @@ static void ag_emit_live_prose(ig_ctx_t *ctx, ig_agent_t *ag, const char *s, siz
     }
 }
 
-static void ag_enter_suppress(ig_ctx_t *ctx, ig_agent_t *ag) {
-    ag->stream_mode = AG_STREAM_SUPPRESS;
+static void ag_update_tok_rate(ig_ctx_t *ctx, ig_agent_t *ag) {
+    ag->delta_count++;
+    double now_ms = ig_now_ms_f64(ctx);
+    if (now_ms <= ag->stream_start_ms) return;
+    double secs = (now_ms - ag->stream_start_ms) / 1000.0;
+    if (secs < 0.05) return;
+    size_t total_bytes = ag->step_content.len;
+    for (uint32_t i = 0u; i < ag->stream_tc_count; i++) {
+        total_bytes += ag->stream_tcs[i].name.len + ag->stream_tcs[i].arguments.len;
+    }
+    double est_toks = (double)total_bytes / 4.0;
+    if (est_toks < (double)ag->delta_count) est_toks = (double)ag->delta_count;
+    char pill[48];
+    snprintf(pill, sizeof(pill), "%.0f tok/s", est_toks / secs);
+    ig_sig_set_str(ctx, ag->tok_rate_sig, pill);
+}
+
+static bool ag_extract_partial_inline_tool(const ig_agent_t *ag, const char *s, size_t len,
+                                           size_t start_off, ig_str_buf_t *out_name,
+                                           const char **out_arg_key, ig_str_buf_t *out_val,
+                                           size_t *out_arg_bytes, size_t *out_obj_start) {
+    if (out_name) ig_str_buf_clear(out_name);
+    if (out_arg_key) *out_arg_key = "";
+    if (out_val) ig_str_buf_clear(out_val);
+    if (out_arg_bytes) *out_arg_bytes = 0u;
+    if (!ag || !s || start_off >= len) return false;
+
+    size_t p = ag_skip_ws(s, len, start_off);
+    if (p < len && s[p] == '<') {
+        static const char *const k_o[2] = { "<tool_call>", "<|tool_call|>" };
+        for (uint32_t ti = 0u; ti < 2u; ti++) {
+            size_t ol = strlen(k_o[ti]);
+            if (p + ol <= len && ag_ieq_n(s + p, k_o[ti], ol)) {
+                p = ag_skip_ws(s, len, p + ol);
+                break;
+            }
+        }
+    } else if (p + 3u <= len && s[p] == '`' && s[p + 1u] == '`' && s[p + 2u] == '`') {
+        size_t q = p + 3u;
+        while (q < len && (isalnum((unsigned char)s[q]) || s[q] == '_' || s[q] == '-')) q++;
+        size_t ll = q - (p + 3u);
+        if (!((ll == 4u && ag_ieq_n(s + p + 3u, "json", 4u)) ||
+              (ll == 9u && ag_ieq_n(s + p + 3u, "tool_call", 9u)))) {
+            return false;
+        }
+        p = ag_skip_ws(s, len, q);
+    }
+    if (p < len && s[p] == '[') p = ag_skip_ws(s, len, p + 1u);
+    if (p >= len || s[p] != '{') return false;
+
+    size_t obj_start = p;
+    size_t obj_end   = len;
+    for (;;) {
+        size_t chk = obj_start;
+        if (!ag_skip_json_val(s, len, &chk, true, 0u)) { obj_end = len; break; }
+        size_t nx = ag_skip_ws(s, len, chk);
+        while (nx < len && (s[nx] == ',' || isspace((unsigned char)s[nx]))) nx++;
+        for (uint32_t ti = 0u; ti < 2u && nx < len && s[nx] == '<'; ti++) {
+            size_t gt = nx;
+            while (gt < len && s[gt] != '>') gt++;
+            if (gt < len) nx = ag_skip_ws(s, len, gt + 1u);
+            else break;
+        }
+        if (nx < len && s[nx] == '{') { obj_start = nx; continue; }
+        obj_end = chk;
+        break;
+    }
+    if (out_obj_start) *out_obj_start = obj_start;
+
+    ig_str_buf_t kbuf, tmp;
+    ig_str_buf_init(&kbuf, ag->alloc);
+    ig_str_buf_init(&tmp, ag->alloc);
+    bool has_name = false;
+    p = ag_skip_ws(s, obj_end, obj_start + 1u);
+    while (p < obj_end && s[p] != '}') {
+        if (s[p] != '"') break;
+        bool kclosed = false;
+        if (!ag_parse_partial_json_str(s, obj_end, &p, &kbuf, &kclosed) || !kclosed) break;
+        p = ag_skip_ws(s, obj_end, p);
+        if (p >= obj_end || s[p] != ':') break;
+        p = ag_skip_ws(s, obj_end, p + 1u);
+        if (p >= obj_end) break;
+
+        const char *k = ig_str_buf_cstr(&kbuf);
+        if (strcmp(k, "function") == 0 && s[p] == '{') {
+            p = ag_skip_ws(s, obj_end, p + 1u);
+            continue;
+        }
+        if (strcmp(k, "name") == 0 || strcmp(k, "tool") == 0) {
+            if (s[p] != '"') break;
+            bool nclosed = false;
+            if (!ag_parse_partial_json_str(s, obj_end, &p, out_name, &nclosed) || !nclosed) break;
+            has_name = true;
+        } else if (strcmp(k, "arguments") == 0 || strcmp(k, "parameters") == 0) {
+            size_t arg_s = p;
+            if (s[p] == '{') {
+                size_t ae = p;
+                size_t alen = ag_skip_json_val(s, obj_end, &ae, true, 0u)
+                            ? (ae - arg_s) : (obj_end - arg_s);
+                if (out_arg_bytes) *out_arg_bytes = alen;
+                (void)ag_extract_partial_arg(s + arg_s, alen, out_arg_key, out_val, ag->alloc);
+                if (has_name || ae == p) break;
+                p = ae;
+            } else if (s[p] == '"') {
+                bool aclosed = false;
+                (void)ag_parse_partial_json_str(s, obj_end, &p, &tmp, &aclosed);
+                if (out_arg_bytes) *out_arg_bytes = tmp.len;
+                (void)ag_extract_partial_arg(tmp.data, tmp.len, out_arg_key, out_val, ag->alloc);
+                if (has_name || !aclosed) break;
+            } else {
+                if (!ag_skip_json_val(s, obj_end, &p, true, 0u)) break;
+            }
+        } else {
+            if (!ag_skip_json_val(s, obj_end, &p, true, 0u)) break;
+        }
+        p = ag_skip_ws(s, obj_end, p);
+        if (p < obj_end && s[p] == ',') p = ag_skip_ws(s, obj_end, p + 1u);
+    }
+    ig_str_buf_free(&kbuf);
+    ig_str_buf_free(&tmp);
+    return has_name && out_name && out_name->len > 0u && ag_is_known_tool(ag, ig_str_buf_cstr(out_name));
+}
+
+static void ag_emit_inline_tool_stream(ig_ctx_t *ctx, ig_agent_t *ag) {
+    if (!ag->on_tool_stream || ag->step_content.len <= ag->suppress_start) return;
+    ig_str_buf_t tname, pval;
+    ig_str_buf_init(&tname, ag->alloc);
+    ig_str_buf_init(&pval, ag->alloc);
+    const char *arg_key = "";
+    size_t arg_bytes = 0u, obj_start = 0u;
+    bool ok = ag_extract_partial_inline_tool(ag, ag->step_content.data, ag->step_content.len,
+                                             ag->suppress_start, &tname, &arg_key, &pval,
+                                             &arg_bytes, &obj_start);
+    if (ok && (!ag->has_streamed_tool ||
+               ag->last_stream_obj_start != obj_start ||
+               ag->last_stream_arg_bytes != arg_bytes)) {
+        ag->has_streamed_tool     = true;
+        ag->last_stream_obj_start = obj_start;
+        ag->last_stream_arg_bytes = arg_bytes;
+        ag->on_tool_stream(ctx, ag, ig_str_buf_cstr(&tname), arg_key ? arg_key : "",
+                           ig_str_buf_cstr(&pval), arg_bytes, ag->ud);
+    }
+    ig_str_buf_free(&tname);
+    ig_str_buf_free(&pval);
+}
+
+static void ag_enter_suppress(ig_ctx_t *ctx, ig_agent_t *ag, size_t env_start) {
+    ag->stream_mode    = AG_STREAM_SUPPRESS;
+    ag->suppress_start = env_start;
     ig_str_buf_clear(&ag->probe_buf);
     ig_str_buf_clear(&ag->prose_hold);
     ag_set_status(ctx, ag, "Preparing tool call...");
+    ag_emit_inline_tool_stream(ctx, ag);
 }
 
 static void ag_flush_prose_scan(ig_ctx_t *ctx, ig_agent_t *ag) {
@@ -187,7 +335,9 @@ static void ag_flush_prose_scan(ig_ctx_t *ctx, ig_agent_t *ag) {
         }
         ag_env_match_t m = ag_match_stream_envelope(ag->prose_hold.data, ag->prose_hold.len, has_tools);
         if (m == AG_ENV_MATCH) {
-            ag_enter_suppress(ctx, ag);
+            size_t env_start = (ag->step_content.len >= ag->prose_hold.len)
+                             ? (ag->step_content.len - ag->prose_hold.len) : 0u;
+            ag_enter_suppress(ctx, ag, env_start);
             return;
         }
         if (m == AG_ENV_PREFIX) return;
@@ -201,26 +351,19 @@ static void ag_flush_prose_scan(ig_ctx_t *ctx, ig_agent_t *ag) {
 static void ag_handle_content_delta(ig_ctx_t *ctx, ig_agent_t *ag, const char *delta, size_t len) {
     if (!delta || len == 0u) return;
     ig_str_buf_append(&ag->step_content, delta, len);
-    ag->delta_count++;
-    if (ctx->now_ms > ag->stream_start_ms) {
-        double secs = (double)(ctx->now_ms - ag->stream_start_ms) / 1000.0;
-        if (secs >= 0.05) {
-            double est_toks = (double)ag->step_content.len / 4.0;
-            if (est_toks < (double)ag->delta_count) est_toks = (double)ag->delta_count;
-            char pill[48];
-            snprintf(pill, sizeof(pill), "%.0f tok/s", est_toks / secs);
-            ig_sig_set_str(ctx, ag->tok_rate_sig, pill);
-        }
-    }
+    ag_update_tok_rate(ctx, ag);
 
-    if (ag->stream_mode == AG_STREAM_SUPPRESS) return;
+    if (ag->stream_mode == AG_STREAM_SUPPRESS) {
+        ag_emit_inline_tool_stream(ctx, ag);
+        return;
+    }
     if (ag->stream_mode == AG_STREAM_PROBE) {
         ig_str_buf_append(&ag->probe_buf, delta, len);
         size_t ts = ag_skip_ws(ag->probe_buf.data, ag->probe_buf.len, 0u);
         if (ts >= ag->probe_buf.len) return;
         ag_env_match_t m = ag_match_stream_envelope(ag->probe_buf.data + ts,
                                                     ag->probe_buf.len - ts, ag->tool_count > 0u);
-        if (m == AG_ENV_MATCH) { ag_enter_suppress(ctx, ag); return; }
+        if (m == AG_ENV_MATCH) { ag_enter_suppress(ctx, ag, ts); return; }
         if (m == AG_ENV_PREFIX) return;
         ag->stream_mode = AG_STREAM_PROSE;
         ig_str_buf_set(&ag->prose_hold, ag->probe_buf.data, ag->probe_buf.len);
@@ -244,14 +387,16 @@ static ag_tc_t *ag_find_or_add_stream_tc(ig_agent_t *ag, int32_t index) {
     return &ag->stream_tcs[ag->stream_tc_count - 1u];
 }
 
-static void ag_merge_tool_calls_arr(ig_agent_t *ag, const char *arr, size_t len) {
+static void ag_merge_tool_calls_arr(ig_ctx_t *ctx, ig_agent_t *ag, const char *arr, size_t len) {
     size_t p = ag_skip_ws(arr, len, 0u);
     if (p >= len || arr[p] != '[') return;
     size_t cur = p + 1u;
     size_t es = 0u, ee = 0u;
     int32_t fallback_idx = 0;
-    ig_str_buf_t tmp;
+    ig_str_buf_t tmp, pval;
     ig_str_buf_init(&tmp, ag->alloc);
+    ig_str_buf_init(&pval, ag->alloc);
+    bool any_delta = false;
 
     while (ag_json_arr_next(arr, len, &cur, &es, &ee, true)) {
         const char *obj = arr + es;
@@ -263,6 +408,7 @@ static void ag_merge_tool_calls_arr(ig_agent_t *ag, const char *arr, size_t len)
         }
         ag_tc_t *rec = ag_find_or_add_stream_tc(ag, tc_idx);
         if (!rec) continue;
+        bool rec_updated = false;
 
         if (ag_json_find_key(obj, olen, "id", &vs, &ve, true, ag->alloc) && obj[vs] == '"') {
             size_t sp = vs;
@@ -278,6 +424,7 @@ static void ag_merge_tool_calls_arr(ig_agent_t *ag, const char *arr, size_t len)
                 size_t sp = fs;
                 if (ag_parse_json_str(fn, fe, &sp, &tmp, true) && tmp.len > 0u) {
                     ig_str_buf_append(&rec->name, tmp.data, tmp.len);
+                    rec_updated = true;
                 }
             }
             if (ag_json_find_key(fn, flen, "arguments", &fs, &fe, true, ag->alloc)) {
@@ -285,13 +432,28 @@ static void ag_merge_tool_calls_arr(ig_agent_t *ag, const char *arr, size_t len)
                     size_t sp = fs;
                     if (ag_parse_json_str(fn, fe, &sp, &tmp, true) && tmp.len > 0u) {
                         ig_str_buf_append(&rec->arguments, tmp.data, tmp.len);
+                        rec_updated = true;
                     }
                 } else if (fn[fs] == '{' || fn[fs] == '[') {
                     ag_normalize_loose_json(fn + fs, fe - fs, &rec->arguments);
+                    rec_updated = true;
                 }
             }
         }
+        if (rec_updated) {
+            any_delta = true;
+            const char *tname = ig_str_buf_cstr(&rec->name);
+            if (ag->on_tool_stream && ag_is_known_tool(ag, tname)) {
+                const char *arg_key = "";
+                (void)ag_extract_partial_arg(rec->arguments.data, rec->arguments.len,
+                                             &arg_key, &pval, ag->alloc);
+                ag->on_tool_stream(ctx, ag, tname, arg_key ? arg_key : "",
+                                   ig_str_buf_cstr(&pval), rec->arguments.len, ag->ud);
+            }
+        }
     }
+    if (any_delta) ag_update_tok_rate(ctx, ag);
+    ig_str_buf_free(&pval);
     ig_str_buf_free(&tmp);
 }
 
@@ -351,10 +513,10 @@ static bool ag_parse_sse_obj(ig_ctx_t *ctx, ig_agent_t *ag, const char *s, size_
     }
 
     if (sub_d && ag_json_find_key(sub_d, sub_dl, "tool_calls", &vs, &ve, true, ag->alloc)) {
-        ag_merge_tool_calls_arr(ag, sub_d + vs, ve - vs);
+        ag_merge_tool_calls_arr(ctx, ag, sub_d + vs, ve - vs);
     }
     if (sub_m && ag_json_find_key(sub_m, sub_ml, "tool_calls", &vs, &ve, true, ag->alloc)) {
-        ag_merge_tool_calls_arr(ag, sub_m + vs, ve - vs);
+        ag_merge_tool_calls_arr(ctx, ag, sub_m + vs, ve - vs);
     }
 
     ig_str_buf_free(&tmp);

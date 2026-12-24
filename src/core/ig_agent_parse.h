@@ -790,4 +790,104 @@ static void ag_strip_redundant_fences(const char *src, size_t len, ig_str_buf_t 
     ag_trim_buf(out);
 }
 
+/* ==================== Partial Streaming Tool-Call Extraction ==================== */
+
+static bool ag_parse_partial_json_str(const char *s, size_t len, size_t *pos,
+                                      ig_str_buf_t *out, bool *out_closed) {
+    size_t p = *pos;
+    if (out_closed) *out_closed = false;
+    if (p >= len || s[p] != '"') return false;
+    p++;
+    if (out) ig_str_buf_clear(out);
+    while (p < len) {
+        unsigned char c = (unsigned char)s[p];
+        if (c == '"') {
+            *pos = p + 1u;
+            if (out_closed) *out_closed = true;
+            return true;
+        }
+        if (c == '\\') {
+            if (p + 1u >= len) break; /* stop cleanly before incomplete trailing escape */
+            char esc = s[p + 1u];
+            if (esc == 'u') {
+                uint32_t cp = 0u;
+                if (p + 6u > len) break; /* stop cleanly before incomplete \uXXXX */
+                if (!ag_parse_hex4(s, len, p + 2u, &cp)) { p += 2u; continue; }
+                p += 6u;
+                if (cp >= 0xD800u && cp <= 0xDBFFu && p < len && s[p] == '\\') {
+                    if (p + 6u > len) { p -= 6u; break; }
+                    uint32_t lo = 0u;
+                    if (s[p + 1u] == 'u' && ag_parse_hex4(s, len, p + 2u, &lo) &&
+                        lo >= 0xDC00u && lo <= 0xDFFFu) {
+                        cp = 0x10000u + (((cp - 0xD800u) << 10) | (lo - 0xDC00u));
+                        p += 6u;
+                    }
+                }
+                if (out) ag_append_utf8(out, cp);
+                continue;
+            }
+            char lit = esc;
+            switch (esc) {
+                case '"':  lit = '"';  break;
+                case '\\': lit = '\\'; break;
+                case '/':  lit = '/';  break;
+                case 'b':  lit = '\b'; break;
+                case 'f':  lit = '\f'; break;
+                case 'n':  lit = '\n'; break;
+                case 'r':  lit = '\r'; break;
+                case 't':  lit = '\t'; break;
+                default:   lit = esc;  break;
+            }
+            p += 2u;
+            if (out) ig_str_buf_append(out, &lit, 1u);
+            continue;
+        }
+        if (out) {
+            char ch = (char)c;
+            ig_str_buf_append(out, &ch, 1u);
+        }
+        p++;
+    }
+    *pos = p;
+    return true;
+}
+
+static bool ag_extract_partial_arg(const char *s, size_t len, const char **out_key,
+                                   ig_str_buf_t *out_val, ig_alloc_t alloc) {
+    if (out_key) *out_key = "";
+    if (out_val) ig_str_buf_clear(out_val);
+    if (!s || len == 0u) return false;
+    size_t p = ag_skip_ws(s, len, 0u);
+    if (p >= len || s[p] != '{') return false;
+    p = ag_skip_ws(s, len, p + 1u);
+
+    ig_str_buf_t kbuf;
+    ig_str_buf_init(&kbuf, alloc);
+    bool found = false;
+    while (p < len && s[p] != '}') {
+        if (s[p] != '"') break;
+        bool kclosed = false;
+        if (!ag_parse_partial_json_str(s, len, &p, &kbuf, &kclosed) || !kclosed) break;
+        p = ag_skip_ws(s, len, p);
+        if (p >= len || s[p] != ':') break;
+        p = ag_skip_ws(s, len, p + 1u);
+        if (p >= len) break;
+
+        const char *k = ig_str_buf_cstr(&kbuf);
+        if (strcmp(k, "code") == 0 || strcmp(k, "replace") == 0) {
+            if (s[p] == '"') {
+                (void)ag_parse_partial_json_str(s, len, &p, out_val, NULL);
+                if (out_key) *out_key = (k[0] == 'c') ? "code" : "replace";
+                found = true;
+            }
+            break;
+        }
+        if (!ag_skip_json_val(s, len, &p, true, 0u)) break;
+        p = ag_skip_ws(s, len, p);
+        if (p < len && s[p] == ',') p = ag_skip_ws(s, len, p + 1u);
+    }
+    ig_str_buf_free(&kbuf);
+    return found;
+}
+
 #endif /* IGNI_AGENT_PARSE_H */
