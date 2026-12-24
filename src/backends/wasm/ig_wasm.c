@@ -1569,9 +1569,15 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
 /* ==================== WASM Exported Lifecycle & Input API ==================== */
 
 /* Weak hooks so apps may provide EITHER standard main() calling ig_app_run()
- * (zero #ifdef __wasm__) OR legacy ig_wasm_app_entry(). */
+ * (zero #ifdef __wasm__) OR legacy ig_wasm_app_entry(), and optional OS plumbing
+ * from libigni_wasm_os.a strips to 0 B when unused. */
 __attribute__((weak)) void ig_wasm_app_entry(void);
 __attribute__((weak)) int  main(int argc, char **argv);
+__attribute__((weak)) void ig_wasm_os_attach(ig_backend_vtable_t *vt);
+
+ig_ctx_t *ig_wasm_internal_ctx(void)         { return g_ctx; }
+ig_win_t  ig_wasm_internal_primary_win(void) { return g_primary_win; }
+void      ig_wasm_internal_mark_dirty(void)  { g_force_redraw = true; g_a11y_force_sync = true; }
 
 int ig_app_run(const ig_app_desc_t *desc, int argc, char **argv) {
     (void)argc; (void)argv;
@@ -1631,6 +1637,7 @@ int ig_wasm_init(float w, float h, float scale) {
     vt.router_sync_url   = wasm_router_sync_url;
     vt.chunk_prefetch    = wasm_chunk_prefetch;
     vt.chunk_request     = wasm_chunk_request;
+    if (ig_wasm_os_attach) ig_wasm_os_attach(&vt);
     ig_ctx_set_backend(g_ctx, &vt);
     ig_ctx_set_tab_yield_at_boundary(g_ctx, true);
     ig_ctx_set_host_owns_nav_shortcuts(g_ctx, true);

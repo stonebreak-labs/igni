@@ -3027,6 +3027,217 @@ export async function mountIgni(canvas, opts = {}) {
         if (Math.abs(zoom - 1.0) < 0.005) storageDel("igni:zoom");
         else storageSet("igni:zoom", zoom.toFixed(2));
       },
+      ig_wasm_js_file_open: (reqId, acceptPtr, acceptLen, multi, directories) => {
+        try {
+          const accept = acceptLen > 0 ? dec.decode(new Uint8Array(mem.buffer, acceptPtr, acceptLen)) : "";
+          const input = document.createElement("input");
+          input.type = "file";
+          input.style.display = "none";
+          if (accept) input.accept = accept;
+          if (multi) input.multiple = true;
+          if (directories) {
+            input.webkitdirectory = true;
+            input.setAttribute("webkitdirectory", "");
+          }
+          let done = false;
+          const finish = (cancelled, names) => {
+            if (done) return;
+            done = true;
+            window.removeEventListener("focus", onFocusCancel, true);
+            input.remove();
+            if (!wasm || !wasm.ig_wasm_on_file_dialog) return;
+            if (cancelled || !names || names.length === 0) {
+              wasm.ig_wasm_on_file_dialog(reqId >>> 0, 1, 0, 0);
+              scheduleFn();
+              return;
+            }
+            const joined = names.join("\n");
+            const bytes = enc.encode(joined);
+            const ptr = wasm.ig_wasm_os_alloc ? wasm.ig_wasm_os_alloc(bytes.length) : 0;
+            if (!ptr) {
+              wasm.ig_wasm_on_file_dialog(reqId >>> 0, 1, 0, 0);
+            } else {
+              new Uint8Array(mem.buffer, ptr, bytes.length).set(bytes);
+              wasm.ig_wasm_on_file_dialog(reqId >>> 0, 0, ptr, bytes.length);
+            }
+            scheduleFn();
+          };
+          const onFocusCancel = () => {
+            setTimeout(() => {
+              if (!done && (!input.files || input.files.length === 0)) finish(true, null);
+            }, 350);
+          };
+          input.addEventListener("change", () => {
+            const list = input.files ? Array.from(input.files).map((f) => f.webkitRelativePath || f.name) : [];
+            finish(list.length === 0, list);
+          });
+          input.addEventListener("cancel", () => finish(true, null));
+          window.addEventListener("focus", onFocusCancel, true);
+          document.body.appendChild(input);
+          input.click();
+          return 1;
+        } catch {
+          return 0;
+        }
+      },
+      ig_wasm_js_file_save: (reqId, namePtr, nameLen, acceptPtr, acceptLen) => {
+        try {
+          const suggested = nameLen > 0 ? dec.decode(new Uint8Array(mem.buffer, namePtr, nameLen)) : "untitled.txt";
+          void acceptPtr; void acceptLen;
+          const report = (cancelled, chosenName) => {
+            if (!wasm || !wasm.ig_wasm_on_file_dialog) return;
+            if (cancelled || !chosenName) {
+              wasm.ig_wasm_on_file_dialog(reqId >>> 0, 1, 0, 0);
+              scheduleFn();
+              return;
+            }
+            const bytes = enc.encode(chosenName);
+            const ptr = wasm.ig_wasm_os_alloc ? wasm.ig_wasm_os_alloc(bytes.length) : 0;
+            if (!ptr) {
+              wasm.ig_wasm_on_file_dialog(reqId >>> 0, 1, 0, 0);
+            } else {
+              new Uint8Array(mem.buffer, ptr, bytes.length).set(bytes);
+              wasm.ig_wasm_on_file_dialog(reqId >>> 0, 0, ptr, bytes.length);
+            }
+            scheduleFn();
+          };
+          if (typeof window.showSaveFilePicker === "function") {
+            window.showSaveFilePicker({ suggestedName: suggested })
+              .then((handle) => report(false, (handle && handle.name) ? handle.name : suggested))
+              .catch(() => report(true, ""));
+            return 1;
+          }
+          const blob = new Blob([], { type: "application/octet-stream" });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement("a");
+          a.href = url;
+          a.download = suggested;
+          a.style.display = "none";
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 1000);
+          setTimeout(() => report(false, suggested), 0);
+          return 1;
+        } catch {
+          return 0;
+        }
+      },
+      ig_wasm_js_set_fullscreen: (enabled) => {
+        try {
+          if (enabled) {
+            const el = document.documentElement;
+            if (el && typeof el.requestFullscreen === "function") {
+              Promise.resolve(el.requestFullscreen()).catch(() => {});
+              return 1;
+            }
+            return 0;
+          }
+          if (document.fullscreenElement && typeof document.exitFullscreen === "function") {
+            Promise.resolve(document.exitFullscreen()).catch(() => {});
+          }
+          return 1;
+        } catch {
+          return 0;
+        }
+      },
+      ig_wasm_js_is_fullscreen: () => (document.fullscreenElement ? 1 : 0),
+      ig_wasm_js_notify: (titlePtr, titleLen, bodyPtr, bodyLen, tagPtr, tagLen) => {
+        try {
+          if (typeof window.Notification !== "function") return 0;
+          const title = titleLen > 0 ? dec.decode(new Uint8Array(mem.buffer, titlePtr, titleLen)) : "";
+          if (!title) return 0;
+          const body = bodyLen > 0 ? dec.decode(new Uint8Array(mem.buffer, bodyPtr, bodyLen)) : "";
+          const tag  = tagLen  > 0 ? dec.decode(new Uint8Array(mem.buffer, tagPtr, tagLen))   : "";
+          const opts = {};
+          if (body) opts.body = body;
+          if (tag)  opts.tag  = tag;
+          if (Notification.permission === "granted") {
+            new Notification(title, opts);
+            return 1;
+          }
+          if (Notification.permission === "default" && typeof Notification.requestPermission === "function") {
+            Notification.requestPermission().then((perm) => {
+              if (perm === "granted") {
+                try { new Notification(title, opts); } catch {}
+              }
+            }).catch(() => {});
+            return 1;
+          }
+          return 0;
+        } catch {
+          return 0;
+        }
+      },
+      ig_wasm_js_prefs_load: (appPtr, appLen, outPtr, outCap) => {
+        try {
+          const appId = dec.decode(new Uint8Array(mem.buffer, appPtr, appLen));
+          const prefix = "igni_prefs:" + appId + ":";
+          const lines = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const fullKey = window.localStorage.key(i);
+            if (!fullKey || !fullKey.startsWith(prefix)) continue;
+            const k = fullKey.slice(prefix.length);
+            const rawVal = window.localStorage.getItem(fullKey) || "";
+            const esc = rawVal
+              .replace(/\\/g, "\\\\")
+              .replace(/\n/g, "\\n")
+              .replace(/\r/g, "\\r")
+              .replace(/\t/g, "\\t");
+            lines.push(k + "=" + esc + "\n");
+          }
+          const joined = lines.join("");
+          if (!joined) return 0;
+          const bytes = enc.encode(joined);
+          if (outPtr && outCap >= bytes.length) {
+            new Uint8Array(mem.buffer, outPtr, bytes.length).set(bytes);
+          }
+          return bytes.length >>> 0;
+        } catch {
+          return 0;
+        }
+      },
+      ig_wasm_js_prefs_save: (appPtr, appLen, dataPtr, dataLen) => {
+        try {
+          const appId = dec.decode(new Uint8Array(mem.buffer, appPtr, appLen));
+          const prefix = "igni_prefs:" + appId + ":";
+          const toDel = [];
+          for (let i = 0; i < window.localStorage.length; i++) {
+            const k = window.localStorage.key(i);
+            if (k && k.startsWith(prefix)) toDel.push(k);
+          }
+          for (const k of toDel) window.localStorage.removeItem(k);
+          if (dataPtr && dataLen > 0) {
+            const text = dec.decode(new Uint8Array(mem.buffer, dataPtr, dataLen));
+            const lines = text.split("\n");
+            for (const rawLine of lines) {
+              const line = rawLine.endsWith("\r") ? rawLine.slice(0, -1) : rawLine;
+              if (!line || line.startsWith("#") || line.startsWith(";")) continue;
+              const eq = line.indexOf("=");
+              if (eq <= 0) continue;
+              const k = line.slice(0, eq);
+              const ev = line.slice(eq + 1);
+              let out = "";
+              for (let j = 0; j < ev.length; j++) {
+                if (ev[j] === "\\" && j + 1 < ev.length) {
+                  const nx = ev[++j];
+                  if (nx === "n") out += "\n";
+                  else if (nx === "r") out += "\r";
+                  else if (nx === "t") out += "\t";
+                  else if (nx === "\\") out += "\\";
+                  else out += nx;
+                } else {
+                  out += ev[j];
+                }
+              }
+              window.localStorage.setItem(prefix + k, out);
+            }
+          }
+          return 1;
+        } catch {
+          return 0;
+        }
+      },
     },
   };
 
@@ -3551,6 +3762,30 @@ export async function mountIgni(canvas, opts = {}) {
 
   inputSurface.addEventListener("pointerenter", () => {
     cachedRect = canvas.getBoundingClientRect();
+  });
+  inputSurface.addEventListener("dragover", (ev) => {
+    if (!wasm.ig_wasm_file_drop) return;
+    if (ev.dataTransfer && ev.dataTransfer.types &&
+        Array.from(ev.dataTransfer.types).includes("Files")) {
+      ev.preventDefault();
+      ev.dataTransfer.dropEffect = "copy";
+    }
+  });
+  inputSurface.addEventListener("drop", (ev) => {
+    if (!wasm.ig_wasm_file_drop) return;
+    const files = ev.dataTransfer && ev.dataTransfer.files;
+    if (!files || files.length === 0) return;
+    ev.preventDefault();
+    cachedRect = canvas.getBoundingClientRect();
+    const [x, y] = relPos(ev);
+    const names = Array.from(files).map((f) => f.name).filter(Boolean).join("\n");
+    if (!names) return;
+    const bytes = enc.encode(names);
+    const ptr = wasm.ig_wasm_os_alloc ? wasm.ig_wasm_os_alloc(bytes.length) : 0;
+    if (!ptr) return;
+    new Uint8Array(mem.buffer, ptr, bytes.length).set(bytes);
+    wasm.ig_wasm_file_drop(x, y, ptr, bytes.length, performance.now());
+    schedule();
   });
   inputSurface.addEventListener("pointermove", (ev) => {
     const [x, y] = relPos(ev);

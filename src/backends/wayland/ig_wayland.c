@@ -1,11 +1,31 @@
 #define _GNU_SOURCE
 #include "ig_wayland.h"
+#include "ig_linux_os.h"
+
+#ifdef IG_OPTIN_LINUX_OS
+/* Weak declarations so stripped `make release` binaries that never call OS plumbing
+ * APIs dead-code-strip libigni_rel_os.a to 0 bytes, while apps that call any OS API
+ * automatically pull in both ig_os.c and ig_linux_os.c. */
+__attribute__((weak)) ig_linux_os_t *ig_linux_os_create(ig_wl_backend_t *be, const char *app_name);
+__attribute__((weak)) void           ig_linux_os_destroy(ig_linux_os_t *os);
+__attribute__((weak)) void           ig_linux_os_fill_vtable(ig_backend_vtable_t *vt);
+__attribute__((weak)) void           ig_win_sync_os_state(ig_ctx_t *ctx, ig_win_t win, uint32_t state_mask);
+__attribute__((weak)) uint32_t       ig_uri_list_parse(const char *uri_list, size_t len,
+                                                       char ***out_paths, const ig_alloc_t *alloc);
+__attribute__((weak)) void           ig_uri_list_free(char **paths, uint32_t count, const ig_alloc_t *alloc);
+__attribute__((weak)) bool           ig_input_file_drop(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                                                        const char *const *paths, uint32_t count, uint64_t time_ms);
+#define IG_WL_HAS_FN(fn) ((fn) != NULL)
+#else
+#define IG_WL_HAS_FN(fn) (1)
+#endif
 
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
 #include "text-input-unstable-v3-client-protocol.h"
 #include "viewporter-client-protocol.h"
 #include "xdg-shell-client-protocol.h"
+#include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 
 #include <ctype.h>
@@ -721,11 +741,27 @@ typedef struct wl_offer_node {
     ig_wl_backend_t     *be;
     bool                  has_utf8;
     bool                  has_plain;
+    bool                  has_uri_list;
     bool                  is_dnd;
+    bool                  in_transfer;
     struct wl_offer_node *next;
 } wl_offer_node_t;
 
+typedef struct wl_dnd_xfer {
+    ig_wl_backend_t      *be;
+    struct wl_data_offer *offer;
+    ig_win_t              win;
+    float                 x;
+    float                 y;
+    int                   fd;
+    char                 *buf;
+    size_t                len;
+    size_t                cap;
+    struct wl_dnd_xfer   *next;
+} wl_dnd_xfer_t;
+
 static wl_offer_node_t *g_wl_offers = NULL;
+static wl_dnd_xfer_t   *g_wl_dnd_xfers = NULL;
 
 static wl_offer_node_t *wl_offer_find(struct wl_data_offer *o) {
     for (wl_offer_node_t *cur = g_wl_offers; cur; cur = cur->next) {
@@ -753,12 +789,108 @@ static void wl_offers_destroy_dnd_for(ig_wl_backend_t *be, struct wl_data_offer 
     wl_offer_node_t **pp = &g_wl_offers;
     while (*pp) {
         wl_offer_node_t *cur = *pp;
-        if (cur->be == be && cur->is_dnd && cur->offer != keep) {
+        if (cur->be == be && cur->is_dnd && !cur->in_transfer && cur->offer != keep) {
             *pp = cur->next;
             wl_data_offer_destroy(cur->offer);
             free(cur);
         } else {
             pp = &cur->next;
+        }
+    }
+}
+
+static void wl_dnd_xfers_destroy_for(ig_wl_backend_t *be) {
+    wl_dnd_xfer_t **pp = &g_wl_dnd_xfers;
+    while (*pp) {
+        wl_dnd_xfer_t *cur = *pp;
+        if (cur->be == be) {
+            *pp = cur->next;
+            if (cur->fd >= 0) {
+                ig_wl_backend_remove_fd(be, cur->fd);
+                close(cur->fd);
+            }
+            free(cur->buf);
+            free(cur);
+        } else {
+            pp = &cur->next;
+        }
+    }
+}
+
+static void wl_dnd_xfer_finish(wl_dnd_xfer_t *x, bool dispatch_drop) {
+    if (!x) return;
+    ig_wl_backend_t *be = x->be;
+    if (x->fd >= 0) {
+        ig_wl_backend_remove_fd(be, x->fd);
+        close(x->fd);
+        x->fd = -1;
+    }
+    wl_dnd_xfer_t **pp = &g_wl_dnd_xfers;
+    while (*pp) {
+        if (*pp == x) { *pp = x->next; break; }
+        pp = &(*pp)->next;
+    }
+    if (x->offer) {
+        if (wl_data_offer_get_version(x->offer) >= 3u) {
+            wl_data_offer_finish(x->offer);
+        }
+        wl_offer_destroy_tracked(x->offer);
+        x->offer = NULL;
+    }
+    if (dispatch_drop && be && be->ctx && x->buf && x->len > 0u &&
+        IG_WL_HAS_FN(ig_uri_list_parse) && IG_WL_HAS_FN(ig_uri_list_free) && IG_WL_HAS_FN(ig_input_file_drop)) {
+        char **paths = NULL;
+        uint32_t count = ig_uri_list_parse(x->buf, x->len, &paths, NULL);
+        if (count > 0u && paths) {
+            (void)ig_input_file_drop(be->ctx, x->win, x->x, x->y,
+                                     (const char *const *)paths, count, wl_now_ms(be));
+        }
+        ig_uri_list_free(paths, count, NULL);
+    }
+    free(x->buf);
+    free(x);
+}
+
+static void wl_dnd_pipe_cb(int fd, short revents, void *ud) {
+    (void)fd;
+    wl_dnd_xfer_t *x = (wl_dnd_xfer_t *)ud;
+    if (!x) return;
+    if ((revents & (POLLERR | POLLNVAL)) != 0) {
+        wl_dnd_xfer_finish(x, false);
+        return;
+    }
+    for (;;) {
+        char chunk[4096];
+        ssize_t nr = read(x->fd, chunk, sizeof(chunk));
+        if (nr > 0) {
+            if (x->len + (size_t)nr > 1024u * 1024u) {
+                wl_dnd_xfer_finish(x, false);
+                return;
+            }
+            if (x->len + (size_t)nr + 1u > x->cap) {
+                size_t ncap = x->cap ? x->cap * 2u : 4096u;
+                while (ncap < x->len + (size_t)nr + 1u) ncap *= 2u;
+                char *nb = (char *)realloc(x->buf, ncap);
+                if (!nb) {
+                    wl_dnd_xfer_finish(x, false);
+                    return;
+                }
+                x->buf = nb;
+                x->cap = ncap;
+            }
+            memcpy(x->buf + x->len, chunk, (size_t)nr);
+            x->len += (size_t)nr;
+            x->buf[x->len] = '\0';
+        } else if (nr == 0) {
+            wl_dnd_xfer_finish(x, true);
+            return;
+        } else if (errno == EAGAIN || errno == EWOULDBLOCK) {
+            return;
+        } else if (errno == EINTR) {
+            continue;
+        } else {
+            wl_dnd_xfer_finish(x, false);
+            return;
         }
     }
 }
@@ -782,8 +914,9 @@ static void offer_offer(void *d, struct wl_data_offer *o, const char *mime) {
     (void)o;
     wl_offer_node_t *st = (wl_offer_node_t *)d;
     if (!st || !mime) return;
-    if (strcmp(mime, "text/plain;charset=utf-8") == 0) st->has_utf8  = true;
-    else if (strcmp(mime, "text/plain") == 0)          st->has_plain = true;
+    if (strcmp(mime, "text/plain;charset=utf-8") == 0) st->has_utf8     = true;
+    else if (strcmp(mime, "text/plain") == 0)          st->has_plain    = true;
+    else if (strcmp(mime, "text/uri-list") == 0)       st->has_uri_list = true;
 }
 static void offer_sa(void *d, struct wl_data_offer *o, uint32_t a) { (void)d; (void)o; (void)a; }
 static void offer_a(void *d, struct wl_data_offer *o, uint32_t a) { (void)d; (void)o; (void)a; }
@@ -804,23 +937,103 @@ static void ddev_offer(void *d, struct wl_data_device *dd, struct wl_data_offer 
     wl_data_offer_add_listener(o, &k_offer_l, st);
 }
 static void ddev_enter(void *d, struct wl_data_device *dd, uint32_t s, struct wl_surface *sf, wl_fixed_t x, wl_fixed_t y, struct wl_data_offer *o) {
-    (void)dd; (void)sf; (void)x; (void)y;
+    (void)dd;
     ig_wl_backend_t *be = (ig_wl_backend_t *)d;
     wl_offers_destroy_dnd_for(be, o);
+    be->dnd_offer        = o;
+    be->dnd_serial       = s;
+    be->dnd_x            = (float)wl_fixed_to_double(x);
+    be->dnd_y            = (float)wl_fixed_to_double(y);
+    be->dnd_has_uri_list = false;
+    ig_wl_win_t *w = find_win_by_surface(be, sf);
+    be->dnd_win = w ? w->handle : IG_WIN_NULL;
     if (o) {
         wl_offer_node_t *st = wl_offer_find(o);
-        if (st) st->is_dnd = true;
-        wl_data_offer_accept(o, s, NULL);
+        if (st) {
+            st->is_dnd = true;
+            be->dnd_has_uri_list = st->has_uri_list;
+        }
+        if (be->dnd_has_uri_list && !ig_win_is_null(be->dnd_win)) {
+            wl_data_offer_accept(o, s, "text/uri-list");
+            if (wl_data_offer_get_version(o) >= 3u) {
+                wl_data_offer_set_actions(o, WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY,
+                                          WL_DATA_DEVICE_MANAGER_DND_ACTION_COPY);
+            }
+        } else {
+            wl_data_offer_accept(o, s, NULL);
+        }
     }
 }
 static void ddev_leave(void *d, struct wl_data_device *dd) {
     (void)dd;
-    wl_offers_destroy_dnd_for((ig_wl_backend_t *)d, NULL);
+    ig_wl_backend_t *be = (ig_wl_backend_t *)d;
+    be->dnd_offer        = NULL;
+    be->dnd_win          = IG_WIN_NULL;
+    be->dnd_has_uri_list = false;
+    wl_offers_destroy_dnd_for(be, NULL);
 }
-static void ddev_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y) { (void)d; (void)dd; (void)t; (void)x; (void)y; }
+static void ddev_motion(void *d, struct wl_data_device *dd, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+    (void)dd; (void)t;
+    ig_wl_backend_t *be = (ig_wl_backend_t *)d;
+    be->dnd_x = (float)wl_fixed_to_double(x);
+    be->dnd_y = (float)wl_fixed_to_double(y);
+    if (be->dnd_offer && be->dnd_has_uri_list && !ig_win_is_null(be->dnd_win)) {
+        wl_data_offer_accept(be->dnd_offer, be->dnd_serial, "text/uri-list");
+    }
+}
 static void ddev_drop(void *d, struct wl_data_device *dd) {
     (void)dd;
-    wl_offers_destroy_dnd_for((ig_wl_backend_t *)d, NULL);
+    ig_wl_backend_t *be = (ig_wl_backend_t *)d;
+    struct wl_data_offer *o = be->dnd_offer;
+    ig_win_t win = be->dnd_win;
+    float dx = be->dnd_x;
+    float dy = be->dnd_y;
+    bool has_uris = be->dnd_has_uri_list;
+    be->dnd_offer        = NULL;
+    be->dnd_win          = IG_WIN_NULL;
+    be->dnd_has_uri_list = false;
+
+    if (!o || !has_uris || ig_win_is_null(win)) {
+        wl_offers_destroy_dnd_for(be, NULL);
+        return;
+    }
+
+    int pfd[2] = { -1, -1 };
+    if (pipe(pfd) != 0) {
+        wl_offers_destroy_dnd_for(be, NULL);
+        return;
+    }
+    int fl0 = fcntl(pfd[0], F_GETFL, 0);
+    if (fl0 >= 0) (void)fcntl(pfd[0], F_SETFL, fl0 | O_NONBLOCK);
+    (void)fcntl(pfd[0], F_SETFD, FD_CLOEXEC);
+    (void)fcntl(pfd[1], F_SETFD, FD_CLOEXEC);
+
+    wl_dnd_xfer_t *x = (wl_dnd_xfer_t *)calloc(1u, sizeof(wl_dnd_xfer_t));
+    if (!x) {
+        close(pfd[0]);
+        close(pfd[1]);
+        wl_offers_destroy_dnd_for(be, NULL);
+        return;
+    }
+    x->be    = be;
+    x->offer = o;
+    x->win   = win;
+    x->x     = dx;
+    x->y     = dy;
+    x->fd    = pfd[0];
+    x->next  = g_wl_dnd_xfers;
+    g_wl_dnd_xfers = x;
+
+    wl_offer_node_t *st = wl_offer_find(o);
+    if (st) st->in_transfer = true;
+
+    wl_data_offer_receive(o, "text/uri-list", pfd[1]);
+    close(pfd[1]);
+    if (be->dpy) wl_display_flush(be->dpy);
+
+    if (!ig_wl_backend_add_fd(be, x->fd, POLLIN, wl_dnd_pipe_cb, x)) {
+        wl_dnd_xfer_finish(x, false);
+    }
 }
 static void ddev_sel(void *d, struct wl_data_device *dd, struct wl_data_offer *o) {
     (void)dd;
@@ -994,6 +1207,9 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
         be->xdg_base = (struct xdg_wm_base *)wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 2u ? ver : 2u);
         xdg_wm_base_add_listener(be->xdg_base, &k_xdg_wm_l, be);
+    } else if (strcmp(iface, zxdg_decoration_manager_v1_interface.name) == 0) {
+        be->xdg_dec_mgr = (struct zxdg_decoration_manager_v1 *)wl_registry_bind(
+            reg, name, &zxdg_decoration_manager_v1_interface, 1u);
     } else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
         uint32_t bind_ver = ver < 5u ? ver : 5u;
         be->layer_shell = (struct zwlr_layer_shell_v1 *)wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, bind_ver);
@@ -1096,20 +1312,83 @@ static void xdg_surf_configure(void *data, struct xdg_surface *xs, uint32_t seri
 }
 static const struct xdg_surface_listener k_xdg_surf_l = { .configure = xdg_surf_configure };
 
+static uint32_t wl_win_state_mask(const ig_wl_win_t *w) {
+    if (!w || !w->active) return 0u;
+    uint32_t m = 0u;
+    if (w->is_maximized)    m |= IG_WIN_STATE_MAXIMIZED;
+    if (w->is_fullscreen)   m |= IG_WIN_STATE_FULLSCREEN;
+    if (w->has_ssd)         m |= IG_WIN_STATE_HAS_SSD;
+    if (w->close_requested) m |= IG_WIN_STATE_CLOSE_REQ;
+    return m;
+}
+
+static void wl_win_sync_state(ig_wl_win_t *w) {
+    if (!w || !w->active || !w->be || !w->be->ctx) return;
+    if (IG_WL_HAS_FN(ig_win_sync_os_state)) ig_win_sync_os_state(w->be->ctx, w->handle, wl_win_state_mask(w));
+}
+
+static void xdg_dec_configure(void *data, struct zxdg_toplevel_decoration_v1 *dec, uint32_t mode) {
+    (void)dec;
+    ig_wl_win_t *w = (ig_wl_win_t *)data;
+    if (!w || !w->active) return;
+    w->has_ssd = (mode == ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    wl_win_sync_state(w);
+}
+static const struct zxdg_toplevel_decoration_v1_listener k_xdg_dec_l = {
+    .configure = xdg_dec_configure,
+};
+
+static void wl_win_apply_decoration_mode(ig_wl_win_t *w, ig_win_decoration_t mode) {
+    if (!w || !w->active) return;
+    w->dec_mode = mode;
+    if (w->be && w->be->headless) {
+        w->has_ssd = (mode == IG_WIN_DECORATION_AUTO || mode == IG_WIN_DECORATION_SSD);
+        wl_win_sync_state(w);
+        return;
+    }
+    if (!w->xdg_dec) {
+        w->has_ssd = false;
+        wl_win_sync_state(w);
+        return;
+    }
+    if (mode == IG_WIN_DECORATION_AUTO) {
+        zxdg_toplevel_decoration_v1_unset_mode(w->xdg_dec);
+    } else if (mode == IG_WIN_DECORATION_SSD) {
+        zxdg_toplevel_decoration_v1_set_mode(w->xdg_dec, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+    } else {
+        zxdg_toplevel_decoration_v1_set_mode(w->xdg_dec, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+    }
+    if (w->wl_surf) wl_surface_commit(w->wl_surf);
+}
+
 static void xdg_top_configure(void *data, struct xdg_toplevel *xt, int32_t width, int32_t height,
                               struct wl_array *states) {
-    (void)xt; (void)states;
+    (void)xt;
     ig_wl_win_t *w = (ig_wl_win_t *)data;
+    if (!w || !w->active) return;
     if (width > 0 && height > 0) {
         w->logical_w = (float)width;
         w->logical_h = (float)height;
     }
+    bool maxd = false;
+    bool full = false;
+    if (states && states->data) {
+        uint32_t *st;
+        wl_array_for_each(st, states) {
+            if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED)  maxd = true;
+            if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN) full = true;
+        }
+    }
+    w->is_maximized  = maxd;
+    w->is_fullscreen = full;
+    wl_win_sync_state(w);
 }
 
 static void xdg_top_close(void *data, struct xdg_toplevel *xt) {
     (void)xt;
     ig_wl_win_t *w = (ig_wl_win_t *)data;
     w->close_requested = true;
+    wl_win_sync_state(w);
 }
 static const struct xdg_toplevel_listener k_xdg_top_l = { .configure = xdg_top_configure, .close = xdg_top_close };
 
@@ -1218,6 +1497,11 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
 
     if (be->headless) {
         slot->configured = true;
+        slot->dec_mode   = be->pending_win_decoration;
+        slot->has_ssd    = !slot->is_layer &&
+                           (slot->dec_mode == IG_WIN_DECORATION_AUTO ||
+                            slot->dec_mode == IG_WIN_DECORATION_SSD);
+        wl_win_sync_state(slot);
         be->atlas.measure_dpi_scale = slot->dpi_scale;
         if (!ig_vk_surf_init_headless_ex(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h, slot->transparent)) {
             wl_vtable_win_destroy(be, win);
@@ -1302,6 +1586,21 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
     xdg_toplevel_set_title(slot->xdg_top, (title && title[0]) ? title : "Igni");
     xdg_toplevel_set_app_id(slot->xdg_top, "igni");
     xdg_toplevel_set_min_size(slot->xdg_top, 300, 240);
+
+    slot->dec_mode = be->pending_win_decoration;
+    if (be->xdg_dec_mgr) {
+        slot->xdg_dec = zxdg_decoration_manager_v1_get_toplevel_decoration(be->xdg_dec_mgr, slot->xdg_top);
+        if (slot->xdg_dec) {
+            zxdg_toplevel_decoration_v1_add_listener(slot->xdg_dec, &k_xdg_dec_l, slot);
+            if (slot->dec_mode == IG_WIN_DECORATION_SSD) {
+                zxdg_toplevel_decoration_v1_set_mode(slot->xdg_dec, ZXDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
+            } else if (slot->dec_mode == IG_WIN_DECORATION_CSD || slot->dec_mode == IG_WIN_DECORATION_FRAMELESS) {
+                zxdg_toplevel_decoration_v1_set_mode(slot->xdg_dec, ZXDG_TOPLEVEL_DECORATION_V1_MODE_CLIENT_SIDE);
+            } else {
+                zxdg_toplevel_decoration_v1_unset_mode(slot->xdg_dec);
+            }
+        }
+    }
 
     if (be->viewporter) {
         slot->viewport = wp_viewporter_get_viewport(be->viewporter, slot->wl_surf);
@@ -1446,6 +1745,7 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     if (w->viewport)   wp_viewport_destroy(w->viewport);
     if (w->layer_surf) zwlr_layer_surface_v1_destroy(w->layer_surf);
     if (w->xdg_pop)    xdg_popup_destroy(w->xdg_pop);
+    if (w->xdg_dec)    zxdg_toplevel_decoration_v1_destroy(w->xdg_dec);
     if (w->xdg_top)    xdg_toplevel_destroy(w->xdg_top);
     if (w->xdg_surf)   xdg_surface_destroy(w->xdg_surf);
     if (w->wl_surf)    wl_surface_destroy(w->wl_surf);
@@ -1460,6 +1760,97 @@ static void wl_vtable_win_set_title(void *ud, ig_win_t win, const char *title) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (w && w->xdg_top && title) xdg_toplevel_set_title(w->xdg_top, title);
+}
+
+static bool wl_vtable_win_set_decoration(void *ud, ig_win_t win, ig_win_decoration_t mode) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w || w->is_popup || w->is_layer) return false;
+    wl_win_apply_decoration_mode(w, mode);
+    if (be->dpy) wl_display_flush(be->dpy);
+    return be->headless || (w->xdg_dec != NULL) ||
+           (mode == IG_WIN_DECORATION_CSD || mode == IG_WIN_DECORATION_FRAMELESS);
+}
+
+static bool wl_vtable_win_begin_move(void *ud, ig_win_t win) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w || w->is_popup || w->is_layer) return false;
+    if (be->headless) return true;
+    if (!w->xdg_top || !be->seat || be->last_input_serial == 0u) return false;
+    xdg_toplevel_move(w->xdg_top, be->seat, be->last_input_serial);
+    if (be->dpy) wl_display_flush(be->dpy);
+    return true;
+}
+
+static bool wl_vtable_win_begin_resize(void *ud, ig_win_t win, ig_win_resize_edge_t edge) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w || w->is_popup || w->is_layer || edge == IG_WIN_RESIZE_NONE) return false;
+    if (be->headless) return true;
+    if (!w->xdg_top || !be->seat || be->last_input_serial == 0u) return false;
+    xdg_toplevel_resize(w->xdg_top, be->seat, be->last_input_serial, (uint32_t)edge);
+    if (be->dpy) wl_display_flush(be->dpy);
+    return true;
+}
+
+static bool wl_vtable_win_minimize(void *ud, ig_win_t win) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w || w->is_popup || w->is_layer) return false;
+    if (be->headless) return true;
+    if (!w->xdg_top) return false;
+    xdg_toplevel_set_minimized(w->xdg_top);
+    if (be->dpy) wl_display_flush(be->dpy);
+    return true;
+}
+
+static bool wl_vtable_win_set_maximized(void *ud, ig_win_t win, bool maximized) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w || w->is_popup || w->is_layer) return false;
+    if (be->headless) {
+        w->is_maximized = maximized;
+        wl_win_sync_state(w);
+        return true;
+    }
+    if (!w->xdg_top) return false;
+    if (maximized) xdg_toplevel_set_maximized(w->xdg_top);
+    else           xdg_toplevel_unset_maximized(w->xdg_top);
+    if (be->dpy) wl_display_flush(be->dpy);
+    return true;
+}
+
+static bool wl_vtable_win_set_fullscreen(void *ud, ig_win_t win, bool fullscreen) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w || w->is_popup || w->is_layer) return false;
+    if (be->headless) {
+        w->is_fullscreen = fullscreen;
+        wl_win_sync_state(w);
+        return true;
+    }
+    if (!w->xdg_top) return false;
+    if (fullscreen) xdg_toplevel_set_fullscreen(w->xdg_top, NULL);
+    else            xdg_toplevel_unset_fullscreen(w->xdg_top);
+    if (be->dpy) wl_display_flush(be->dpy);
+    return true;
+}
+
+static bool wl_vtable_win_request_close(void *ud, ig_win_t win) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    ig_wl_win_t *w = find_win_by_handle(be, win);
+    if (!w) return false;
+    w->close_requested = true;
+    wl_win_sync_state(w);
+    if (ig_win_eq(win, be->primary_win)) be->running = false;
+    wl_wake(be);
+    return true;
+}
+
+static uint32_t wl_vtable_win_get_state(void *ud, ig_win_t win) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    return wl_win_state_mask(find_win_by_handle(be, win));
 }
 
 static void wl_vtable_win_set_size(void *ud, ig_win_t win, float lw, float lh) {
@@ -1918,30 +2309,41 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
     }
     ig_ctx_set_gpu_tier(ctx, resolved_tier);
 
+    if (IG_WL_HAS_FN(ig_linux_os_create)) be->linux_os = ig_linux_os_create(be, app_name);
+
     ig_backend_vtable_t vt = {
-        .name              = headless ? "vulkan-headless" : "wayland-vulkan",
-        .ud                = be,
-        .now_ms            = wl_now_ms,
-        .now_ms_f64        = wl_now_ms_f64,
-        .wake              = wl_wake,
-        .win_create        = wl_vtable_win_create,
-        .popup_create      = wl_vtable_popup_create,
-        .win_destroy       = wl_vtable_win_destroy,
-        .win_set_title     = wl_vtable_win_set_title,
-        .win_set_size      = wl_vtable_win_set_size,
-        .win_set_route     = wl_vtable_win_set_route,
-        .measure_text      = wl_vtable_measure_text,
-        .measure_text_w    = wl_vtable_measure_text_w,
-        .measure_advance   = wl_vtable_measure_advance,
+        .name               = headless ? "vulkan-headless" : "wayland-vulkan",
+        .ud                 = be,
+        .now_ms             = wl_now_ms,
+        .now_ms_f64         = wl_now_ms_f64,
+        .wake               = wl_wake,
+        .win_create         = wl_vtable_win_create,
+        .popup_create       = wl_vtable_popup_create,
+        .win_destroy        = wl_vtable_win_destroy,
+        .win_set_title      = wl_vtable_win_set_title,
+        .win_set_size       = wl_vtable_win_set_size,
+        .win_set_route      = wl_vtable_win_set_route,
+        .measure_text       = wl_vtable_measure_text,
+        .measure_text_w     = wl_vtable_measure_text_w,
+        .measure_advance    = wl_vtable_measure_advance,
         .submit_render_plan = wl_vtable_submit_plan,
-        .present           = wl_vtable_present,
-        .clipboard_get     = wl_vtable_clip_get,
-        .clipboard_set     = wl_vtable_clip_set,
-        .open_url          = wl_vtable_open_url,
-        .load_system_theme = wl_vtable_load_system_theme,
-        .sync_a11y_changes = wl_vtable_sync_a11y,
-        .compile_glsl_spv  = wl_vtable_compile_glsl_spv,
+        .present            = wl_vtable_present,
+        .clipboard_get      = wl_vtable_clip_get,
+        .clipboard_set      = wl_vtable_clip_set,
+        .open_url           = wl_vtable_open_url,
+        .load_system_theme  = wl_vtable_load_system_theme,
+        .sync_a11y_changes  = wl_vtable_sync_a11y,
+        .compile_glsl_spv   = wl_vtable_compile_glsl_spv,
+        .win_set_decoration = wl_vtable_win_set_decoration,
+        .win_begin_move     = wl_vtable_win_begin_move,
+        .win_begin_resize   = wl_vtable_win_begin_resize,
+        .win_minimize       = wl_vtable_win_minimize,
+        .win_set_maximized  = wl_vtable_win_set_maximized,
+        .win_set_fullscreen = wl_vtable_win_set_fullscreen,
+        .win_request_close  = wl_vtable_win_request_close,
+        .win_get_state      = wl_vtable_win_get_state,
     };
+    if (IG_WL_HAS_FN(ig_linux_os_fill_vtable)) ig_linux_os_fill_vtable(&vt);
     ig_ctx_set_backend(ctx, &vt);
     return true;
 }
@@ -1966,6 +2368,11 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (be->xkb_state)  xkb_state_unref(be->xkb_state);
     if (be->xkb_keymap) xkb_keymap_unref(be->xkb_keymap);
     if (be->xkb_ctx)    xkb_context_unref(be->xkb_ctx);
+    if (be->linux_os) {
+        if (IG_WL_HAS_FN(ig_linux_os_destroy)) ig_linux_os_destroy(be->linux_os);
+        be->linux_os = NULL;
+    }
+    wl_dnd_xfers_destroy_for(be);
     if (be->copy_src)   wl_data_source_destroy(be->copy_src);
     wl_offers_destroy_all_for(be);
     if (be->data_dev)   wl_data_device_destroy(be->data_dev);
@@ -1980,6 +2387,7 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
         if (be->layer_shell_ver >= 3u) zwlr_layer_shell_v1_destroy(be->layer_shell);
         else                           wl_proxy_destroy((struct wl_proxy *)be->layer_shell);
     }
+    if (be->xdg_dec_mgr) zxdg_decoration_manager_v1_destroy(be->xdg_dec_mgr);
     if (be->xdg_base)   xdg_wm_base_destroy(be->xdg_base);
     if (be->ptr)        wl_pointer_destroy(be->ptr);
     if (be->kbd)        wl_keyboard_destroy(be->kbd);
@@ -4303,9 +4711,11 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
     if (cli.reduced_motion) ig_theme_set_reduced_motion(ctx, true);
 
     be.pending_win_transparent = desc->transparent;
+    be.pending_win_decoration  = (ig_win_decoration_t)(desc->decoration & 3u);
     ig_win_t win = ig_win_create(ctx, desc->title ? desc->title : "Igni",
                                    cli.width, cli.height, cli.dpi);
     be.pending_win_transparent = false;
+    be.pending_win_decoration  = IG_WIN_DECORATION_AUTO;
     be.atlas.measure_dpi_scale = ig_win_dpi_scale(ctx, win);
     be.primary_win   = win;
     be.on_tick       = desc->on_tick;
@@ -4430,14 +4840,15 @@ int ig_app_run(const ig_app_desc_t *desc, int argc, char **argv) {
         .initial_route = initial_route,
     };
     ig_wl_app_desc_t wl_desc = {
-        .title     = desc->title,
-        .app_id    = desc->app_id,
-        .default_w = desc->default_w,
-        .default_h = desc->default_h,
-        .on_mount  = ig_app_wl_on_mount,
-        .on_tick   = desc->on_tick ? ig_app_wl_on_tick : NULL,
-        .on_route  = desc->on_route ? ig_app_wl_on_route : NULL,
-        .ud        = &wrap,
+        .title      = desc->title,
+        .app_id     = desc->app_id,
+        .default_w  = desc->default_w,
+        .default_h  = desc->default_h,
+        .decoration = desc->decoration,
+        .on_mount   = ig_app_wl_on_mount,
+        .on_tick    = desc->on_tick ? ig_app_wl_on_tick : NULL,
+        .on_route   = desc->on_route ? ig_app_wl_on_route : NULL,
+        .ud         = &wrap,
     };
     return ig_wl_app_run(&wl_desc, argc, argv);
 }

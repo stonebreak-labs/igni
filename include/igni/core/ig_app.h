@@ -25,6 +25,7 @@ typedef struct {
     bool      (*on_tick)(ig_ctx_t *ctx, float dt_sec, void *ud);
     void      (*on_route)(ig_ctx_t *ctx, const char *hash, void *ud);
     void       *ud;
+    uint8_t     decoration; /* ig_win_decoration_t: 0 = AUTO, 1 = SSD, 2 = CSD, 3 = FRAMELESS */
 } ig_app_desc_t;
 
 int ig_app_run(const ig_app_desc_t *desc, int argc, char **argv);

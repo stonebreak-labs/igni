@@ -33,7 +33,8 @@ typedef enum {
     IG_EV_SCROLL,
     IG_EV_NAV_BACK,
     IG_EV_NAV_FORWARD,
-    IG_EV_CONTEXT_MENU
+    IG_EV_CONTEXT_MENU,
+    IG_EV_FILE_DROP
 } ig_ev_type_t;
 
 typedef enum {
@@ -79,6 +80,14 @@ typedef enum {
 #define IG_MOUSE_BACK    3u
 #define IG_MOUSE_FORWARD 4u
 
+/* External OS file drag-and-drop payload (valid for duration of IG_EV_FILE_DROP dispatch) */
+typedef struct ig_file_drop {
+    float              x;     /* Window-local logical drop X */
+    float              y;     /* Window-local logical drop Y */
+    const char *const *paths; /* UTF-8 file paths (or filenames on WebAssembly) */
+    uint32_t           count;
+} ig_file_drop_t;
+
 typedef struct {
     ig_ctx_t     *ctx;
     ig_win_t      win;
@@ -111,7 +120,10 @@ typedef struct {
     /* Drag-and-drop fields */
     ig_node_t     drag_source;
     uint64_t       drag_type;
-    void          *drag_payload;
+    union {
+        void                 *drag_payload;
+        const ig_file_drop_t *file_drop;
+    };
     bool           drop_accepted;
 } ig_ev_t;
 
@@ -145,6 +157,8 @@ void ig_input_ime_preedit(ig_ctx_t *ctx, ig_win_t win, const char *utf8_preedit,
 void ig_input_nav(ig_ctx_t *ctx, ig_win_t win, bool forward, uint64_t time_ms);
 void ig_input_set_mods(ig_ctx_t *ctx, uint32_t mods);
 bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32_t mods, uint64_t time_ms);
+bool ig_input_file_drop(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                        const char *const *paths, uint32_t count, uint64_t time_ms);
 bool ig_input_key_consumed(const ig_ctx_t *ctx);
 
 /* Portable clipboard access (routes to backend vtable or core fallback buffer) */

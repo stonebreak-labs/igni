@@ -6,6 +6,7 @@
 #include "ig_layout.h"
 #include "ig_a11y.h"
 #include "ig_render_plan.h"
+#include "ig_os.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -69,6 +70,29 @@ typedef struct ig_backend_vtable {
     bool (*compile_glsl_spv)(void *ud, const char *glsl_src, size_t glsl_len,
                              uint32_t **out_words, uint32_t *out_word_count,
                              char *err_buf, size_t err_cap);
+
+    /* Optional Everyday Native OS Plumbing hooks (NULL when unsupported/unused) */
+    bool (*file_open)(void *ud, ig_win_t win, const ig_file_dialog_opts_t *opts,
+                      ig_file_dialog_cb cb, void *cb_ud);
+    bool (*file_save)(void *ud, ig_win_t win, const ig_file_dialog_opts_t *opts,
+                      ig_file_dialog_cb cb, void *cb_ud);
+
+    bool     (*win_set_decoration)(void *ud, ig_win_t win, ig_win_decoration_t mode);
+    bool     (*win_begin_move)(void *ud, ig_win_t win);
+    bool     (*win_begin_resize)(void *ud, ig_win_t win, ig_win_resize_edge_t edge);
+    bool     (*win_minimize)(void *ud, ig_win_t win);
+    bool     (*win_set_maximized)(void *ud, ig_win_t win, bool maximized);
+    bool     (*win_set_fullscreen)(void *ud, ig_win_t win, bool fullscreen);
+    bool     (*win_request_close)(void *ud, ig_win_t win);
+    uint32_t (*win_get_state)(void *ud, ig_win_t win);
+
+    bool      (*os_notify)(void *ud, const ig_notify_desc_t *desc);
+    ig_tray_t (*tray_create)(void *ud, const ig_tray_desc_t *desc);
+    bool      (*tray_update)(void *ud, ig_tray_t tray, const ig_tray_desc_t *desc);
+    void      (*tray_destroy)(void *ud, ig_tray_t tray);
+
+    bool (*prefs_load)(void *ud, const char *app_id, ig_str_buf_t *out_data);
+    bool (*prefs_save)(void *ud, const char *app_id, const char *data, size_t len);
 } ig_backend_vtable_t;
 
 void                        ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend);

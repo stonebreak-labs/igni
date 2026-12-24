@@ -63,6 +63,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_a11y.h \
 	include/igni/core/ig_vector.h \
 	include/igni/core/ig_render_plan.h \
+	include/igni/core/ig_os.h \
 	include/igni/core/ig_backend.h \
 	include/igni/core/ig_builder.h \
 	include/igni/core/ig_doc.h \
@@ -97,7 +98,8 @@ CORE_SRCS := \
 	src/core/ig_find.c \
 	src/core/ig_shader_playground.c \
 	src/core/ig_router.c \
-	src/core/ig_trace.c
+	src/core/ig_trace.c \
+	src/core/ig_os.c
 
 CORE_BASES      := $(notdir $(CORE_SRCS:.c=.o))
 CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
@@ -119,7 +121,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -172,33 +174,48 @@ core-wasm: $(WASM_CORE_OUT)
 $(WASM_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-$(WASM_DIR)/wasm_core_unity.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+$(WASM_DIR)/wasm_core_full.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+$(WASM_DIR)/wasm_core_unity.o: src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/wasm_os.o: src/backends/wasm/ig_wasm_os.c src/core/ig_os.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o | $(WASM_DIR)
+	rm -f $@ && ar rcs $@ $<
 
 $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
 # Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs
 # (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode)
-WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o
+WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o $(WASM_SDK_DIR)/libigni_wasm_os.a
 
 wasm-sdk-objs: $(WASM_SDK_OBJS)
 
 $(WASM_SDK_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
 
-$(WASM_SDK_DIR)/wasm_core_unity.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
+$(WASM_SDK_DIR)/wasm_core_unity.o: src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/wasm_os.o: src/backends/wasm/ig_wasm_os.c src/core/ig_os.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o | $(WASM_SDK_DIR)
+	rm -f $@ && ar rcs $@ $<
 
 $(WASM_SDK_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
 
-$(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
+$(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_full.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c tests/wasm_core_smoke.c -o $(WASM_DIR)/wasm_core_smoke.o
 	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
-		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_core_smoke.o -o $@
+		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_full.o $(WASM_DIR)/wasm_core_smoke.o -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 	@SZ=$$(stat -c%s $@); echo "core-wasm size: $$SZ bytes (budget <= $(WASM_CORE_MAX_BYTES) bytes)"; \
 		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 80 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
@@ -245,9 +262,9 @@ WL_PKGS        := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig 
 WL_PKGS_NO_PNG := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig
 WL_PROTO_DIR   := $(shell $(PKG_CONF) --variable=pkgdatadir wayland-protocols 2>/dev/null)
 WL_CFLAGS      := $(shell $(PKG_CONF) --cflags $(WL_PKGS) 2>/dev/null)
-WL_LIBS        := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm
+WL_LIBS        := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm -ldl
 WL_NO_PNG_CFLAGS := $(shell $(PKG_CONF) --cflags $(WL_PKGS_NO_PNG) 2>/dev/null)
-WL_NO_PNG_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS_NO_PNG) 2>/dev/null) -lm
+WL_NO_PNG_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS_NO_PNG) 2>/dev/null) -lm -ldl
 PNG_CFLAGS     := $(shell $(PKG_CONF) --cflags libpng 2>/dev/null)
 PNG_LIBS       := $(shell $(PKG_CONF) --libs libpng 2>/dev/null)
 
@@ -276,6 +293,7 @@ PROTO_HDRS := \
 	$(PROTO_OUT)/cursor-shape-v1-client-protocol.h \
 	$(PROTO_OUT)/tablet-unstable-v2-client-protocol.h \
 	$(PROTO_OUT)/text-input-unstable-v3-client-protocol.h \
+	$(PROTO_OUT)/xdg-decoration-unstable-v1-client-protocol.h \
 	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h
 
 PROTO_SRCS := \
@@ -285,6 +303,7 @@ PROTO_SRCS := \
 	$(PROTO_OUT)/cursor-shape-v1-protocol.c \
 	$(PROTO_OUT)/tablet-unstable-v2-protocol.c \
 	$(PROTO_OUT)/text-input-unstable-v3-protocol.c \
+	$(PROTO_OUT)/xdg-decoration-unstable-v1-protocol.c \
 	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c
 
 PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(CORE_OBJ_DIR)/%.o,$(PROTO_SRCS))
@@ -319,6 +338,11 @@ $(PROTO_OUT)/text-input-unstable-v3-client-protocol.h: $(WL_PROTO_DIR)/unstable/
 $(PROTO_OUT)/text-input-unstable-v3-protocol.c: $(WL_PROTO_DIR)/unstable/text-input/text-input-unstable-v3.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) private-code $< $@
 
+$(PROTO_OUT)/xdg-decoration-unstable-v1-client-protocol.h: protocols/xdg-decoration-unstable-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/xdg-decoration-unstable-v1-protocol.c: protocols/xdg-decoration-unstable-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
 $(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h: protocols/wlr-layer-shell-unstable-v1.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) client-header $< $@
 $(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c: protocols/wlr-layer-shell-unstable-v1.xml | $(PROTO_OUT)
@@ -337,14 +361,17 @@ $(CORE_OBJ_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c include/ign
 $(CORE_OBJ_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(CORE_OBJ_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+$(CORE_OBJ_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.h include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
+
+$(CORE_OBJ_DIR)/ig_linux_os.o: src/backends/wayland/ig_linux_os.c src/backends/wayland/ig_linux_os.h include/igni/backends/wayland/ig_wayland.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 NATIVE_LIB          := $(BUILD_DIR)/libigni_native.a
 FULL_LIB            := $(BUILD_DIR)/libigni.a
 PC_FILE             := $(BUILD_DIR)/igni.pc
 PC_UNINSTALLED_FILE := $(BUILD_DIR)/igni-uninstalled.pc
-NATIVE_OBJS         := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(PROTO_OBJS)
+NATIVE_OBJS         := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(CORE_OBJ_DIR)/ig_linux_os.o $(PROTO_OBJS)
 
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
@@ -726,7 +753,7 @@ REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core
 REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
-                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core \
                   -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
@@ -739,6 +766,7 @@ REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--
 
 REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ   := $(REL_DIR)/ig_core_unity.o
+REL_OS_LIB     := $(REL_DIR)/libigni_rel_os.a
 REL_NAT_OBJS   := $(REL_DIR)/ig_text_atlas.o $(REL_DIR)/ig_vk.o $(REL_DIR)/ig_wayland.o $(REL_PROTO_OBJS)
 
 REL_HELLO_BIN  := $(REL_BIN_DIR)/igni-hello
@@ -754,8 +782,14 @@ $(REL_DIR) $(REL_BIN_DIR):
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
 	$(REL_CC) -std=c11 $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables $(REL_XCFLAGS) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
-$(REL_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
-	$(REL_CC) $(REL_CORE_FLAGS) -c $< -o $@
+$(REL_CORE_OBJ): src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
+	$(REL_CC) $(REL_CORE_FLAGS) -Isrc/core -c $< -o $@
+
+$(REL_DIR)/ig_rel_os.o: src/backends/wayland/ig_linux_os_rel.c src/backends/wayland/ig_linux_os.c src/backends/wayland/ig_linux_os.h src/core/ig_os.c include/igni/backends/wayland/ig_wayland.h $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
+	$(REL_CC) $(REL_NAT_FLAGS) -Isrc/core -c $< -o $@
+
+$(REL_OS_LIB): $(REL_DIR)/ig_rel_os.o | $(REL_DIR)
+	rm -f $@ && ar rcs $@ $<
 
 $(REL_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
@@ -763,11 +797,11 @@ $(REL_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c include/igni/bac
 $(REL_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
-$(REL_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
+$(REL_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.h include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
-$(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+$(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_SITE_DYNSYM := $(REL_DIR)/site_dynsym.list
 
@@ -778,14 +812,14 @@ $(REL_SITE_DYNSYM): $(WASM_SITE_EXPORTS) | $(REL_DIR)
 		echo '};'; \
 	} > $@.tmp && mv $@.tmp $@
 
-$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
+$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
+	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
-$(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+$(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
-$(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+$(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_HELLO_MAX_BYTES := 358400
 REL_SITE_MAX_BYTES  := 1136640
@@ -845,9 +879,9 @@ $(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h examples/fla
 $(TEST_WL_LAYER_BIN): tests/test_wayland_layer.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_wayland_layer.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_WL_LAYER_ASAN): tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_WL_LAYER_ASAN): tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
-		tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
+		tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
 m2: $(M2_SHOWCASE_BIN)
@@ -904,6 +938,43 @@ test-find: $(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASA
 	./$(TEST_FIND_CLANG)
 	./$(TEST_FIND_MUSL)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_FIND_ASAN)
+
+# ── Phase 1B: Everyday OS Plumbing Suite (gcc, clang, musl, ASan, Native Linux) ─
+TEST_OS_BIN         := $(BIN_DIR)/test_os_plumbing
+TEST_OS_CLANG       := $(BIN_DIR)/test_os_plumbing_clang
+TEST_OS_MUSL        := $(BIN_DIR)/test_os_plumbing_musl
+TEST_OS_ASAN        := $(BIN_DIR)/test_os_plumbing_asan
+TEST_OS_NATIVE_BIN  := $(BIN_DIR)/test_os_plumbing_native
+TEST_OS_NATIVE_ASAN := $(BIN_DIR)/test_os_plumbing_native_asan
+
+$(TEST_OS_BIN): tests/test_os_plumbing.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_OS_CLANG): tests/test_os_plumbing.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_OS_MUSL): tests/test_os_plumbing.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_OS_ASAN): tests/test_os_plumbing.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+$(TEST_OS_NATIVE_BIN): tests/test_os_plumbing.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) -DIG_TEST_LINUX_OS $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+$(TEST_OS_NATIVE_ASAN): tests/test_os_plumbing.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) -DIG_TEST_LINUX_OS -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) \
+		tests/test_os_plumbing.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
+		-o $@ $(WL_LIBS)
+
+test-os-plumbing: $(TEST_OS_BIN) $(TEST_OS_CLANG) $(TEST_OS_MUSL) $(TEST_OS_ASAN) $(TEST_OS_NATIVE_BIN) $(TEST_OS_NATIVE_ASAN)
+	./$(TEST_OS_BIN)
+	./$(TEST_OS_CLANG)
+	./$(TEST_OS_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_OS_ASAN)
+	./$(TEST_OS_NATIVE_BIN)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_OS_NATIVE_ASAN) --no-vulkan
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_OS_NATIVE_ASAN)
 
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
 WASM_HELLO_OUT := site/igni_hello.wasm
@@ -969,33 +1040,33 @@ wasm-site: $(WASM_SITE_OUT) $(WASM_SITE_CHUNKS) $(STUDIO_SDK_JSON)
 wasm: core-wasm wasm-hello wasm-m2 wasm-m3 wasm-site
 
 $(WASM_HELLO_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                   examples/hello_app/main.c | $(WASM_DIR)
+                   $(WASM_DIR)/libigni_wasm_os.a examples/hello_app/main.c | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/hello_app/main.c -o $(WASM_DIR)/wasm_hello.o
 	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
-		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_hello.o -o $@
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_hello.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
+                $(WASM_DIR)/libigni_wasm_os.a examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m2_showcase.c -o $(WASM_DIR)/wasm_m2_showcase.o
 	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
-		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m2_showcase.o -o $@
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m2_showcase.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                examples/m3_showcase.c examples/m3_showcase_scene.h | $(WASM_DIR)
+                $(WASM_DIR)/libigni_wasm_os.a examples/m3_showcase.c examples/m3_showcase_scene.h | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/m3_showcase.c -o $(WASM_DIR)/wasm_m3_showcase.o
 	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
-		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o -o $@
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 # Explicit export list for site/igni_site.wasm: enables --gc-sections dead-code stripping
@@ -1021,7 +1092,9 @@ ig_trace_clear|ig_trace_count|ig_trace_total|ig_trace_get|\
 ig_render_plan_init|ig_render_plan_free|ig_render_plan_compile|\
 ig_ctx_create|ig_ctx_create_with_alloc|ig_ctx_destroy|ig_ctx_set_backend|ig_ctx_backend|ig_ctx_set_pointer_intercept|\
 ig_win_create|ig_win_create_popup|ig_win_destroy|\
-ig_input_pointer_move|ig_input_pointer_leave|ig_input_pointer_button|ig_input_wheel|ig_input_wheel_ex|ig_input_key|ig_input_ime_preedit|ig_input_text|ig_input_pointer_down|ig_input_pointer_up|ig_input_nav|ig_input_touch_.*|\
+ig_input_pointer_move|ig_input_pointer_leave|ig_input_pointer_button|ig_input_wheel|ig_input_wheel_ex|ig_input_key|ig_input_ime_preedit|ig_input_text|ig_input_pointer_down|ig_input_pointer_up|ig_input_nav|ig_input_touch_.*|ig_input_file_drop|\
+ig_os_.*|ig_prefs_.*|ig_uri_list_.*|\
+ig_win_set_decoration|ig_win_get_decoration|ig_win_begin_.*|ig_win_minimize|ig_win_set_maximized|ig_win_toggle_maximize|ig_win_set_fullscreen|ig_win_request_close|ig_win_is_maximized|ig_win_is_fullscreen|ig_win_has_ssd|ig_win_sync_os_state|\
 ig_frame_begin|ig_frame_end|\
 ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_tick|\
 ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
@@ -1046,14 +1119,14 @@ $(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
 	} | sort -u | sed 's/^/--export=/' > $@.tmp && mv $@.tmp $@
 
 $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                  $(WASM_SITE_EXPORTS) $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) | $(WASM_DIR)
+                  $(WASM_DIR)/libigni_wasm_os.a $(WASM_SITE_EXPORTS) $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	$(CLANG) $(WASM_CORE_CFLAGS) -I$(BUILD_DIR) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
 	$(WASM_LD) --no-entry --gc-sections @$(WASM_SITE_EXPORTS) --export=__stack_pointer --export-table --growable-table --allow-undefined \
 		--strip-all --compress-relocations --merge-data-segments -O2 --lto-O2 \
 		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
-		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o -o $@
+		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_DIR)
@@ -1112,7 +1185,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 site/igni_host.js $(DESTDIR)$(PREFIX)/share/igni/wasm/
 	@install -m 644 shaders/webgpu/*.wgsl $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu/
 	@install -m 644 shaders/webgl2/*.vert shaders/webgl2/*.frag $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2/
-	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o; do \
+	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o libigni_wasm_os.a; do \
 		if [ -f "$(WASM_SDK_DIR)/$$obj" ]; then \
 			install -m 644 "$(WASM_SDK_DIR)/$$obj" "$(DESTDIR)$(PREFIX)/share/igni/wasm/"; \
 		fi; \
@@ -1133,12 +1206,14 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
 	./$(TEST_M3_BIN)
 	./$(TEST_FIND_BIN)
+	./$(TEST_OS_BIN)
+	./$(TEST_OS_NATIVE_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1161,13 +1236,15 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-m4 test-m10 check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-m4 test-m10 check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
 		$(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) \
 		$(TEST_M3_BIN) $(TEST_M3_CLANG) $(TEST_M3_MUSL) $(TEST_M3_ASAN) \
-		$(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASAN)
+		$(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASAN) \
+		$(TEST_OS_BIN) $(TEST_OS_CLANG) $(TEST_OS_MUSL) $(TEST_OS_ASAN) \
+		$(TEST_OS_NATIVE_BIN) $(TEST_OS_NATIVE_ASAN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

@@ -16,6 +16,7 @@
 #include "core/ig_shader.h"
 #include "core/ig_shader_transpile.h"
 #include "core/ig_render_plan.h"
+#include "core/ig_os.h"
 #include "core/ig_backend.h"
 #include "core/ig_builder.h"
 #include "core/ig_doc.h"

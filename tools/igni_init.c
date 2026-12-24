@@ -496,7 +496,7 @@ static void write_makefile(FILE *fp, const char *app_name, const char *igni_dir)
         "\t\t--compress-relocations --merge-data-segments -O2 --lto-O2 \\\n"
         "\t\t-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \\\n"
         "\t\t$(IGNI_WASM_DIR)/wasm_libc.o $(IGNI_WASM_DIR)/wasm_core_unity.o \\\n"
-        "\t\t$(IGNI_WASM_DIR)/wasm_backend.o $(APP).wasm.o -o $@\n"
+        "\t\t$(IGNI_WASM_DIR)/wasm_backend.o $(APP).wasm.o $(wildcard $(IGNI_WASM_DIR)/libigni_wasm_os.a) -o $@\n"
         "\t@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) \"$@\" -o \"$@.opt\" && mv \"$@.opt\" \"$@\"; fi\n"
         "\n"
         "lint:\n"

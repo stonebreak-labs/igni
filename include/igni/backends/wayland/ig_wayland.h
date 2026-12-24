@@ -25,6 +25,8 @@ struct zwp_text_input_manager_v3;
 struct zwp_text_input_v3;
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
+struct zxdg_decoration_manager_v1;
+struct zxdg_toplevel_decoration_v1;
 struct wl_shm;
 struct wl_shm_pool;
 struct wl_buffer;
@@ -40,6 +42,7 @@ struct xkb_state;
 
 typedef struct ig_wl_backend          ig_wl_backend_t;
 typedef struct ig_wl_dismiss_backdrop ig_wl_dismiss_backdrop_t;
+typedef struct ig_linux_os            ig_linux_os_t;
 
 typedef void (*ig_wl_fd_fn)(int fd, short revents, void *ud);
 typedef void (*ig_wl_dismiss_fn)(ig_wl_backend_t *be, ig_wl_dismiss_backdrop_t *bd, void *ud);
@@ -146,6 +149,10 @@ typedef struct {
     bool                           configured;
     bool                           needs_resize;
     bool                           close_requested;
+    bool                           is_maximized;
+    bool                           is_fullscreen;
+    bool                           has_ssd;
+    ig_win_decoration_t            dec_mode;
     ig_win_t                      handle;
     ig_win_t                      parent_handle;
     ig_wl_backend_t              *be;
@@ -153,6 +160,7 @@ typedef struct {
     struct wl_surface             *wl_surf;
     struct xdg_surface            *xdg_surf;
     struct xdg_toplevel           *xdg_top;
+    struct zxdg_toplevel_decoration_v1 *xdg_dec;
     struct xdg_popup              *xdg_pop;
     struct zwlr_layer_surface_v1  *layer_surf;
     struct wp_viewport            *viewport;
@@ -201,6 +209,7 @@ struct ig_wl_backend {
     struct wl_pointer                     *ptr;
     struct wl_keyboard                    *kbd;
     struct xdg_wm_base                    *xdg_base;
+    struct zxdg_decoration_manager_v1     *xdg_dec_mgr;
     struct zwlr_layer_shell_v1            *layer_shell;
     uint32_t                               layer_shell_ver;
     struct wp_viewporter                  *viewporter;
@@ -223,12 +232,19 @@ struct ig_wl_backend {
     const ig_wl_layer_desc_t              *pending_layer_desc;
     bool                                   pending_win_transparent;
     bool                                   pending_win_create_ok;
+    ig_win_decoration_t                    pending_win_decoration;
 
-    /* Clipboard */
+    /* Clipboard & External File Drag-and-Drop */
     struct wl_data_device_manager         *data_mgr;
     struct wl_data_device                 *data_dev;
     struct wl_data_offer                  *sel_offer;
     bool                                   sel_has_utf8;
+    struct wl_data_offer                  *dnd_offer;
+    ig_win_t                               dnd_win;
+    float                                  dnd_x;
+    float                                  dnd_y;
+    uint32_t                               dnd_serial;
+    bool                                   dnd_has_uri_list;
     struct wl_data_source                 *copy_src;
     char                                   copy_buf[IG_WL_CLIP_CAP];
     size_t                                 copy_len;
@@ -303,9 +319,12 @@ struct ig_wl_backend {
     bool (*on_ctl_cmd)(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, void *ud);
     void *on_ctl_cmd_ud;
 
-    /* Extra poll() file descriptors (e.g. inotify_fd for 0% idle CPU hot-reload) */
+    /* Extra poll() file descriptors (e.g. inotify_fd, D-Bus fd, DnD pipe fd for 0% idle CPU) */
     ig_wl_extra_fd_t                      extra_fds[IG_WL_MAX_EXTRA_FDS];
     uint32_t                               extra_fd_count;
+
+    /* Optional Linux OS services (portal FileChooser, Notifications, Tray, XDG prefs) */
+    ig_linux_os_t                         *linux_os;
 };
 
 /* ==================== Standard Agent-Native CLI & App Runner ==================== */
@@ -334,6 +353,7 @@ typedef struct {
     float       default_w;
     float       default_h;
     bool        transparent;    /* opt-in transparent window background (default false = opaque) */
+    uint8_t     decoration;     /* ig_win_decoration_t: 0 = AUTO, 1 = SSD, 2 = CSD, 3 = FRAMELESS */
     void      (*on_mount)(ig_ctx_t *ctx, ig_win_t win, void *ud);
     void      (*on_backend_ready)(ig_wl_backend_t *be, ig_ctx_t *ctx, ig_win_t win, void *ud);
     bool      (*on_tick)(ig_ctx_t *ctx, float dt_sec, void *ud);

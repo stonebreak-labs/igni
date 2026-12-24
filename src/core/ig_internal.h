@@ -331,6 +331,15 @@ typedef struct {
 
 #define IG_INVALID_WIN_IDX 0xFFFFu
 
+/* Bit layout packed inside ctx->wins.is_popup[idx] (0 extra per-window arrays / 0 B overhead) */
+#define IG_WIN_F_POPUP      (1u << 0)
+#define IG_WIN_F_MAXIMIZED  (1u << 1)
+#define IG_WIN_F_FULLSCREEN (1u << 2)
+#define IG_WIN_F_HAS_SSD    (1u << 3)
+#define IG_WIN_F_DEC_SHIFT  4u
+#define IG_WIN_F_DEC_MASK   (3u << IG_WIN_F_DEC_SHIFT)
+#define IG_WIN_F_CLOSE_REQ  (1u << 6)
+
 typedef struct {
     uint32_t    cap;
     uint32_t    count;
@@ -657,7 +666,6 @@ typedef struct ig_ab_registry ig_ab_registry_t;
 
 struct ig_ctx {
     ig_alloc_t          alloc;
-    ig_backend_vtable_t backend;
     bool                 has_backend;
 
     /* Core SoA Pools */
@@ -921,6 +929,9 @@ struct ig_ctx {
     void               (*find_emit_highlights)(ig_ctx_t *ctx, uint32_t node_idx, ig_render_plan_t *plan);
     bool               (*find_has_win)(const ig_ctx_t *ctx, ig_win_t win);
     bool               (*find_is_open_win)(const ig_ctx_t *ctx, ig_win_t win);
+
+    /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
+    ig_backend_vtable_t backend;
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
