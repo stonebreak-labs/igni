@@ -1170,7 +1170,7 @@ static void studio_mount_freeform_webgpu(ig_ctx_t *ctx, ig_node_t parent, void *
         }) {
             IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
                                   .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.45f) }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(14.5f), .max_w = ig_pct(100.0f) } }) {
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(16.5f), .max_w = ig_pct(100.0f) } }) {
                     IG_SELECT(&(ig_select_t){
                         .options = k_studio_webgpu_labels, .count = 2u,
                         .selected = wb->ai_webgpu_model_sig, .w = ig_pct(100.0f),
@@ -1243,8 +1243,10 @@ static void studio_mount_mode_freeform(ig_ctx_t *ctx, ig_node_t parent, void *ud
                         });
                     }
                 }
-                IG_BADGE(&(ig_badge_t){ .label_sig = wb->ai_status_sig, .tone_sig = wb->ai_status_tone });
             }
+            IG_TEXT_BIND(wb->ai_status_sig, &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+            });
 
             IG_SWITCH(wb->ai_backend_sig) {
                 IG_MATCH(0, studio_mount_freeform_server, app);

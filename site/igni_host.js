@@ -519,11 +519,22 @@ class AriaBridge {
     }
     this._applyRect(el, node, ctx);
 
-    // Alert / Status -> live region
+    // Alert / Status -> live region (preserve interactive children such as Dismiss buttons)
     if (finalRole === "alert" || finalRole === "status") {
       setAttrIfChanged(el, "role", finalRole === "alert" ? "alert" : "status");
       setAttrIfChanged(el, "aria-live", finalRole === "alert" ? "assertive" : "polite");
-      if (el.textContent !== node.label) el.textContent = node.label;
+      if (node.children.length > 0) {
+        setAttrIfChanged(el, "aria-label", node.label || null);
+        const childDoms = [];
+        for (let i = 0; i < node.children.length; i++) {
+          const domCh = this._reconcileNode(node.children[i], key, i, ctx, nextDomByKey);
+          if (domCh) childDoms.push(domCh);
+        }
+        this._reconcileChildren(el, childDoms);
+      } else {
+        setAttrIfChanged(el, "aria-label", null);
+        if (el.textContent !== node.label) el.textContent = node.label;
+      }
       return el;
     }
 

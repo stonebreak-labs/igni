@@ -47,6 +47,10 @@ static void nav_on_benchmarks(ig_ev_t *ev, void *ud) { (void)ev; site_navigate((
 static void nav_on_studio(ig_ev_t *ev, void *ud)     { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void nav_on_search(ig_ev_t *ev, void *ud)     { (void)ev; ig_palette_open(((site_app_t *)ud)->palette); }
 
+static const char *site_route_slug(const char *path, size_t plen) {
+    return (path[plen] == '/' && path[plen + 1u] != '\0') ? (path + plen + 1u) : NULL;
+}
+
 static void site_on_route_change(ig_ctx_t *ctx, const char *path, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!ctx || !app || !path) return;
@@ -65,7 +69,7 @@ static void site_on_route_change(ig_ctx_t *ctx, const char *path, void *ud) {
         snprintf(win_title, sizeof(win_title), "Manifesto — Igni " IGNI_VERSION_TAG);
     } else if (strncmp(path, "/components", 11) == 0) {
         route = SITE_ROUTE_COMPONENTS;
-        const char *slug = ig_router_param(ctx, "slug");
+        const char *slug = site_route_slug(path, 11u);
         comp_idx = slug ? (int32_t)site_find_comp_slug(slug) : 0;
         if (comp_idx == 0) {
             snprintf(win_title, sizeof(win_title), "Component Wiki — Igni " IGNI_VERSION_TAG);
@@ -75,14 +79,14 @@ static void site_on_route_change(ig_ctx_t *ctx, const char *path, void *ud) {
         }
     } else if (strncmp(path, "/examples", 9) == 0) {
         route = SITE_ROUTE_EXAMPLES;
-        const char *slug = ig_router_param(ctx, "slug");
+        const char *slug = site_route_slug(path, 9u);
         ex_idx = slug ? (int32_t)site_find_ex_slug(slug) : 0;
         snprintf(win_title, sizeof(win_title), "%s — Igni " IGNI_VERSION_TAG " Examples",
                  k_site_ex_meta[ex_idx].title);
     } else if (strncmp(path, "/docs", 5) == 0) {
         route = SITE_ROUTE_DOCS;
-        const char *slug = ig_router_param(ctx, "slug");
-        doc_idx = (slug && slug[0]) ? (int32_t)site_find_doc_slug(slug) : 0;
+        const char *slug = site_route_slug(path, 5u);
+        doc_idx = slug ? (int32_t)site_find_doc_slug(slug) : 0;
         snprintf(win_title, sizeof(win_title), "%s — Igni " IGNI_VERSION_TAG " Docs",
                  k_site_doc_meta[doc_idx].title);
     } else if (strncmp(path, "/benchmarks", 11) == 0) {

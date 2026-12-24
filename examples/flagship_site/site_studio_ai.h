@@ -60,8 +60,8 @@ static const char *const k_studio_webgpu_models[2] = {
 };
 
 static const char *const k_studio_webgpu_labels[2] = {
-    "Qwen2.5-Coder 1.5B (WebGPU)",
-    "SmolLM2 1.7B (WebGPU)",
+    "Qwen2.5-Coder 1.5B",
+    "SmolLM2 1.7B",
 };
 
 typedef struct studio_wb {
