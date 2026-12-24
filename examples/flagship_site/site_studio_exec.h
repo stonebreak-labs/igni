@@ -51,7 +51,7 @@ static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double comp
             ig_agent_update_step(ctx, st->agent, st->compile_turn_idx, st->compile_step_idx,
                                  IG_AGENT_STEP_ERROR, terr, "error");
         }
-        char compact_err[960];
+        char compact_err[1536];
         studio_format_compile_error(st->last_compile_err, ig_str_buf_cstr(&st->current_src),
                                     compact_err, sizeof(compact_err));
         ig_str_buf_t rj;

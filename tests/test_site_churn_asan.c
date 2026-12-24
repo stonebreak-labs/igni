@@ -791,6 +791,19 @@ int main(void) {
                     CHECK(strstr(out_mm, "Hint: SLIDER uses .min_val/.max_val; PROGRESS_BAR takes [0..1] .value with no .max.") != NULL &&
                           strstr(out_mm, "> 43: ") != NULL,
                           "min/max member diagnostic emits SLIDER/PROGRESS_BAR hint and source context");
+
+                    /* Long deeply indented error line (>92 chars) must NOT be truncated with "..." */
+                    char out_long[1536];
+                    const char *long_src =
+                        "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
+                        "                TOGGLE(.label = \"Mute All\", .checked = s->mute_all, .on_click = on_mute_all, .ud = s);\n"
+                        "}\n";
+                    const char *long_diag =
+                        "studio.c:2:70: error: 'ig_switch_t' has no member named 'on_click'\n";
+                    studio_format_compile_error(long_diag, long_src, out_long, sizeof(out_long));
+                    CHECK(strstr(out_long, "> 2:                 TOGGLE(.label = \"Mute All\", .checked = s->mute_all, .on_click = on_mute_all, .ud = s);") != NULL &&
+                          strstr(out_long, "...") == NULL,
+                          "studio_format_compile_error preserves complete >92-char deeply indented error line without '...' truncation");
                 }
 
                 /* (a)-(d) Drive live patch_studio_code tool through ig_agent_t SSE loop */
@@ -842,11 +855,11 @@ int main(void) {
                       strcmp(ig_sig_get_str(ctx, s_amb.metric_sig), "ambiguous") == 0,
                       "patch_studio_code rejects ambiguous 3-match search without compiling");
 
-                /* (c) Missing search (e.g. model copied "43: " prefix) -> rejected with line-number guidance */
+                /* (c) Genuine missing search -> rejected with studio.c line count + write_studio_code guidance */
                 const char *sse_miss =
                     "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
                     "{\"index\":0,\"id\":\"p_miss\",\"function\":{\"name\":\"patch_studio_code\","
-                    "\"arguments\":\"{\\\"search\\\":\\\"43:     SLIDER(.value = v, .on_click = NULL);\\\",\\\"replace\\\":\\\"    SLIDER(.value = v);\\\"}\"}}"
+                    "\"arguments\":\"{\\\"search\\\":\\\"nonexistent_widget_call();\\\",\\\"replace\\\":\\\"SLIDER(.value = v);\\\"}\"}}"
                     "]}}]}\n\n"
                     "data: [DONE]\n\n";
                 studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
@@ -855,12 +868,13 @@ int main(void) {
                 ig_agent_step_info_t s_miss;
                 CHECK(g_mock_compile_calls == 0u &&
                       asan_json_is_valid(g_mock_http_last_body) &&
-                      strstr(g_mock_http_last_body, "omit leading 'N: ' line numbers") != NULL &&
+                      strstr(g_mock_http_last_body, "50 lines") != NULL &&
+                      strstr(g_mock_http_last_body, "write_studio_code({ code })") != NULL &&
                       ig_agent_step_info(st->agent, pt_tidx, 2u, &s_miss) &&
                       s_miss.state == IG_AGENT_STEP_WARN && !s_miss.has_code &&
                       strstr(ig_sig_get_str(ctx, s_miss.label_sig), "search not found") != NULL &&
                       strcmp(ig_sig_get_str(ctx, s_miss.metric_sig), "miss") == 0,
-                      "patch_studio_code rejects missing search cleanly with line-number prefix warning");
+                      "patch_studio_code rejects missing search cleanly with line count and write_studio_code advice");
 
                 /* (e2) End-to-end compile failure via patch_studio_code returns hint + xcc error + > 43: source context in tool JSON */
                 g_mock_compile_force_err = "studio.c(43): 'on_click' is not member of struct ig_slider_t";
@@ -880,23 +894,24 @@ int main(void) {
                       strstr(g_mock_http_last_body, "> 43:     SLIDER(.value = v, .on_click = NULL);") != NULL,
                       "patch_studio_code compile failure returns valid JSON with API hint, xcc error, and > 43: source context");
 
-                /* (d) Unique match succeeds and recompiles live */
+                /* (d) Copied "> 43: " prefix + wrong leading indent succeeds via 3-tier matcher and recompiles live */
                 g_mock_compile_force_err = NULL;
                 const char *sse_ok =
                     "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
                     "{\"index\":0,\"id\":\"p_ok\",\"function\":{\"name\":\"patch_studio_code\","
-                    "\"arguments\":\"{\\\"search\\\":\\\"SLIDER(.value = v, .on_click = NULL);\\\",\\\"replace\\\":\\\"SLIDER(.value = v);\\\"}\"}}"
+                    "\"arguments\":\"{\\\"search\\\":\\\"> 43:   SLIDER(.value = v, .on_click = NULL);\\\",\\\"replace\\\":\\\"43:   SLIDER(.value = v);\\\"}\"}}"
                     "]}}]}\n\n"
                     "data: [DONE]\n\n";
                 studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
                                      sse_ok, (uint32_t)strlen(sse_ok), &app);
                 studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
                 CHECK(g_mock_compile_calls == 2u &&
-                      strstr(g_mock_compile_last_src, "SLIDER(.value = v);") != NULL &&
+                      strstr(g_mock_compile_last_src, "\n    SLIDER(.value = v);\n") != NULL &&
                       strstr(g_mock_compile_last_src, ".on_click") == NULL &&
+                      strstr(g_mock_compile_last_src, "43:") == NULL &&
                       asan_json_is_valid(g_mock_http_last_body) &&
                       strstr(g_mock_http_last_body, "\\\"ok\\\":true") != NULL,
-                      "patch_studio_code succeeds on unique match and recompiles live");
+                      "patch_studio_code strips copied '> 43: '/'43: ' prefixes, fixes indent, and recompiles live");
 
                 const char *sse_done =
                     "data: {\"choices\":[{\"delta\":{\"content\":\"Fixed line 43 cleanly.\"}}]}\n\n"
@@ -904,6 +919,124 @@ int main(void) {
                 studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
                                      sse_done, (uint32_t)strlen(sse_done), &app);
                 studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+
+                /* (f) Unit-check 3-tier studio_apply_patch: prefixes, deep indent, multi-line, ambiguity, no-op */
+                {
+                    const char *deep_src =
+                        "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
+                        "    MOUNT(ctx, root) {\n"
+                        "        CARD(.title = \"Audio Mixer\") {\n"
+                        "            ROW(.gap = rem(0.5f)) {\n"
+                        "                TOGGLE(.label = \"Mute All\", .checked = s->mute, .on_click = on_mute);\n"
+                        "                TEXT(\"dB: 0\");\n"
+                        "            }\n"
+                        "            ROW(.gap = rem(0.25f)) {\n"
+                        "                DIVIDER();\n"
+                        "            }\n"
+                        "        }\n"
+                        "    }\n"
+                        "    DIVIDER();\n"
+                        "}\n";
+                    ig_str_buf_t out_p;
+                    ig_str_buf_init(&out_p, ig_alloc_default());
+                    uint32_t m_cnt = 0u;
+
+                    /* (f1) Single-line "43: " and "> 43: " prefixes + CRLF normalization */
+                    studio_patch_status_t st1 = studio_apply_patch(
+                        deep_src,
+                        "43:                 TOGGLE(.label = \"Mute All\", .checked = s->mute, .on_click = on_mute);\r\n",
+                        "43:                 TOGGLE(.label = \"Mute All\", .checked = s->mute);\r\n",
+                        &out_p, &m_cnt);
+                    CHECK(st1 == STUDIO_PATCH_OK && m_cnt == 1u &&
+                          strstr(ig_str_buf_cstr(&out_p),
+                                 "\n                TOGGLE(.label = \"Mute All\", .checked = s->mute);\n") != NULL &&
+                          strstr(ig_str_buf_cstr(&out_p), "43:") == NULL &&
+                          strstr(ig_str_buf_cstr(&out_p), "\r") == NULL,
+                          "studio_apply_patch strips single-line '43: ' prefix and CRLF cleanly");
+
+                    /* (f2) Multi-line copied +/-3 error context ("  42: ... / > 43: ... /   44: ...") + gcc "|" prefix */
+                    studio_patch_status_t st2 = studio_apply_patch(
+                        deep_src,
+                        "  42:             ROW(.gap = rem(0.5f)) {\n"
+                        "> 43:                 TOGGLE(.label = \"Mute All\", .checked = s->mute, .on_click = on_mute);\n"
+                        "  44:                 TEXT(\"dB: 0\");\n",
+                        "  42:             ROW(.gap = rem(0.5f)) {\n"
+                        "  43:                 TOGGLE(.label = \"Mute All\", .checked = s->mute);\n"
+                        "  44:                 TEXT(\"dB: 0\");\n",
+                        &out_p, &m_cnt);
+                    CHECK(st2 == STUDIO_PATCH_OK && m_cnt == 1u &&
+                          strstr(ig_str_buf_cstr(&out_p),
+                                 "\n            ROW(.gap = rem(0.5f)) {\n"
+                                 "                TOGGLE(.label = \"Mute All\", .checked = s->mute);\n"
+                                 "                TEXT(\"dB: 0\");\n") != NULL &&
+                          strstr(ig_str_buf_cstr(&out_p), "> 43:") == NULL,
+                          "studio_apply_patch strips multi-line '  42: ' / '> 43: ' error context prefixes cleanly");
+
+                    studio_patch_status_t st2b = studio_apply_patch(
+                        deep_src,
+                        "   43 |   TOGGLE(.label = \"Mute All\", .checked = s->mute, .on_click = on_mute);",
+                        "  TOGGLE(.label = \"Mute All\", .checked = s->mute);",
+                        &out_p, &m_cnt);
+                    CHECK(st2b == STUDIO_PATCH_OK && m_cnt == 1u &&
+                          strstr(ig_str_buf_cstr(&out_p),
+                                 "\n                TOGGLE(.label = \"Mute All\", .checked = s->mute);\n") != NULL,
+                          "studio_apply_patch strips gcc '43 | ' prefix and preserves 16-space indent");
+
+                    /* (f3) Wrong leading indentation (2 spaces vs 16 spaces) single-line and multi-line preserves 16 spaces */
+                    studio_patch_status_t st3 = studio_apply_patch(
+                        deep_src,
+                        "  TOGGLE(.label = \"Mute All\", .checked = s->mute, .on_click = on_mute);",
+                        "  TOGGLE(.label = \"Mute All\", .checked = s->mute);",
+                        &out_p, &m_cnt);
+                    CHECK(st3 == STUDIO_PATCH_OK && m_cnt == 1u &&
+                          strstr(ig_str_buf_cstr(&out_p),
+                                 "\n                TOGGLE(.label = \"Mute All\", .checked = s->mute);\n") != NULL,
+                          "studio_apply_patch Tier-2 matches 2-space search against 16-space line and preserves 16 spaces");
+
+                    studio_patch_status_t st3b = studio_apply_patch(
+                        deep_src,
+                        "  ROW(.gap = rem(0.5f)) {\n"
+                        "      TOGGLE(.label = \"Mute All\", .checked = s->mute, .on_click = on_mute);\n"
+                        "      TEXT(\"dB: 0\");\n"
+                        "  }\n",
+                        "  ROW(.gap = rem(0.5f)) {\n"
+                        "      TOGGLE(.label = \"Mute All\", .checked = s->mute);\n"
+                        "      TEXT(\"dB: -12\");\n"
+                        "  }\n",
+                        &out_p, &m_cnt);
+                    CHECK(st3b == STUDIO_PATCH_OK && m_cnt == 1u &&
+                          strstr(ig_str_buf_cstr(&out_p),
+                                 "\n            ROW(.gap = rem(0.5f)) {\n"
+                                 "                TOGGLE(.label = \"Mute All\", .checked = s->mute);\n"
+                                 "                TEXT(\"dB: -12\");\n"
+                                 "            }\n") != NULL,
+                          "studio_apply_patch Tier-2 preserves relative multi-line indentation (12/16 spaces)");
+
+                    /* (f4) Ambiguous whitespace-trimmed match (DIVIDER(); appears at 16 spaces and 4 spaces) -> rejected */
+                    studio_patch_status_t st4 = studio_apply_patch(
+                        deep_src,
+                        "  DIVIDER();",
+                        "  TEXT(\"sep\");",
+                        &out_p, &m_cnt);
+                    CHECK(st4 == STUDIO_PATCH_AMBIGUOUS && m_cnt == 2u,
+                          "studio_apply_patch rejects ambiguous whitespace-trimmed Tier-2 match (2 places)");
+
+                    /* (f5) No-op after prefix normalization AND Tier-2 re-indentation -> rejected as STUDIO_PATCH_NOOP */
+                    studio_patch_status_t st5a = studio_apply_patch(
+                        deep_src,
+                        "> 43:                 TEXT(\"dB: 0\");",
+                        "                TEXT(\"dB: 0\");",
+                        &out_p, &m_cnt);
+                    studio_patch_status_t st5b = studio_apply_patch(
+                        deep_src,
+                        "  TEXT(\"dB: 0\");",
+                        "    TEXT(\"dB: 0\");",
+                        &out_p, &m_cnt);
+                    CHECK(st5a == STUDIO_PATCH_NOOP && st5b == STUDIO_PATCH_NOOP,
+                          "studio_apply_patch rejects no-op after prefix stripping and Tier-2 indent normalization");
+
+                    ig_str_buf_free(&out_p);
+                }
 
                 ig_str_buf_free(&test_src);
                 app.studio_compile_fn = saved_cmp;
