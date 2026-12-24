@@ -29,6 +29,7 @@
     - `igni verify --stress-text` hostile-text stress pass substituting a long unbroken URL + multi-sentence string into dynamic/runtime-updated text nodes (not just signal-bound ones) and flagging floating overlays missing explicit width caps, then re-running the overflow audit.
   - **Built-In Bounded Drag-Preview Helper:** Offer a first-party bounded drag-preview pill helper in core (default `max_w` + `IG_TEXT_ELLIPSIS` + portal-root containment) so apps never hand-roll custom drag pills and accidentally omit width caps or ellipsis.
   - **`IG_ICON_BUTTON` Visual Tooltip Wiring:** Wire `spec->tooltip` in `ig_build_icon_button()` directly to `ig_tooltip_attach(ig_win_tooltips(ctx, win), btn, spec->tooltip)` (preserving desktop hover delay) alongside `ig_a11y_set_description()`.
+  - **Plug-In Real Multicast Demo Module:** Mount the rewritten Ogreland Multicast app (with default demo state) directly inside `#/examples` as a shared-memory side `.wasm` chunk (plus matching `.so` for native/Workbench) so real Stonebreak apps plug into the flagship site with zero duplicated UI code or runtime bloat.
   - *Required tests:* unbroken-URL wrapping, `max_lines` clamping + tooltip, `igni lint` + `igni verify --stress-text` checks, and `IG_ICON_BUTTON` visual tooltips.
 
 ### `v0.3.1` Patch Release *(Shipped — `https://github.com/stonebreak-labs/igni/releases/tag/v0.3.1`)*
