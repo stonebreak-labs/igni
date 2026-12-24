@@ -282,6 +282,32 @@ static wasm_mat2d_t wmat_mul(wasm_mat2d_t p, wasm_mat2d_t q) {
     return r;
 }
 
+static __attribute__((noinline)) bool wmat_approx_eq(const wasm_mat2d_t *p, const wasm_mat2d_t *q) {
+    return fabsf(p->a - q->a) < 1e-4f && fabsf(p->b - q->b) < 1e-4f &&
+           fabsf(p->c - q->c) < 1e-4f && fabsf(p->d - q->d) < 1e-4f &&
+           fabsf(p->tx - q->tx) < 0.05f && fabsf(p->ty - q->ty) < 0.05f;
+}
+
+static bool wmat_inv_pt(wasm_mat2d_t m, float sx, float sy, float *ox, float *oy) {
+    float det = m.a * m.d - m.b * m.c;
+    if (fabsf(det) < 1e-6f) return false;
+    float dx = sx - m.tx;
+    float dy = sy - m.ty;
+    float inv = 1.0f / det;
+    *ox = ( m.d * dx - m.b * dy) * inv;
+    *oy = (-m.c * dx + m.a * dy) * inv;
+    return true;
+}
+
+typedef struct {
+    float        screen_rect[4];
+    float        screen_radii[4];
+    bool         has_oriented;
+    float        local_rect[4];
+    float        local_radii[4];
+    wasm_mat2d_t clip_mat;
+} wasm_clip_entry_t;
+
 static wasm_mat2d_t wmat_from_layer(ig_affine2d_t tf, ig_rect_t rect, float scale) {
     float cx = (rect.x + rect.w * tf.ox) * scale;
     float cy = (rect.y + rect.h * tf.oy) * scale;
@@ -1202,7 +1228,27 @@ static bool wasm_blur_dirty_overlaps(const wasm_blur_dirty_t *bd, float x0, floa
     return false;
 }
 
-static void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h,
+static __attribute__((noinline)) void wasm_clip_intersect_rounded(const float prev_r[4], const float prev_rad[4],
+                                        float x0, float y0, float x1, float y1,
+                                        const float nr[4],
+                                        float out_r[4], float out_rad[4]) {
+    float ix0 = fmaxf(prev_r[0], x0);
+    float iy0 = fmaxf(prev_r[1], y0);
+    float ix1 = fminf(prev_r[2], x1);
+    float iy1 = fminf(prev_r[3], y1);
+    out_r[0] = ix0; out_r[1] = iy0; out_r[2] = ix1; out_r[3] = iy1;
+    float r_tl = (ix0 > x0 + 0.5f || iy0 > y0 + 0.5f) ? 0.0f : nr[0];
+    float r_tr = (ix1 < x1 - 0.5f || iy0 > y0 + 0.5f) ? 0.0f : nr[1];
+    float r_br = (ix1 < x1 - 0.5f || iy1 < y1 - 0.5f) ? 0.0f : nr[2];
+    float r_bl = (ix0 > x0 + 0.5f || iy1 < y1 - 0.5f) ? 0.0f : nr[3];
+    if (ix0 <= prev_r[0] + 1.0f && iy0 <= prev_r[1] + 1.0f) r_tl = fmaxf(r_tl, prev_rad[0]);
+    if (ix1 >= prev_r[2] - 1.0f && iy0 <= prev_r[1] + 1.0f) r_tr = fmaxf(r_tr, prev_rad[1]);
+    if (ix1 >= prev_r[2] - 1.0f && iy1 >= prev_r[3] - 1.0f) r_br = fmaxf(r_br, prev_rad[2]);
+    if (ix0 <= prev_r[0] + 1.0f && iy1 >= prev_r[3] - 1.0f) r_bl = fmaxf(r_bl, prev_rad[3]);
+    out_rad[0] = r_tl; out_rad[1] = r_tr; out_rad[2] = r_br; out_rad[3] = r_bl;
+}
+
+static __attribute__((noinline)) void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h,
                               float *ox0, float *oy0, float *ox1, float *oy1) {
     float xs[4] = { x, x + w, x, x + w };
     float ys[4] = { y, y, y + h, y + h };
@@ -1216,6 +1262,15 @@ static void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h
         if (py > maxy) maxy = py;
     }
     *ox0 = minx; *oy0 = miny; *ox1 = maxx; *oy1 = maxy;
+}
+
+static __attribute__((noinline)) void wasm_blur_dirty_add_xform(wasm_blur_dirty_t *bd, wasm_mat2d_t mat,
+                                      const float clip[4], float x, float y, float w, float h) {
+    if (!bd || !bd->has_blur) return;
+    float x0, y0, x1, y1;
+    wasm_mat2d_bounds(mat, x, y, w, h, &x0, &y0, &x1, &y1);
+    wasm_blur_dirty_add(bd, fmaxf(clip[0], x0), fmaxf(clip[1], y0),
+                        fminf(clip[2], x1), fminf(clip[3], y1), 0u);
 }
 
 static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys_h,
@@ -1256,12 +1311,13 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
         if (bd) wasm_blur_dirty_add(bd, 0.0f, 0.0f, phys_w, phys_h, 0u);
     }
 
-    float clip_stack[32][4];
-    float clip_rad_stack[32][4];
-    int   clip_sp = 0;
-    clip_stack[0][0] = 0.0f; clip_stack[0][1] = 0.0f;
-    clip_stack[0][2] = phys_w; clip_stack[0][3] = phys_h;
-    memset(clip_rad_stack[0], 0, sizeof(clip_rad_stack[0]));
+    wasm_clip_entry_t clip_stack[32];
+    int               clip_sp = 0;
+    memset(&clip_stack[0], 0, sizeof(clip_stack[0]));
+    clip_stack[0].screen_rect[0] = 0.0f;
+    clip_stack[0].screen_rect[1] = 0.0f;
+    clip_stack[0].screen_rect[2] = phys_w;
+    clip_stack[0].screen_rect[3] = phys_h;
     memset(g_cur_clip_radii, 0, sizeof(g_cur_clip_radii));
 
     wasm_mat2d_t mat_stack[32];
@@ -1271,11 +1327,18 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
     op_stack[0]  = 1.0f;
 
     for (uint32_t i = 0u; i < plan->cmd_count; i++) {
-        const ig_render_cmd_t *c = &plan->cmds[i];
-        const float *clip = clip_stack[clip_sp];
-        memcpy(g_cur_clip_radii, clip_rad_stack[clip_sp], sizeof(g_cur_clip_radii));
-        wasm_mat2d_t mat  = mat_stack[lay_sp];
-        float        op   = op_stack[lay_sp];
+        const ig_render_cmd_t   *c = &plan->cmds[i];
+        wasm_mat2d_t             mat = mat_stack[lay_sp];
+        float                    op  = op_stack[lay_sp];
+        const wasm_clip_entry_t *ce  = &clip_stack[clip_sp];
+        bool                     use_oriented = ce->has_oriented && wmat_approx_eq(&mat, &ce->clip_mat);
+        const float             *screen_clip  = ce->screen_rect;
+        const float             *clip         = use_oriented ? ce->local_rect : ce->screen_rect;
+        if (use_oriented) {
+            for (int rk = 0; rk < 4; rk++) g_cur_clip_radii[rk] = -(ce->local_radii[rk] + 1.0f);
+        } else {
+            memcpy(g_cur_clip_radii, ce->screen_radii, sizeof(g_cur_clip_radii));
+        }
 
         switch (c->kind) {
             case IG_CMD_CLIP_PUSH:
@@ -1285,10 +1348,10 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     if (c->border_w > 0.01f && c->rect.w > 0.0f && c->rect.h > 0.0f) {
                         float bw = c->border_w;
                         float bw_phys = fmaxf(1.0f, roundf(bw * scale));
-                        nx0 = ox_phys + roundf((c->rect.x - bw) * scale) + bw_phys;
-                        ny0 = oy_phys + roundf((c->rect.y - bw) * scale) + bw_phys;
-                        nx1 = ox_phys + roundf((c->rect.x + c->rect.w + bw) * scale) - bw_phys;
-                        ny1 = oy_phys + roundf((c->rect.y + c->rect.h + bw) * scale) - bw_phys;
+                        nx0 = roundf((c->rect.x - bw) * scale) + bw_phys;
+                        ny0 = roundf((c->rect.y - bw) * scale) + bw_phys;
+                        nx1 = roundf((c->rect.x + c->rect.w + bw) * scale) - bw_phys;
+                        ny1 = roundf((c->rect.y + c->rect.h + bw) * scale) - bw_phys;
                         if (nx1 < nx0) nx1 = nx0;
                         if (ny1 < ny0) ny1 = ny0;
                         nr[0] = (c->radius.tl > 0.001f) ? fmaxf(0.0f, (c->radius.tl + bw) * scale - bw_phys) : 0.0f;
@@ -1296,36 +1359,51 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                         nr[2] = (c->radius.br > 0.001f) ? fmaxf(0.0f, (c->radius.br + bw) * scale - bw_phys) : 0.0f;
                         nr[3] = (c->radius.bl > 0.001f) ? fmaxf(0.0f, (c->radius.bl + bw) * scale - bw_phys) : 0.0f;
                     } else {
-                        nx0 = ox_phys + roundf(c->rect.x * scale);
-                        ny0 = oy_phys + roundf(c->rect.y * scale);
-                        nx1 = ox_phys + roundf((c->rect.x + c->rect.w) * scale);
-                        ny1 = oy_phys + roundf((c->rect.y + c->rect.h) * scale);
+                        nx0 = roundf(c->rect.x * scale);
+                        ny0 = roundf(c->rect.y * scale);
+                        nx1 = roundf((c->rect.x + c->rect.w) * scale);
+                        ny1 = roundf((c->rect.y + c->rect.h) * scale);
                         nr[0] = c->radius.tl * scale;
                         nr[1] = c->radius.tr * scale;
                         nr[2] = c->radius.br * scale;
                         nr[3] = c->radius.bl * scale;
                     }
-                    float ix0 = fmaxf(clip[0], nx0);
-                    float iy0 = fmaxf(clip[1], ny0);
-                    float ix1 = fminf(clip[2], nx1);
-                    float iy1 = fminf(clip[3], ny1);
-                    clip_stack[clip_sp + 1][0] = ix0;
-                    clip_stack[clip_sp + 1][1] = iy0;
-                    clip_stack[clip_sp + 1][2] = ix1;
-                    clip_stack[clip_sp + 1][3] = iy1;
-                    const float *pr = clip_rad_stack[clip_sp];
-                    float r_tl = (ix0 > nx0 + 0.5f || iy0 > ny0 + 0.5f) ? 0.0f : nr[0];
-                    float r_tr = (ix1 < nx1 - 0.5f || iy0 > ny0 + 0.5f) ? 0.0f : nr[1];
-                    float r_br = (ix1 < nx1 - 0.5f || iy1 < ny1 - 0.5f) ? 0.0f : nr[2];
-                    float r_bl = (ix0 > nx0 + 0.5f || iy1 < ny1 - 0.5f) ? 0.0f : nr[3];
-                    if (ix0 <= clip[0] + 1.0f && iy0 <= clip[1] + 1.0f) r_tl = fmaxf(r_tl, pr[0]);
-                    if (ix1 >= clip[2] - 1.0f && iy0 <= clip[1] + 1.0f) r_tr = fmaxf(r_tr, pr[1]);
-                    if (ix1 >= clip[2] - 1.0f && iy1 >= clip[3] - 1.0f) r_br = fmaxf(r_br, pr[2]);
-                    if (ix0 <= clip[0] + 1.0f && iy1 >= clip[3] - 1.0f) r_bl = fmaxf(r_bl, pr[3]);
-                    clip_rad_stack[clip_sp + 1][0] = r_tl;
-                    clip_rad_stack[clip_sp + 1][1] = r_tr;
-                    clip_rad_stack[clip_sp + 1][2] = r_br;
-                    clip_rad_stack[clip_sp + 1][3] = r_bl;
+                    wasm_clip_entry_t *ne = &clip_stack[clip_sp + 1];
+                    memset(ne, 0, sizeof(*ne));
+                    bool mat_axis = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f);
+                    if (mat_axis) {
+                        float tx0 = mat.a * nx0 + mat.tx;
+                        float tx1 = mat.a * nx1 + mat.tx;
+                        if (tx0 > tx1) { float t = tx0; tx0 = tx1; tx1 = t; }
+                        float ty0 = mat.d * ny0 + mat.ty;
+                        float ty1 = mat.d * ny1 + mat.ty;
+                        if (ty0 > ty1) { float t = ty0; ty0 = ty1; ty1 = t; }
+                        float rsc = fminf(fabsf(mat.a), fabsf(mat.d));
+                        for (int rk = 0; rk < 4; rk++) nr[rk] *= rsc;
+
+                        wasm_clip_intersect_rounded(screen_clip, ce->screen_radii,
+                                                    tx0, ty0, tx1, ty1, nr,
+                                                    ne->screen_rect, ne->screen_radii);
+                        ne->has_oriented = false;
+                    } else {
+                        float ax0, ay0, ax1, ay1;
+                        wasm_mat2d_bounds(mat, nx0, ny0, nx1 - nx0, ny1 - ny0, &ax0, &ay0, &ax1, &ay1);
+                        ne->screen_rect[0] = fmaxf(screen_clip[0], ax0);
+                        ne->screen_rect[1] = fmaxf(screen_clip[1], ay0);
+                        ne->screen_rect[2] = fminf(screen_clip[2], ax1);
+                        ne->screen_rect[3] = fminf(screen_clip[3], ay1);
+                        ne->has_oriented   = true;
+                        ne->clip_mat       = mat;
+                        if (ce->has_oriented && wmat_approx_eq(&mat, &ce->clip_mat)) {
+                            wasm_clip_intersect_rounded(ce->local_rect, ce->local_radii,
+                                                        nx0, ny0, nx1, ny1, nr,
+                                                        ne->local_rect, ne->local_radii);
+                        } else {
+                            ne->local_rect[0] = nx0; ne->local_rect[1] = ny0;
+                            ne->local_rect[2] = nx1; ne->local_rect[3] = ny1;
+                            memcpy(ne->local_radii, nr, sizeof(ne->local_radii));
+                        }
+                    }
                     clip_sp++;
                 }
                 break;
@@ -1349,10 +1427,10 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 float bx0, by0, bx1, by1;
                 wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
                                   c->rect.w * scale, c->rect.h * scale, &bx0, &by0, &bx1, &by1);
-                float qx0 = fmaxf(clip[0], bx0);
-                float qy0 = fmaxf(clip[1], by0);
-                float qx1 = fminf(clip[2], bx1);
-                float qy1 = fminf(clip[3], by1);
+                float qx0 = fmaxf(screen_clip[0], bx0);
+                float qy0 = fmaxf(screen_clip[1], by0);
+                float qx1 = fminf(screen_clip[2], bx1);
+                float qy1 = fminf(screen_clip[3], by1);
                 bool need_blur = !bd || !bd->has_blur || bd->last_blur_q != blur_q ||
                                  wasm_blur_dirty_overlaps(bd, qx0, qy0, qx1, qy1, c->node.raw);
                 if (qx1 > qx0 && qy1 > qy0) {
@@ -1401,8 +1479,8 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 wasm_push_quad(&q);
                 if (bd) {
-                    wasm_blur_dirty_add(bd, fmaxf(clip[0], bx0), fmaxf(clip[1], by0),
-                                        fminf(clip[2], bx1), fminf(clip[3], by1), 0u);
+                    wasm_blur_dirty_add(bd, fmaxf(screen_clip[0], bx0), fmaxf(screen_clip[1], by0),
+                                        fminf(screen_clip[2], bx1), fminf(screen_clip[3], by1), 0u);
                 }
                 break;
             }
@@ -1474,23 +1552,13 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     q.grad_pos[0] = gs[0].pos; q.grad_pos[1] = gs[1].pos; q.grad_pos[2] = gs[2].pos; q.grad_pos[3] = gs[3].pos;
                 }
                 wasm_push_quad(&q);
-                if (bd && bd->has_blur) {
-                    float rx0, ry0, rx1, ry1;
-                    wasm_mat2d_bounds(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], &rx0, &ry0, &rx1, &ry1);
-                    wasm_blur_dirty_add(bd, fmaxf(clip[0], rx0), fmaxf(clip[1], ry0),
-                                        fminf(clip[2], rx1), fminf(clip[3], ry1), 0u);
-                }
+                wasm_blur_dirty_add_xform(bd, mat, screen_clip, q.rect[0], q.rect[1], q.rect[2], q.rect[3]);
                 break;
             }
             case IG_CMD_TEXT:
                 wasm_emit_text(plan, c, scale, is_dark, clip, mat, op);
-                if (bd && bd->has_blur) {
-                    float tx0, ty0, tx1, ty1;
-                    wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
-                                      c->rect.w * scale, c->rect.h * scale, &tx0, &ty0, &tx1, &ty1);
-                    wasm_blur_dirty_add(bd, fmaxf(clip[0], tx0), fmaxf(clip[1], ty0),
-                                        fminf(clip[2], tx1), fminf(clip[3], ty1), 0u);
-                }
+                wasm_blur_dirty_add_xform(bd, mat, screen_clip, c->rect.x * scale, c->rect.y * scale,
+                                          c->rect.w * scale, c->rect.h * scale);
                 break;
             case IG_CMD_ICON:
             case IG_CMD_VECTOR_PATH:
@@ -1507,17 +1575,14 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     vo->xform_mat[0] = mat.a; vo->xform_mat[1] = mat.b;
                     vo->xform_mat[2] = mat.c; vo->xform_mat[3] = mat.d;
                     vo->xform_t[0]   = mat.tx; vo->xform_t[1] = mat.ty;
-                    if (bd && bd->has_blur) {
-                        float vx0, vy0, vx1, vy1;
-                        wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
-                                          c->rect.w * scale, c->rect.h * scale, &vx0, &vy0, &vx1, &vy1);
-                        wasm_blur_dirty_add(bd, fmaxf(clip[0], vx0), fmaxf(clip[1], vy0),
-                                            fminf(clip[2], vx1), fminf(clip[3], vy1), 0u);
-                    }
+                    vo->xform_t[2]   = use_oriented ? 1.0f : 0.0f;
+                    wasm_blur_dirty_add_xform(bd, mat, screen_clip, c->rect.x * scale, c->rect.y * scale,
+                                              c->rect.w * scale, c->rect.h * scale);
                 }
                 break;
             case IG_CMD_SHADER: {
-                if (c->shader_id != 0u && g_shader_ubo_count < WASM_MAX_SHADER_DRAWS &&
+                if (ig_ctx_has_shaders(g_ctx) && c->shader_id != 0u &&
+                    g_shader_ubo_count < WASM_MAX_SHADER_DRAWS &&
                     g_op_count < WASM_MAX_OPS) {
                     float drs_req = plan->shader_render_scale;
                     bool use_drs  = (drs_req >= 0.25f && drs_req < 0.99f && phys_w >= 64.0f && phys_h >= 64.0f);
@@ -1551,8 +1616,9 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     ubo[4] = clip[0] * sx; ubo[5] = clip[1] * sy;
                     ubo[6] = clip[2] * sx; ubo[7] = clip[3] * sy;
                     /* 2: u_clip_radii */
-                    ubo[8]  = g_cur_clip_radii[0] * sr; ubo[9]  = g_cur_clip_radii[1] * sr;
-                    ubo[10] = g_cur_clip_radii[2] * sr; ubo[11] = g_cur_clip_radii[3] * sr;
+                    const float *sh_cr = use_oriented ? ce->local_radii : ce->screen_radii;
+                    ubo[8]  = sh_cr[0] * sr; ubo[9]  = sh_cr[1] * sr;
+                    ubo[10] = sh_cr[2] * sr; ubo[11] = sh_cr[3] * sr;
                     /* 3: u_radii */
                     ubo[12] = c->radius.tl * scale * sr; ubo[13] = c->radius.tr * scale * sr;
                     ubo[14] = c->radius.br * scale * sr; ubo[15] = c->radius.bl * scale * sr;
@@ -1562,8 +1628,11 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     /* 5: u_flags */
                     float plx = -1.0f, ply = -1.0f;
                     if (plan->has_pointer && c->rect.w > 0.5f && c->rect.h > 0.5f) {
-                        plx = (plan->pointer_x - c->rect.x) / c->rect.w;
-                        ply = (plan->pointer_y - c->rect.y) / c->rect.h;
+                        float lx = ox_phys + plan->pointer_x * scale;
+                        float ly = oy_phys + plan->pointer_y * scale;
+                        (void)wmat_inv_pt(mat, lx, ly, &lx, &ly);
+                        plx = (lx - c->rect.x * scale) / (c->rect.w * scale);
+                        ply = (ly - c->rect.y * scale) / (c->rect.h * scale);
                     }
                     ubo[20] = op * c->opacity;
                     ubo[21] = plan->reduced_motion ? 1.0f : 0.0f;
@@ -1597,17 +1666,16 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     }
                     so->vp_scale_op[0] = drs_w;      so->vp_scale_op[1] = drs_h;
                     so->vp_scale_op[2] = scale * sr; so->vp_scale_op[3] = is_dark ? 1.0f : 0.0f;
-                    so->xform_mat[0] = mat.a; so->xform_mat[1] = mat.b;
-                    so->xform_mat[2] = mat.c; so->xform_mat[3] = mat.d;
-                    so->xform_t[0]   = mat.tx * sx; so->xform_t[1] = mat.ty * sy;
+                    so->xform_mat[0] = mat.a;
+                    so->xform_mat[1] = mat.b * (sx / sy);
+                    so->xform_mat[2] = mat.c * (sy / sx);
+                    so->xform_mat[3] = mat.d;
+                    so->xform_t[0]   = mat.tx * sx;
+                    so->xform_t[1]   = mat.ty * sy;
                     so->xform_t[2]   = op * c->opacity;
-                    if (bd && bd->has_blur) {
-                        float shx0, shy0, shx1, shy1;
-                        wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
-                                          c->rect.w * scale, c->rect.h * scale, &shx0, &shy0, &shx1, &shy1);
-                        wasm_blur_dirty_add(bd, fmaxf(clip[0], shx0), fmaxf(clip[1], shy0),
-                                            fminf(clip[2], shx1), fminf(clip[3], shy1), 0u);
-                    }
+                    so->xform_t[3]   = use_oriented ? 1.0f : 0.0f;
+                    wasm_blur_dirty_add_xform(bd, mat, screen_clip, c->rect.x * scale, c->rect.y * scale,
+                                              c->rect.w * scale, c->rect.h * scale);
                 }
                 break;
             }
@@ -1665,12 +1733,7 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     q.extra1[0]    = (float)c->img_tex_w;
                     q.extra1[1]    = (float)c->img_tex_h;
                     wasm_push_image_quad(&q, c->asset_id);
-                    if (bd && bd->has_blur) {
-                        float ix0, iy0, ix1, iy1;
-                        wasm_mat2d_bounds(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], &ix0, &iy0, &ix1, &iy1);
-                        wasm_blur_dirty_add(bd, fmaxf(clip[0], ix0), fmaxf(clip[1], iy0),
-                                            fminf(clip[2], ix1), fminf(clip[3], iy1), 0u);
-                    }
+                    wasm_blur_dirty_add_xform(bd, mat, screen_clip, q.rect[0], q.rect[1], q.rect[2], q.rect[3]);
                 }
                 break;
             }

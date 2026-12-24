@@ -1,6 +1,7 @@
 #define _GNU_SOURCE
 #include "igni_cmds.h"
 #include <igni/igni.h>
+#include <igni/core/ig_shader_transpile.h>
 #include <igni/core/ig_workbench.h>
 #include <igni/backends/wayland/ig_wayland.h>
 
@@ -68,6 +69,7 @@ typedef struct {
     char     ab_id[64];
     int32_t  ab_option_idx; /* -1 for normal comments */
     char     ab_option_label[64];
+    char     shader_name[64];
 } wb_comment_t;
 
 #define WB_DIFF_MAX_OUTLINES 24u
@@ -250,10 +252,36 @@ typedef struct {
     uint32_t                      ab_saved_count;
     int32_t                       ab_saved_active_idx;
     bool                          ab_saved_applied;
-    int32_t                       drawer_tab; /* 0 = Review, 1 = Pins */
+    int32_t                       drawer_tab; /* 0 = Review, 1 = Pins, 2 = Shaders */
+    int32_t                       drawer_tab_map[3];
+    uint32_t                      drawer_tab_count;
     ig_sig_t                      drawer_tab_sig;
     ig_sig_t                      review_label_sig;
     ig_node_t                     review_btn;
+    ig_sig_t                      shaders_label_sig;
+    ig_node_t                     shaders_btn;
+    uint32_t                      shaders_last_count;
+    int32_t                       sh_selected_idx;
+    bool                          sh_isolated;
+    char                          sh_isolated_name[64];
+    ig_sig_t                      sh_stage_mode_sig;
+    ig_node_t                     sh_iso_wrap;
+    ig_scope_t                    sh_iso_scope;
+    ig_node_t                     sh_iso_canvas;
+    ig_sig_t                      sh_drs_en_sig;
+    ig_sig_t                      sh_drs_scale_sig;
+    ig_sig_t                      sh_param_sigs[8];
+    float                         sh_param_defaults[8];
+    uint32_t                      sh_param_loaded_id;
+    ig_doc_t                      sh_editor_doc;
+    char                          sh_editor_src_path[256];
+    char                          sh_orig_glsl[16384];
+    bool                          sh_peeking_orig;
+    bool                          sh_syncing_ui;
+    char                          sh_diag_summary[160];
+    char                          sh_diag_lines[4][192];
+    uint32_t                      sh_diag_count;
+    bool                          sh_diag_ok;
     bool                          ab_auto_opened;
     char                          ab_last_first_id[64];
     bool                          ab_peeking;
@@ -325,6 +353,11 @@ static void wb_ab_jump_to(wb_host_t *wb, uint32_t item_idx, int32_t opt_idx_or_n
 static void wb_ab_end_peek(wb_host_t *wb);
 static void wb_ab_toggle_review_sidebar(wb_host_t *wb);
 static int32_t wb_ab_resolve_id_or_idx(const ig_ctx_t *ctx, const char *tok);
+static void wb_shaders_update_pill(wb_host_t *wb);
+static void wb_shader_set_isolated(wb_host_t *wb, int32_t idx_or_neg1);
+static int32_t wb_shader_resolve_token(const ig_ctx_t *ctx, const char *tok);
+static void wb_render_shaders_tab(wb_host_t *wb, float list_max_h);
+static void wb_on_shaders_btn(ig_ev_t *ev, void *ud);
 
 static volatile sig_atomic_t g_wb_quit       = 0;
 static volatile int          g_wb_sig_pipe_w = -1;
@@ -601,6 +634,13 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
         return false;
     }
 
+    bool was_sh_iso = wb->sh_isolated;
+    char prev_sh_iso_name[64];
+    snprintf(prev_sh_iso_name, sizeof(prev_sh_iso_name), "%s", wb->sh_isolated_name);
+    if (wb->sh_isolated) {
+        wb_shader_set_isolated(wb, -1);
+    }
+
     if (!ig_scope_is_null(wb->mod_scope)) {
         ig_scope_dispose(wb->ctx, wb->mod_scope);
         wb->mod_scope = IG_SCOPE_NULL;
@@ -682,6 +722,15 @@ static bool wb_load_module(wb_host_t *wb, bool is_reload) {
         wb->pins_need_sync_frames = 2u;
         wb_comments_rebuild_pins(wb);
         wb_schedule_pin_sync(wb, true, true, 0u);
+    }
+
+    wb_shaders_update_pill(wb);
+    if (was_sh_iso && prev_sh_iso_name[0]) {
+        int32_t sidx = wb_shader_resolve_token(wb->ctx, prev_sh_iso_name);
+        if (sidx >= 0) wb_shader_set_isolated(wb, sidx);
+    }
+    if (wb->drawer_open && wb->drawer_tab == 2) {
+        wb_comments_rebuild_drawer(wb);
     }
 
     wb_update_status(wb);
@@ -1191,6 +1240,16 @@ static void wb_capture_target_meta(const wb_host_t *wb, ig_node_t raw_target,
         }
     }
 
+    /* Auto-tag pins dropped in Shaders tab or Isolated Stage with active shader name */
+    if (wb && wb->ctx && ig_shader_count(wb->ctx) > 0u &&
+        (wb->sh_isolated || (wb->drawer_open && wb->drawer_tab == 2))) {
+        ig_shader_info_t sinfo;
+        uint32_t sidx = (wb->sh_selected_idx >= 0) ? (uint32_t)wb->sh_selected_idx : 0u;
+        if (ig_shader_get_info(wb->ctx, sidx, &sinfo) && sinfo.name && sinfo.name[0]) {
+            snprintf(out->shader_name, sizeof(out->shader_name), "%s", sinfo.name);
+        }
+    }
+
     const ig_tokens_t *tok = wb->ctx ? ig_ctx_tokens(wb->ctx) : NULL;
     float ww = 960.0f, wh = 680.0f;
     if (wb->ctx && !ig_win_is_null(wb->win)) ig_win_size(wb->ctx, wb->win, &ww, &wh);
@@ -1302,6 +1361,10 @@ static void wb_append_comment_json(ig_str_buf_t *out, const wb_comment_t *c) {
         snprintf(num, sizeof(num), ",\"ab_option_idx\":%d,\"ab_option_label\":", c->ab_option_idx);
         ig_str_buf_append_cstr(out, num);
         wb_json_escape(out, c->ab_option_label);
+    }
+    if (c->shader_name[0]) {
+        ig_str_buf_append_cstr(out, ",\"shader\":");
+        wb_json_escape(out, c->shader_name);
     }
     ig_str_buf_append_cstr(out, "}");
 }
@@ -3858,9 +3921,14 @@ static void wb_on_drawer_tab_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
     (void)ctx;
     wb_host_t *wb = (wb_host_t *)ud;
     if (!wb) return;
-    wb->drawer_tab = (idx == 0) ? 0 : 1;
+    if (idx >= 0 && (uint32_t)idx < wb->drawer_tab_count) {
+        wb->drawer_tab = wb->drawer_tab_map[idx];
+    } else {
+        wb->drawer_tab = 1;
+    }
     wb_ab_set_diff_visible(wb, wb->drawer_tab == 0 && !wb->ab_peeking && ig_ab_count(wb->ctx) > 0u);
     wb_ab_update_review_pill(wb);
+    wb_shaders_update_pill(wb);
     wb_comments_update_pins_badge(wb);
     wb_comments_rebuild_drawer(wb);
 }
@@ -4213,6 +4281,753 @@ static void wb_render_review_tab(wb_host_t *wb, float list_max_h) {
     }
 }
 
+/* ==================== Module Mode: Dedicated Shaders Studio Tab ==================== */
+
+typedef struct {
+    wb_host_t *wb;
+    int32_t    shader_idx;
+} wb_sh_sel_ud_t;
+
+static void wb_shaders_update_pill(wb_host_t *wb) {
+    if (!wb || !wb->ctx || wb->shader_path[0]) return;
+    uint32_t n = ig_shader_count(wb->ctx);
+    wb->shaders_last_count = n;
+    if (!ig_sig_is_null(wb->shaders_label_sig)) {
+        char buf[48];
+        if (wb->sh_isolated && wb->sh_isolated_name[0]) {
+            snprintf(buf, sizeof(buf), "Shaders (%u)*", n);
+        } else {
+            snprintf(buf, sizeof(buf), "Shaders (%u)", n);
+        }
+        ig_sig_set_str(wb->ctx, wb->shaders_label_sig, buf);
+    }
+    if (ig_node_is_alive(wb->ctx, wb->shaders_btn)) {
+        ig_node_set_display(wb->ctx, wb->shaders_btn, n > 0u ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
+    }
+}
+
+static int32_t wb_shader_resolve_token(const ig_ctx_t *ctx, const char *tok) {
+    if (!ctx || !tok || !tok[0]) return -1;
+    uint32_t n = ig_shader_count(ctx);
+    if (n == 0u) return -1;
+    /* 1. Exact name match */
+    for (uint32_t i = 0u; i < n; i++) {
+        ig_shader_info_t info;
+        if (ig_shader_get_info(ctx, i, &info) && info.name && strcmp(info.name, tok) == 0) {
+            return (int32_t)i;
+        }
+    }
+    /* 2. Numeric handle ID or 0-based index */
+    char *ep = NULL;
+    unsigned long v = strtoul(tok, &ep, 10);
+    if (ep && ep != tok && *ep == '\0') {
+        for (uint32_t i = 0u; i < n; i++) {
+            ig_shader_info_t info;
+            if (ig_shader_get_info(ctx, i, &info) && info.id == (uint32_t)v) {
+                return (int32_t)i;
+            }
+        }
+        if (v < (unsigned long)n) return (int32_t)v;
+    }
+    return -1;
+}
+
+static bool wb_shader_find_src_path(const wb_host_t *wb, const ig_shader_info_t *info,
+                                    char *out, size_t cap) {
+    out[0] = '\0';
+    if (!info) return false;
+    if (info->source_path && info->source_path[0] && access(info->source_path, R_OK) == 0) {
+        snprintf(out, cap, "%s", info->source_path);
+        return true;
+    }
+    if (!info->name || !info->name[0]) return false;
+
+    /* Sanitize shader name to leaf stem (e.g. "site.music_viz" -> "music_viz") */
+    const char *stem = strrchr(info->name, '.');
+    stem = stem ? (stem + 1) : info->name;
+    const char *sl = strrchr(stem, '/');
+    if (sl) stem = sl + 1;
+
+    char cand[640];
+    static const char *const k_dirs[4] = {
+        "shaders", "examples/flagship_site/shaders", "src/shaders", "."
+    };
+    for (int i = 0; i < 4; i++) {
+        snprintf(cand, sizeof(cand), "%s/%.120s.frag", k_dirs[i], stem);
+        if (access(cand, R_OK) == 0) {
+            snprintf(out, cap, "%.250s", cand);
+            return true;
+        }
+    }
+    if (wb && wb->so_path[0]) {
+        char dir[512];
+        snprintf(dir, sizeof(dir), "%s", wb->so_path);
+        char *s = strrchr(dir, '/');
+        if (s) {
+            *s = '\0';
+            snprintf(cand, sizeof(cand), "%.180s/shaders/%.60s.frag", dir, stem);
+            if (access(cand, R_OK) == 0) { snprintf(out, cap, "%.250s", cand); return true; }
+            snprintf(cand, sizeof(cand), "%.175s/../shaders/%.60s.frag", dir, stem);
+            if (access(cand, R_OK) == 0) { snprintf(out, cap, "%.250s", cand); return true; }
+        }
+    }
+    return false;
+}
+
+static void wb_shader_run_check_only(wb_host_t *wb, const char *src, const char *fname) {
+    wb->sh_diag_count = 0u;
+    wb->sh_diag_ok    = true;
+    wb->sh_diag_summary[0] = '\0';
+    if (!src || !src[0]) {
+        snprintf(wb->sh_diag_summary, sizeof(wb->sh_diag_summary),
+                 "No GLSL 450 source attached (precompiled SPIR-V binary).");
+        return;
+    }
+    ig_shader_transpile_result_t res;
+    bool ok = ig_shader_transpile_glsl(src, strlen(src), fname ? fname : "shader.frag", false, &res);
+    wb->sh_diag_ok = ok && res.error_count == 0u;
+    if (wb->sh_diag_ok) {
+        snprintf(wb->sh_diag_summary, sizeof(wb->sh_diag_summary),
+                 "igni shader check: 0 errors, %u warning%s (portable GLSL 450)",
+                 res.warning_count, res.warning_count == 1u ? "" : "s");
+    } else {
+        snprintf(wb->sh_diag_summary, sizeof(wb->sh_diag_summary),
+                 "igni shader check: %u error%s, %u warning%s",
+                 res.error_count, res.error_count == 1u ? "" : "s",
+                 res.warning_count, res.warning_count == 1u ? "" : "s");
+    }
+    for (uint32_t i = 0u; i < res.diag_count && wb->sh_diag_count < 4u; i++) {
+        const ig_shader_diag_t *d = &res.diags[i];
+        snprintf(wb->sh_diag_lines[wb->sh_diag_count], sizeof(wb->sh_diag_lines[0]),
+                 "L%u:%u [%s] %.140s",
+                 (unsigned)d->line, (unsigned)d->col, d->code, d->message);
+        wb->sh_diag_count++;
+    }
+    ig_shader_transpile_result_free(&res);
+}
+
+static void wb_shader_load_selected(wb_host_t *wb, bool force_reload) {
+    if (!wb || !wb->ctx) return;
+    uint32_t n = ig_shader_count(wb->ctx);
+    if (n == 0u) return;
+    if (wb->sh_selected_idx < 0 || (uint32_t)wb->sh_selected_idx >= n) wb->sh_selected_idx = 0;
+
+    ig_shader_info_t info;
+    if (!ig_shader_get_info(wb->ctx, (uint32_t)wb->sh_selected_idx, &info)) return;
+    if (!force_reload && wb->sh_param_loaded_id == info.id) return;
+
+    wb->sh_param_loaded_id = info.id;
+    wb->sh_peeking_orig    = false;
+    wb->sh_syncing_ui      = true;
+    for (uint32_t i = 0u; i < 8u; i++) {
+        float v = (i < info.param_count) ? info.params[i] : 0.0f;
+        wb->sh_param_defaults[i] = v;
+        if (!ig_sig_is_null(wb->sh_param_sigs[i])) {
+            ig_sig_set_f32(wb->ctx, wb->sh_param_sigs[i], v);
+        }
+    }
+    if (!ig_sig_is_null(wb->sh_drs_en_sig))    ig_sig_set_bool(wb->ctx, wb->sh_drs_en_sig, info.drs_enabled);
+    if (!ig_sig_is_null(wb->sh_drs_scale_sig)) ig_sig_set_f32(wb->ctx, wb->sh_drs_scale_sig, info.drs_scale);
+    wb->sh_syncing_ui = false;
+
+    char *disk_src = NULL;
+    const char *src = info.glsl450_src;
+    wb->sh_editor_src_path[0] = '\0';
+    if ((!src || !src[0]) && wb_shader_find_src_path(wb, &info, wb->sh_editor_src_path, sizeof(wb->sh_editor_src_path))) {
+        size_t slen = 0u;
+        disk_src = wb_read_shader_file(wb->sh_editor_src_path, &slen);
+        if (disk_src) {
+            src = disk_src;
+            ig_shader_set_source_path(wb->ctx, info.handle, wb->sh_editor_src_path);
+        }
+    }
+    if (!src || !src[0]) {
+        src = "// Precompiled SPIR-V shader (no .frag source found on disk).\n"
+              "// Edit or paste portable GLSL 450 here and click Apply Live.\n";
+        wb->sh_orig_glsl[0] = '\0';
+    } else {
+        snprintf(wb->sh_orig_glsl, sizeof(wb->sh_orig_glsl), "%s", src);
+    }
+    if (!ig_doc_is_null(wb->sh_editor_doc)) {
+        ig_doc_set_text(wb->ctx, wb->sh_editor_doc, src, strlen(src));
+    }
+    wb_shader_run_check_only(wb, wb->sh_orig_glsl[0] ? wb->sh_orig_glsl : NULL,
+                             wb->sh_editor_src_path[0] ? wb->sh_editor_src_path : info.name);
+    free(disk_src);
+}
+
+static void wb_shader_apply_params_to_nodes(wb_host_t *wb, ig_shader_t sh,
+                                            const float *params, uint32_t count) {
+    if (!wb || !wb->ctx || ig_shader_is_null(sh)) return;
+    /* Update all bound IG_NODE_SHADER nodes in the hosted app (paint-only, 0 layout passes) */
+    ig_shader_info_t info;
+    for (uint32_t i = 0u; i < ig_shader_count(wb->ctx); i++) {
+        if (ig_shader_get_info(wb->ctx, i, &info) && info.handle.raw == sh.raw) {
+            if (ig_node_is_alive(wb->ctx, info.primary_node)) {
+                ig_shader_canvas_set_params(wb->ctx, info.primary_node, params, count);
+            }
+            break;
+        }
+    }
+    if (ig_node_is_alive(wb->ctx, wb->sh_iso_canvas)) {
+        ig_shader_canvas_set_params(wb->ctx, wb->sh_iso_canvas, params, count);
+    }
+}
+
+static void wb_on_shader_back_in_context(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb) return;
+    wb_shader_set_isolated(wb, -1);
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_shader_set_isolated(wb_host_t *wb, int32_t idx_or_neg1) {
+    if (!wb || !wb->ctx) return;
+
+    if (!ig_scope_is_null(wb->sh_iso_scope)) {
+        ig_scope_dispose(wb->ctx, wb->sh_iso_scope);
+        wb->sh_iso_scope  = IG_SCOPE_NULL;
+        wb->sh_iso_wrap   = IG_NODE_NULL;
+        wb->sh_iso_canvas = IG_NODE_NULL;
+    } else if (ig_node_is_alive(wb->ctx, wb->sh_iso_wrap)) {
+        ig_node_destroy(wb->ctx, wb->sh_iso_wrap);
+        wb->sh_iso_wrap   = IG_NODE_NULL;
+        wb->sh_iso_canvas = IG_NODE_NULL;
+    }
+
+    if (idx_or_neg1 < 0) {
+        wb->sh_isolated         = false;
+        wb->sh_isolated_name[0] = '\0';
+        if (ig_node_is_alive(wb->ctx, wb->stage_content)) {
+            ig_node_set_display(wb->ctx, wb->stage_content, IG_DISPLAY_FLEX);
+        }
+        wb->sh_syncing_ui = true;
+        if (!ig_sig_is_null(wb->sh_stage_mode_sig)) ig_sig_set_i32(wb->ctx, wb->sh_stage_mode_sig, 0);
+        wb->sh_syncing_ui = false;
+        wb_shaders_update_pill(wb);
+        return;
+    }
+
+    ig_shader_info_t info;
+    if (!ig_shader_get_info(wb->ctx, (uint32_t)idx_or_neg1, &info)) return;
+
+    wb->sh_selected_idx = idx_or_neg1;
+    wb_shader_load_selected(wb, false);
+    wb->sh_isolated = true;
+    snprintf(wb->sh_isolated_name, sizeof(wb->sh_isolated_name), "%s", info.name ? info.name : "");
+    wb->sh_syncing_ui = true;
+    if (!ig_sig_is_null(wb->sh_stage_mode_sig)) ig_sig_set_i32(wb->ctx, wb->sh_stage_mode_sig, 1);
+    wb->sh_syncing_ui = false;
+
+    if (ig_node_is_alive(wb->ctx, wb->stage_content)) {
+        ig_node_set_display(wb->ctx, wb->stage_content, IG_DISPLAY_NONE);
+    }
+
+    if (ig_sig_is_null(wb->shader_animate_sig)) {
+        wb->shader_animate_sig = ig_sig_bool(wb->ctx, true);
+    }
+
+    wb->sh_iso_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
+    ig_scope_push(wb->ctx, wb->sh_iso_scope);
+    IG_MOUNT(wb->ctx, wb->stage_node) {
+        wb->sh_iso_wrap = ig_build_box(wb->ctx, &(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
+                        .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Isolated shader stage",
+        });
+        IG_INTO(wb->sh_iso_wrap) {
+            char hdr[160];
+            snprintf(hdr, sizeof(hdr), "Isolated Stage · %.80s (v%u · DRS %.0f%%)",
+                     info.name ? info.name : "shader", info.version, (double)(info.drs_scale * 100.0f));
+            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.5f), .w = ig_pct(100.0f), .wrap = true }) {
+                IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.45f), .wrap = true }) {
+                    IG_BADGE(&(ig_badge_t){ .text = "ISOLATED", .tone = IG_TONE_ACCENT });
+                    IG_TEXT(hdr, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true });
+                }
+                IG_BUTTON(&(ig_btn_t){
+                    .label = "Back to In-Context", .a11y_label = "Return to In-Context application stage",
+                    .variant = IG_BTN_SURFACE, .on_click = wb_on_shader_back_in_context, .ud = wb,
+                });
+            }
+            wb->sh_iso_canvas = ig_build_shader_canvas(wb->ctx, wb->sh_iso_wrap, &(ig_shader_canvas_spec_t){
+                .shader              = info.handle,
+                .initial_params      = info.param_count > 0u ? info.params : NULL,
+                .initial_param_count = info.param_count,
+                .animate_sig         = wb->shader_animate_sig,
+                .w                   = ig_pct(100.0f),
+                .h                   = ig_grow(1.0f),
+                .radius_rem          = 0.55f,
+                .a11y_label          = "Isolated custom shader preview",
+            });
+        }
+    }
+    ig_scope_pop(wb->ctx);
+    wb_shaders_update_pill(wb);
+}
+
+static bool wb_shader_lint_and_apply(wb_host_t *wb, bool apply_live) {
+    if (!wb || !wb->ctx || ig_doc_is_null(wb->sh_editor_doc)) return false;
+    ig_shader_info_t info;
+    if (wb->sh_selected_idx < 0 || !ig_shader_get_info(wb->ctx, (uint32_t)wb->sh_selected_idx, &info)) {
+        return false;
+    }
+
+    ig_str_buf_t sbuf;
+    ig_str_buf_init(&sbuf, ig_alloc_default());
+    ig_doc_get_text(wb->ctx, wb->sh_editor_doc, &sbuf);
+    const char *src = sbuf.data ? sbuf.data : "";
+    size_t slen = sbuf.len;
+
+    ig_shader_transpile_result_t tres;
+    bool tok = ig_shader_transpile_glsl(src, slen,
+                                        wb->sh_editor_src_path[0] ? wb->sh_editor_src_path : info.name,
+                                        apply_live, &tres);
+    wb->sh_diag_count = 0u;
+    wb->sh_diag_ok    = tok && tres.error_count == 0u;
+    if (wb->sh_diag_ok) {
+        snprintf(wb->sh_diag_summary, sizeof(wb->sh_diag_summary),
+                 apply_live ? "Compiled & applied live (0 errors)" : "igni shader check: 0 errors, %u warnings",
+                 tres.warning_count);
+    } else {
+        snprintf(wb->sh_diag_summary, sizeof(wb->sh_diag_summary),
+                 "igni shader check: %u error%s, %u warning%s",
+                 tres.error_count, tres.error_count == 1u ? "" : "s",
+                 tres.warning_count, tres.warning_count == 1u ? "" : "s");
+    }
+    for (uint32_t i = 0u; i < tres.diag_count && wb->sh_diag_count < 4u; i++) {
+        const ig_shader_diag_t *d = &tres.diags[i];
+        snprintf(wb->sh_diag_lines[wb->sh_diag_count], sizeof(wb->sh_diag_lines[0]),
+                 "L%u:%u [%s] %.140s",
+                 (unsigned)d->line, (unsigned)d->col, d->code, d->message);
+        wb->sh_diag_count++;
+    }
+
+    if (!wb->sh_diag_ok) {
+        ig_shader_set_status(wb->ctx, info.handle, false,
+                             wb->sh_diag_count > 0u ? wb->sh_diag_lines[0] : "Shader check failed");
+        ig_shader_transpile_result_free(&tres);
+        ig_str_buf_free(&sbuf);
+        return false;
+    }
+
+    bool ok = true;
+    if (apply_live) {
+        uint32_t *spv_words = NULL;
+        uint32_t  spv_count = 0u;
+        char err_buf[256] = "";
+        const ig_backend_vtable_t *be = ig_ctx_backend(wb->ctx);
+        if (be && be->compile_glsl_spv) {
+            if (!be->compile_glsl_spv(be->ud, src, slen, &spv_words, &spv_count, err_buf, sizeof(err_buf))) {
+                ok = false;
+                wb->sh_diag_ok = false;
+                snprintf(wb->sh_diag_summary, sizeof(wb->sh_diag_summary), "SPIR-V compile failed");
+                snprintf(wb->sh_diag_lines[0], sizeof(wb->sh_diag_lines[0]), "%.180s",
+                         err_buf[0] ? err_buf : "glslc failed");
+                wb->sh_diag_count = 1u;
+                ig_shader_set_status(wb->ctx, info.handle, false, wb->sh_diag_lines[0]);
+            }
+        }
+        if (ok) {
+            ig_shader_desc_t desc = {
+                .name             = info.name,
+                .spirv_words      = spv_words,
+                .spirv_word_count = spv_count,
+                .wgsl_src         = tres.wgsl,
+                .glsl_es300_src   = tres.webgl2,
+                .glsl450_src      = src,
+            };
+            ig_shader_t updated = ig_shader_register(wb->ctx, &desc);
+            if (!ig_shader_is_null(updated)) {
+                ig_shader_set_status(wb->ctx, updated, true, "");
+                ig_node_mark_dirty(wb->ctx, wb->stage_node, IG_DIRTY_PAINT);
+            }
+        }
+        free(spv_words);
+    }
+
+    ig_shader_transpile_result_free(&tres);
+    ig_str_buf_free(&sbuf);
+    return ok;
+}
+
+static void wb_on_shaders_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx || ig_shader_count(wb->ctx) == 0u) return;
+    if (wb->drawer_open && wb->drawer_tab == 2) {
+        wb_comments_set_drawer_open(wb, false);
+    } else {
+        wb->drawer_tab = 2;
+        wb_comments_set_drawer_open(wb, true);
+    }
+}
+
+static void wb_on_shader_select_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_sh_sel_ud_t *su = (wb_sh_sel_ud_t *)ud;
+    if (!su || !su->wb) return;
+    wb_host_t *wb = su->wb;
+    wb->sh_selected_idx = su->shader_idx;
+    wb_shader_load_selected(wb, true);
+    if (wb->sh_isolated) wb_shader_set_isolated(wb, wb->sh_selected_idx);
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_on_shader_stage_mode_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
+    (void)ctx;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || wb->sh_syncing_ui) return;
+    if (idx == 1) {
+        wb_shader_set_isolated(wb, wb->sh_selected_idx >= 0 ? wb->sh_selected_idx : 0);
+    } else {
+        wb_shader_set_isolated(wb, -1);
+    }
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_shader_params_effect(ig_ctx_t *ctx, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !ctx) return;
+    float vals[8];
+    for (uint32_t i = 0u; i < 8u; i++) {
+        vals[i] = !ig_sig_is_null(wb->sh_param_sigs[i]) ? ig_sig_get_f32(ctx, wb->sh_param_sigs[i]) : 0.0f;
+    }
+    if (wb->sh_syncing_ui) return;
+    ig_shader_info_t info;
+    if (wb->sh_selected_idx < 0 || !ig_shader_get_info(ctx, (uint32_t)wb->sh_selected_idx, &info)) return;
+    float params[IG_SHADER_MAX_PARAMS];
+    memset(params, 0, sizeof(params));
+    uint32_t cnt = info.param_count > 8u ? info.param_count : 8u;
+    if (info.param_count > 0u) memcpy(params, info.params, (size_t)info.param_count * sizeof(float));
+    memcpy(params, vals, sizeof(vals));
+    wb_shader_apply_params_to_nodes(wb, info.handle, params, cnt);
+}
+
+static void wb_shader_drs_scale_effect(ig_ctx_t *ctx, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !ctx || ig_sig_is_null(wb->sh_drs_scale_sig)) return;
+    float val = ig_sig_get_f32(ctx, wb->sh_drs_scale_sig);
+    if (wb->sh_syncing_ui) return;
+    float sc = 0.25f + val * 0.75f;
+    ig_shader_set_render_scale(ctx, sc);
+}
+
+static void wb_on_shader_reset_params(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx) return;
+    ig_shader_info_t info;
+    if (wb->sh_selected_idx < 0 || !ig_shader_get_info(wb->ctx, (uint32_t)wb->sh_selected_idx, &info)) return;
+    wb->sh_syncing_ui = true;
+    for (uint32_t i = 0u; i < 8u; i++) {
+        if (!ig_sig_is_null(wb->sh_param_sigs[i])) {
+            ig_sig_set_f32(wb->ctx, wb->sh_param_sigs[i], wb->sh_param_defaults[i]);
+        }
+    }
+    wb->sh_syncing_ui = false;
+    uint32_t cnt = info.param_count > 8u ? info.param_count : 8u;
+    float params[IG_SHADER_MAX_PARAMS];
+    memset(params, 0, sizeof(params));
+    if (info.param_count > 0u) memcpy(params, info.params, (size_t)info.param_count * sizeof(float));
+    memcpy(params, wb->sh_param_defaults, sizeof(wb->sh_param_defaults));
+    wb_shader_apply_params_to_nodes(wb, info.handle, params, cnt);
+}
+
+static void wb_on_shader_drs_toggle(ig_ctx_t *ctx, bool en, void *ud) {
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || wb->sh_syncing_ui) return;
+    ig_shader_set_dynamic_scale(ctx, en, 60.0f, 0.50f);
+    wb->sh_syncing_ui = true;
+    float norm_sc = (ig_shader_render_scale(ctx) - 0.25f) / 0.75f;
+    if (norm_sc < 0.0f) norm_sc = 0.0f;
+    if (norm_sc > 1.0f) norm_sc = 1.0f;
+    if (!ig_sig_is_null(wb->sh_drs_scale_sig)) ig_sig_set_f32(ctx, wb->sh_drs_scale_sig, norm_sc);
+    wb->sh_syncing_ui = false;
+}
+
+static void wb_on_shader_check_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb) return;
+    (void)wb_shader_lint_and_apply(wb, false);
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_on_shader_apply_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb) return;
+    wb->sh_peeking_orig = false;
+    (void)wb_shader_lint_and_apply(wb, true);
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_on_shader_peek_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb || !wb->ctx || !wb->sh_orig_glsl[0]) return;
+    wb->sh_peeking_orig = !wb->sh_peeking_orig;
+    if (wb->sh_peeking_orig) {
+        ig_shader_info_t info;
+        if (wb->sh_selected_idx >= 0 && ig_shader_get_info(wb->ctx, (uint32_t)wb->sh_selected_idx, &info)) {
+            ig_shader_transpile_result_t tres;
+            if (ig_shader_transpile_glsl(wb->sh_orig_glsl, strlen(wb->sh_orig_glsl), info.name, true, &tres) &&
+                tres.error_count == 0u) {
+                uint32_t *spv_w = NULL;
+                uint32_t  spv_n = 0u;
+                char eb[128] = "";
+                const ig_backend_vtable_t *be = ig_ctx_backend(wb->ctx);
+                if (!be || !be->compile_glsl_spv ||
+                    be->compile_glsl_spv(be->ud, wb->sh_orig_glsl, strlen(wb->sh_orig_glsl),
+                                         &spv_w, &spv_n, eb, sizeof(eb))) {
+                    ig_shader_desc_t d = {
+                        .name = info.name, .spirv_words = spv_w, .spirv_word_count = spv_n,
+                        .wgsl_src = tres.wgsl, .glsl_es300_src = tres.webgl2, .glsl450_src = wb->sh_orig_glsl,
+                    };
+                    (void)ig_shader_register(wb->ctx, &d);
+                    ig_node_mark_dirty(wb->ctx, wb->stage_node, IG_DIRTY_PAINT);
+                }
+                free(spv_w);
+            }
+            ig_shader_transpile_result_free(&tres);
+        }
+    } else {
+        (void)wb_shader_lint_and_apply(wb, true);
+    }
+    wb_comments_rebuild_drawer(wb);
+}
+
+static void wb_on_shader_pin_btn(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    wb_host_t *wb = (wb_host_t *)ud;
+    if (!wb) return;
+    wb_set_comment_mode(wb, true);
+}
+
+static void wb_render_shaders_tab(wb_host_t *wb, float list_max_h) {
+    ig_ctx_t *_ig_ctx = wb->ctx;
+    uint32_t sh_n = ig_shader_count(wb->ctx);
+    if (sh_n == 0u) {
+        IG_TEXT("No custom shaders registered in the running app yet.",
+                &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+        return;
+    }
+
+    wb_shader_load_selected(wb, false);
+    ig_shader_info_t sel;
+    if (!ig_shader_get_info(wb->ctx, (uint32_t)wb->sh_selected_idx, &sel)) {
+        wb->sh_selected_idx = 0;
+        if (!ig_shader_get_info(wb->ctx, 0u, &sel)) return;
+    }
+
+    ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
+        .scroll_y = true, .w = ig_pct(100.0f),
+    });
+    {
+        ig_layout_in_t sli = *ig_node_get_layout(wb->ctx, sc);
+        sli.max_h = ig_px(list_max_h);
+        ig_node_set_layout(wb->ctx, sc, &sli);
+    }
+
+    static const char *const k_stage_modes[2] = { "In-Context", "Isolated Stage" };
+
+    IG_INTO(sc) {
+        IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
+            /* 1. Registered Shaders List */
+            char sh_hdr[64];
+            snprintf(sh_hdr, sizeof(sh_hdr), "Custom Shaders (%u)", sh_n);
+            IG_TEXT(sh_hdr, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .non_selectable = true });
+
+            for (uint32_t i = 0u; i < sh_n; i++) {
+                ig_shader_info_t info;
+                if (!ig_shader_get_info(wb->ctx, i, &info)) continue;
+                bool active = ((int32_t)i == wb->sh_selected_idx);
+
+                wb_sh_sel_ud_t *su = (wb_sh_sel_ud_t *)ig_scope_alloc(wb->ctx, sizeof(wb_sh_sel_ud_t));
+                if (su) { su->wb = wb; su->shader_idx = (int32_t)i; }
+
+                char meta[96], a11y[128];
+                if (info.frame_time_us >= 1000u) {
+                    snprintf(meta, sizeof(meta), "%.1f ms · %u node%s",
+                             (double)info.frame_time_us / 1000.0, info.node_count,
+                             info.node_count == 1u ? "" : "s");
+                } else {
+                    snprintf(meta, sizeof(meta), "%u us · %u node%s",
+                             info.frame_time_us, info.node_count,
+                             info.node_count == 1u ? "" : "s");
+                }
+                snprintf(a11y, sizeof(a11y), "Select shader %.80s", info.name ? info.name : "shader");
+
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .gap = ig_rem(0.35f), .pad = ig_pad_xy_rem(0.55f, 0.38f), .w = ig_pct(100.0f) },
+                    .style  = {
+                        .bg_tok     = active ? IG_TOK_SURFACE_ELEVATED : IG_TOK_SURFACE_CARD,
+                        .border_tok = active ? IG_TOK_ACCENT : IG_TOK_NONE,
+                        .border_w   = active ? 1.5f : 0.0f,
+                        .radius_rem = 0.40f,
+                        .elev       = IG_ELEV_1,
+                        .inner_rim  = 0.145f,
+                    },
+                }) {
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_grow(1.0f) }) {
+                        IG_TEXT(info.name && info.name[0] ? info.name : "(unnamed)", &(ig_text_t){
+                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
+                        });
+                        IG_TEXT(meta, &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true,
+                        });
+                    }
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER }) {
+                        IG_BADGE(&(ig_badge_t){
+                            .text = info.compile_ok ? "OK" : "ERR",
+                            .tone = info.compile_ok ? IG_TONE_SUCCESS : IG_TONE_DANGER,
+                        });
+                        IG_BUTTON(&(ig_btn_t){
+                            .label = active ? "Active" : "Inspect", .a11y_label = a11y,
+                            .variant = active ? IG_BTN_TINTED : IG_BTN_GHOST,
+                            .on_click = wb_on_shader_select_btn, .ud = su,
+                        });
+                    }
+                }
+            }
+
+            /* 2. Stage Mode (In-Context vs Isolated) + Pin & A/B Compare */
+            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
+                IG_SEGMENTED(&(ig_segmented_t){
+                    .labels = k_stage_modes, .count = 2u,
+                    .active = wb->sh_stage_mode_sig,
+                    .a11y_label = "Shader stage view mode",
+                    .on_change = wb_on_shader_stage_mode_change, .ud = wb,
+                });
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER }) {
+                    if (wb->sh_orig_glsl[0]) {
+                        IG_BUTTON(&(ig_btn_t){
+                            .label = wb->sh_peeking_orig ? "Viewing Orig" : "A/B Orig",
+                            .a11y_label = "Toggle between baseline and edited shader",
+                            .variant = wb->sh_peeking_orig ? IG_BTN_SOLID : IG_BTN_SURFACE,
+                            .on_click = wb_on_shader_peek_btn, .ud = wb,
+                        });
+                    }
+                    IG_BUTTON(&(ig_btn_t){
+                        .label = "Pin", .a11y_label = "Drop shader-scoped review pin",
+                        .icon = IG_ICON_MESSAGE, .variant = IG_BTN_SURFACE,
+                        .on_click = wb_on_shader_pin_btn, .ud = wb,
+                    });
+                }
+            }
+
+            /* 3. DRS Scale Toggle & Readout */
+            {
+                char drs_lbl[64];
+                snprintf(drs_lbl, sizeof(drs_lbl), "DRS Scale (%.0f%% · %u us)",
+                         (double)(sel.drs_scale * 100.0f), sel.frame_time_us);
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                                .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f },
+                }) {
+                    IG_TOGGLE_SWITCH(&(ig_switch_t){
+                        .label = "Dynamic Resolution Scaling",
+                        .checked = wb->sh_drs_en_sig,
+                        .on_change = wb_on_shader_drs_toggle, .ud = wb,
+                    });
+                    wb->sh_syncing_ui = true;
+                    float norm_sc = (sel.drs_scale - 0.25f) / 0.75f;
+                    if (norm_sc < 0.0f) norm_sc = 0.0f;
+                    if (norm_sc > 1.0f) norm_sc = 1.0f;
+                    ig_sig_set_f32(wb->ctx, wb->sh_drs_scale_sig, norm_sc);
+                    wb->sh_syncing_ui = false;
+                    IG_SLIDER(&(ig_slider_t){
+                        .label = drs_lbl, .value = wb->sh_drs_scale_sig,
+                    });
+                }
+            }
+
+            /* 4. Live Interactive Uniform Parameter Sliders */
+            {
+                uint32_t show_p = sel.param_count > 4u ? sel.param_count : 4u;
+                if (show_p > 8u) show_p = 8u;
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                                .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f },
+                }) {
+                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_TEXT("Uniform Parameters (u_params)", &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+                        });
+                        IG_BUTTON(&(ig_btn_t){
+                            .label = "Reset", .a11y_label = "Reset uniform parameters to initial values",
+                            .variant = IG_BTN_GHOST, .on_click = wb_on_shader_reset_params, .ud = wb,
+                        });
+                    }
+                    static const char *const k_p_names[8] = {
+                        "u_params[0].x", "u_params[0].y", "u_params[0].z", "u_params[0].w",
+                        "u_params[1].x", "u_params[1].y", "u_params[1].z", "u_params[1].w"
+                    };
+                    for (uint32_t pi = 0u; pi < show_p; pi++) {
+                        IG_SLIDER(&(ig_slider_t){
+                            .label = k_p_names[pi], .value = wb->sh_param_sigs[pi],
+                        });
+                    }
+                    ig_effect_create(wb->ctx, wb_shader_params_effect, wb);
+                    ig_effect_create(wb->ctx, wb_shader_drs_scale_effect, wb);
+                }
+            }
+
+            /* 5. Live GLSL 450 Source Viewer/Editor + Built-In `igni shader check` Diagnostics */
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
+                            .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f },
+            }) {
+                IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.3f), .w = ig_pct(100.0f), .wrap = true }) {
+                    IG_TEXT("GLSL 450 Source", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+                    });
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER }) {
+                        IG_BUTTON(&(ig_btn_t){
+                            .label = "Check", .a11y_label = "Run igni shader check diagnostics",
+                            .variant = IG_BTN_SURFACE, .on_click = wb_on_shader_check_btn, .ud = wb,
+                        });
+                        IG_BUTTON(&(ig_btn_t){
+                            .label = "Apply Live", .a11y_label = "Compile and hot-apply edited GLSL shader",
+                            .variant = IG_BTN_SOLID, .on_click = wb_on_shader_apply_btn, .ud = wb,
+                        });
+                    }
+                }
+                IG_BADGE(&(ig_badge_t){
+                    .text = wb->sh_diag_summary[0] ? wb->sh_diag_summary : "Ready",
+                    .tone = wb->sh_diag_ok ? IG_TONE_SUCCESS : IG_TONE_DANGER,
+                });
+                for (uint32_t di = 0u; di < wb->sh_diag_count; di++) {
+                    IG_TEXT(wb->sh_diag_lines[di], &(ig_text_t){
+                        .role = IG_TYPE_CODE_SM,
+                        .fg_tok = wb->sh_diag_ok ? IG_TOK_WARNING_FG : IG_TOK_DANGER_FG,
+                        .monospace = true, .wrap = true,
+                    });
+                }
+                if (!ig_doc_is_null(wb->sh_editor_doc)) {
+                    IG_CODE_EDITOR(&(ig_editor_t){
+                        .doc          = wb->sh_editor_doc,
+                        .lang         = IG_LANG_C11,
+                        .line_numbers = true,
+                        .w            = ig_pct(100.0f),
+                        .h            = ig_rem(14.0f),
+                        .wrap         = true,
+                        .compact      = true,
+                        .flush        = true,
+                        .a11y_label   = "Live GLSL 450 shader source editor",
+                    });
+                }
+            }
+        }
+    }
+}
+
 static void wb_comments_rebuild_drawer(wb_host_t *wb) {
     if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->drawer_body)) return;
     if (!ig_scope_is_null(wb->drawer_scope)) {
@@ -4230,9 +5045,33 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
     float list_max_h = fmaxf(rem * 8.0f, wh - min_y - rem * 6.5f);
 
     uint32_t ab_n = ig_ab_count(wb->ctx);
-    if (ab_n == 0u) wb->drawer_tab = 1;
+    uint32_t sh_n = (!wb->shader_path[0]) ? ig_shader_count(wb->ctx) : 0u;
+
+    const char *tab_labels[3];
+    wb->drawer_tab_count = 0u;
+    if (ab_n > 0u) {
+        tab_labels[wb->drawer_tab_count]         = "Review";
+        wb->drawer_tab_map[wb->drawer_tab_count] = 0;
+        wb->drawer_tab_count++;
+    }
+    if (sh_n > 0u) {
+        tab_labels[wb->drawer_tab_count]         = "Shaders";
+        wb->drawer_tab_map[wb->drawer_tab_count] = 2;
+        wb->drawer_tab_count++;
+    }
+    tab_labels[wb->drawer_tab_count]         = "Pins";
+    wb->drawer_tab_map[wb->drawer_tab_count] = 1;
+    wb->drawer_tab_count++;
+
+    if (wb->drawer_tab == 0 && ab_n == 0u) wb->drawer_tab = (sh_n > 0u) ? 2 : 1;
+    if (wb->drawer_tab == 2 && sh_n == 0u) wb->drawer_tab = (ab_n > 0u) ? 0 : 1;
+
+    int32_t seg_idx = 0;
+    for (uint32_t ti = 0u; ti < wb->drawer_tab_count; ti++) {
+        if (wb->drawer_tab_map[ti] == wb->drawer_tab) { seg_idx = (int32_t)ti; break; }
+    }
     if (!ig_sig_is_null(wb->drawer_tab_sig)) {
-        ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, wb->drawer_tab);
+        ig_sig_set_i32(wb->ctx, wb->drawer_tab_sig, seg_idx);
     }
 
     wb->drawer_scope = ig_scope_create(wb->ctx, ig_scope_current(wb->ctx));
@@ -4242,13 +5081,11 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
     char summary[64];
     snprintf(summary, sizeof(summary), "Comments (%u open)", open_n);
 
-    static const char *const k_drawer_tabs[2] = { "Review", "Pins" };
-
     IG_MOUNT(wb->ctx, wb->drawer_body) {
-        if (ab_n > 0u) {
+        if (wb->drawer_tab_count > 1u) {
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
                 IG_SEGMENTED(&(ig_segmented_t){
-                    .labels = k_drawer_tabs, .count = 2u,
+                    .labels = tab_labels, .count = wb->drawer_tab_count,
                     .active = wb->drawer_tab_sig,
                     .a11y_label = "Studio sidebar tab",
                     .on_change = wb_on_drawer_tab_change, .ud = wb,
@@ -4262,6 +5099,8 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
 
         if (ab_n > 0u && wb->drawer_tab == 0) {
             wb_render_review_tab(wb, list_max_h);
+        } else if (sh_n > 0u && wb->drawer_tab == 2) {
+            wb_render_shaders_tab(wb, list_max_h);
         } else {
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
                 IG_TEXT(summary, &(ig_text_t){
@@ -4274,7 +5113,7 @@ static void wb_comments_rebuild_drawer(wb_host_t *wb) {
                         .variant = IG_BTN_GHOST,
                         .on_click = wb_on_drawer_toggle_resolved, .ud = wb,
                     });
-                    if (ab_n == 0u) {
+                    if (wb->drawer_tab_count <= 1u) {
                         IG_ICON_BUTTON(&(ig_icon_btn_t){
                             .icon = IG_ICON_CLOSE, .a11y_label = "Close comments drawer",
                             .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb,
@@ -5074,6 +5913,13 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     wb->composer_ab_sig   = ig_sig_str(ctx, "");
     wb->drawer_tab_sig    = ig_sig_i32(ctx, 0);
     wb->review_label_sig  = ig_sig_str(ctx, "Review 0/0");
+    wb->shaders_label_sig = ig_sig_str(ctx, "Shaders (0)");
+    wb->sh_stage_mode_sig = ig_sig_i32(ctx, 0);
+    wb->sh_drs_en_sig     = ig_sig_bool(ctx, false);
+    wb->sh_drs_scale_sig  = ig_sig_f32(ctx, 1.0f);
+    for (uint32_t pi = 0u; pi < 8u; pi++) wb->sh_param_sigs[pi] = ig_sig_f32(ctx, 0.0f);
+    wb->sh_editor_doc     = ig_doc_create(ctx, "");
+    wb->sh_diag_ok        = true;
     wb->composer_doc      = ig_doc_create(ctx, "");
     snprintf(wb->last_route, sizeof(wb->last_route), "#/");
 
@@ -5141,6 +5987,13 @@ static void wb_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                     });
                     wb_compact_toolbar_btn(ctx, wb->review_btn, IG_TOK_FG_PRIMARY);
                     ig_node_set_display(ctx, wb->review_btn, IG_DISPLAY_NONE);
+                    wb->shaders_btn = IG_BUTTON(&(ig_btn_t){
+                        .label_sig = wb->shaders_label_sig, .a11y_label = "Custom Shaders Studio tab",
+                        .icon = IG_ICON_SPARKLES, .variant = IG_BTN_SURFACE,
+                        .on_click = wb_on_shaders_btn, .ud = wb,
+                    });
+                    wb_compact_toolbar_btn(ctx, wb->shaders_btn, IG_TOK_FG_PRIMARY);
+                    ig_node_set_display(ctx, wb->shaders_btn, IG_DISPLAY_NONE);
                     wb->pins_btn = IG_BUTTON(&(ig_btn_t){
                         .label_sig = wb->pins_label_sig, .a11y_label = "Review comments list",
                         .variant = IG_BTN_SURFACE,
@@ -5897,6 +6750,142 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
         return true;
     }
 
+    if (strcmp(line, "shaders") == 0) {
+        uint32_t sh_n = ig_shader_count(ctx);
+        char head[256];
+        snprintf(head, sizeof(head),
+                 "{\"ok\":true,\"count\":%u,\"isolated\":%s,\"isolated_shader\":",
+                 sh_n, wb->sh_isolated ? "true" : "false");
+        ig_str_buf_set_cstr(resp, head);
+        wb_json_escape(resp, wb->sh_isolated ? wb->sh_isolated_name : "");
+        snprintf(head, sizeof(head),
+                 ",\"drs_enabled\":%s,\"drs_scale\":%.2f,\"shaders\":[",
+                 (sh_n > 0u && ig_shader_render_scale(ctx) < 0.999f) ? "true" : "false",
+                 (double)ig_shader_render_scale(ctx));
+        ig_str_buf_append_cstr(resp, head);
+        for (uint32_t i = 0u; i < sh_n; i++) {
+            ig_shader_info_t info;
+            if (!ig_shader_get_info(ctx, i, &info)) continue;
+            if (i > 0u) ig_str_buf_append_cstr(resp, ",");
+            snprintf(head, sizeof(head), "{\"idx\":%u,\"id\":%u,\"version\":%u,\"name\":",
+                     i, info.id, info.version);
+            ig_str_buf_append_cstr(resp, head);
+            wb_json_escape(resp, info.name ? info.name : "");
+            ig_str_buf_append_cstr(resp, ",\"source_path\":");
+            wb_json_escape(resp, info.source_path ? info.source_path : "");
+            snprintf(head, sizeof(head),
+                     ",\"node_count\":%u,\"param_count\":%u,\"compile_ok\":%s,\"drs_scale\":%.2f,\"frame_time_us\":%u,\"has_spirv\":%s,\"has_wgsl\":%s,\"has_webgl2\":%s,\"last_error\":",
+                     info.node_count, info.param_count,
+                     info.compile_ok ? "true" : "false",
+                     (double)info.drs_scale, info.frame_time_us,
+                     info.has_spirv ? "true" : "false",
+                     info.has_wgsl ? "true" : "false",
+                     info.has_webgl2 ? "true" : "false");
+            ig_str_buf_append_cstr(resp, head);
+            wb_json_escape(resp, info.last_error ? info.last_error : "");
+            ig_str_buf_append_cstr(resp, "}");
+        }
+        ig_str_buf_append_cstr(resp, "]}\n");
+        return true;
+    }
+
+    if (strncmp(line, "shader-isolate ", 15) == 0) {
+        const char *p = line + 15;
+        while (*p && isspace((unsigned char)*p)) p++;
+        char tok[128] = "";
+        size_t tl = 0u;
+        while (*p && !isspace((unsigned char)*p) && tl + 1u < sizeof(tok)) tok[tl++] = *p++;
+        tok[tl] = '\0';
+
+        if (!tok[0] || strcmp(tok, "off") == 0 || strcmp(tok, "none") == 0) {
+            wb_shader_set_isolated(wb, -1);
+            if (wb->drawer_open && wb->drawer_tab == 2) wb_comments_rebuild_drawer(wb);
+            wb_settle_now(wb);
+            ig_str_buf_set_cstr(resp, "{\"ok\":true,\"isolated\":false,\"shader\":\"\"}\n");
+            return true;
+        }
+        int32_t sidx = wb_shader_resolve_token(ctx, tok);
+        if (sidx < 0) {
+            ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"shader not found\"}\n");
+            return true;
+        }
+        wb->drawer_tab = 2;
+        if (!wb->drawer_open) wb_comments_set_drawer_open(wb, true);
+        wb_shader_set_isolated(wb, sidx);
+        wb_comments_rebuild_drawer(wb);
+        wb_settle_now(wb);
+        ig_shader_info_t info;
+        (void)ig_shader_get_info(ctx, (uint32_t)sidx, &info);
+        char out[192];
+        snprintf(out, sizeof(out), "{\"ok\":true,\"isolated\":true,\"idx\":%d,\"id\":%u,\"shader\":",
+                 sidx, info.id);
+        ig_str_buf_set_cstr(resp, out);
+        wb_json_escape(resp, info.name ? info.name : "");
+        ig_str_buf_append_cstr(resp, "}\n");
+        return true;
+    }
+
+    if (strncmp(line, "shader-param ", 13) == 0) {
+        const char *p = line + 13;
+        while (*p && isspace((unsigned char)*p)) p++;
+        char tok[128] = "";
+        size_t tl = 0u;
+        while (*p && !isspace((unsigned char)*p) && tl + 1u < sizeof(tok)) tok[tl++] = *p++;
+        tok[tl] = '\0';
+        char *ep1 = NULL, *ep2 = NULL;
+        long pidx = strtol(p, &ep1, 10);
+        double val = (ep1 && ep1 != p) ? strtod(ep1, &ep2) : 0.0;
+        int32_t sidx = wb_shader_resolve_token(ctx, tok);
+        if (sidx < 0 || !ep1 || ep1 == p || !ep2 || ep2 == ep1 || pidx < 0 || pidx >= (long)IG_SHADER_MAX_PARAMS) {
+            ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"Usage: shader-param <id|name> <param_idx> <value>\"}\n");
+            return true;
+        }
+        ig_shader_info_t info;
+        (void)ig_shader_get_info(ctx, (uint32_t)sidx, &info);
+        float params[IG_SHADER_MAX_PARAMS];
+        memset(params, 0, sizeof(params));
+        uint32_t cnt = info.param_count;
+        if (cnt > 0u) memcpy(params, info.params, (size_t)cnt * sizeof(float));
+        params[pidx] = (float)val;
+        if ((uint32_t)pidx + 1u > cnt) cnt = (uint32_t)pidx + 1u;
+        wb_shader_apply_params_to_nodes(wb, info.handle, params, cnt);
+        if (sidx == wb->sh_selected_idx && pidx < 8L && !ig_sig_is_null(wb->sh_param_sigs[pidx])) {
+            wb->sh_syncing_ui = true;
+            ig_sig_set_f32(ctx, wb->sh_param_sigs[pidx], (float)val);
+            wb->sh_syncing_ui = false;
+        }
+        wb_settle_now(wb);
+        char out[160];
+        snprintf(out, sizeof(out), "{\"ok\":true,\"idx\":%d,\"param_idx\":%ld,\"value\":%.4f}\n",
+                 sidx, pidx, val);
+        ig_str_buf_set_cstr(resp, out);
+        return true;
+    }
+
+    if (strncmp(line, "shader-drs ", 11) == 0) {
+        const char *p = line + 11;
+        while (*p && isspace((unsigned char)*p)) p++;
+        if (strcmp(p, "on") == 0) {
+            ig_shader_set_dynamic_scale(ctx, true, 60.0f, 0.50f);
+        } else if (strcmp(p, "off") == 0) {
+            ig_shader_set_dynamic_scale(ctx, false, 60.0f, 0.50f);
+        } else {
+            char *ep = NULL;
+            double sc = strtod(p, &ep);
+            if (!ep || ep == p) {
+                ig_str_buf_set_cstr(resp, "{\"ok\":false,\"error\":\"Usage: shader-drs <on|off|0.25..1.0>\"}\n");
+                return true;
+            }
+            ig_shader_set_render_scale(ctx, (float)sc);
+        }
+        if (wb->drawer_open && wb->drawer_tab == 2) wb_comments_rebuild_drawer(wb);
+        wb_settle_now(wb);
+        char out[128];
+        snprintf(out, sizeof(out), "{\"ok\":true,\"drs_scale\":%.2f}\n", (double)ig_shader_render_scale(ctx));
+        ig_str_buf_set_cstr(resp, out);
+        return true;
+    }
+
     return false;
 }
 
@@ -5920,6 +6909,10 @@ static void wb_on_route(ig_ctx_t *ctx, const char *hash, void *ud) {
         wb->ab_base_valid = false;
         wb_ab_schedule_sync(wb, true, false, wb->drawer_open && wb->drawer_tab == 0);
     }
+    if (!wb->shader_path[0] && ig_shader_count(wb->ctx) != wb->shaders_last_count) {
+        wb_shaders_update_pill(wb);
+        if (wb->drawer_open && wb->drawer_tab == 2) wb_comments_rebuild_drawer(wb);
+    }
 }
 
 static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
@@ -5936,6 +6929,22 @@ static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
     bool wants = false;
     if (wb->mod && wb->mod->on_tick) {
         wants = wb->mod->on_tick(ctx, dt_sec, wb->mod_state);
+    }
+    if (!wb->shader_path[0]) {
+        uint32_t sh_n = ig_shader_count(ctx);
+        if (sh_n != wb->shaders_last_count) {
+            wb_shaders_update_pill(wb);
+            if (wb->drawer_open && wb->drawer_tab == 2) wb_comments_rebuild_drawer(wb);
+        }
+        if (sh_n > 0u && dt_sec > 0.00001f && dt_sec < 0.25f) {
+            uint32_t us = (uint32_t)(dt_sec * 1e6f + 0.5f);
+            for (uint32_t si = 0u; si < sh_n; si++) {
+                ig_shader_info_t sinfo;
+                if (ig_shader_get_info(ctx, si, &sinfo) && sinfo.node_count > 0u) {
+                    ig_shader_set_frame_time_us(ctx, sinfo.handle, us);
+                }
+            }
+        }
     }
     if (wb->diff_outline_count > 0u) {
         wb_ab_position_diff_outlines(wb);

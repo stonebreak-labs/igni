@@ -53,5 +53,5 @@ void main() {
     gl_Position = vec4(ndc, 0.0, 1.0);
     v_uv        = c;
     v_local_px  = local_px;
-    v_screen_px = screen_px;
+    v_screen_px = (pc.xform_t.w > 0.5) ? world_px : screen_px;
 }

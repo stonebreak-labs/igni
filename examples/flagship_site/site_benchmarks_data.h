@@ -164,8 +164,8 @@
 /* ==================== 5. Catalog & Framework Counts (igni schema + headers) ==================== */
 #define IG_BENCH_COMPONENT_COUNT       42u
 #define IG_BENCH_COMPONENT_COUNT_STR   "42"
-#define IG_BENCH_TOOL_COUNT            11u
-#define IG_BENCH_TOOL_COUNT_STR        "11"
+#define IG_BENCH_TOOL_COUNT            13u
+#define IG_BENCH_TOOL_COUNT_STR        "13"
 #define IG_BENCH_AUDIT_RULE_COUNT      18u
 #define IG_BENCH_AUDIT_RULE_COUNT_STR  "18"
 #define IG_BENCH_ICON_COUNT            33u

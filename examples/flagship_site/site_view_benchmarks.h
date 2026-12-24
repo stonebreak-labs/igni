@@ -615,7 +615,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     IG_BENCH_LOC_FRAMEWORK_STR,
 
                                     "igni CLI Toolchain (tools/)",
-                                    "Single unified pure-C11 binary (" IG_BENCH_TOOL_COUNT_STR " subcommands): init, lint, shader, verify, audit, ctl, workbench, doc, schema, doctor, learn",
+                                    "Single unified pure-C11 binary (" IG_BENCH_TOOL_COUNT_STR " subcommands): init, build, run, lint, shader, verify, audit, ctl, workbench, doc, schema, doctor, learn",
                                     "0 (" IG_BENCH_IGNI_MUSL_STR " static musl)",
                                     IG_BENCH_LOC_TOOLS_STR,
                                 };

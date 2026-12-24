@@ -42,6 +42,7 @@ struct VsOut {
     @location(2) v_uv           : vec2<f32>,
     @location(3) v_frag_px      : vec2<f32>,
     @location(4) @interpolate(flat) v_idx : u32,
+    @location(5) v_world_px     : vec2<f32>,
 };
 
 @vertex
@@ -87,8 +88,9 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     out.v_size    = base_wh;
     let uv_t      = select(c, local_pos / max(base_wh, vec2<f32>(1.0, 1.0)), kind == 4 || (kind == 1 && is_xformed));
     out.v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
-    out.v_frag_px = screen_px;
-    out.v_idx     = iid;
+    out.v_frag_px  = screen_px;
+    out.v_idx      = iid;
+    out.v_world_px = world_unx;
     return out;
 }
 
@@ -197,21 +199,26 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let grad_d = vec2<f32>(dpdx(d), dpdy(d));
     let aa = clamp(length(grad_d), 0.85 * px_local, 1.15 * px_local);
 
-    if (in.v_frag_px.x < q.clip_rect.x - 1.0 || in.v_frag_px.y < q.clip_rect.y - 1.0 ||
-        in.v_frag_px.x > q.clip_rect.z + 1.0 || in.v_frag_px.y > q.clip_rect.w + 1.0) {
+    let oriented_clip = (q.extra0.x < -0.5);
+    let clip_pt  = select(in.v_frag_px, in.v_world_px, oriented_clip);
+    let clip_rad = select(q.extra0, max(-q.extra0 - vec4<f32>(1.0), vec4<f32>(0.0)), oriented_clip);
+    let clip_aa  = select(1.0, px_local, oriented_clip);
+
+    if (clip_pt.x < q.clip_rect.x - clip_aa || clip_pt.y < q.clip_rect.y - clip_aa ||
+        clip_pt.x > q.clip_rect.z + clip_aa || clip_pt.y > q.clip_rect.w + clip_aa) {
         discard;
     }
 
     var clip_mask = 1.0;
-    let max_cr = max(max(q.extra0.x, q.extra0.y), max(q.extra0.z, q.extra0.w));
-    if (max_cr > 0.5) {
+    let max_cr = max(max(clip_rad.x, clip_rad.y), max(clip_rad.z, clip_rad.w));
+    if (max_cr > 0.5 || oriented_clip) {
         let c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2<f32>(0.5, 0.5));
-        let c_pt   = in.v_frag_px - (q.clip_rect.xy + c_half);
-        let d_clip = sdRoundBox4(c_pt, c_half, q.extra0);
-        clip_mask = smoothstep(0.5, -0.5, d_clip);
+        let c_pt   = clip_pt - (q.clip_rect.xy + c_half);
+        let d_clip = sdRoundBox4(c_pt, c_half, clip_rad);
+        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
         if (clip_mask <= 0.001) { discard; }
-    } else if (in.v_frag_px.x < q.clip_rect.x || in.v_frag_px.y < q.clip_rect.y ||
-               in.v_frag_px.x > q.clip_rect.z || in.v_frag_px.y > q.clip_rect.w) {
+    } else if (clip_pt.x < q.clip_rect.x || clip_pt.y < q.clip_rect.y ||
+               clip_pt.x > q.clip_rect.z || clip_pt.y > q.clip_rect.w) {
         discard;
     }
 

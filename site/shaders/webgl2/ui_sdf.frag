@@ -20,6 +20,7 @@ in vec2 v_size;
 in vec2 v_uv;
 in vec2 v_frag_px;
 flat in int v_idx;
+in vec2 v_world_px;
 
 out vec4 o_color;
 
@@ -127,23 +128,32 @@ vec4 evalGradient(int qidx, float t, float stop_count_f) {
 }
 
 void main() {
-    vec4 clip_rect = fetchField(v_idx, 4);
-    if (v_frag_px.x < clip_rect.x - 1.0 || v_frag_px.y < clip_rect.y - 1.0 ||
-        v_frag_px.x > clip_rect.z + 1.0 || v_frag_px.y > clip_rect.w + 1.0) {
+    vec4 clip_rect  = fetchField(v_idx, 4);
+    vec4 raw_cr     = fetchField(v_idx, 14);
+    bool oriented_clip = (raw_cr.x < -0.5);
+    vec2 clip_pt    = oriented_clip ? v_world_px : v_frag_px;
+    vec4 clip_radii = oriented_clip ? max(-raw_cr - vec4(1.0), vec4(0.0)) : raw_cr;
+    float clip_aa   = 1.0;
+    if (oriented_clip) {
+        vec4 xm = fetchField(v_idx, 7);
+        float det_c = abs(xm.x * xm.w - xm.y * xm.z);
+        clip_aa = inversesqrt(max(det_c, 1e-4));
+    }
+    if (clip_pt.x < clip_rect.x - clip_aa || clip_pt.y < clip_rect.y - clip_aa ||
+        clip_pt.x > clip_rect.z + clip_aa || clip_pt.y > clip_rect.w + clip_aa) {
         discard;
     }
 
-    vec4 clip_radii = fetchField(v_idx, 14);
     float clip_mask = 1.0;
     float max_cr = max(max(clip_radii.x, clip_radii.y), max(clip_radii.z, clip_radii.w));
-    if (max_cr > 0.5) {
+    if (max_cr > 0.5 || oriented_clip) {
         vec2 c_half = max((clip_rect.zw - clip_rect.xy) * 0.5, vec2(0.5));
-        vec2 c_pt   = v_frag_px - (clip_rect.xy + c_half);
+        vec2 c_pt   = clip_pt - (clip_rect.xy + c_half);
         float d_clip = sdRoundBox4(c_pt, c_half, clip_radii);
-        clip_mask = smoothstep(0.5, -0.5, d_clip);
+        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
         if (clip_mask <= 0.001) discard;
-    } else if (v_frag_px.x < clip_rect.x || v_frag_px.y < clip_rect.y ||
-               v_frag_px.x > clip_rect.z || v_frag_px.y > clip_rect.w) {
+    } else if (clip_pt.x < clip_rect.x || clip_pt.y < clip_rect.y ||
+               clip_pt.x > clip_rect.z || clip_pt.y > clip_rect.w) {
         discard;
     }
 

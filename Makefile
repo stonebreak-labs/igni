@@ -129,7 +129,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images \
-        test-m4 test-m10 pkgconfig install check clean clean-core
+        test-m4 test-m10 test-build-transforms pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -438,11 +438,12 @@ IGNI_HDR       := tools/igni_cmds.h tools/igni_cli_catalog.h include/igni/core/i
 
 GEN_DOC_BLOB_BIN := $(BIN_DIR)/gen_doc_blob
 DOC_BLOB_HDR     := $(BUILD_DIR)/igni_doc_blob_z.h
+INIT_BLOB_HDR    := $(BUILD_DIR)/igni_init_blob_z.h
 DOC_BLOB_DEPS    := examples/flagship_site/site_docs_data.h \
                     examples/flagship_site/site_components_data.h \
                     examples/flagship_site/site_api_data.h \
                     examples/flagship_site/site_benchmarks_data.h \
-                    tools/ig_doc_blob.h tools/ig_minipng.h
+                    tools/ig_doc_blob.h tools/ig_minipng.h tools/igni_init_templates.h
 
 $(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
@@ -450,11 +451,15 @@ $(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_deflate.h 
 $(DOC_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
 	./$(GEN_DOC_BLOB_BIN) $@
 
+$(INIT_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
+	./$(GEN_DOC_BLOB_BIN) --init-blob $@
+
 IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni.o \
 	$(IGNI_OBJ_DIR)/ig_deflate.o \
 	$(IGNI_OBJ_DIR)/ig_minipng.o \
 	$(IGNI_OBJ_DIR)/igni_init.o \
+	$(IGNI_OBJ_DIR)/igni_build.o \
 	$(IGNI_OBJ_DIR)/igni_lint.o \
 	$(IGNI_OBJ_DIR)/igni_shader.o \
 	$(IGNI_OBJ_DIR)/igni_verify.o \
@@ -478,7 +483,10 @@ $(IGNI_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(IGNI_OBJ
 $(IGNI_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) tools/ig_minipng.h $(INIT_BLOB_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -I$(BUILD_DIR) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -542,6 +550,7 @@ MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/ig_deflate.o \
 	$(MUSL_TOOL_OBJ_DIR)/ig_minipng.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_init.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_build.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_lint.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_shader.o \
 	$(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o \
@@ -565,7 +574,10 @@ $(MUSL_TOOL_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(MUS
 $(MUSL_TOOL_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) tools/ig_minipng.h $(INIT_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
+
+$(MUSL_TOOL_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
@@ -1145,7 +1157,7 @@ ig_frame_begin|ig_frame_end|\
 ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_tick|\
 ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
 ig_layout_set_measurer|ig_layout_set_measurer_w|\
-ig_shader_dynamic_scale_can_step_down|ig_shader_get_version|\
+ig_shader_dynamic_scale_can_step_down|ig_shader_get_version|ig_shader_count|ig_shader_get_info|ig_shader_set_source_path|ig_shader_set_status|ig_shader_set_frame_time_us|ig_ctx_has_shaders|\
 ig_shader_transpile_.*|ig_shader_register_glsl|ig_build_shader_playground.*|\
 ig_win_resize|\
 ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
@@ -1246,6 +1258,15 @@ $(TEST_M10_BIN): tests/test_m10_tools.c tools/ig_minipng.c tools/ig_minipng.h to
 
 test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(PC_UNINSTALLED_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
+
+# ── Phase 2B: Unified CLI `igni build`/`run`, Workbench Shader Studio & 2D Transforms ─
+TEST_P2B_BIN := $(BIN_DIR)/test_build_and_transforms
+
+$(TEST_P2B_BIN): tests/test_build_and_transforms.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
+test-build-transforms: tools musl-tools $(FULL_LIB) $(FLAGSHIP_MOD_SO) wasm-sdk-objs $(TEST_P2B_BIN)
+	./$(TEST_P2B_BIN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \

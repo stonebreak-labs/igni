@@ -16,6 +16,7 @@ out vec2 v_size;
 out vec2 v_uv;
 out vec2 v_frag_px;
 flat out int v_idx;
+out vec2 v_world_px;
 
 vec4 fetchField(int qidx, int field) {
     int tx = (qidx & 63) * 16 + field;
@@ -70,6 +71,7 @@ void main() {
     v_size    = base_wh;
     vec2 uv_t = (kind == 4 || (kind == 1 && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
     v_uv      = mix(uv.xy, uv.zw, uv_t);
-    v_frag_px = screen_px;
-    v_idx     = qidx;
+    v_frag_px  = screen_px;
+    v_idx      = qidx;
+    v_world_px = world_unx;
 }

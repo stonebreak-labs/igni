@@ -2219,6 +2219,32 @@ static vk_mat2d_t mat2d_mul(vk_mat2d_t p, vk_mat2d_t q) {
     return r;
 }
 
+static bool mat2d_approx_eq(vk_mat2d_t p, vk_mat2d_t q) {
+    return fabsf(p.a - q.a) < 1e-4f && fabsf(p.b - q.b) < 1e-4f &&
+           fabsf(p.c - q.c) < 1e-4f && fabsf(p.d - q.d) < 1e-4f &&
+           fabsf(p.tx - q.tx) < 0.05f && fabsf(p.ty - q.ty) < 0.05f;
+}
+
+static bool mat2d_inv_pt(vk_mat2d_t m, float sx, float sy, float *ox, float *oy) {
+    float det = m.a * m.d - m.b * m.c;
+    if (fabsf(det) < 1e-6f) return false;
+    float dx = sx - m.tx;
+    float dy = sy - m.ty;
+    float inv = 1.0f / det;
+    *ox = ( m.d * dx - m.b * dy) * inv;
+    *oy = (-m.c * dx + m.a * dy) * inv;
+    return true;
+}
+
+typedef struct {
+    float      screen_rect[4];
+    float      screen_radii[4];
+    bool       has_oriented;
+    float      local_rect[4];
+    float      local_radii[4];
+    vk_mat2d_t clip_mat;
+} vk_clip_entry_t;
+
 static vk_mat2d_t mat2d_from_layer(ig_affine2d_t tf, ig_rect_t rect, float scale) {
     float cx = (rect.x + rect.w * tf.ox) * scale;
     float cy = (rect.y + rect.h * tf.oy) * scale;
@@ -2887,12 +2913,13 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
         v->vec_idx_count = ic;
     }
 
-    float clip_stack[32][4];
-    float clip_rad_stack[32][4];
-    int   clip_sp = 0;
-    clip_stack[0][0] = 0.0f; clip_stack[0][1] = 0.0f;
-    clip_stack[0][2] = (float)phys_w; clip_stack[0][3] = (float)phys_h;
-    memset(clip_rad_stack[0], 0, sizeof(clip_rad_stack[0]));
+    vk_clip_entry_t clip_stack[32];
+    int             clip_sp = 0;
+    memset(&clip_stack[0], 0, sizeof(clip_stack[0]));
+    clip_stack[0].screen_rect[0] = 0.0f;
+    clip_stack[0].screen_rect[1] = 0.0f;
+    clip_stack[0].screen_rect[2] = (float)phys_w;
+    clip_stack[0].screen_rect[3] = (float)phys_h;
     memset(v->cur_clip_radii, 0, sizeof(v->cur_clip_radii));
 
     vk_mat2d_t mat_stack[32];
@@ -2912,10 +2939,17 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
 
     for (uint32_t i = 0u; i < plan->cmd_count; i++) {
         const ig_render_cmd_t *c = &plan->cmds[i];
-        const float *clip = clip_stack[clip_sp];
-        memcpy(v->cur_clip_radii, clip_rad_stack[clip_sp], sizeof(v->cur_clip_radii));
-        vk_mat2d_t   mat  = mat_stack[lay_sp];
-        float        op   = op_stack[lay_sp];
+        vk_mat2d_t             mat = mat_stack[lay_sp];
+        float                  op  = op_stack[lay_sp];
+        const vk_clip_entry_t *ce  = &clip_stack[clip_sp];
+        bool                   use_oriented = ce->has_oriented && mat2d_approx_eq(mat, ce->clip_mat);
+        const float           *screen_clip  = ce->screen_rect;
+        const float           *clip         = use_oriented ? ce->local_rect : ce->screen_rect;
+        if (use_oriented) {
+            for (int rk = 0; rk < 4; rk++) v->cur_clip_radii[rk] = -(ce->local_radii[rk] + 1.0f);
+        } else {
+            memcpy(v->cur_clip_radii, ce->screen_radii, sizeof(v->cur_clip_radii));
+        }
 
         switch (c->kind) {
             case IG_CMD_CLIP_PUSH:
@@ -2945,27 +2979,74 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                         nr[2] = c->radius.br * scale;
                         nr[3] = c->radius.bl * scale;
                     }
-                    float ix0 = fmaxf(clip[0], nx0);
-                    float iy0 = fmaxf(clip[1], ny0);
-                    float ix1 = fminf(clip[2], nx1);
-                    float iy1 = fminf(clip[3], ny1);
-                    clip_stack[clip_sp + 1][0] = ix0;
-                    clip_stack[clip_sp + 1][1] = iy0;
-                    clip_stack[clip_sp + 1][2] = ix1;
-                    clip_stack[clip_sp + 1][3] = iy1;
-                    const float *pr = clip_rad_stack[clip_sp];
-                    float r_tl = (ix0 > nx0 + 0.5f || iy0 > ny0 + 0.5f) ? 0.0f : nr[0];
-                    float r_tr = (ix1 < nx1 - 0.5f || iy0 > ny0 + 0.5f) ? 0.0f : nr[1];
-                    float r_br = (ix1 < nx1 - 0.5f || iy1 < ny1 - 0.5f) ? 0.0f : nr[2];
-                    float r_bl = (ix0 > nx0 + 0.5f || iy1 < ny1 - 0.5f) ? 0.0f : nr[3];
-                    if (ix0 <= clip[0] + 1.0f && iy0 <= clip[1] + 1.0f) r_tl = fmaxf(r_tl, pr[0]);
-                    if (ix1 >= clip[2] - 1.0f && iy0 <= clip[1] + 1.0f) r_tr = fmaxf(r_tr, pr[1]);
-                    if (ix1 >= clip[2] - 1.0f && iy1 >= clip[3] - 1.0f) r_br = fmaxf(r_br, pr[2]);
-                    if (ix0 <= clip[0] + 1.0f && iy1 >= clip[3] - 1.0f) r_bl = fmaxf(r_bl, pr[3]);
-                    clip_rad_stack[clip_sp + 1][0] = r_tl;
-                    clip_rad_stack[clip_sp + 1][1] = r_tr;
-                    clip_rad_stack[clip_sp + 1][2] = r_br;
-                    clip_rad_stack[clip_sp + 1][3] = r_bl;
+                    vk_clip_entry_t *ne = &clip_stack[clip_sp + 1];
+                    memset(ne, 0, sizeof(*ne));
+                    bool mat_axis = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f);
+                    if (mat_axis) {
+                        float tx0 = mat.a * nx0 + mat.tx;
+                        float tx1 = mat.a * nx1 + mat.tx;
+                        if (tx0 > tx1) { float t = tx0; tx0 = tx1; tx1 = t; }
+                        float ty0 = mat.d * ny0 + mat.ty;
+                        float ty1 = mat.d * ny1 + mat.ty;
+                        if (ty0 > ty1) { float t = ty0; ty0 = ty1; ty1 = t; }
+                        float rsc = fminf(fabsf(mat.a), fabsf(mat.d));
+                        for (int rk = 0; rk < 4; rk++) nr[rk] *= rsc;
+
+                        float ix0 = fmaxf(screen_clip[0], tx0);
+                        float iy0 = fmaxf(screen_clip[1], ty0);
+                        float ix1 = fminf(screen_clip[2], tx1);
+                        float iy1 = fminf(screen_clip[3], ty1);
+                        ne->screen_rect[0] = ix0;
+                        ne->screen_rect[1] = iy0;
+                        ne->screen_rect[2] = ix1;
+                        ne->screen_rect[3] = iy1;
+                        const float *pr = ce->screen_radii;
+                        float r_tl = (ix0 > tx0 + 0.5f || iy0 > ty0 + 0.5f) ? 0.0f : nr[0];
+                        float r_tr = (ix1 < tx1 - 0.5f || iy0 > ty0 + 0.5f) ? 0.0f : nr[1];
+                        float r_br = (ix1 < tx1 - 0.5f || iy1 < ty1 - 0.5f) ? 0.0f : nr[2];
+                        float r_bl = (ix0 > tx0 + 0.5f || iy1 < ty1 - 0.5f) ? 0.0f : nr[3];
+                        if (ix0 <= screen_clip[0] + 1.0f && iy0 <= screen_clip[1] + 1.0f) r_tl = fmaxf(r_tl, pr[0]);
+                        if (ix1 >= screen_clip[2] - 1.0f && iy0 <= screen_clip[1] + 1.0f) r_tr = fmaxf(r_tr, pr[1]);
+                        if (ix1 >= screen_clip[2] - 1.0f && iy1 >= screen_clip[3] - 1.0f) r_br = fmaxf(r_br, pr[2]);
+                        if (ix0 <= screen_clip[0] + 1.0f && iy1 >= screen_clip[3] - 1.0f) r_bl = fmaxf(r_bl, pr[3]);
+                        ne->screen_radii[0] = r_tl;
+                        ne->screen_radii[1] = r_tr;
+                        ne->screen_radii[2] = r_br;
+                        ne->screen_radii[3] = r_bl;
+                        ne->has_oriented = false;
+                    } else {
+                        float ax0, ay0, ax1, ay1;
+                        vk_xform_aabb(mat, nx0, ny0, nx1 - nx0, ny1 - ny0, screen_clip, &ax0, &ay0, &ax1, &ay1);
+                        ne->screen_rect[0] = ax0;
+                        ne->screen_rect[1] = ay0;
+                        ne->screen_rect[2] = ax1;
+                        ne->screen_rect[3] = ay1;
+                        ne->has_oriented   = true;
+                        ne->clip_mat       = mat;
+                        if (ce->has_oriented && mat2d_approx_eq(mat, ce->clip_mat)) {
+                            float lx0 = fmaxf(ce->local_rect[0], nx0);
+                            float ly0 = fmaxf(ce->local_rect[1], ny0);
+                            float lx1 = fminf(ce->local_rect[2], nx1);
+                            float ly1 = fminf(ce->local_rect[3], ny1);
+                            ne->local_rect[0] = lx0; ne->local_rect[1] = ly0;
+                            ne->local_rect[2] = lx1; ne->local_rect[3] = ly1;
+                            const float *pr = ce->local_radii;
+                            float r_tl = (lx0 > nx0 + 0.5f || ly0 > ny0 + 0.5f) ? 0.0f : nr[0];
+                            float r_tr = (lx1 < nx1 - 0.5f || ly0 > ny0 + 0.5f) ? 0.0f : nr[1];
+                            float r_br = (lx1 < nx1 - 0.5f || ly1 < ny1 - 0.5f) ? 0.0f : nr[2];
+                            float r_bl = (lx0 > nx0 + 0.5f || ly1 < ny1 - 0.5f) ? 0.0f : nr[3];
+                            if (lx0 <= ce->local_rect[0] + 1.0f && ly0 <= ce->local_rect[1] + 1.0f) r_tl = fmaxf(r_tl, pr[0]);
+                            if (lx1 >= ce->local_rect[2] - 1.0f && ly0 <= ce->local_rect[1] + 1.0f) r_tr = fmaxf(r_tr, pr[1]);
+                            if (lx1 >= ce->local_rect[2] - 1.0f && ly1 >= ce->local_rect[3] - 1.0f) r_br = fmaxf(r_br, pr[2]);
+                            if (lx0 <= ce->local_rect[0] + 1.0f && ly1 >= ce->local_rect[3] - 1.0f) r_bl = fmaxf(r_bl, pr[3]);
+                            ne->local_radii[0] = r_tl; ne->local_radii[1] = r_tr;
+                            ne->local_radii[2] = r_br; ne->local_radii[3] = r_bl;
+                        } else {
+                            ne->local_rect[0] = nx0; ne->local_rect[1] = ny0;
+                            ne->local_rect[2] = nx1; ne->local_rect[3] = ny1;
+                            memcpy(ne->local_radii, nr, sizeof(ne->local_radii));
+                        }
+                    }
                     clip_sp++;
                 }
                 break;
@@ -2992,7 +3073,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                 int32_t bq = (int32_t)lroundf(blur_phys * 2.0f);
                 float bx0, by0, bx1, by1;
                 vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
-                              c->rect.w * scale, c->rect.h * scale, clip, &bx0, &by0, &bx1, &by1);
+                              c->rect.w * scale, c->rect.h * scale, screen_clip, &bx0, &by0, &bx1, &by1);
                 bool can_reuse = false;
                 if (have_blur && bq == last_blur_q) {
                     /* Exact screen-rect overlap check: disjoint sibling cards/bars separated by
@@ -3135,7 +3216,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                 vk_push_quad(v, &q);
                 if (have_blur) {
                     float rx0, ry0, rx1, ry1;
-                    vk_xform_aabb(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], clip, &rx0, &ry0, &rx1, &ry1);
+                    vk_xform_aabb(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], screen_clip, &rx0, &ry0, &rx1, &ry1);
                     vk_record_dirty(dirty_rects, &dirty_count, have_blur, rx0, ry0, rx1, ry1, 0u);
                 }
                 break;
@@ -3146,7 +3227,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                 if (have_blur) {
                     float tx0, ty0, tx1, ty1;
                     vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
-                                  c->rect.w * scale, c->rect.h * scale, clip, &tx0, &ty0, &tx1, &ty1);
+                                  c->rect.w * scale, c->rect.h * scale, screen_clip, &tx0, &ty0, &tx1, &ty1);
                     vk_record_dirty(dirty_rects, &dirty_count, have_blur, tx0, ty0, tx1, ty1, 0u);
                 }
                 break;
@@ -3179,10 +3260,11 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                     vo->vec_pc.xform_mat[0] = mat.a; vo->vec_pc.xform_mat[1] = mat.b;
                     vo->vec_pc.xform_mat[2] = mat.c; vo->vec_pc.xform_mat[3] = mat.d;
                     vo->vec_pc.xform_t[0]   = mat.tx; vo->vec_pc.xform_t[1] = mat.ty;
+                    vo->vec_pc.xform_t[2]   = use_oriented ? 1.0f : 0.0f;
                     if (have_blur) {
                         float vx0, vy0, vx1, vy1;
                         vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
-                                      c->rect.w * scale, c->rect.h * scale, clip, &vx0, &vy0, &vx1, &vy1);
+                                      c->rect.w * scale, c->rect.h * scale, screen_clip, &vx0, &vy0, &vx1, &vy1);
                         vk_record_dirty(dirty_rects, &dirty_count, have_blur, vx0, vy0, vx1, vy1, 0u);
                     }
                 }
@@ -3231,8 +3313,9 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                     ubo[4] = clip[0] * sx; ubo[5] = clip[1] * sy;
                     ubo[6] = clip[2] * sx; ubo[7] = clip[3] * sy;
                     /* 2: u_clip_radii */
-                    ubo[8]  = v->cur_clip_radii[0] * sr; ubo[9]  = v->cur_clip_radii[1] * sr;
-                    ubo[10] = v->cur_clip_radii[2] * sr; ubo[11] = v->cur_clip_radii[3] * sr;
+                    const float *sh_cr = use_oriented ? ce->local_radii : ce->screen_radii;
+                    ubo[8]  = sh_cr[0] * sr; ubo[9]  = sh_cr[1] * sr;
+                    ubo[10] = sh_cr[2] * sr; ubo[11] = sh_cr[3] * sr;
                     /* 3: u_radii */
                     ubo[12] = c->radius.tl * scale * sr; ubo[13] = c->radius.tr * scale * sr;
                     ubo[14] = c->radius.br * scale * sr; ubo[15] = c->radius.bl * scale * sr;
@@ -3242,8 +3325,10 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                     /* 5: u_flags */
                     float plx = -1.0f, ply = -1.0f;
                     if (plan->has_pointer && c->rect.w > 0.5f && c->rect.h > 0.5f) {
-                        plx = (plan->pointer_x - c->rect.x) / c->rect.w;
-                        ply = (plan->pointer_y - c->rect.y) / c->rect.h;
+                        float lx = plan->pointer_x * scale, ly = plan->pointer_y * scale;
+                        (void)mat2d_inv_pt(mat, lx, ly, &lx, &ly);
+                        plx = (lx - c->rect.x * scale) / (c->rect.w * scale);
+                        ply = (ly - c->rect.y * scale) / (c->rect.h * scale);
                     }
                     ubo[20] = op * c->opacity;
                     ubo[21] = plan->reduced_motion ? 1.0f : 0.0f;
@@ -3277,14 +3362,18 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                     so->shader_pc.viewport_extra[1] = use_drs ? (float)drs_h : (float)phys_h;
                     so->shader_pc.viewport_extra[2] = scale * sr;
                     so->shader_pc.viewport_extra[3] = is_dark ? 1.0f : 0.0f;
-                    so->shader_pc.xform_mat[0] = mat.a; so->shader_pc.xform_mat[1] = mat.b;
-                    so->shader_pc.xform_mat[2] = mat.c; so->shader_pc.xform_mat[3] = mat.d;
-                    so->shader_pc.xform_t[0]   = mat.tx * sx; so->shader_pc.xform_t[1] = mat.ty * sy;
+                    so->shader_pc.xform_mat[0] = mat.a;
+                    so->shader_pc.xform_mat[1] = mat.b * (sx / sy);
+                    so->shader_pc.xform_mat[2] = mat.c * (sy / sx);
+                    so->shader_pc.xform_mat[3] = mat.d;
+                    so->shader_pc.xform_t[0]   = mat.tx * sx;
+                    so->shader_pc.xform_t[1]   = mat.ty * sy;
                     so->shader_pc.xform_t[2]   = op * c->opacity;
+                    so->shader_pc.xform_t[3]   = use_oriented ? 1.0f : 0.0f;
                     if (have_blur) {
                         float shx0, shy0, shx1, shy1;
                         vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,
-                                      c->rect.w * scale, c->rect.h * scale, clip, &shx0, &shy0, &shx1, &shy1);
+                                      c->rect.w * scale, c->rect.h * scale, screen_clip, &shx0, &shy0, &shx1, &shy1);
                         vk_record_dirty(dirty_rects, &dirty_count, have_blur, shx0, shy0, shx1, shy1, 0u);
                     }
                 }
@@ -3342,7 +3431,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                 vk_push_image_quad(v, &q, c->asset_id);
                 if (have_blur) {
                     float ix0, iy0, ix1, iy1;
-                    vk_xform_aabb(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], clip, &ix0, &iy0, &ix1, &iy1);
+                    vk_xform_aabb(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], screen_clip, &ix0, &iy0, &ix1, &iy1);
                     vk_record_dirty(dirty_rects, &dirty_count, have_blur, ix0, iy0, ix1, iy1, 0u);
                 }
                 break;

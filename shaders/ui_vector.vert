@@ -27,5 +27,5 @@ void main() {
     vec2 ndc = (screen_px / max(pc.viewport_scale_op.xy, vec2(1.0))) * 2.0 - 1.0;
     gl_Position = vec4(ndc, 0.0, 1.0);
     v_color = vec4(a_color.rgb, a_color.a * pc.viewport_scale_op.w);
-    v_frag_px = screen_px;
+    v_frag_px = (pc.xform_t.z > 0.5) ? p : screen_px;
 }

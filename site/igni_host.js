@@ -1261,7 +1261,7 @@ struct IgShaderOut {
   out.pos = vec4<f32>(ndc, 0.0, 1.0);
   out.v_uv = c;
   out.v_local_px = local_px;
-  out.v_screen_px = screen_px;
+  out.v_screen_px = select(screen_px, world_px, pc.xform_t.w > 0.5);
   return out;
 }
 `;
@@ -2170,7 +2170,7 @@ void main() {
   gl_Position = vec4(ndc, 0.0, 1.0);
   v_uv = c;
   v_local_px = local_px;
-  v_screen_px = screen_px;
+  v_screen_px = (u_xform_t.w > 0.5) ? world_px : screen_px;
 }
 `;
   function getGlShaderProg(shaderId, shaderCtx) {
