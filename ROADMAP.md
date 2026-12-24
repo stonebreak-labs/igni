@@ -21,6 +21,14 @@
   - **3A — Hybrid AI-Driven Live Workbench Studio (`#/studio`, Lazy WASM Chunk):** Instant zero-download deterministic guided agent demos driving the real in-browser Workbench (`cc.wasm` live compiles, `< 2 ms` hot-reloads, inline review pins, A/B diffs, mechanical audits) PLUS opt-in **"Try Your Own Prompt"** mode (on-demand local in-browser WebGPU model or local OpenAI-compatible `llama.cpp`/Ollama endpoint).
   - **3B — Component Wiki & Showcase Upgrades:** Interactive playgrounds, snippets, and API docs for all new `v0.4.0` components plus GPU image/backdrop & chart upgrades across Examples.
 - **Phase 4 — Hardening, 2-Round Adversarial QA & `v0.4.0` Release:** Hard footprint/speed budget audit, 2 independent adversarial QA passes (native + software GPU + sanitizers + static `musl` + Chromium WebGPU/WebGL2 + Zen parity), and local + GitHub CI dry runs.
+- **Dogfooding Backlog (`v0.4.0` Stretch / `v0.4.1` — Surfaced by Ogreland Multicast):**
+  - **Dynamic Text Overflow Hardening:**
+    - `overflow-wrap: break-word` in core text layout so `.wrap = true` breaks unbroken tokens (URLs, file paths, repo slugs) cleanly at the character boundary that fits instead of overflowing horizontally.
+    - Optional `.max_lines` multi-line clamp on wrapped `IG_TEXT` nodes that ellipsizes the final visible line and auto-wires a hover/focus tooltip with the full string (matching `IG_TEXT_ELLIPSIS`).
+    - `igni lint` static check flagging runtime-expression `IG_TEXT(...)` / `IG_TEXT_BIND(...)` calls missing `.overflow = IG_TEXT_ELLIPSIS` or bounded wrapping (`.wrap = true` + `.max_lines`/constraint).
+    - `igni verify --stress-text` hostile-text stress pass substituting a long unbroken URL + multi-sentence string into dynamic text nodes and re-running the overflow audit.
+  - **`IG_ICON_BUTTON` Visual Tooltip Wiring:** Wire `spec->tooltip` in `ig_build_icon_button()` directly to `ig_tooltip_attach(ig_win_tooltips(ctx, win), btn, spec->tooltip)` (preserving desktop hover delay) alongside `ig_a11y_set_description()`.
+  - *Required tests:* unbroken-URL wrapping, `max_lines` clamping + tooltip, `igni lint` + `igni verify --stress-text` checks, and `IG_ICON_BUTTON` visual tooltips.
 
 ### `v0.3.1` Patch Release *(Shipped — `https://github.com/stonebreak-labs/igni/releases/tag/v0.3.1`)*
 - **Track 1 — Optional Wayland `wlr-layer-shell-unstable-v1`, Multi-Monitor Hotplug & Opt-In Transparent Windows *(Done — Independently Verified)*:**
