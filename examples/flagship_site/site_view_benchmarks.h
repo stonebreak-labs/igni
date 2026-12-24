@@ -331,6 +331,157 @@ static void bench_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
     app->bench_inited = true;
 }
 
+static void bench_mount_toolchain_and_codebase(ig_ctx_t *ctx, bool compact) {
+    ig_ctx_t *_ig_ctx = ctx;
+                    /* 5. Toolchain & CI Speed */
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.80f), .w = ig_pct(100.0f) }) {
+                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+                            IG_TEXT("TOOLCHAIN & CI SPEED", &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
+                            });
+                            ig_node_t th2 = IG_TEXT("Milliseconds Instead of Minutes", &(ig_text_t){
+                                .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            ig_a11y_set_role(ctx, th2, IG_A11Y_ROLE_HEADING);
+                            ig_a11y_set_heading_level(ctx, th2, 2u);
+                            IG_TEXT(
+                                "One " IG_BENCH_IGNI_MUSL_STR " static C11 binary (igni) packs all " IG_BENCH_TOOL_COUNT_STR
+                                " subcommands \xE2\x80\x94 replacing hundreds of megabytes of indexers, bundlers, Playwright, Storybook, and axe-core with "
+                                "igni index (< 15 ms), igni build (< 1 s), igni workbench --live (< 2 ms .so swap), and 1-command igni check --stress-text straight on native metal.",
+                                &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                        }
+                        ig_node_t ttsc = ig_build_box(ctx, &(ig_box_t){
+                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                        });
+                        IG_INTO(ttsc) {
+                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(44.0f) } }) {
+                                static const ig_table_col_t k_tc[4] = {
+                                    { "Workflow",        1.30f, false },
+                                    { "igni (Measured)", 1.25f, false },
+                                    { "Typical Stack",   1.45f, false },
+                                    { "Advantage",       1.00f, false },
+                                };
+                                static const char *const k_tr[6 * 4] = {
+                                    "Cold Toolchain Build / Install",
+                                    IG_BENCH_IGNI_BUILD_CELL_STR,
+                                    "npm install + Playwright browsers: 30-90 s (400+ MB)",
+                                    "~50-100x faster, ~1,500x smaller",
+
+                                    "Design-System & Hygiene Lint",
+                                    IG_BENCH_LINT_CELL_STR,
+                                    "ESLint + TypeScript check: 2-12 s",
+                                    "~150-900x faster",
+
+                                    "Offline API Docs & Schema Query",
+                                    IG_BENCH_DOC_SCHEMA_CELL_STR,
+                                    "Browser docs or MCP server startup: 1-5 s",
+                                    "~500-2,500x faster, 100% offline",
+
+                                    "Responsive + WCAG Layout Matrix",
+                                    IG_BENCH_VERIFY_CELL_STR,
+                                    "Headless browser visual & a11y matrix: 30-180 s",
+                                    "~30-160x faster, warm worker pool",
+
+                                    "17-Route Stateful Audit + Diff",
+                                    IG_BENCH_AUDIT_CELL_STR,
+                                    "Playwright + axe-core E2E suite: 45-180 s",
+                                    "~7-28x faster, zero test scripts",
+
+                                    "Live UI Hot-Reload",
+                                    "~0.5-2 ms (.so swap in igni workbench --live)",
+                                    "Storybook / Vite / Cargo rebuild: 2-15 s",
+                                    "Instant route-preserving reload",
+                                };
+                                IG_TABLE(&(ig_table_t){
+                                    .cols = k_tc, .col_count = 4u, .cells = k_tr, .row_count = 6u,
+                                    .a11y_label = "Igni igni CLI toolchain speed comparison",
+                                });
+                            }
+                        }
+                        bench_mount_footnote(ctx,
+                            "Igni CLI timings are measured live on Linux x86_64 (" IG_BENCH_DATE_UTC "). "
+                            "Typical Stack ranges reflect standard ecosystem times for Playwright, ESLint, Vite, Storybook, and Cargo.",
+                            false, compact);
+                    }
+
+                    /* 6. Inside the Codebase */
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.80f), .w = ig_pct(100.0f) }) {
+                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+                            IG_TEXT("INSIDE THE CODEBASE", &(ig_text_t){
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
+                            });
+                            ig_node_t ch2 = IG_TEXT("Replacing 40 Years of Tech Debt in " IG_BENCH_LOC_FRAMEWORK_ROUNDK " Lines of Code", &(ig_text_t){
+                                .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                            });
+                            ig_a11y_set_role(ctx, ch2, IG_A11Y_ROLE_HEADING);
+                            ig_a11y_set_heading_level(ctx, ch2, 2u);
+                            IG_TEXT(
+                                "The entire framework\xE2\x80\x94" "core engine, native Linux and WebAssembly backends, and all three GPU shader targets\xE2\x80\x94"
+                                "is " IG_BENCH_LOC_FRAMEWORK_STR " lines with zero external core dependencies. "
+                                "The core itself is " IG_BENCH_LOC_CORE_STR " lines, small enough for one engineer to read in a day.",
+                                &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                        }
+                        ig_node_t csc = ig_build_box(ctx, &(ig_box_t){
+                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                        });
+                        IG_INTO(csc) {
+                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(42.0f) } }) {
+                                static const ig_table_col_t k_cc[4] = {
+                                    { "Subsystem",        1.25f, false },
+                                    { "What It Contains", 2.15f, false },
+                                    { "External Deps",    0.95f, false },
+                                    { "Lines",            0.65f, false },
+                                };
+                                static const char *const k_cr[7 * 4] = {
+                                    "Public C11 Headers",
+                                    "Core scene, signal, layout, text, component, and backend ABI headers (include/igni/)",
+                                    "0 (ISO C11)",
+                                    IG_BENCH_LOC_HEADERS_STR,
+
+                                    "Pure ISO C11 Core",
+                                    "Retained scene graph, signals, Flexbox/Grid, events, text editor, " IG_BENCH_COMPONENT_COUNT_STR " components, 2D vectors, WCAG auditor",
+                                    "0 (ISO C11)",
+                                    IG_BENCH_LOC_CORE_STR,
+
+                                    "Native Linux Backend",
+                                    "Direct Wayland multi-window & popup client, Vulkan 4x MSAA renderer, FreeType/HarfBuzz text atlas",
+                                    "System libs",
+                                    IG_BENCH_LOC_NATIVE_STR,
+
+                                    "Browser WASM Backend",
+                                    "Freestanding wasm32 glue, minimal libc, WebGPU/WebGL2 browser host, and WAI-ARIA bridge",
+                                    "0",
+                                    IG_BENCH_LOC_WASM_STR,
+
+                                    "GPU Shaders (3 Targets)",
+                                    "Analytical SDF shadows, Kawase blur, 2D vectors, and custom canvases in GLSL 450, WGSL, and GLSL ES 3.00",
+                                    "0",
+                                    IG_BENCH_LOC_SHADERS_STR,
+
+                                    "Framework Total",
+                                    "Complete engine, both native & browser backends, and all three GPU shader targets",
+                                    "0 in core",
+                                    IG_BENCH_LOC_FRAMEWORK_STR,
+
+                                    "igni CLI Toolchain (tools/)",
+                                    "Single unified pure-C11 binary (" IG_BENCH_TOOL_COUNT_STR " subcommands): index, init, build, run, workbench, check, lint, verify, audit, ctl, doc, doctor, schema, shader, learn",
+                                    "0 (" IG_BENCH_IGNI_MUSL_STR " static musl)",
+                                    IG_BENCH_LOC_TOOLS_STR,
+                                };
+                                IG_TABLE(&(ig_table_t){
+                                    .cols = k_cc, .col_count = 4u, .cells = k_cr, .row_count = 7u,
+                                    .a11y_label = "Igni codebase size breakdown",
+                                });
+                            }
+                        }
+                        bench_mount_footnote(ctx,
+                            "Framework and unified igni CLI combined total " IG_BENCH_LOC_COMBINED_STR
+                            " lines across headers, core, backends, shaders, web host, and CLI tools (excluding example apps and tests). "
+                            "Measured " IG_BENCH_DATE_UTC ".",
+                            false, compact);
+                    }
+}
+
 static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     bench_ensure_init(ctx, app);
@@ -485,152 +636,7 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             "/docs/backends");
                     }
 
-                    /* 5. Toolchain & CI Speed */
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.80f), .w = ig_pct(100.0f) }) {
-                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
-                            IG_TEXT("TOOLCHAIN & CI SPEED", &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                            });
-                            ig_node_t th2 = IG_TEXT("Milliseconds Instead of Minutes", &(ig_text_t){
-                                .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                            });
-                            ig_a11y_set_role(ctx, th2, IG_A11Y_ROLE_HEADING);
-                            ig_a11y_set_heading_level(ctx, th2, 2u);
-                            IG_TEXT(
-                                "One " IG_BENCH_IGNI_MUSL_STR " static C11 binary (igni) replaces hundreds of megabytes of Node, Python, Playwright, Storybook, and axe-core pipelines \xE2\x80\x94 "
-                                "running design-system lint, offline API lookups, " IG_BENCH_MATRIX_CASES_STR "-case responsive matrices, and stateful accessibility exploration straight on native metal.",
-                                &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
-                        }
-                        ig_node_t ttsc = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
-                        });
-                        IG_INTO(ttsc) {
-                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(44.0f) } }) {
-                                static const ig_table_col_t k_tc[4] = {
-                                    { "Workflow",        1.30f, false },
-                                    { "igni (Measured)", 1.25f, false },
-                                    { "Typical Stack",   1.45f, false },
-                                    { "Advantage",       1.00f, false },
-                                };
-                                static const char *const k_tr[6 * 4] = {
-                                    "Cold Toolchain Build / Install",
-                                    IG_BENCH_IGNI_BUILD_CELL_STR,
-                                    "npm install + Playwright browsers: 30-90 s (400+ MB)",
-                                    "~50-100x faster, ~1,500x smaller",
-
-                                    "Design-System & Isolation Lint",
-                                    IG_BENCH_LINT_CELL_STR,
-                                    "ESLint + TypeScript check: 2-12 s",
-                                    "~150-900x faster",
-
-                                    "Offline API Docs & Schema Query",
-                                    IG_BENCH_DOC_SCHEMA_CELL_STR,
-                                    "Browser docs or MCP server startup: 1-5 s",
-                                    "~500-2,500x faster, 100% offline",
-
-                                    "Responsive + WCAG Layout Matrix",
-                                    IG_BENCH_VERIFY_CELL_STR,
-                                    "Headless browser visual & a11y matrix: 30-180 s",
-                                    "~30-160x faster, warm worker pool",
-
-                                    "17-Route Stateful Audit + Diff",
-                                    IG_BENCH_AUDIT_CELL_STR,
-                                    "Playwright + axe-core E2E suite: 45-180 s",
-                                    "~7-28x faster, zero test scripts",
-
-                                    "Live UI Hot-Reload",
-                                    "~0.5-1.5 ms (.so swap in igni workbench)",
-                                    "Storybook / Vite / Cargo rebuild: 2-15 s",
-                                    "Instant route-preserving reload",
-                                };
-                                IG_TABLE(&(ig_table_t){
-                                    .cols = k_tc, .col_count = 4u, .cells = k_tr, .row_count = 6u,
-                                    .a11y_label = "Igni igni CLI toolchain speed comparison",
-                                });
-                            }
-                        }
-                        bench_mount_footnote(ctx,
-                            "Igni CLI timings are measured live on Linux x86_64 (" IG_BENCH_DATE_UTC "). "
-                            "Typical Stack ranges reflect standard ecosystem times for Playwright, ESLint, Vite, Storybook, and Cargo.",
-                            false, compact);
-                    }
-
-                    /* 6. Inside the Codebase */
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.80f), .w = ig_pct(100.0f) }) {
-                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
-                            IG_TEXT("INSIDE THE CODEBASE", &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                            });
-                            ig_node_t ch2 = IG_TEXT("Replacing 40 Years of Tech Debt in " IG_BENCH_LOC_FRAMEWORK_ROUNDK " Lines of Code", &(ig_text_t){
-                                .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                            });
-                            ig_a11y_set_role(ctx, ch2, IG_A11Y_ROLE_HEADING);
-                            ig_a11y_set_heading_level(ctx, ch2, 2u);
-                            IG_TEXT(
-                                "The entire framework\xE2\x80\x94" "core engine, native Linux and WebAssembly backends, and all three GPU shader targets\xE2\x80\x94"
-                                "is " IG_BENCH_LOC_FRAMEWORK_STR " lines with zero external core dependencies. "
-                                "The core itself is " IG_BENCH_LOC_CORE_STR " lines, small enough for one engineer to read in a day.",
-                                &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
-                        }
-                        ig_node_t csc = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
-                        });
-                        IG_INTO(csc) {
-                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(42.0f) } }) {
-                                static const ig_table_col_t k_cc[4] = {
-                                    { "Subsystem",        1.25f, false },
-                                    { "What It Contains", 2.15f, false },
-                                    { "External Deps",    0.95f, false },
-                                    { "Lines",            0.65f, false },
-                                };
-                                static const char *const k_cr[7 * 4] = {
-                                    "Public C11 Headers",
-                                    "Core scene, signal, layout, text, component, and backend ABI headers (include/igni/)",
-                                    "0 (ISO C11)",
-                                    IG_BENCH_LOC_HEADERS_STR,
-
-                                    "Pure ISO C11 Core",
-                                    "Retained scene graph, signals, Flexbox/Grid, events, text editor, " IG_BENCH_COMPONENT_COUNT_STR " components, 2D vectors, WCAG auditor",
-                                    "0 (ISO C11)",
-                                    IG_BENCH_LOC_CORE_STR,
-
-                                    "Native Linux Backend",
-                                    "Direct Wayland multi-window & popup client, Vulkan 4x MSAA renderer, FreeType/HarfBuzz text atlas",
-                                    "System libs",
-                                    IG_BENCH_LOC_NATIVE_STR,
-
-                                    "Browser WASM Backend",
-                                    "Freestanding wasm32 glue, minimal libc, WebGPU/WebGL2 browser host, and WAI-ARIA bridge",
-                                    "0",
-                                    IG_BENCH_LOC_WASM_STR,
-
-                                    "GPU Shaders (3 Targets)",
-                                    "Analytical SDF shadows, Kawase blur, 2D vectors, and custom canvases in GLSL 450, WGSL, and GLSL ES 3.00",
-                                    "0",
-                                    IG_BENCH_LOC_SHADERS_STR,
-
-                                    "Framework Total",
-                                    "Complete engine, both native & browser backends, and all three GPU shader targets",
-                                    "0 in core",
-                                    IG_BENCH_LOC_FRAMEWORK_STR,
-
-                                    "igni CLI Toolchain (tools/)",
-                                    "Single unified pure-C11 binary (" IG_BENCH_TOOL_COUNT_STR " subcommands): init, build, run, lint, shader, verify, audit, ctl, workbench, doc, schema, doctor, learn",
-                                    "0 (" IG_BENCH_IGNI_MUSL_STR " static musl)",
-                                    IG_BENCH_LOC_TOOLS_STR,
-                                };
-                                IG_TABLE(&(ig_table_t){
-                                    .cols = k_cc, .col_count = 4u, .cells = k_cr, .row_count = 7u,
-                                    .a11y_label = "Igni codebase size breakdown",
-                                });
-                            }
-                        }
-                        bench_mount_footnote(ctx,
-                            "Framework and unified igni CLI combined total " IG_BENCH_LOC_COMBINED_STR
-                            " lines across headers, core, backends, shaders, web host, and CLI tools (excluding example apps and tests). "
-                            "Measured " IG_BENCH_DATE_UTC ".",
-                            false, compact);
-                    }
+                    bench_mount_toolchain_and_codebase(ctx, compact);
                 }
             }
         }

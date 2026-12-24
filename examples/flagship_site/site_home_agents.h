@@ -26,8 +26,9 @@ typedef struct {
 } home_igni_skill_ud_t;
 
 static const char k_home_agent_prompt[] =
-    "Read https://igni.stonebreak.dev/llms.txt, then help me scaffold and build my first Igni pure-C11 app "
-    "using igni init, <igni/short.h>, live igni workbench hot-reload, and igni lint/verify/audit.";
+    "Read https://igni.stonebreak.dev/llms.txt, then build my pure-C11 Igni app using "
+    "the Golden 3-Command Loop: igni index -> igni build / igni workbench --live -> "
+    "igni check --stress-text (with <igni/short.h> and 1 contact_sheet.png).";
 
 static void home_igni_copy_prompt_(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
@@ -358,7 +359,9 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                 });
                 IG_TEXT(
-                    "Every igni command returns structured JSON offline in milliseconds and ships with " IG_BENCH_SKILL_COUNT_STR " built-in Agent Skills so coding agents write WCAG-clean, zero-overflow UI and verify every pixel without guessing.",
+                    "All " IG_BENCH_TOOL_COUNT_STR " igni commands return structured JSON offline in milliseconds and ship with "
+                    IG_BENCH_SKILL_COUNT_STR " built-in Agent Skills covering igni index, igni build, igni workbench --live, and igni check — "
+                    "so coding agents write WCAG-clean, zero-overflow UI and verify every route in Live Studio or CI without guessing.",
                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
             }
 

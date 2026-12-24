@@ -1,21 +1,9 @@
 #ifndef IGNI_FLAGSHIP_SITE_DOCS_DEMOS_MOUNT_H
 #define IGNI_FLAGSHIP_SITE_DOCS_DEMOS_MOUNT_H
-/* ── Mount the Contextual Live Demo for Doc Chapter `idx` ── */
-static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
-                                        const site_doc_page_t *pg_override) {
+/* ── Mount Embedded Demos for Chapters 01–07 (indices 0..6) ── */
+static void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bool compact) {
     ig_ctx_t *_ig_ctx = ctx;
-    const site_doc_page_t *pg = pg_override ? pg_override : site_get_doc_page(idx);
-    float win_w = 1280.0f, win_h = 800.0f;
-    ig_win_size(ctx, app->win, &win_w, &win_h);
-    bool compact = (ig_breakpoint(ig_ctx_tokens(ctx), win_w) <= IG_BP_SM);
-    IG_CARD(&(ig_card_t){
-        .title         = pg->demo_title,
-        .subtitle      = pg->demo_caption,
-        .elev          = IG_ELEV_2,
-        .backdrop_blur = 20.0f,
-        .gap           = ig_rem(0.75f),
-    }) {
-        switch (idx) {
+    switch (idx) {
             case 0u: /* Ch. 01: quick-start */
                 IG_TEXT_BIND(app->doc0_summary, &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .fixed_box = true });
                 IG_SLIDER(&(ig_slider_t){ .label = "Opacity", .value = app->doc0_energy });
@@ -183,7 +171,9 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                             .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
                                         .border_w = 0.0f, .radius_rem = 0.45f },
                         }) {
-                            IG_TEXT(k_cells[c], &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG });
+                            IG_TEXT(k_cells[c], &(ig_text_t){
+                                .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .overflow = IG_TEXT_ELLIPSIS,
+                            });
                             IG_TEXT("Built-in CSS Grid cell", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                         }
                     }
@@ -201,6 +191,16 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                 break;
             }
 
+            default:
+                break;
+        }
+}
+
+/* ── Mount Embedded Demos for Chapters 08–16 (indices 7..15) ── */
+static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
+                                   float win_w, bool compact) {
+    ig_ctx_t *_ig_ctx = ctx;
+    switch (idx) {
             case 7u: { /* Ch. 08: rendering */
                 static const char *const k_el[4] = { "Elev 0", "Elev 1", "Elev 2", "Elev 3" };
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .wrap = true, .align_y = IG_CENTER }) {
@@ -393,7 +393,7 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                 doc_cli_rt_t *rt = (doc_cli_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(doc_cli_rt_t));
                 if (rt) {
                     rt->mode = ig_tsig_i32(ctx, 0);
-                    static const char *const k_modes[4] = { "Scaffold", "Verify", "Workbench", "Reviews" };
+                    static const char *const k_modes[4] = { "Index", "Build", "Workbench", "Check" };
                     IG_SEGMENTED(&(ig_segmented_t){
                         .labels = k_modes, .count = 4u, .active = rt->mode.sig,
                         .a11y_label = "igni workflow mode",
@@ -402,6 +402,28 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                 }
                 break;
             }
+        }
+}
+
+/* ── Mount the Contextual Live Demo for Doc Chapter `idx` ── */
+static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
+                                        const site_doc_page_t *pg_override) {
+    ig_ctx_t *_ig_ctx = ctx;
+    const site_doc_page_t *pg = pg_override ? pg_override : site_get_doc_page(idx);
+    float win_w = 1280.0f, win_h = 800.0f;
+    ig_win_size(ctx, app->win, &win_w, &win_h);
+    bool compact = (ig_breakpoint(ig_ctx_tokens(ctx), win_w) <= IG_BP_SM);
+    IG_CARD(&(ig_card_t){
+        .title         = pg->demo_title,
+        .subtitle      = pg->demo_caption,
+        .elev          = IG_ELEV_2,
+        .backdrop_blur = 20.0f,
+        .gap           = ig_rem(0.75f),
+    }) {
+        if (idx <= 6u) {
+            docs_mount_demo_part_a(ctx, app, idx, compact);
+        } else {
+            docs_mount_demo_part_b(ctx, app, idx, win_w, compact);
         }
     }
 }

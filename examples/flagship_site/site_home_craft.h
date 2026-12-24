@@ -390,7 +390,8 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                                             .elev = IG_ELEV_1, .inner_rim = 0.14f },
                             }) {
                                 IG_TEXT(k_sig_steps[si].txt, &(ig_text_t){
-                                    .role = IG_TYPE_CODE_SM, .fg_tok = k_sig_steps[si].fg, .monospace = true,
+                                    .role = IG_TYPE_CODE_SM, .fg_tok = k_sig_steps[si].fg,
+                                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
                                 });
                             }
                         }

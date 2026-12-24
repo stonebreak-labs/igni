@@ -105,7 +105,8 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
                         docs_wire_bc_hrefs(ctx, bc_row);
                         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .align_y = IG_CENTER, .wrap = true }) {
                             IG_TEXT(sym_pill, &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
                             });
                             topics_btn = IG_BUTTON(&(ig_btn_t){
                                 .label = "Topics", .a11y_label = "Toggle docs sidebar",
@@ -234,8 +235,7 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
             });
             if (!ig_node_is_null(sh2)) {
                 ig_layout_in_t hli = *ig_node_get_layout(ctx, sh2);
-                hli.width     = ig_grow(1.0f);
-                hli.flex_grow = 1.0f;
+                hli.flex_shrink = 1.0f;
                 ig_node_set_layout(ctx, sh2, &hli);
             }
             ig_a11y_set_role(ctx, sh2, IG_A11Y_ROLE_HEADING);
@@ -262,7 +262,8 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                                         .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
                         IG_TEXT(st->num, &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                            .monospace = true, .no_shrink = true, .non_selectable = true,
+                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
+                            .no_shrink = true, .non_selectable = true,
                         });
                         if (step_anchor[0]) {
                             (void)site_build_permalink_btn(ctx, app, doc_route, step_anchor, st->title);
@@ -276,13 +277,13 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                                         .w = ig_pct(100.0f) }) {
                         IG_TEXT(st->num, &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                            .monospace = true, .no_shrink = true, .non_selectable = true,
+                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
+                            .no_shrink = true, .non_selectable = true,
                         });
                         ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
                         if (!ig_node_is_null(sh3)) {
                             ig_layout_in_t hli = *ig_node_get_layout(ctx, sh3);
-                            hli.width     = ig_grow(1.0f);
-                            hli.flex_grow = 1.0f;
+                            hli.flex_shrink = 1.0f;
                             ig_node_set_layout(ctx, sh3, &hli);
                         }
                         ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
@@ -415,7 +416,8 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         docs_wire_bc_hrefs(ctx, bc_row);
                         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .align_y = IG_CENTER, .wrap = true }) {
                             IG_TEXT(chap_pill, &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
                             });
                             IG_BUTTON(&(ig_btn_t){
                                 .label = "API Reference", .a11y_label = "Open central C11 API Reference",
