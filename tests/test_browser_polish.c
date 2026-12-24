@@ -727,6 +727,24 @@ static void test_wasm_backend_and_host_runtime_contracts(void) {
               strstr(wasm_c, "WASM_A11Y_SCROLL_SETTLE_MS") != NULL &&
               strstr(wasm_c, "g_last_scroll_ms") != NULL,
               "ig_wasm.c separates scroll-settled ARIA sync from urgent structural sync");
+        CHECK(strstr(wasm_c, "bool touch_scroll_hold = g_touch_win_active || scroll_anim_active;") != NULL &&
+              strstr(wasm_c, "bool scroll_burst      = touch_scroll_hold ||") != NULL &&
+              strstr(wasm_c, "bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled && !touch_scroll_hold;") != NULL &&
+              strstr(wasm_c, "if (must_sync_now || urgent_ready || scroll_ready)") != NULL &&
+              strstr(wasm_c, "ig_wasm_js_a11y_focus(cur_focus, cur_kb);") != NULL,
+              "ig_wasm.c holds urgent & scroll ARIA rebuilds during active touch/momentum while keeping must_sync_now & focus immediate");
+        const char *touch_up_fn = strstr(wasm_c, "void ig_wasm_touch_up(");
+        const char *next_tmr_fn = strstr(wasm_c, "double ig_wasm_next_timer_ms(void)");
+        CHECK(touch_up_fn != NULL &&
+              strstr(touch_up_fn, "g_touch_win_active = false;") != NULL &&
+              strstr(touch_up_fn, "g_a11y_scroll_dirty && g_last_scroll_ms <= 0.0") != NULL &&
+              next_tmr_fn != NULL &&
+              strstr(next_tmr_fn, "if (!g_touch_win_active)") != NULL &&
+              strstr(next_tmr_fn, "if (g_a11y_urgent_dirty)") != NULL &&
+              strstr(next_tmr_fn, "urgent_wake") != NULL &&
+              strstr(next_tmr_fn, "if (g_a11y_scroll_dirty)") != NULL &&
+              strstr(next_tmr_fn, "scroll_wake") != NULL,
+              "ig_wasm_touch_up & ig_wasm_next_timer_ms defer ARIA timers during active touch and wake pending urgent/scroll flushes cleanly after release");
         CHECK(strstr(wasm_c, "wasm_emit_word_runs") != NULL &&
               strstr(wasm_c, "wasm_measure_run_words") != NULL,
               "ig_wasm.c splits multi-word lines into cached word runs");

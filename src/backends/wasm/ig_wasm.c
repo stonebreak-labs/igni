@@ -2149,26 +2149,36 @@ void ig_wasm_touch_up(int32_t touch_id, float x, float y, double now_ms) {
     if (!g_ctx) return;
     float lx = x, ly = y;
     wasm_win_slot_t *w = NULL;
+    bool touch_ended = false;
     if (g_touch_win_active && touch_id == g_touch_active_id) {
         w = find_wasm_win(g_touch_win);
         if (w) { lx = x - w->offset_x; ly = y - w->offset_y; }
         g_touch_win_active = false;
         g_touch_win = IG_WIN_NULL;
+        touch_ended = true;
     }
     if (!w) w = pick_win_at(x, y, &lx, &ly);
     if (w) ig_input_touch_up(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
+    if (touch_ended && g_a11y_scroll_dirty && g_last_scroll_ms <= 0.0) {
+        g_last_scroll_ms = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
+    }
 }
 
 __attribute__((export_name("ig_wasm_touch_cancel")))
 void ig_wasm_touch_cancel(int32_t touch_id, double now_ms) {
     if (!g_ctx) return;
     ig_win_t target_win = g_primary_win;
+    bool touch_ended = false;
     if (g_touch_win_active && (touch_id < 0 || touch_id == g_touch_active_id)) {
         target_win = g_touch_win;
         g_touch_win_active = false;
         g_touch_win = IG_WIN_NULL;
+        touch_ended = true;
     }
     ig_input_touch_cancel(g_ctx, target_win, touch_id, (uint64_t)now_ms);
+    if (touch_ended && g_a11y_scroll_dirty && g_last_scroll_ms <= 0.0) {
+        g_last_scroll_ms = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
+    }
 }
 
 __attribute__((export_name("ig_wasm_key")))
@@ -2587,19 +2597,21 @@ int ig_wasm_step_frame(double now_ms) {
     }
     uint32_t cur_focus = ig_focus_get(g_ctx).raw;
     uint32_t cur_kb    = ig_focus_is_keyboard_mode(g_ctx) ? 1u : 0u;
-    bool must_sync_now = !g_a11y_synced_once || g_a11y_force_sync || (win_mask != g_a11y_last_wins);
-    bool resize_burst  = (g_last_resize_ms > 0.0 && (now_ms - g_last_resize_ms) < 150.0);
-    bool scroll_burst  = scroll_anim_active ||
-                         (g_last_scroll_ms > 0.0 && (now_ms - g_last_scroll_ms) < WASM_A11Y_SCROLL_SETTLE_MS);
-    /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~6 Hz max)
+    bool must_sync_now     = !g_a11y_synced_once || g_a11y_force_sync || (win_mask != g_a11y_last_wins);
+    bool resize_burst      = (g_last_resize_ms > 0.0 && (now_ms - g_last_resize_ms) < 150.0);
+    bool touch_scroll_hold = g_touch_win_active || scroll_anim_active;
+    bool scroll_burst      = touch_scroll_hold ||
+                             (g_last_scroll_ms > 0.0 && (now_ms - g_last_scroll_ms) < WASM_A11Y_SCROLL_SETTLE_MS);
+    /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~6 Hz max),
+     * hold full ARIA DOM reconciliation while a finger is actively touching or scroll momentum is running,
      * and defer scroll-only ARIA DOM reconciliations until ~180 ms after scrolling settles,
-     * while keeping structural, focus, click, modal, and route changes immediate. */
+     * while keeping initial/force/popup syncs and focus updates immediate. */
     bool layout_throttled = (!any_struct_or_val && g_a11y_last_sync_ms > 0.0 &&
                              (now_ms - g_a11y_last_sync_ms) < 150.0);
     if (any_layout || any_struct_or_val) {
         g_a11y_urgent_dirty = true;
     }
-    bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled;
+    bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled && !touch_scroll_hold;
     bool scroll_ready = g_a11y_scroll_dirty && !resize_burst && !scroll_burst;
     if (must_sync_now || urgent_ready || scroll_ready) {
         wasm_sync_a11y_tree(cur_focus);
@@ -2663,23 +2675,30 @@ double ig_wasm_next_timer_ms(void) {
     if (!g_ctx) return -1.0;
     uint64_t next = ig_timers_next_wake_ms(g_ctx);
     double out = (next == UINT64_MAX) ? -1.0 : (double)next;
-    if (g_a11y_urgent_dirty) {
-        if (g_last_resize_ms > 0.0) {
-            double a11y_wake = g_last_resize_ms + 160.0;
-            if (out < 0.0 || a11y_wake < out) out = a11y_wake;
+    if (!g_touch_win_active) {
+        if (g_a11y_urgent_dirty) {
+            double urgent_wake = 0.0;
+            if (g_last_resize_ms > 0.0) {
+                double rw = g_last_resize_ms + 160.0;
+                if (rw > urgent_wake) urgent_wake = rw;
+            }
+            if (g_a11y_last_sync_ms > 0.0) {
+                double lw = g_a11y_last_sync_ms + 160.0;
+                if (lw > urgent_wake) urgent_wake = lw;
+            }
+            if (urgent_wake <= 0.0) {
+                urgent_wake = g_last_ms > 0.0 ? g_last_ms + 16.0 : 16.0;
+            }
+            if (out < 0.0 || urgent_wake < out) out = urgent_wake;
         }
-        if (g_a11y_last_sync_ms > 0.0) {
-            double a11y_wake = g_a11y_last_sync_ms + 160.0;
-            if (out < 0.0 || a11y_wake < out) out = a11y_wake;
+        if (g_a11y_scroll_dirty) {
+            double wake_base = g_last_scroll_ms > 0.0 ? g_last_scroll_ms : g_last_ms;
+            double scroll_wake = wake_base + WASM_A11Y_SCROLL_SETTLE_MS + 5.0;
+            if (g_last_resize_ms > 0.0 && (g_last_resize_ms + 160.0) > scroll_wake) {
+                scroll_wake = g_last_resize_ms + 160.0;
+            }
+            if (out < 0.0 || scroll_wake < out) out = scroll_wake;
         }
-    }
-    if (g_a11y_scroll_dirty) {
-        double wake_base = g_last_scroll_ms > 0.0 ? g_last_scroll_ms : g_last_ms;
-        double scroll_wake = wake_base + WASM_A11Y_SCROLL_SETTLE_MS + 5.0;
-        if (g_last_resize_ms > 0.0 && (g_last_resize_ms + 160.0) > scroll_wake) {
-            scroll_wake = g_last_resize_ms + 160.0;
-        }
-        if (out < 0.0 || scroll_wake < out) out = scroll_wake;
     }
     return out;
 }
