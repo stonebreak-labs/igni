@@ -146,6 +146,7 @@ static int32_t         g_touch_active_id  = 0;
 static ig_win_t       g_touch_win        = { 0u };
 static wasm_win_slot_t g_wins[WASM_MAX_WINS];
 static bool            g_force_redraw = true;
+static bool            g_frame_dirty  = true;
 static float           g_vp_w = 1280.0f;
 static float           g_vp_h = 800.0f;
 static float           g_dpi  = 1.0f;
@@ -1726,7 +1727,7 @@ __attribute__((weak)) void ig_wasm_os_attach(ig_backend_vtable_t *vt);
 
 ig_ctx_t *ig_wasm_internal_ctx(void)         { return g_ctx; }
 ig_win_t  ig_wasm_internal_primary_win(void) { return g_primary_win; }
-void      ig_wasm_internal_mark_dirty(void)  { g_force_redraw = true; g_a11y_force_sync = true; }
+void      ig_wasm_internal_mark_dirty(void)  { g_force_redraw = true; g_frame_dirty = true; g_a11y_force_sync = true; }
 
 int ig_app_run(const ig_app_desc_t *desc, int argc, char **argv) {
     (void)argc; (void)argv;
@@ -1748,6 +1749,8 @@ int ig_wasm_init(float w, float h, float scale) {
     g_vp_h = h > 1.0f ? h : 800.0f;
     g_dpi  = scale >= 0.24f ? scale : 1.0f;
     g_last_ms = ig_wasm_js_now_ms();
+    g_force_redraw = true;
+    g_frame_dirty  = true;
 
     if (!g_app_registered && ig_wasm_app_entry) {
         ig_wasm_app_entry();
@@ -1824,6 +1827,7 @@ void ig_wasm_resize(float w, float h, float scale) {
     bool dpi_changed = (fabsf(g_dpi - prev_dpi) > 0.005f);
     g_last_resize_ms = ig_wasm_js_now_ms();
     g_force_redraw = true;
+    g_frame_dirty  = true;
     if (g_ctx && !ig_win_is_null(g_primary_win)) {
         ig_win_resize(g_ctx, g_primary_win, g_vp_w, g_vp_h, g_dpi);
         wasm_win_slot_t *ps = find_wasm_win(g_primary_win);
@@ -2205,6 +2209,7 @@ void ig_wasm_set_reduced_motion(int enabled) {
 __attribute__((export_name("ig_wasm_force_redraw")))
 void ig_wasm_force_redraw(void) {
     g_force_redraw = true;
+    g_frame_dirty  = true;
 }
 
 __attribute__((export_name("ig_wasm_get_gpu_tier")))
@@ -2319,7 +2324,10 @@ void ig_wasm_on_chunk_error(const char *chunk_ptr, uint32_t chunk_len,
 
 __attribute__((export_name("ig_wasm_step_frame")))
 int ig_wasm_step_frame(double now_ms) {
-    if (!g_ctx) return 0;
+    if (!g_ctx) {
+        g_frame_dirty = false;
+        return 0;
+    }
     float dt = (float)((now_ms - g_last_ms) * 0.001);
     if (dt < 0.0f) dt = 0.0f;
     if (dt > 0.05f) dt = 0.05f;
@@ -2441,6 +2449,9 @@ int ig_wasm_step_frame(double now_ms) {
         g_clear_rgba[1] = tok->surface_base.g;
         g_clear_rgba[2] = tok->surface_base.b;
         g_clear_rgba[3] = 1.0f;
+        g_frame_dirty   = true;
+    } else {
+        g_frame_dirty   = false;
     }
     return (anim || tick_more || ig_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
 }
@@ -2466,6 +2477,11 @@ double ig_wasm_next_timer_ms(void) {
 __attribute__((export_name("ig_wasm_wants_frame")))
 int ig_wasm_wants_frame(void) {
     return (g_ctx && ig_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+}
+
+__attribute__((export_name("ig_wasm_frame_dirty")))
+int ig_wasm_frame_dirty(void) {
+    return g_frame_dirty ? 1 : 0;
 }
 
 __attribute__((export_name("ig_wasm_tick")))
