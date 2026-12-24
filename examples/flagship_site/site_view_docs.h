@@ -4,6 +4,7 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 #include "site_data/site_api_blob_z.h"
+#include "site_view_docs_v4.h"
 
 #include <ctype.h>
 
@@ -1709,6 +1710,14 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
                 }
                 break;
             }
+
+            case 14u: /* Ch. 15: async-data */
+                doc_mount_demo_async_data(ctx, app);
+                break;
+
+            case 15u: /* Ch. 16: platform-apis */
+                doc_mount_demo_platform_apis(ctx, app);
+                break;
 
             case 13u: /* Ch. 14: igni-cli */
             default: {

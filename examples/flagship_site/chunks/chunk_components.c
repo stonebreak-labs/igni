@@ -1,5 +1,6 @@
 /* Lazy Shared-Memory WebAssembly Route Chunk: Component Wiki (#/components/:slug) */
 #define IG_WASM_CHUNK 1
+#define IG_SITE_BLOB_DEFLATE_WASM 1
 #include "../site_state.h"
 #include "site_data/site_components_blob_z.h"
 #include "../site_view_components.h"

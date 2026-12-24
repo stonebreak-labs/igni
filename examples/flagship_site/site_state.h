@@ -750,7 +750,7 @@ static inline void site_slugify_anchor(const char *src, char *out, size_t cap) {
 static void site_on_copy_permalink(ig_ev_t *ev, void *ud) {
     site_permalink_ud_t *pu = (site_permalink_ud_t *)ud;
     if (!ev || !ev->ctx || !pu || !pu->hash[0]) return;
-    ig_router_go(ev->ctx, pu->hash);
+    ig_router_replace(ev->ctx, pu->hash);
     char resolved[512];
     const char *to_copy = pu->hash;
     if (ig_resolve_url(ev->ctx, pu->hash, resolved, (uint32_t)sizeof(resolved)) && resolved[0]) {

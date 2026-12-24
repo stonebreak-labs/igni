@@ -10,10 +10,10 @@
  */
 
 #define SITE_NAV_COUNT         7u
-#define SITE_COMP_COUNT        12u
-#define SITE_COMP_CATALOG_MAX  42u
+#define SITE_COMP_COUNT        15u
+#define SITE_COMP_CATALOG_MAX  56u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         15u
+#define SITE_DOC_COUNT         17u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 typedef struct {
@@ -37,22 +37,27 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "wcag",          "Accessibility & Mechanical Auditing",          "WCAG"          },
     { "backends",      "Builds, Linking & WebAssembly",                "Backends"      },
     { "igni-cli",      "The igni CLI, Workbench & Agent Workflow",     "igni CLI"      },
+    { "async-data",    "Async Data & Networking",                      "Async Data"    },
+    { "platform-apis", "GPU Images, Temporal & OS Plumbing",           "Platform APIs" },
     { "api",           "C11 API Reference",                            "API Reference" },
 };
 
 static const site_slug_meta_t k_site_comp_meta[SITE_COMP_COUNT] = {
-    { "overview",      "Component Wiki",                               "Overview"       },
-    { "buttons",       "Buttons, Icon Buttons & Badges",               "Buttons"        },
-    { "selection",     "Selection Controls",                           "Selection"      },
-    { "sliders",       "Sliders & Progress Meters",                    "Sliders"        },
-    { "text-inputs",   "Text Inputs & Code Editor",                    "Text Inputs"    },
-    { "prose",         "Prose (Inline Code Chips)",                    "Prose"          },
-    { "textarea",      "TextArea (Soft-Wrapping Multi-Line Input)",    "TextArea"       },
-    { "layout-nav",    "Layout & Navigation",                          "Layout & Nav"   },
-    { "data-views",    "Data Views & Virtualization",                  "Data Views"     },
+    { "overview",          "Component Wiki",                               "Overview"          },
+    { "buttons",           "Buttons, Icon Buttons & Badges",               "Buttons"           },
+    { "selection",         "Selection Controls",                           "Selection"         },
+    { "sliders",           "Sliders & Progress Meters",                    "Sliders"           },
+    { "text-inputs",       "Text Inputs & Code Editor",                    "Text Inputs"       },
+    { "prose",             "Prose (Inline Code Chips)",                    "Prose"             },
+    { "textarea",          "TextArea (Soft-Wrapping Multi-Line Input)",    "TextArea"          },
+    { "layout-nav",        "Layout & Navigation",                          "Layout & Nav"      },
+    { "data-views",        "Data Views & Virtualization",                  "Data Views"        },
     { "overlays-nav",      "Overlays & Universal Navigation",              "Overlays & Nav"    },
     { "shader-canvas",     "Shader Canvas",                                "Shader Canvas"     },
     { "shader-playground", "Shader Playground",                            "Shader Playground" },
+    { "data-async",        "DataGrid & Async Status",                      "Data & Async"      },
+    { "forms-pickers",     "Forms & Pickers",                              "Forms & Pickers"   },
+    { "desktop-media",     "Desktop Chrome, Media & Charts",               "Desktop & Media"   },
 };
 
 static const site_slug_meta_t k_site_ex_meta[SITE_EX_COUNT] = {
@@ -74,7 +79,11 @@ static inline uint32_t site_find_doc_slug(const char *slug) {
 
 static inline uint32_t site_find_comp_slug(const char *slug) {
     if (!slug || !slug[0]) return 0u;
-    const char *eff = (strcmp(slug, "overlays") == 0) ? "overlays-nav" : slug;
+    const char *eff = slug;
+    if (strcmp(slug, "overlays") == 0)        eff = "overlays-nav";
+    else if (strcmp(slug, "datagrid") == 0)   eff = "data-async";
+    else if (strcmp(slug, "forms") == 0)      eff = "forms-pickers";
+    else if (strcmp(slug, "media") == 0 || strcmp(slug, "charts") == 0) eff = "desktop-media";
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         if (strcmp(k_site_comp_meta[i].slug, eff) == 0) return i;
     }

@@ -4,7 +4,12 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 
-/* ==================== Searchable 42-Component Retained Catalog ==================== */
+#undef SITE_COMP_COUNT
+#define SITE_COMP_COUNT        15u
+#undef SITE_COMP_CATALOG_MAX
+#define SITE_COMP_CATALOG_MAX  56u
+
+/* ==================== Searchable 56-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -57,6 +62,23 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Custom GPU Shaders (Pages 10..11: shader-canvas, shader-playground) */
     { "Shader Canvas",     "GPU Shaders",  10u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IG_ICON_SPARKLES },
     { "Shader Playground", "GPU Shaders",  11u, "Live GLSL",   "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
+    /* Data & Async (Page 12: data-async) */
+    { "DataGrid",          "Data & Async", 12u, "100k Grid",   "100,000-row virtualized data grid with sortable headers, drag-resizable columns & zero-churn pooled rows.", IG_ICON_LAYERS },
+    { "Skeleton",          "Data & Async", 12u, "Shimmer",     "Rect, text-line, and circle loading placeholders that freeze calmly under prefers-reduced-motion.", IG_ICON_LAYERS },
+    { "Spinner",           "Data & Async", 12u, "4x MSAA",     "Analytical 2D vector arc spinner with accessible status role and zero-CPU pause gating.", IG_ICON_SPARKLES },
+    { "Alert",             "Data & Async", 12u, "Live Region", "Tone-coded Info/Success/Warning/Error banner with assertive/polite live regions and dismiss button.", IG_ICON_WARNING },
+    { "EmptyState",        "Data & Async", 12u, "Action CTA",  "Centered icon medallion, heading, explanation, and optional primary action/retry button.", IG_ICON_SEARCH },
+    /* Forms & Pickers (Page 13: forms-pickers) */
+    { "FormField",         "Forms & Pickers", 13u, "Validation",   "Accessible input wrapper pairing bound label, required mark, helper copy & reactive inline error.", IG_ICON_CHECK },
+    { "Combobox",          "Forms & Pickers", 13u, "Multi+Filter", "Searchable single- and multi-select dropdown with live substring filtering & removable chips.", IG_ICON_SEARCH },
+    { "NumberInput",       "Forms & Pickers", 13u, "Drag Scrub",   "Numeric input with unit suffix, +/- steppers, Shift 10x stepping & horizontal drag-to-scrub.", IG_ICON_SLIDERS },
+    { "DatePicker",        "Forms & Pickers", 13u, "Temporal",     "Pure-C11 Temporal calendar popover for single dates, inclusive ranges, Today jump & HH:MM time.", IG_ICON_WINDOW },
+    { "ColorPicker",       "Forms & Pickers", 13u, "HSV + Hex",    "Interactive 2D HSV plane, Hue/Alpha sliders, #RRGGBB hex editor, and curated swatch palette.", IG_ICON_SPARKLES },
+    /* Desktop Chrome & Media (Page 14: desktop-media) */
+    { "MenuBar",           "Desktop & Media", 14u, "Hover Switch", "Desktop/IDE horizontal menu bar (File | Edit | View) with hover-switch, checkables & shortcuts.", IG_ICON_MENU },
+    { "Image",             "Desktop & Media", 14u, "GPU + Blur",   "Direct-to-metal GPU texture surface with Contain/Cover/Fill fit, rounded clips & blurred backdrops.", IG_ICON_EYE },
+    { "Avatar",            "Desktop & Media", 14u, "Fallback+Dot", "Circular or rounded-square avatar with GPU image, WCAG initials/icon fallback & status dot.", IG_ICON_MESSAGE },
+    { "Chart",             "Desktop & Media", 14u, "Multi-Series", "Multi-series 4x MSAA line, area, and bar vector chart with gridlines, legend & hover crosshair.", IG_ICON_ZAP },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
@@ -184,7 +206,42 @@ static const site_comp_prop_t g_props_shader_playground[] = {
     { "auto_compile / on_compile", "bool / cb",     "false / NULL",          "Compile initial_src on mount; override compiler or use built-in WGSL/WebGL2 + glslc SPIR-V." },
 };
 
-/* ==================== 12 Dedicated Component Wiki Pages ==================== */
+static const site_comp_prop_t g_props_data_async[] = {
+    { "cols / col_count",    "ig_data_grid_col_t *", "required",        "Column headers, initial rem/flex widths, alignment, sortable & resizable flags." },
+    { "row_count / _sig",    "uint32_t / i32 sig",   "0",               "Total virtual row count (scales O(visible) to 100,000+ pooled rows)." },
+    { "resizable_cols",      "bool",                 "false",           "Enables interactive EW-resize handles on column headers with min/max rem clamps." },
+    { "sort_col / sort_asc", "i32 / bool sig",       "auto-created",    "Reactive sort column index (-1 = unsorted) and ascending/descending flag." },
+    { "get_cell_text",       "callback",             "NULL",            "Zero-allocation cell formatter (or use on_bind_row for signal-bound cells)." },
+    { "kind / lines",        "ig_skeleton_kind_t",   "RECT / 3",        "Skeleton shape (RECT, TEXT, CIRCLE) and line count for text blocks." },
+    { "active_sig",          "ig_sig_t (bool)",      "IG_SIG_NULL",     "Gates Skeleton shimmer and Spinner rotation (false pauses at 0% idle CPU)." },
+    { "tone / dismissible",  "ig_alert_tone_t",      "INFO / false",    "Alert severity (INFO, SUCCESS, WARNING, ERROR) and optional WCAG close button." },
+    { "action_label",        "const char *",         "NULL",            "Optional primary CTA/Retry button mounted inside EmptyState." },
+};
+
+static const site_comp_prop_t g_props_forms_pickers[] = {
+    { "label / helper",      "const char *",         "NULL",            "Bound FormField label and resting helper copy shown when no error is active." },
+    { "error / error_sig",   "const char * / str",   "NULL",            "Static or reactive inline validation error replacing helper copy." },
+    { "options / multi",     "const char *const*",   "required / false","Combobox option list and single-select vs. removable-chip multi-select mode." },
+    { "unit / step",         "const char * / float", "NULL / 1.0f",     "NumberInput suffix badge (drag handle) and Arrow/stepper increment (Shift = 10x)." },
+    { "min_val / max_val",   "float",                "unclamped",       "Inclusive numeric bounds enforced on typing, stepping, and drag-scrubbing." },
+    { "range_mode",          "bool",                 "false",           "DatePicker inclusive ig_date_range_t selection (start..end) using pure-C11 Temporal." },
+    { "show_time",           "bool",                 "false",           "Displays HH:MM time selector alongside the DatePicker calendar popover." },
+    { "color / show_alpha",  "rgba sig / bool",      "required / false","Bidirectional ig_rgba_t ColorPicker signal plus optional Alpha slider & #RRGGBBAA." },
+    { "swatches",            "const ig_rgba_t *",    "8 curated",       "Optional custom palette swatches rendered beneath the HSV plane and hex field." },
+};
+
+static const site_comp_prop_t g_props_desktop_media[] = {
+    { "menus / menu_count",  "ig_menubar_menu_t *",  "required",        "Top-level MenuBar menus (File, Edit, View) with items, checkables & shortcut hints." },
+    { "fit / radius_rem",    "ig_image_fit_t / f32", "CONTAIN / 0",     "GPU Image aspect fit (CONTAIN, COVER, FILL) and anti-aliased rounded corner clip." },
+    { "blur_px / saturation","float / float",        "0.0f / 1.0f",     "Hardware mip-assisted Gaussian blur radius and color saturation for image backdrops." },
+    { "image_sig",           "ig_sig_t (i32)",       "IG_SIG_NULL",     "Reactive ig_image_t handle signal for zero-layout texture swaps on Image & Avatar." },
+    { "name / initials",     "const char *",         "NULL",            "Avatar auto-extracts 1-2 uppercase initials with WCAG ink when no GPU image is set." },
+    { "status / status_sig", "ig_avatar_status_t",   "NONE",            "Online, Busy, Away, or Offline presence dot with reactive signal binding." },
+    { "series / mode",       "ig_chart_series_t *",  "LINE",            "1..8 data series rendered as 4x MSAA LINE, AREA, or grouped BAR vector geometry." },
+    { "y_unit / version_sig","const char * / i32",   "NULL",            "Axis & hover crosshair tooltip unit suffix plus zero-churn sample update trigger." },
+};
+
+/* ==================== 15 Dedicated Component Wiki Pages ==================== */
 
 static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 0: overview */
@@ -533,6 +590,100 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .wcag_contract= "Inline SH001..SH010 diagnostics announce exact line:col errors with >= 4.5:1 contrast across all 4 Dark & Light presets. Play/Pause defaults to paused (0% idle CPU) and honors prefers-reduced-motion.",
         .props        = g_props_shader_playground,
         .prop_count   = (uint32_t)(sizeof(g_props_shader_playground) / sizeof(g_props_shader_playground[0])),
+    },
+    /* 12: data-async */
+    {
+        .slug         = "data-async",
+        .category     = "Data & Async",
+        .title        = "DataGrid & Async Status",
+        .short_label  = "Data & Async",
+        .subtitle     = "100k-row virtualized DataGrid with sortable & drag-resizable columns alongside Skeleton, Spinner, Alert, and EmptyState.",
+        .badge        = "100k Grid",
+        .overview     = "DATA_GRID reuses a fixed pool of visible rows so scrolling across 100,000+ records and sorting or resizing columns causes zero node churn. Pair it with transport-agnostic ig_resource_t and SKELETON, SPINNER, ALERT, and EMPTY_STATE for complete loading, error, and empty flows.",
+        .code_title   = "components/data_async_example.c",
+        .code_snippet =
+            "static const ig_data_grid_col_t k_cols[4] = {\n"
+            "    { \"ID\",      6.5f, 0.0f, 5.0f, 12.0f, IG_TEXT_RIGHT, true, true },\n"
+            "    { \"Service\", 0.0f, 1.5f, 9.0f, 24.0f, IG_TEXT_LEFT,  true, true },\n"
+            "    { \"Latency\", 7.5f, 0.0f, 6.0f, 14.0f, IG_TEXT_RIGHT, true, true },\n"
+            "    { \"Region\",  8.0f, 0.0f, 6.0f, 16.0f, IG_TEXT_LEFT,  true, true },\n"
+            "};\n"
+            "\n"
+            "DATA_GRID(.cols = k_cols, .col_count = 4u, .row_count = 100000u,\n"
+            "          .resizable_cols = true, .h = rem(15.0f),\n"
+            "          .get_cell_text = fmt_row_cell, .ud = app);\n"
+            "\n"
+            "SKELETON(.kind = IG_SKELETON_TEXT, .lines = 3u, .active_sig = loading.sig);\n"
+            "SPINNER(.label = \"Syncing cluster...\", .active_sig = loading.sig);\n"
+            "ALERT(.tone = IG_ALERT_WARNING, .title = \"High p99 latency\",\n"
+            "      .description = \"eu-central exceeded 45 ms target.\", .dismissible = true);\n"
+            "EMPTY_STATE(.icon = IG_ICON_SEARCH, .title = \"No matching traces\",\n"
+            "            .action_label = \"Reload\", .on_action = on_reload, .ud = app);",
+        .kb_contract  = "DataGrid supports Up/Down, PageUp/PageDown, Home/End row navigation, Enter/Space row activation, and Enter/Space on sortable column headers. Dismissible Alert close buttons and EmptyState actions are fully Tab-reachable.",
+        .wcag_contract= "DataGrid exposes grid, row, and column header semantics, Skeleton and Spinner freeze calmly under prefers-reduced-motion, Alert publishes assertive/polite live regions with >= 4.5:1 text contrast, and dismiss buttons enforce >= 24x24 px hit targets.",
+        .props        = g_props_data_async,
+        .prop_count   = (uint32_t)(sizeof(g_props_data_async) / sizeof(g_props_data_async[0])),
+    },
+    /* 13: forms-pickers */
+    {
+        .slug         = "forms-pickers",
+        .category     = "Forms & Pickers",
+        .title        = "Forms & Pickers",
+        .short_label  = "Forms & Pickers",
+        .subtitle     = "FormField inline validation, searchable Single/Multi Combobox, drag-to-scrub NumberInput, Temporal DatePicker, and HSV ColorPicker.",
+        .badge        = "5 Inputs",
+        .overview     = "Every v0.4.0 input primitive binds directly to typed signals with zero boilerplate: FormField links labels and reactive errors, Combobox filters options live with removable chips, NumberInput drags horizontally to scrub values with units, DatePicker runs pure-C11 Temporal calendar math, and ColorPicker edits HSV/RGB/Hex in real time.",
+        .code_title   = "components/forms_pickers_example.c",
+        .code_snippet =
+            "FORM_FIELD(.label = \"Workspace Slug\", .required = true,\n"
+            "           .helper = \"Lowercase letters, digits, and hyphens.\",\n"
+            "           .error_sig = slug_err.sig) {\n"
+            "    TEXTFIELD(.value_sig = slug.sig, .placeholder = \"stonebreak-ui\",\n"
+            "              .a11y_label = \"Workspace slug\");\n"
+            "}\n"
+            "COMBOBOX(.label = \"Features\", .options = k_feats, .count = 6u,\n"
+            "         .multi = true, .initial_mask = 0x5u);\n"
+            "NUMBER_INPUT(.label = \"Blur Radius\", .unit = \"px\", .value = blur.sig,\n"
+            "             .min_val = 0.0f, .max_val = 48.0f, .step = 1.0f);\n"
+            "DATE_PICKER(.label = \"Release Window\", .range_mode = true,\n"
+            "            .initial = ig_plain_date(2026, 6, 10),\n"
+            "            .initial_end = ig_plain_date(2026, 6, 24));\n"
+            "COLOR_PICKER(.label = \"Accent Tint\", .color = accent_rgba.sig);",
+        .kb_contract  = "Combobox filters as you type with Up/Down/Enter/Escape and Backspace chip removal. NumberInput supports Up/Down (Shift = 10x), Home/End, and horizontal label/unit drag-scrubbing. DatePicker navigates days with Arrows, PageUp/PageDown for months, and Escape to close. ColorPicker sliders and swatches respond to Arrows and Enter/Space.",
+        .wcag_contract= "FormField propagates required and error semantics to child controls; Combobox, DatePicker, and ColorPicker popovers clamp strictly inside the nearest portal root (ig_node_is_portal_root) with >= 4.5:1 contrast and 2px focus rings.",
+        .props        = g_props_forms_pickers,
+        .prop_count   = (uint32_t)(sizeof(g_props_forms_pickers) / sizeof(g_props_forms_pickers[0])),
+    },
+    /* 14: desktop-media */
+    {
+        .slug         = "desktop-media",
+        .category     = "Desktop & Media",
+        .title        = "Desktop Chrome, Media & Charts",
+        .short_label  = "Desktop & Media",
+        .subtitle     = "Hover-switch MenuBar, direct-to-metal GPU Image with blurred backdrops, Avatar with fallback & status dot, and multi-series vector Chart.",
+        .badge        = "GPU + 4x MSAA",
+        .overview     = "Build full desktop workstations and media apps in pure C11: MenuBar delivers File/Edit/View hover-switching with checkable items, Image renders hardware GPU textures with Contain/Cover/Fill fit and blurred tinted backdrops, Avatar falls back cleanly to WCAG initials or icons, and Chart plots multi-series 4x MSAA line/area/bar graphs with hover crosshairs.",
+        .code_title   = "components/desktop_media_example.c",
+        .code_snippet =
+            "MENU_BAR(.menus = k_menus, .menu_count = 3u);\n"
+            "\n"
+            "/* Hardware GPU texture with Cover fit, rounded clip & mip-assisted blur backdrop */\n"
+            "ig_image_t art = ig_image_create_rgba8(ctx, pixels, 128u, 128u,\n"
+            "                                       IG_IMAGE_LINEAR | IG_IMAGE_MIPMAP);\n"
+            "ig_image_own_in_scope(ctx, art);\n"
+            "IMAGE(art, .w = pct(100.0f), .h = rem(10.0f), .fit = IG_FIT_COVER,\n"
+            "      .radius_rem = 0.65f, .blur_px = 18.0f, .saturation = 1.2f,\n"
+            "      .alt = \"Blurred ambient album artwork\");\n"
+            "\n"
+            "AVATAR(.image = portrait, .name = \"Ada Lovelace\",\n"
+            "       .size = IG_AVATAR_LG, .status = IG_AVATAR_STATUS_ONLINE);\n"
+            "CHART(.title = \"Frame Time (ms)\", .series = k_series, .series_count = 3u,\n"
+            "      .x_labels = k_ticks, .x_label_count = 8u,\n"
+            "      .mode = IG_CHART_AREA, .y_unit = \"ms\", .h = rem(13.0f));",
+        .kb_contract  = "MenuBar opens with Click, Enter, Space, or Down; Left/Right switches top-level menus (hover switches seamlessly while open), Up/Down moves items, and Escape closes and restores focus. Chart and Image expose descriptive accessible names.",
+        .wcag_contract= "Avatar auto-computes >= 4.5:1 ink on initials badges via ig_wcag_on_color(). Blurred Image backdrops keep foreground overlays >= 4.5:1 across Dark and Light themes. Chart series use theme-calibrated high-contrast strokes and legible hover tooltips.",
+        .props        = g_props_desktop_media,
+        .prop_count   = (uint32_t)(sizeof(g_props_desktop_media) / sizeof(g_props_desktop_media[0])),
     },
 };
 

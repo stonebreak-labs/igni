@@ -3,6 +3,7 @@
 
 #include "site_state.h"
 #include "site_music_viz.h"
+#include "site_art_gen.h"
 
 /* ==================== Section 3b: Authentic Full-Bleed Desktop App Slices ====================
  * 100% pure ISO C11 — ZERO OS/POSIX headers, ZERO #ifdef __wasm__ UI divergence.
@@ -185,6 +186,11 @@ typedef struct {
     int32_t     insp_last_hw;
     int32_t     insp_list_ver;
 
+    /* Multi-series IG_CHART live telemetry (GPU RTX 4070 + CPU CCD 0 Load %) */
+    ig_sig_t   chart_ver_sig;     /* i32 */
+    float      chart_gpu[8];
+    float      chart_cpu[8];
+
     /* Live pointer to currently mounted workspace (cleared automatically on workspace scope cleanup) */
     ex_mc_ws_t *active_ws;
 } ex_mc_rt_t;
@@ -251,7 +257,6 @@ struct ex_mc_ws {
     ig_node_t  rib_gpu_cr_hi,  rib_gpu_gr_hi,  rib_gpu_cy_hi,  rib_gpu_am_hi;
     ig_node_t  rib_mon_dgpu_dim, rib_mon_apu_dim, rib_mon_cross_dim;
     ig_node_t  rib_mon_dgpu_hi,  rib_mon_apu_hi,  rib_mon_cross_hi;
-    ig_node_t  smooth_wave;
     ig_node_t  leg_dot_bypass, leg_dot_dgpu, leg_dot_apu, leg_dot_cross;
     ig_node_t  sum_bypass_dot;
 };
@@ -497,6 +502,20 @@ static void ex_mc_recompute_signals(ig_ctx_t *ctx, ex_mc_rt_t *rt, bool force_in
         ig_sig_set_f32(ctx, app->ex_mc_apu_frac, ig_clampf(apu_mib / 512.0f, 0.08f, 1.0f));
         ig_sig_set_f32(ctx, app->ex_mc_ccd1_frac, ccd1_pct / 100.0f);
         ig_sig_set_f32(ctx, app->ex_mc_ccd2_frac, ccd2_pct / 100.0f);
+        /* Refresh multi-series GPU/CPU load telemetry history deterministically from live routing */
+        {
+            float base_gpu = ig_clampf((rtx_mib / 8192.0f) * 88.0f + (any_bypass ? 10.0f : 4.0f), 8.0f, 96.0f);
+            float base_cpu = ig_clampf(ccd1_pct, 10.0f, 92.0f);
+            static const float k_gpu_d[8] = { -6.0f, -3.5f, 2.0f, -1.5f, 4.5f, 1.5f, -2.0f, 0.0f };
+            static const float k_cpu_d[8] = { -4.0f,  2.5f, -1.5f, 3.0f, -2.5f, 1.0f,  2.0f, 0.0f };
+            for (uint32_t k = 0u; k < 8u; k++) {
+                rt->chart_gpu[k] = ig_clampf(base_gpu + k_gpu_d[k], 4.0f, 99.0f);
+                rt->chart_cpu[k] = ig_clampf(base_cpu + k_cpu_d[k], 4.0f, 99.0f);
+            }
+            if (!ig_sig_is_null(rt->chart_ver_sig)) {
+                ig_sig_set_i32(ctx, rt->chart_ver_sig, ig_sig_get_i32(ctx, rt->chart_ver_sig) + 1);
+            }
+        }
         ig_sig_set_i32(ctx, app->ex_mc_gpu_sel, app->ex_mc_app_gpu[sel]);
         ig_sig_set_i32(ctx, app->ex_mc_ccd_sel, app->ex_mc_app_ccd[sel]);
         ig_sig_set_bool(ctx, rt->app_game_mode_sig, rt->app_game_mode[sel]);
@@ -1534,25 +1553,6 @@ static void ex_mc_ws_sync_effect(ig_ctx_t *ctx, void *ud) {
 
     /* 5. Geometry-anchored Bezier Ribbons (Wide & Medium connected 4-column graph) */
     ex_mc_sync_ribbons(ctx, ws);
-
-    /* 6. Bottom-right FRAME SMOOTHNESS smooth cosine wave */
-    if (ig_node_is_alive(ctx, ws->smooth_wave)) {
-        ig_rgba_t none_col = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
-        ig_path_t p;
-        ig_path_init(&p, ig_alloc_default());
-        float amp = any_bypass ? 10.5f : 17.5f;
-        for (uint32_t s = 0u; s <= 40u; s++) {
-            float t = (float)s / 40.0f;
-            float x = t * 240.0f;
-            float y = 30.0f + sinf(t * 14.5f) * amp + cosf(t * 6.2f) * (amp * 0.25f);
-            if (s == 0u) ig_path_move_to(&p, x, y);
-            else         ig_path_line_to(&p, x, y);
-        }
-        ig_node_set_vector(ctx, ws->smooth_wave, p.cmds, p.count,
-                            none_col, ig_rgba_a(any_bypass ? c_crimson : c_amber, 0.90f), 2.0f);
-        ig_node_set_vector_viewbox(ctx, ws->smooth_wave, 240.0f, 60.0f);
-        ig_path_free(&p);
-    }
 }
 
 static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t icon,
@@ -2267,28 +2267,36 @@ static void ex_mc_mount_overview_and_smooth(ig_ctx_t *ctx, site_app_t *app, ex_m
                 }
             }
 
-            /* Bottom: FRAME SMOOTHNESS */
+            /* Bottom: LIVE GPU / CPU LOAD TELEMETRY (Multi-Series IG_CHART with Hover Crosshair) */
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_pct(100.0f) }) {
-                IG_TEXT("FRAME SMOOTHNESS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+                    IG_TEXT("LIVE GPU & CPU TELEMETRY", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
+                    IG_TEXT("RTX 5060 / CCD 0", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true });
+                }
                 IG_TEXT_BIND(app->ex_mc_smooth_stats, &(ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
                 });
-                IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .h = ig_rem(3.6f), .pad = ig_pad_xy_rem(0.30f, 0.25f),
-                                .clip_overflow = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.50f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
-                }) {
-                    ig_node_t wave = ig_node_create(ctx, IG_NODE_VECTOR);
-                    ig_node_append(ctx, ig_builder_parent(ctx), wave);
-                    ig_layout_in_t wli = ig_layout_in_default();
-                    wli.width  = ig_pct(100.0f);
-                    wli.height = ig_pct(100.0f);
-                    ig_node_set_layout(ctx, wave, &wli);
-                    ig_node_set_pointer_events(ctx, wave, IG_PE_NONE);
-                    ws->smooth_wave = wave;
-                }
+                static const char *const k_mc_ticks[8] = { "7s", "6s", "5s", "4s", "3s", "2s", "1s", "Now" };
+                ig_chart_series_t mc_series[2] = {
+                    { "RTX 5060", ws->rt->chart_gpu, 8u, IG_TONE_SUCCESS, ig_rgba(0, 0, 0, 0), false },
+                    { "CCD 0",    ws->rt->chart_cpu, 8u, IG_TONE_ACCENT,  ig_rgba(0, 0, 0, 0), false },
+                };
+                IG_CHART(&(ig_chart_t){
+                    .series        = mc_series,
+                    .series_count  = 2u,
+                    .x_labels      = k_mc_ticks,
+                    .x_label_count = 8u,
+                    .mode          = IG_CHART_AREA,
+                    .version_sig   = ws->rt->chart_ver_sig,
+                    .y_unit        = "%",
+                    .fixed_range   = true,
+                    .y_min         = 0.0f,
+                    .y_max         = 100.0f,
+                    .y_ticks       = 3u,
+                    .hide_legend   = true,
+                    .h             = ig_rem(7.8f),
+                    .a11y_label    = "RTX 5060 GPU and CCD 0 CPU load telemetry chart",
+                });
             }
         }
     }
@@ -2689,6 +2697,7 @@ static void ex_mount_multicast(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     rt->gpu_policy_sig = ig_sig_i32(ctx, 0);
     rt->mem_saver_sig  = ig_sig_f32(ctx, 75.0f);
+    rt->chart_ver_sig  = ig_sig_i32(ctx, 1);
     rt->mem_saver_txt  = ig_sig_str(ctx, "Limit 75% \xC2\xB7 VRAM 30%");
     rt->mem_warn_lbl   = ig_sig_str(ctx, "Headroom OK");
     rt->mem_warn_tone  = ig_sig_i32(ctx, (int32_t)IG_TONE_SUCCESS);
@@ -3291,11 +3300,15 @@ typedef struct {
     float           play_pos_sec;
     int             last_disp_sec;
     ig_node_t      ambient_shader;
+    ig_image_t     album_imgs[EX_SWAMP_TRACK_COUNT];
+    ig_node_t      backdrop_img;
+    ig_node_t      art_img_node;
+    ig_node_t      radial_img_node;
     ig_node_t      cd_stage;
     ig_node_t      showcase_stage;
     ig_node_t      showcase_shader;
-    ig_node_t      radial_disc, radial_l0, radial_l1, radial_l2;
-    ig_node_t      art_box, art_l0, art_l1, art_l2;
+    ig_node_t      radial_disc;
+    ig_node_t      art_box;
     ig_node_t      disc_btns[EX_SWAMP_TRACK_COUNT];
     ig_node_t      disc_l0[EX_SWAMP_TRACK_COUNT];
     ig_node_t      disc_l1[EX_SWAMP_TRACK_COUNT];
@@ -3576,35 +3589,40 @@ static void ex_swamp_sync_effect(ig_ctx_t *ctx, void *ud) {
         ig_display_t want = show_rad ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE;
         if (li.display != want) { li.display = want; ig_node_set_layout(ctx, rt->radial_disc, &li); }
         ig_style_t st = *ig_node_get_style(ctx, rt->radial_disc);
-        st.bg_kind         = IG_BG_LINEAR_GRAD;
-        st.grad_angle_deg  = 135.0f;
-        st.grad_stop_count = 3u;
-        st.grad_stops[0]   = (ig_grad_stop_t){ ig_rgba_mix(th->bg_card, acc, 0.58f), 0.0f };
-        st.grad_stops[1]   = (ig_grad_stop_t){ ig_rgba_mix(th->bg_dark, sec, 0.36f), 0.58f };
-        st.grad_stops[2]   = (ig_grad_stop_t){ th->bg, 1.0f };
         st.border_tok      = IG_TOK_NONE;
         st.border_color    = ig_rgba_a(tok->fg_primary, th->is_dark ? 0.32f : 0.24f);
         st.border_w        = 1.5f;
         ig_node_set_style(ctx, rt->radial_disc, &st);
-        ex_swamp_draw_art_layers(ctx, ti, rt->radial_l0, rt->radial_l1, rt->radial_l2, th);
     }
     ex_swamp_push_shader_uniforms(ctx, rt, ti, vmode, smode);
+
+    /* 2b. Hardware Blurred & Tinted GPU Album-Art Backdrop + Crisp Cover Thumbnails (0 layout passes!) */
+    ig_image_t cur_art = rt->album_imgs[ti];
+    if (ig_node_is_alive(ctx, rt->backdrop_img) && !ig_image_is_null(cur_art)) {
+        ig_node_set_image(ctx, rt->backdrop_img, cur_art, ig_rgba(0, 0, 0, 0), IG_FIT_COVER, true);
+        ig_rgba_t bd_tint = th->is_dark
+                          ? ig_rgba_mix(tok->fg_primary, acc, 0.35f)
+                          : ig_rgba_mix(tok->surface_card, acc, 0.28f);
+        bd_tint.a = th->is_dark ? 0.26f : 0.14f;
+        ig_node_set_image_fx(ctx, rt->backdrop_img, 28.0f, 1.25f, bd_tint);
+    }
+    if (ig_node_is_alive(ctx, rt->art_img_node) && !ig_image_is_null(cur_art)) {
+        ig_node_set_image(ctx, rt->art_img_node, cur_art, ig_rgba(0, 0, 0, 0), IG_FIT_COVER, false);
+    }
+    if (ig_node_is_alive(ctx, rt->radial_img_node) && !ig_image_is_null(cur_art)) {
+        ig_node_set_image(ctx, rt->radial_img_node, cur_art, ig_rgba(0, 0, 0, 0), IG_FIT_COVER, false);
+    }
 
     /* 3. Main Floating Album Cover Art & 5-Disc CD Wheel / Cover Flow */
     if (ig_node_is_alive(ctx, rt->art_box)) {
         ig_style_t st = *ig_node_get_style(ctx, rt->art_box);
-        st.bg_kind         = IG_BG_LINEAR_GRAD;
-        st.grad_angle_deg  = 135.0f;
-        st.grad_stop_count = 3u;
-        st.grad_stops[0]   = (ig_grad_stop_t){ ig_rgba_mix(th->bg_card, acc, 0.58f), 0.0f };
-        st.grad_stops[1]   = (ig_grad_stop_t){ ig_rgba_mix(th->bg_dark, sec, 0.36f), 0.58f };
-        st.grad_stops[2]   = (ig_grad_stop_t){ th->bg, 1.0f };
+        st.bg_kind         = IG_BG_SOLID;
+        st.bg_tok          = IG_TOK_SURFACE_CARD;
         st.border_tok      = IG_TOK_NONE;
         st.border_w        = 0.0f;
         st.inner_rim       = 0.14f;
         ig_node_set_style(ctx, rt->art_box, &st);
     }
-    ex_swamp_draw_art_layers(ctx, ti, rt->art_l0, rt->art_l1, rt->art_l2, th);
 
     /* 3b. Rotating 5-Disc CD Wheel / Cover Flow (active track ALWAYS centered at slot 2!) */
     for (uint32_t slot = 0u; slot < EX_SWAMP_TRACK_COUNT; slot++) {
@@ -4088,6 +4106,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     int32_t init_drw    = ig_sig_get_i32(ctx, app->ex_swamp_drawer);
     rt->drawer_open_sig = ig_sig_bool(ctx, init_drw >= 1 && init_drw <= 5);
     site_viz_init_frozen_pose(&rt->sim, rt->last_sim_track, 1.0f);
+    for (uint32_t i = 0u; i < EX_SWAMP_TRACK_COUNT; i++) {
+        rt->album_imgs[i] = site_art_create_album_cover(ctx, (int32_t)i);
+    }
 
     IG_MOUNT(ctx, parent) {
         /* Clean 3-Band Flex Column (Top Bar | Scrollable Center Stage | Bottom Utility Dock) — ZERO overlap! */
@@ -4100,7 +4121,28 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             rt->canvas = ig_builder_parent(ctx);
             ig_node_set_portal_root(ctx, rt->canvas, true);
 
-            /* ── Background Layer: Full-Bleed GPU Ambient Audio Visualizer (0% idle when paused) ── */
+            /* ── Background Layer 0: Hardware Blurred & Tinted GPU Album-Art Backdrop ── */
+            rt->backdrop_img = IG_IMAGE(rt->album_imgs[rt->last_sim_track >= 0 && (uint32_t)rt->last_sim_track < EX_SWAMP_TRACK_COUNT ? rt->last_sim_track : 0], &(ig_image_spec_t){
+                .w              = ig_pct(100.0f),
+                .h              = ig_pct(100.0f),
+                .fit            = IG_FIT_COVER,
+                .dimmed         = true,
+                .blur_px        = 28.0f,
+                .saturation     = 1.25f,
+                .has_saturation = true,
+                .alt            = "Blurred album artwork backdrop",
+            });
+            if (!ig_node_is_null(rt->backdrop_img)) {
+                ig_layout_in_t bli = *ig_node_get_layout(ctx, rt->backdrop_img);
+                bli.pos     = IG_POS_ABSOLUTE;
+                bli.inset_x = ig_px(0.0f);
+                bli.inset_y = ig_px(0.0f);
+                ig_node_set_layout(ctx, rt->backdrop_img, &bli);
+                ig_node_set_pointer_events(ctx, rt->backdrop_img, IG_PE_NONE);
+                ig_a11y_set_role(ctx, rt->backdrop_img, IG_A11Y_ROLE_NONE);
+            }
+
+            /* ── Background Layer 1: Full-Bleed GPU Ambient Audio Visualizer (0% idle when paused) ── */
             rt->ambient_shader = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
                 .shader      = rt->viz_shader,
                 .position    = IG_POS_ABSOLUTE,
@@ -4197,9 +4239,13 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                         .inner_rim = 0.14f },
                         }) {
                             rt->art_box = ig_builder_parent(ctx);
-                            rt->art_l0  = ex_mc_add_abs_vec(ctx, rt->art_box);
-                            rt->art_l1  = ex_mc_add_abs_vec(ctx, rt->art_box);
-                            rt->art_l2  = ex_mc_add_abs_vec(ctx, rt->art_box);
+                            rt->art_img_node = IG_IMAGE(rt->album_imgs[rt->last_sim_track >= 0 && (uint32_t)rt->last_sim_track < EX_SWAMP_TRACK_COUNT ? rt->last_sim_track : 0], &(ig_image_spec_t){
+                                .w          = ig_pct(100.0f),
+                                .h          = ig_pct(100.0f),
+                                .fit        = IG_FIT_COVER,
+                                .radius_rem = 0.65f,
+                                .alt        = "Active track GPU album artwork",
+                            });
                         }
 
                         /* Interactive 5-Disc Rotating CD Wheel / Cover Flow Strip (slot 2 = active center!) */
@@ -4260,7 +4306,7 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .on_click_ud = app,
                         });
 
-                        /* Centered spinning circular album art inside Radial Celestial Corona */
+                        /* Centered spinning circular GPU album art inside Radial Celestial Corona */
                         IG_BOX(&(ig_box_t){
                             .layout = { .w = ig_rem(5.4f), .h = ig_rem(5.4f),
                                         .clip_overflow = true },
@@ -4269,9 +4315,16 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }) {
                             rt->radial_disc = ig_builder_parent(ctx);
                             ig_node_set_pointer_events(ctx, rt->radial_disc, IG_PE_NONE);
-                            rt->radial_l0 = ex_mc_add_abs_vec(ctx, rt->radial_disc);
-                            rt->radial_l1 = ex_mc_add_abs_vec(ctx, rt->radial_disc);
-                            rt->radial_l2 = ex_mc_add_abs_vec(ctx, rt->radial_disc);
+                            rt->radial_img_node = IG_IMAGE(rt->album_imgs[rt->last_sim_track >= 0 && (uint32_t)rt->last_sim_track < EX_SWAMP_TRACK_COUNT ? rt->last_sim_track : 0], &(ig_image_spec_t){
+                                .w          = ig_pct(100.0f),
+                                .h          = ig_pct(100.0f),
+                                .fit        = IG_FIT_COVER,
+                                .radius_rem = 2.7f,
+                                .alt        = "Radial spinning GPU album artwork",
+                            });
+                            if (!ig_node_is_null(rt->radial_img_node)) {
+                                ig_node_set_pointer_events(ctx, rt->radial_img_node, IG_PE_NONE);
+                            }
                         }
                     }
 
