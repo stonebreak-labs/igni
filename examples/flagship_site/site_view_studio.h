@@ -273,6 +273,7 @@ static void studio_mount_empty_local_stage(studio_wb_t *st) {
 
 /* ==================== Modular Studio Sub-Headers (Unity Build) ==================== */
 
+#include "site_studio_diag.h"
 #include "site_studio_exec.h"
 #include "site_studio_tools.h"
 #include "site_studio_ui.h"

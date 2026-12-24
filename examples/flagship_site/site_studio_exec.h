@@ -3,109 +3,6 @@
 
 /* ==================== Compile + Real Workbench Stage Audit Bridge ==================== */
 
-static bool studio_mem_has(const char *hay, size_t hlen, const char *needle) {
-    size_t nlen = strlen(needle);
-    for (size_t i = 0u; i + nlen <= hlen; i++) {
-        if (memcmp(hay + i, needle, nlen) == 0) return true;
-    }
-    return false;
-}
-
-static void studio_diag_push(char *out, size_t cap, size_t *pos, const char *s, size_t len) {
-    while (len > 0u && (s[len - 1u] == '\r' || s[len - 1u] == ' ' || s[len - 1u] == '\t')) len--;
-    if (len > 0u && s[0] == '/') {
-        const char *col = (const char *)memchr(s, ':', len);
-        if (col) {
-            const char *sl = col;
-            while (sl > s && sl[-1] != '/') sl--;
-            if (sl > s && sl < col) { len -= (size_t)(sl - s); s = sl; }
-        }
-    }
-    if (len == 0u || *pos + 2u >= cap) return;
-    if (*pos > 0u) out[(*pos)++] = '\n';
-    size_t avail = cap - 1u - *pos;
-    if (len > avail) len = avail;
-    memcpy(out + *pos, s, len);
-    *pos += len;
-    out[*pos] = '\0';
-}
-
-static void studio_compact_compile_errors(const char *diag, char *out, size_t cap) {
-    if (!out || cap == 0u) return;
-    out[0] = '\0';
-    if (!diag || !diag[0]) { snprintf(out, cap, "C11 compilation failed"); return; }
-
-    size_t pos = 0u, fn_len = 0u;
-    const char *fn_line = NULL;
-    bool fn_emitted = false, want_src = false;
-    size_t dlen = strlen(diag);
-    if (studio_mem_has(diag, dlen, "_Generic") ||
-        (studio_mem_has(diag, dlen, "ig_sig_t") && studio_mem_has(diag, dlen, "has no member named"))) {
-        static const char k_ghint[] =
-            "Hint: use plain ig_sig_t with ig_sig_f32/i32/bool/str and ig_sig_get_*/ig_sig_set_*; pass s->x directly to widgets (no .sig).";
-        studio_diag_push(out, cap, &pos, k_ghint, sizeof(k_ghint) - 1u);
-    }
-    for (const char *p = diag; *p && pos + 20u < cap; ) {
-        const char *nl = strchr(p, '\n');
-        size_t len = nl ? (size_t)(nl - p) : strlen(p);
-        if (studio_mem_has(p, len, "In function ")) {
-            fn_line = p; fn_len = len; fn_emitted = false; want_src = false;
-        } else if (studio_mem_has(p, len, "error:")) {
-            if (fn_line && !fn_emitted && fn_len <= 96u) {
-                studio_diag_push(out, cap, &pos, fn_line, fn_len);
-                fn_emitted = true;
-            }
-            studio_diag_push(out, cap, &pos, p, len);
-            want_src = true;
-        } else if (studio_mem_has(p, len, "in expansion of macro") &&
-                   !studio_mem_has(p, len, "include/igni/")) {
-            studio_diag_push(out, cap, &pos, p, len);
-            want_src = true;
-        } else if (want_src) {
-            const char *bar = (len <= 96u) ? (const char *)memchr(p, '|', len) : NULL;
-            if (bar && !studio_mem_has(p, len, "note:") && !studio_mem_has(p, len, "#define")) {
-                bool has_alnum = false;
-                for (const char *q = bar + 1; q < p + len; q++) {
-                    if ((*q >= 'a' && *q <= 'z') || (*q >= 'A' && *q <= 'Z')) { has_alnum = true; break; }
-                }
-                if (has_alnum) studio_diag_push(out, cap, &pos, p, len);
-            }
-            want_src = false;
-        }
-        p = nl ? (nl + 1) : (p + len);
-    }
-    if (pos == 0u) {
-        for (const char *p = diag; *p && pos + 16u < cap; ) {
-            const char *nl = strchr(p, '\n');
-            size_t len = nl ? (size_t)(nl - p) : strlen(p);
-            if (!studio_mem_has(p, len, "In file included from ") &&
-                !studio_mem_has(p, len, "                 from ")) {
-                studio_diag_push(out, cap, &pos, p, len);
-            }
-            p = nl ? (nl + 1) : (p + len);
-        }
-    }
-    if (pos == 0u) snprintf(out, cap, "C11 compilation failed");
-}
-
-static void studio_first_diag_line(const char *diag, char *out, size_t cap) {
-    if (!out || cap == 0u) return;
-    out[0] = '\0';
-    for (const char *p = diag ? diag : ""; *p; ) {
-        const char *nl = strchr(p, '\n');
-        size_t len = nl ? (size_t)(nl - p) : strlen(p);
-        if (studio_mem_has(p, len, "error:")) {
-            size_t pos = 0u;
-            studio_diag_push(out, cap, &pos, p, len);
-            if (out[0]) return;
-        }
-        p = nl ? (nl + 1) : (p + len);
-    }
-    studio_compact_compile_errors(diag, out, cap);
-    char *nl = strchr(out, '\n');
-    if (nl) *nl = '\0';
-}
-
 #if STUDIO_HAS_DEMOS
 static bool studio_action_is_async_compile(studio_step_action_t action) {
     return action == STUDIO_ACT_COMPILE_AND_AUDIT_XS ||
@@ -154,8 +51,9 @@ static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double comp
             ig_agent_update_step(ctx, st->agent, st->compile_turn_idx, st->compile_step_idx,
                                  IG_AGENT_STEP_ERROR, terr, "error");
         }
-        char compact_err[480];
-        studio_compact_compile_errors(st->last_compile_err, compact_err, sizeof(compact_err));
+        char compact_err[960];
+        studio_format_compile_error(st->last_compile_err, ig_str_buf_cstr(&st->current_src),
+                                    compact_err, sizeof(compact_err));
         ig_str_buf_t rj;
         ig_str_buf_init(&rj, ig_alloc_default());
         char head[96];

@@ -34,6 +34,11 @@ static uint32_t studio_tool_take_code_step(ig_ctx_t *ctx, ig_agent_t *agent, stu
     st->ai_stream_step_idx = STUDIO_STEP_NONE;
     if (tidx == STUDIO_STEP_NONE) return STUDIO_STEP_NONE;
     if (sidx != STUDIO_STEP_NONE) {
+        if (!final_code) {
+            (void)ig_agent_pop_step(ctx, agent, tidx, sidx);
+            if (st->compile_step_idx == sidx) st->compile_step_idx = STUDIO_STEP_NONE;
+            return ig_agent_add_step(ctx, agent, tidx, state, label, metric, NULL, NULL);
+        }
         IG_BATCH(ctx) {
             ig_agent_set_step_code(ctx, agent, tidx, sidx, final_code, false);
             ig_agent_set_step_streaming(ctx, agent, tidx, sidx, false);
@@ -111,18 +116,42 @@ static void studio_tool_patch_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     if (!cur) cur = "";
 #endif
     const char *srch = ig_str_buf_cstr(&search_b);
-    const char *hit  = (has_s && has_r && srch && srch[0]) ? strstr(cur, srch) : NULL;
+    const char *repl = ig_str_buf_cstr(&replace_b);
+    bool is_noop = has_s && has_r && search_b.len > 0u &&
+                   search_b.len == replace_b.len &&
+                   memcmp(srch, repl, search_b.len) == 0;
+    const char *hit = (!is_noop && has_s && has_r && srch && srch[0]) ? strstr(cur, srch) : NULL;
 
-    if (!hit) {
+    if (is_noop) {
+        (void)studio_tool_take_code_step(ctx, agent, st, tidx, IG_AGENT_STEP_WARN,
+                                         "Patch studio.c \xC2\xB7 no-op (unchanged)", "no-op", NULL);
+        ig_agent_tool_finish(
+            ctx, agent, call_id,
+            "{\"ok\":false,\"compile_ms\":0,\"error\":\"no-op patch: replace is identical to search; change the broken line or call write_studio_code\",\"audit_issues\":0,\"first_issue\":\"\"}");
+    } else if (!hit) {
         (void)studio_tool_take_code_step(ctx, agent, st, tidx, IG_AGENT_STEP_WARN,
                                          "Patch studio.c \xC2\xB7 search not found", "miss", NULL);
         ig_agent_tool_finish(
             ctx, agent, call_id,
-            "{\"ok\":false,\"compile_ms\":0,\"error\":\"search string not found in current studio.c; call read_studio_code() first\",\"audit_issues\":0,\"first_issue\":\"\"}");
+            "{\"ok\":false,\"compile_ms\":0,\"error\":\"search string not found in current studio.c; omit leading 'N: ' line numbers from read_studio_code() and retry with exact code, or call read_studio_code() / write_studio_code()\",\"audit_issues\":0,\"first_issue\":\"\"}");
+    } else if (strstr(hit + 1, srch) != NULL) {
+        uint32_t matches = 1u;
+        const char *scan = hit + 1;
+        while ((scan = strstr(scan, srch)) != NULL) {
+            matches++;
+            scan++;
+        }
+        (void)studio_tool_take_code_step(ctx, agent, st, tidx, IG_AGENT_STEP_WARN,
+                                         "Patch studio.c \xC2\xB7 ambiguous match", "ambiguous", NULL);
+        char amb_json[256];
+        snprintf(amb_json, sizeof(amb_json),
+                 "{\"ok\":false,\"compile_ms\":0,\"error\":\"ambiguous patch: search matched %u places in studio.c; include 1-2 surrounding lines to make search unique or call write_studio_code()\",\"audit_issues\":0,\"first_issue\":\"\"}",
+                 (unsigned)matches);
+        ig_agent_tool_finish(ctx, agent, call_id, amb_json);
     } else {
         size_t prefix_len = (size_t)(hit - cur);
         ig_str_buf_append(&patched, cur, prefix_len);
-        ig_str_buf_append(&patched, ig_str_buf_cstr(&replace_b), replace_b.len);
+        ig_str_buf_append(&patched, repl, replace_b.len);
         ig_str_buf_append_cstr(&patched, hit + search_b.len);
         uint32_t sidx = studio_tool_take_code_step(
             ctx, agent, st, tidx, IG_AGENT_STEP_ACTIVE,
@@ -569,7 +598,7 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
         },
         {
             .name        = "patch_studio_code",
-            .description = "Replace snippet in studio.c, compile, and run WCAG audit.",
+            .description = "Replace one unique exact snippet in studio.c (no 'N: ' line numbers), compile, and audit.",
             .params_json = "{\"type\":\"object\",\"properties\":{\"search\":{\"type\":\"string\"},\"replace\":{\"type\":\"string\"}},\"required\":[\"search\",\"replace\"]}",
             .execute     = studio_tool_patch_code_fn,
             .ud          = st,
@@ -666,8 +695,9 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
 
     if (include_wb_ctx && st->real_wb) {
         if (st->last_compile_err[0]) {
-            char compact_err[480];
-            studio_compact_compile_errors(st->last_compile_err, compact_err, sizeof(compact_err));
+            char compact_err[960];
+            studio_format_compile_error(st->last_compile_err, ig_str_buf_cstr(&st->current_src),
+                                        compact_err, sizeof(compact_err));
             ig_str_buf_append_cstr(&ctx_b, "Compiler error:\n");
             ig_str_buf_append_cstr(&ctx_b, compact_err);
             ig_str_buf_append_cstr(&ctx_b, "\n");

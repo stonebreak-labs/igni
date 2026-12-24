@@ -62,8 +62,9 @@ static uint32_t g_mock_http_cancel_calls = 0u;
 static uint32_t g_mock_http_last_token   = 0u;
 static char     g_mock_http_last_ep[512];
 static char     g_mock_http_last_body[32768];
-static uint32_t g_mock_compile_calls     = 0u;
-static char     g_mock_compile_last_src[8192];
+static uint32_t    g_mock_compile_calls     = 0u;
+static char        g_mock_compile_last_src[8192];
+static const char *g_mock_compile_force_err = NULL;
 
 static void mock_studio_http_post(ig_ctx_t *ctx, uint32_t token,
                                   const char *endpoint, uint32_t ep_len,
@@ -98,7 +99,11 @@ static void mock_studio_compile(ig_ctx_t *ctx, site_app_t *app,
     if (n > 0u) memcpy(g_mock_compile_last_src, src, n);
     g_mock_compile_last_src[n] = '\0';
     if (on_result) {
-        on_result(ctx, app, true, 42.0, 2048u, 0u, "", ud);
+        if (g_mock_compile_force_err) {
+            on_result(ctx, app, false, 18.0, 0u, 0u, g_mock_compile_force_err, ud);
+        } else {
+            on_result(ctx, app, true, 42.0, 2048u, 0u, "", ud);
+        }
     }
 }
 
@@ -716,6 +721,190 @@ int main(void) {
                           "Studio with IG_CHAT_THREAD + IG_TOOL_STEP + IG_CHAT_COMPOSER passes 0 WCAG/layout audit issues");
                     ig_audit_report_free(&rep);
                 }
+                app.studio_compile_fn = saved_cmp;
+            }
+
+            /* 8. Hardened patch_studio_code (no-op / ambiguous / miss / unique) & xcc/gcc diagnostic source context */
+            {
+                site_studio_compile_fn saved_cmp = app.studio_compile_fn;
+                app.studio_compile_fn = mock_studio_compile;
+                g_mock_compile_force_err = NULL;
+
+                /* Build a 50-line studio.c where line 43 has a broken SLIDER(.on_click = ...) and "dup_token" appears 3 times */
+                ig_str_buf_t test_src;
+                ig_str_buf_init(&test_src, ig_alloc_default());
+                ig_str_buf_append_cstr(&test_src, "#include <igni/short.h>\n");
+                for (uint32_t ln = 2u; ln <= 50u; ln++) {
+                    char lb[96];
+                    if (ln == 10u || ln == 20u || ln == 30u) {
+                        snprintf(lb, sizeof(lb), "/* dup_token occurrence at line %u */\n", (unsigned)ln);
+                    } else if (ln == 40u) {
+                        snprintf(lb, sizeof(lb), "static void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n");
+                    } else if (ln == 41u) {
+                        snprintf(lb, sizeof(lb), "    (void)win; (void)ud;\n");
+                    } else if (ln == 42u) {
+                        snprintf(lb, sizeof(lb), "    ig_sig_t v = ig_sig_f32(ctx, 0.5f);\n");
+                    } else if (ln == 43u) {
+                        snprintf(lb, sizeof(lb), "    SLIDER(.value = v, .on_click = NULL);\n");
+                    } else if (ln == 44u) {
+                        snprintf(lb, sizeof(lb), "    TEXT(\"unique_target_line\");\n");
+                    } else if (ln == 45u) {
+                        snprintf(lb, sizeof(lb), "    (void)root;\n");
+                    } else if (ln == 46u) {
+                        snprintf(lb, sizeof(lb), "}\n");
+                    } else {
+                        snprintf(lb, sizeof(lb), "/* padding line %u */\n", (unsigned)ln);
+                    }
+                    ig_str_buf_append_cstr(&test_src, lb);
+                }
+
+                /* (e) Unit-check studio_format_compile_error + studio_first_diag_line for BOTH xcc and gcc */
+                {
+                    char out_xcc[960], out_gcc[960], out_mm[960], first_xcc[128];
+                    const char *xcc_diag = "studio.c(43): 'on_click' is not member of struct ig_slider_t";
+                    const char *gcc_diag =
+                        "studio.c: In function 'on_mount':\n"
+                        "studio.c:43:24: error: 'ig_slider_t' has no member named 'on_click'\n"
+                        "   43 |     SLIDER(.value = v, .on_click = NULL);\n";
+                    const char *mm_diag = "studio.c(43): 'max' is not member of struct ig_progress_bar_t";
+
+                    studio_format_compile_error(xcc_diag, ig_str_buf_cstr(&test_src), out_xcc, sizeof(out_xcc));
+                    studio_first_diag_line(xcc_diag, first_xcc, sizeof(first_xcc));
+                    CHECK(strstr(out_xcc, "Hint: only BUTTON has .on_click;") != NULL &&
+                          strstr(out_xcc, "studio.c(43): 'on_click' is not member") != NULL &&
+                          strstr(out_xcc, "  40: static void on_mount") != NULL &&
+                          strstr(out_xcc, "> 43:     SLIDER(.value = v, .on_click = NULL);") != NULL &&
+                          strstr(out_xcc, "  46: }") != NULL &&
+                          strstr(first_xcc, "studio.c(43): 'on_click'") != NULL,
+                          "xcc compile diagnostic preserves error, emits on_click hint, and appends +/-3 numbered source lines (> 43:)");
+
+                    studio_format_compile_error(gcc_diag, ig_str_buf_cstr(&test_src), out_gcc, sizeof(out_gcc));
+                    CHECK(strstr(out_gcc, "Hint: only BUTTON has .on_click;") != NULL &&
+                          strstr(out_gcc, "studio.c:43:24: error:") != NULL &&
+                          strstr(out_gcc, "  40: static void on_mount") != NULL &&
+                          strstr(out_gcc, "> 43:     SLIDER(.value = v, .on_click = NULL);") != NULL &&
+                          strstr(out_gcc, "  46: }") != NULL,
+                          "gcc compile diagnostic preserves error, emits on_click hint, and appends +/-3 numbered source lines (> 43:)");
+
+                    studio_format_compile_error(mm_diag, ig_str_buf_cstr(&test_src), out_mm, sizeof(out_mm));
+                    CHECK(strstr(out_mm, "Hint: SLIDER uses .min_val/.max_val; PROGRESS_BAR takes [0..1] .value with no .max.") != NULL &&
+                          strstr(out_mm, "> 43: ") != NULL,
+                          "min/max member diagnostic emits SLIDER/PROGRESS_BAR hint and source context");
+                }
+
+                /* (a)-(d) Drive live patch_studio_code tool through ig_agent_t SSE loop */
+                studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+                ig_str_buf_set_cstr(&st->current_src, ig_str_buf_cstr(&test_src));
+                g_mock_http_post_calls = 0u;
+                g_mock_compile_calls   = 0u;
+
+                studio_send_ai_prompt(st, "Fix line 43 in studio.c", false);
+                uint32_t pt_tidx = ig_agent_turn_count(st->agent) - 1u;
+
+                /* (a) No-op patch (search == replace) -> rejected without compiling */
+                const char *sse_noop =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"p_noop\",\"function\":{\"name\":\"patch_studio_code\","
+                    "\"arguments\":\"{\\\"search\\\":\\\"unique_target_line\\\",\\\"replace\\\":\\\"unique_target_line\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_noop, (uint32_t)strlen(sse_noop), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                ig_agent_step_info_t s_noop;
+                CHECK(g_mock_compile_calls == 0u &&
+                      asan_json_is_valid(g_mock_http_last_body) &&
+                      strstr(g_mock_http_last_body, "no-op patch: replace is identical to search") != NULL &&
+                      ig_agent_step_info(st->agent, pt_tidx, 0u, &s_noop) &&
+                      s_noop.state == IG_AGENT_STEP_WARN && !s_noop.has_code &&
+                      strstr(ig_sig_get_str(ctx, s_noop.label_sig), "no-op (unchanged)") != NULL &&
+                      strcmp(ig_sig_get_str(ctx, s_noop.metric_sig), "no-op") == 0,
+                      "patch_studio_code rejects no-op (search == replace) without compiling");
+
+                /* (b) Ambiguous multi-match patch ("dup_token" matches 3 times) -> rejected without compiling */
+                const char *sse_amb =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"p_amb\",\"function\":{\"name\":\"patch_studio_code\","
+                    "\"arguments\":\"{\\\"search\\\":\\\"dup_token\\\",\\\"replace\\\":\\\"fixed_token\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_amb, (uint32_t)strlen(sse_amb), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                ig_agent_step_info_t s_amb;
+                CHECK(g_mock_compile_calls == 0u &&
+                      asan_json_is_valid(g_mock_http_last_body) &&
+                      strstr(g_mock_http_last_body, "ambiguous patch: search matched 3 places") != NULL &&
+                      ig_agent_step_info(st->agent, pt_tidx, 1u, &s_amb) &&
+                      s_amb.state == IG_AGENT_STEP_WARN && !s_amb.has_code &&
+                      strstr(ig_sig_get_str(ctx, s_amb.label_sig), "ambiguous match") != NULL &&
+                      strcmp(ig_sig_get_str(ctx, s_amb.metric_sig), "ambiguous") == 0,
+                      "patch_studio_code rejects ambiguous 3-match search without compiling");
+
+                /* (c) Missing search (e.g. model copied "43: " prefix) -> rejected with line-number guidance */
+                const char *sse_miss =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"p_miss\",\"function\":{\"name\":\"patch_studio_code\","
+                    "\"arguments\":\"{\\\"search\\\":\\\"43:     SLIDER(.value = v, .on_click = NULL);\\\",\\\"replace\\\":\\\"    SLIDER(.value = v);\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_miss, (uint32_t)strlen(sse_miss), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                ig_agent_step_info_t s_miss;
+                CHECK(g_mock_compile_calls == 0u &&
+                      asan_json_is_valid(g_mock_http_last_body) &&
+                      strstr(g_mock_http_last_body, "omit leading 'N: ' line numbers") != NULL &&
+                      ig_agent_step_info(st->agent, pt_tidx, 2u, &s_miss) &&
+                      s_miss.state == IG_AGENT_STEP_WARN && !s_miss.has_code &&
+                      strstr(ig_sig_get_str(ctx, s_miss.label_sig), "search not found") != NULL &&
+                      strcmp(ig_sig_get_str(ctx, s_miss.metric_sig), "miss") == 0,
+                      "patch_studio_code rejects missing search cleanly with line-number prefix warning");
+
+                /* (e2) End-to-end compile failure via patch_studio_code returns hint + xcc error + > 43: source context in tool JSON */
+                g_mock_compile_force_err = "studio.c(43): 'on_click' is not member of struct ig_slider_t";
+                const char *sse_fail_cmp =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"p_cerr\",\"function\":{\"name\":\"patch_studio_code\","
+                    "\"arguments\":\"{\\\"search\\\":\\\"unique_target_line\\\",\\\"replace\\\":\\\"still_broken_line\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_fail_cmp, (uint32_t)strlen(sse_fail_cmp), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                CHECK(g_mock_compile_calls == 1u &&
+                      asan_json_is_valid(g_mock_http_last_body) &&
+                      strstr(g_mock_http_last_body, "Hint: only BUTTON has .on_click;") != NULL &&
+                      strstr(g_mock_http_last_body, "studio.c(43): 'on_click' is not member") != NULL &&
+                      strstr(g_mock_http_last_body, "> 43:     SLIDER(.value = v, .on_click = NULL);") != NULL,
+                      "patch_studio_code compile failure returns valid JSON with API hint, xcc error, and > 43: source context");
+
+                /* (d) Unique match succeeds and recompiles live */
+                g_mock_compile_force_err = NULL;
+                const char *sse_ok =
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"p_ok\",\"function\":{\"name\":\"patch_studio_code\","
+                    "\"arguments\":\"{\\\"search\\\":\\\"SLIDER(.value = v, .on_click = NULL);\\\",\\\"replace\\\":\\\"SLIDER(.value = v);\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_ok, (uint32_t)strlen(sse_ok), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                CHECK(g_mock_compile_calls == 2u &&
+                      strstr(g_mock_compile_last_src, "SLIDER(.value = v);") != NULL &&
+                      strstr(g_mock_compile_last_src, ".on_click") == NULL &&
+                      asan_json_is_valid(g_mock_http_last_body) &&
+                      strstr(g_mock_http_last_body, "\\\"ok\\\":true") != NULL,
+                      "patch_studio_code succeeds on unique match and recompiles live");
+
+                const char *sse_done =
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Fixed line 43 cleanly.\"}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_done, (uint32_t)strlen(sse_done), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+
+                ig_str_buf_free(&test_src);
                 app.studio_compile_fn = saved_cmp;
             }
 
