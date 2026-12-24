@@ -3375,6 +3375,9 @@ export async function mountIgni(canvas, opts = {}) {
     get shaderScale() {
       return wasm.ig_wasm_shader_render_scale ? wasm.ig_wasm_shader_render_scale() : 1.0;
     },
+    get pendingShaders() {
+      return Boolean(renderer.hasPendingShaders && renderer.hasPendingShaders());
+    },
     vkProxy,
     inputSurface,
     isTextInputFocused: () => Boolean(wasm.ig_wasm_focus_is_text_input && wasm.ig_wasm_focus_is_text_input() !== 0),

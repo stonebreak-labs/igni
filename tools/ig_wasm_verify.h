@@ -1842,14 +1842,20 @@ static void *wv_chromium_webgl2_thread(void *arg) {
             }
             int rid = next_id++;
             (void)wv_cdp_send_eval(&ws, rid, t->session_id,
-                "new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(()=>r('ok'))))", true);
+                "new Promise((r)=>{const t0=performance.now();"
+                "const w=()=>{if(!(window.__igni&&window.__igni.pendingShaders)||performance.now()-t0>3500){"
+                "requestAnimationFrame(()=>requestAnimationFrame(()=>r('ok')));}else{requestAnimationFrame(w);}};"
+                "requestAnimationFrame(w);})", true);
             if (wv_cdp_wait_for_id(&ws, &bp, rid, raf_to, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
                 free(resp);
             }
         } else if (t->capture_png) {
             int rid = next_id++;
             (void)wv_cdp_send_eval(&ws, rid, t->session_id,
-                "new Promise((r)=>requestAnimationFrame(()=>requestAnimationFrame(()=>r('ok'))))", true);
+                "new Promise((r)=>{const t0=performance.now();"
+                "const w=()=>{if(!(window.__igni&&window.__igni.pendingShaders)||performance.now()-t0>3500){"
+                "requestAnimationFrame(()=>requestAnimationFrame(()=>r('ok')));}else{requestAnimationFrame(w);}};"
+                "requestAnimationFrame(w);})", true);
             if (wv_cdp_wait_for_id(&ws, &bp, rid, raf_to, &resp, ctx->tabs, ctx->ntabs, &ctx->rt)) {
                 free(resp);
             }
