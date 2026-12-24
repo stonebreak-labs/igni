@@ -4427,7 +4427,12 @@ static void wb_shader_load_selected(wb_host_t *wb, bool force_reload) {
         }
     }
     if (!ig_sig_is_null(wb->sh_drs_en_sig))    ig_sig_set_bool(wb->ctx, wb->sh_drs_en_sig, info.drs_enabled);
-    if (!ig_sig_is_null(wb->sh_drs_scale_sig)) ig_sig_set_f32(wb->ctx, wb->sh_drs_scale_sig, info.drs_scale);
+    if (!ig_sig_is_null(wb->sh_drs_scale_sig)) {
+        float norm_sc = (info.drs_scale - 0.25f) / 0.75f;
+        if (norm_sc < 0.0f) norm_sc = 0.0f;
+        if (norm_sc > 1.0f) norm_sc = 1.0f;
+        ig_sig_set_f32(wb->ctx, wb->sh_drs_scale_sig, norm_sc);
+    }
     wb->sh_syncing_ui = false;
 
     char *disk_src = NULL;

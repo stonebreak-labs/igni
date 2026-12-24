@@ -2239,24 +2239,40 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
             char step_anchor[64];
             site_slugify_anchor(st->title, step_anchor, sizeof(step_anchor));
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.48f), .w = ig_pct(100.0f) }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER,
-                                    .w = ig_pct(100.0f) }) {
-                    if (step_anchor[0]) ig_router_set_anchor(ctx, ig_builder_parent(ctx), step_anchor);
-                    IG_TEXT(st->num, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .no_shrink = true, .non_selectable = true,
-                    });
-                    ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
-                    if (!ig_node_is_null(sh3)) {
-                        ig_layout_in_t hli = *ig_node_get_layout(ctx, sh3);
-                        hli.width     = ig_grow(1.0f);
-                        hli.flex_grow = 1.0f;
-                        ig_node_set_layout(ctx, sh3, &hli);
+                if (step_anchor[0]) ig_router_set_anchor(ctx, ig_builder_parent(ctx), step_anchor);
+                if (compact) {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN,
+                                        .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+                        IG_TEXT(st->num, &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                            .monospace = true, .no_shrink = true, .non_selectable = true,
+                        });
+                        if (step_anchor[0]) {
+                            (void)site_build_permalink_btn(ctx, app, doc_route, step_anchor, st->title);
+                        }
                     }
+                    ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
                     ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
                     ig_a11y_set_heading_level(ctx, sh3, 3u);
-                    if (step_anchor[0]) {
-                        (void)site_build_permalink_btn(ctx, app, doc_route, step_anchor, st->title);
+                } else {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER,
+                                        .w = ig_pct(100.0f) }) {
+                        IG_TEXT(st->num, &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                            .monospace = true, .no_shrink = true, .non_selectable = true,
+                        });
+                        ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
+                        if (!ig_node_is_null(sh3)) {
+                            ig_layout_in_t hli = *ig_node_get_layout(ctx, sh3);
+                            hli.width     = ig_grow(1.0f);
+                            hli.flex_grow = 1.0f;
+                            ig_node_set_layout(ctx, sh3, &hli);
+                        }
+                        ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
+                        ig_a11y_set_heading_level(ctx, sh3, 3u);
+                        if (step_anchor[0]) {
+                            (void)site_build_permalink_btn(ctx, app, doc_route, step_anchor, st->title);
+                        }
                     }
                 }
                 docs_mount_prose(ctx, st->body, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);

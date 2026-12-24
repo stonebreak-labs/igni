@@ -788,12 +788,130 @@ static void test_loading_status_widgets_audit(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    ig_ctx_t  *ctx;
+    ig_scope_t sc;
+    ig_sig_t   watch_sig;
+    bool       armed;
+    bool       disposed;
+} dg_reent_ud_t;
+
+static void dg_reent_sel_eff(ig_ctx_t *ctx, void *ud) {
+    dg_reent_ud_t *r = (dg_reent_ud_t *)ud;
+    (void)ig_sig_get_i32(ctx, r->watch_sig);
+    if (r && r->armed && !r->disposed && ig_scope_is_alive(ctx, r->sc)) {
+        r->disposed = true;
+        ig_scope_dispose(ctx, r->sc);
+    }
+}
+
+static void test_datagrid_and_resource_adversarial(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "AdvDG", 960.0f, 520.0f, 1.0f);
+
+    /* 1. DataGrid 0 rows -> 1 row -> 100k rows -> 0 rows + rapid sort/resize(NaN)/scroll */
+    ig_sig_i32_t cnt_sig = ig_tsig_i32(ctx, 0);
+    ig_sig_i32_t sel_sig = ig_tsig_i32(ctx, -1);
+    static const ig_data_grid_col_t cols[2] = {
+        { .title = "ID", .width_rem = 8.0f, .min_width_rem = 4.0f, .max_width_rem = 20.0f, .sortable = true, .resizable = true },
+        { .title = "Name", .flex = 1.0f, .min_width_rem = 8.0f, .sortable = true },
+    };
+    ig_data_grid_nodes_t dgn = { IG_NODE_NULL, IG_NODE_NULL, NULL };
+    MOUNT_WIN(ctx, win) {
+        dgn = ig_build_data_grid(ctx, &(ig_data_grid_spec_t){
+            .cols          = cols,
+            .col_count     = 2u,
+            .row_count_sig = cnt_sig.sig,
+            .selected_row  = sel_sig.sig,
+            .fill          = true,
+        });
+    }
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_data_grid_mounted_count(dgn.grid) == 0u, "DataGrid 0 rows mounts 0 slots");
+
+    ig_set(ctx, cnt_sig, 1);
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_data_grid_mounted_count(dgn.grid) == 1u, "DataGrid 1 row mounts exactly 1 slot (no overscan underflow)");
+
+    ig_set(ctx, cnt_sig, 100000);
+    (void)ig_layout_solve(ctx, win);
+    for (uint32_t k = 0u; k < 20u; k++) {
+        ig_data_grid_scroll_to_row(ctx, dgn.grid, (k * 4999u) % 100000u);
+        ig_data_grid_set_col_width_rem(ctx, dgn.grid, 0u, 6.0f + (float)(k % 10u));
+    }
+    float before_nan = ig_data_grid_col_width_rem(dgn.grid, 0u);
+    ig_data_grid_set_col_width_rem(ctx, dgn.grid, 0u, NAN);
+    CHECK(fabsf(ig_data_grid_col_width_rem(dgn.grid, 0u) - before_nan) < 0.01f,
+          "DataGrid ignores NaN column width");
+    ig_set(ctx, cnt_sig, 0);
+    (void)ig_layout_solve(ctx, win);
+    CHECK(ig_data_grid_mounted_count(dgn.grid) == 0u, "DataGrid returns cleanly to 0 rows from 100k");
+
+    /* 2. DataGrid re-entrant scope disposal during row selection (0 UAF under ASan!) */
+    {
+        ig_sig_i32_t dsel = ig_tsig_i32(ctx, -1);
+        ig_scope_t sc2 = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc2);
+        ig_data_grid_nodes_t dgn2 = { IG_NODE_NULL, IG_NODE_NULL, NULL };
+        MOUNT_WIN(ctx, win) {
+            dgn2 = ig_build_data_grid(ctx, &(ig_data_grid_spec_t){
+                .cols = cols, .col_count = 2u, .row_count = 5u, .selected_row = dsel.sig, .h = ig_rem(14.0f),
+            });
+        }
+        ig_scope_pop(ctx);
+        (void)ig_layout_solve(ctx, win);
+        CHECK(!ig_node_is_null(ig_data_grid_row_node(dgn2.grid, 0u)), "re-entrant test grid row 0 mounted");
+        dg_reent_ud_t rud = { ctx, sc2, dsel.sig, false, false };
+        (void)ig_effect_create(ctx, dg_reent_sel_eff, &rud);
+        rud.armed = true;
+        ig_focus_set(ctx, dgn2.viewport);
+        ig_input_key(ctx, win, IG_KEY_DOWN, 0u, true, 10u);
+        CHECK(rud.disposed && !ig_scope_is_alive(ctx, sc2),
+              "DataGrid handles re-entrant scope disposal during key selection with 0 UAF");
+    }
+
+    /* 3. ig_resource_t mid-flight scope disposal relying ONLY on desc->free_data (free_fn == NULL)
+     *    + rapid 8x refetch cancellation race under ASan+LSan! */
+    {
+        res_test_harness_t h;
+        memset(&h, 0, sizeof(h));
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc);
+        ig_resource_t *res = ig_resource_create(ctx, &(ig_resource_desc_t){
+            .fetch     = res_mock_fetch,
+            .free_data = res_free_str,
+            .free_ud   = &h,
+            .ud        = &h,
+        });
+        for (int i = 0; i < 7; i++) {
+            ig_resource_refetch(ctx, res);
+        }
+        ig_scope_pop(ctx);
+        CHECK(h.req_count == 8u, "captured 8 rapid in-flight requests");
+
+        /* Dispose scope BEFORE any of the 8 requests resolve! */
+        ig_scope_dispose(ctx, sc);
+
+        /* Resolve ALL 8 passing free_fn = NULL (relying on desc->free_data snapshot in req!) */
+        for (uint32_t i = 0u; i < h.req_count; i++) {
+            CHECK(ig_resource_resolve(h.reqs[i], dup_heap_str("leaked-if-unfixed"), NULL, NULL),
+                  "resolve with default desc->free_data after scope dispose queued");
+        }
+        CHECK(ig_async_drain(ctx) == 8u, "drained all 8 post-dispose completions");
+        CHECK(h.freed_payloads == 8u,
+              "ALL 8 payloads freed via desc->free_data even after scope disposal (0 LSan leaks!)");
+    }
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_core_dx_ergonomics();
     test_reactive_table_zero_churn();
     test_datagrid_100k();
     test_async_resource_lifecycle();
     test_loading_status_widgets_audit();
+    test_datagrid_and_resource_adversarial();
 
     printf("test_datagrid_async: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

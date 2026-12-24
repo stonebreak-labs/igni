@@ -454,8 +454,8 @@ static int handle_tray_message(ig_linux_os_t *os, DBusMessage *msg) {
                 d->iter_get_basic(&it, &prop);
             }
         }
-        DBusMessage *rep = d->msg_new_method_return(msg);
-        if (rep && prop) {
+        DBusMessage *rep = prop ? d->msg_new_method_return(msg) : NULL;
+        if (rep) {
             ig_dbus_iter_t out;
             d->iter_init_append(rep, &out);
             if (is_menu) {
@@ -1148,8 +1148,13 @@ bool ig_linux_os_prefs_load(void *ud, const char *app_id, ig_str_buf_t *out_data
                                    app_dir, sizeof(app_dir), file_path, sizeof(file_path))) {
         return false;
     }
-    int fd = open(file_path, O_RDONLY | O_CLOEXEC);
+    int fd = open(file_path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW);
     if (fd < 0) return false;
+    struct stat st;
+    if (fstat(fd, &st) != 0 || !S_ISREG(st.st_mode)) {
+        close(fd);
+        return false;
+    }
 
     char buf[4096];
     size_t total = 0u;
@@ -1175,6 +1180,7 @@ bool ig_linux_os_prefs_load(void *ud, const char *app_id, ig_str_buf_t *out_data
 
 bool ig_linux_os_prefs_save(void *ud, const char *app_id, const char *data, size_t len) {
     (void)ud;
+    if (!data && len > 0u) return false;
     static uint32_t s_tmp_seq = 0u;
     char base_dir[512], app_dir[640], file_path[704], tmp_path[768];
     if (!linux_prefs_resolve_paths(app_id, base_dir, sizeof(base_dir),

@@ -84,9 +84,9 @@ static void ig_res_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
     if (!accept) {
         if (comp->ok && comp->data) {
             ig_res_data_free_fn fn = comp->free_fn ? comp->free_fn
-                                                   : (res ? res->default_free_fn : NULL);
+                                                   : (res ? res->default_free_fn : comp->req.default_free_fn);
             void *fud = comp->free_fn ? comp->free_ud
-                                      : (res ? res->default_free_ud : NULL);
+                                      : (res ? res->default_free_ud : comp->req.default_free_ud);
             if (fn) fn(comp->data, fud);
         }
         ig_mem_free(&a, comp->err_msg);
@@ -187,11 +187,13 @@ void ig_resource_refetch(ig_ctx_t *ctx, ig_resource_t *res) {
         ig_sig_set_str(ctx, res->error_sig, "");
     }
     ig_res_req_t req;
-    req.ctx    = ctx;
-    req.res    = res;
-    req.token  = res->active_token;
-    req.res_id = res->res_id;
-    req.scope  = res->owner_scope;
+    req.ctx             = ctx;
+    req.res             = res;
+    req.token           = res->active_token;
+    req.res_id          = res->res_id;
+    req.scope           = res->owner_scope;
+    req.default_free_fn = res->default_free_fn;
+    req.default_free_ud = res->default_free_ud;
     res->fetch(ctx, req, res->ud);
 }
 
@@ -223,14 +225,16 @@ void ig_resource_mutate(ig_ctx_t *ctx, ig_resource_t *res, void *new_data,
 
 bool ig_resource_resolve(ig_res_req_t req, void *data,
                          ig_res_data_free_fn free_fn, void *free_ud) {
+    ig_res_data_free_fn eff_free = free_fn ? free_fn : req.default_free_fn;
+    void *eff_fud = free_fn ? free_ud : req.default_free_ud;
     if (!req.ctx) {
-        if (data && free_fn) free_fn(data, free_ud);
+        if (data && eff_free) eff_free(data, eff_fud);
         return false;
     }
     ig_alloc_t a = req.ctx->alloc;
     ig_res_comp_t *comp = (ig_res_comp_t *)ig_mem_calloc(&a, 1u, sizeof(ig_res_comp_t));
     if (!comp) {
-        if (data && free_fn) free_fn(data, free_ud);
+        if (data && eff_free) eff_free(data, eff_fud);
         return false;
     }
     comp->alloc   = a;
@@ -240,7 +244,7 @@ bool ig_resource_resolve(ig_res_req_t req, void *data,
     comp->free_fn = free_fn;
     comp->free_ud = free_ud;
     if (!ig_async_post(req.ctx, ig_res_on_complete, comp, NULL)) {
-        if (data && free_fn) free_fn(data, free_ud);
+        if (data && eff_free) eff_free(data, eff_fud);
         ig_mem_free(&a, comp);
         return false;
     }

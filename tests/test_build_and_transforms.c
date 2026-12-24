@@ -339,7 +339,40 @@ static void test_workbench_shaders_tab(void) {
         rc = run_cmd_capture(av_drs0, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"drs_scale\":1.00") != NULL, "ctl shader-drs off restores 1.00");
 
-        /* 6. Return to In-Context */
+        /* 6. Adversarial: malformed GLSL in Workbench Shader Studio + rapid isolate toggle + out-of-range args */
+        char *av_ed[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                          (char *)"click-label", (char *)"Live GLSL 450 shader source editor", NULL };
+        (void)run_cmd_capture(av_ed, out, sizeof(out));
+        char *av_ty[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                          (char *)"type", (char *)"BROKEN_GLSL_TOKEN !!!\n", NULL };
+        (void)run_cmd_capture(av_ty, out, sizeof(out));
+        char *av_ap[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                          (char *)"click-label", (char *)"Compile and hot-apply edited GLSL shader", NULL };
+        rc = run_cmd_capture(av_ap, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL,
+              "Workbench Shader Studio survives malformed GLSL Apply Live without crashing");
+
+        char *av_bad_iso[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                               (char *)"shader-isolate", (char *)"9999", NULL };
+        rc = run_cmd_capture(av_bad_iso, out, sizeof(out));
+        CHECK(strstr(out, "\"ok\":false") != NULL, "ctl shader-isolate 9999 returns clean error");
+
+        char *av_bad_par[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                               (char *)"shader-param", (char *)"0", (char *)"99", (char *)"1.0", NULL };
+        rc = run_cmd_capture(av_bad_par, out, sizeof(out));
+        CHECK(strstr(out, "\"ok\":false") != NULL, "ctl shader-param out-of-range index returns clean error");
+
+        /* Rapid isolate toggle stress (5 cycles) */
+        bool rapid_ok = true;
+        for (int cyc = 0; cyc < 5; cyc++) {
+            char *av_off_r[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                                 (char *)"shader-isolate", (char *)"off", NULL };
+            if (run_cmd_capture(av_off_r, out, sizeof(out)) != 0 || !strstr(out, "\"isolated\":false")) rapid_ok = false;
+            if (run_cmd_capture(av_iso, out, sizeof(out)) != 0 || !strstr(out, "\"isolated\":true")) rapid_ok = false;
+        }
+        CHECK(rapid_ok, "Workbench rapid shader-isolate toggle (5 cycles) stays responsive");
+
+        /* 7. Return to In-Context */
         char *av_off[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
                            (char *)"shader-isolate", (char *)"off", NULL };
         rc = run_cmd_capture(av_off, out, sizeof(out));
@@ -696,10 +729,91 @@ static void test_vulkan_affine_shader_and_clip(void) {
     ig_vk_destroy(&vk);
 }
 
+static void test_cli_build_adversarial(void) {
+    /* 1. Project path WITH SPACES + shader path WITH SPACES */
+    char dir[256];
+    snprintf(dir, sizeof(dir), "/tmp/igni qa spaces %d", (int)getpid());
+    char sh_dir[300], main_c[320], frag_p[384], out_bin[320];
+    snprintf(sh_dir, sizeof(sh_dir), "%s/shaders", dir);
+    snprintf(main_c, sizeof(main_c), "%s/main.c", dir);
+    snprintf(frag_p, sizeof(frag_p), "%s/my fx.frag", sh_dir);
+    snprintf(out_bin, sizeof(out_bin), "%s/my app", dir);
+    (void)mkdir(dir, 0755);
+    (void)mkdir(sh_dir, 0755);
+
+    FILE *fp = fopen(frag_p, "wb");
+    if (fp) {
+        fputs("#version 450\n"
+              "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+              "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+              "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+              "};\n"
+              "layout(location = 0) in vec2 v_uv;\n"
+              "layout(location = 1) in vec2 v_local_px;\n"
+              "layout(location = 2) in vec2 v_screen_px;\n"
+              "layout(location = 0) out vec4 out_color;\n"
+              "void main() { out_color = vec4(v_uv.x, v_uv.y, 0.5, 1.0); }\n", fp);
+        fclose(fp);
+    }
+    fp = fopen(main_c, "wb");
+    if (fp) {
+        fputs("#include <igni/igni.h>\n"
+              "#include \"my fx.h\"\n"
+              "static void mount_fn(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+              "    (void)ud;\n"
+              "    ig_shader_desc_t d = ig_shader_desc_my_fx(\"my fx\");\n"
+              "    ig_shader_t sh = ig_shader_register(ctx, &d);\n"
+              "    IG_MOUNT(ctx, ig_win_root(ctx, win)) { IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){ .shader = sh, .w = ig_rem(8.0f), .h = ig_rem(6.0f) }); }\n"
+              "}\n"
+              "int main(int argc, char **argv) {\n"
+              "    ig_app_desc_t a = { .title = \"SpaceApp\", .default_w = 400.0f, .default_h = 300.0f, .on_mount = mount_fn };\n"
+              "    return ig_app_run(&a, argc, argv);\n"
+              "}\n", fp);
+        fclose(fp);
+    }
+
+    char out[4096];
+    char *av_sp[] = { "./bin/igni", "build", dir, "--out", out_bin, "--json", NULL };
+    int rc_sp = run_cmd_capture(av_sp, out, sizeof(out));
+    CHECK(rc_sp == 0 && strstr(out, "\"ok\":true") && strstr(out, "\"shaders_compiled\":1"),
+          "igni build handles spaces in project dir, shader filename, and --out path");
+
+    /* 2. Malformed GLSL shader returns clean non-zero error JSON */
+    fp = fopen(frag_p, "wb");
+    if (fp) {
+        fputs("#version 450\nvoid main() { BROKEN_GLSL_TOKEN !!! }\n", fp);
+        fclose(fp);
+    }
+    char *av_bad_sh[] = { "./bin/igni", "build", dir, "--out", out_bin, "--force", "--json", NULL };
+    int rc_bad_sh = run_cmd_capture(av_bad_sh, out, sizeof(out));
+    CHECK(rc_bad_sh != 0 && strstr(out, "\"ok\":false") && strstr(out, "shader check/compile failed"),
+          "igni build reports clean JSON error on malformed GLSL shader");
+
+    /* 3. Missing compiler via CC=/no/such/cc returns clean error */
+    const char *old_cc = getenv("CC");
+    char saved_cc[256] = "";
+    if (old_cc) snprintf(saved_cc, sizeof(saved_cc), "%s", old_cc);
+    setenv("CC", "/nonexistent/ig_missing_cc", 1);
+    (void)unlink(frag_p); /* remove bad shader so we hit CC check */
+    fp = fopen(main_c, "wb");
+    if (fp) { fputs("int main(void){return 0;}\n", fp); fclose(fp); }
+    char *av_nocc[] = { "./bin/igni", "build", dir, "--out", out_bin, "--force", "--json", NULL };
+    int rc_nocc = run_cmd_capture(av_nocc, out, sizeof(out));
+    if (saved_cc[0]) setenv("CC", saved_cc, 1);
+    else unsetenv("CC");
+    CHECK(rc_nocc != 0 && strstr(out, "\"ok\":false") && strstr(out, "not found on PATH"),
+          "igni build reports clean error when CC is missing");
+
+    /* Cleanup temp dir */
+    char *av_rm[] = { "rm", "-rf", dir, NULL };
+    (void)run_cmd_capture(av_rm, NULL, 0u);
+}
+
 int main(void) {
     (void)signal(SIGPIPE, SIG_IGN);
     test_shader_enum_api();
     test_cli_build_and_run();
+    test_cli_build_adversarial();
     test_workbench_shaders_tab();
     test_vulkan_affine_shader_and_clip();
     printf("test_build_and_transforms: %d passed, %d failed\n", g_pass, g_fail);

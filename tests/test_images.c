@@ -1123,6 +1123,26 @@ static void test_vk_image_pipeline_and_loader(void) {
     sample_px(fb2, W, H, r.x + r.w * 0.25f, r.y + r.h * 0.25f, p);
     CHECK(p[1] > 190u && p[2] > 190u && p[0] < 80u, "Panel 1 TL updated in-place from red to cyan");
 
+    /* 7. Adversarial: IG_SHADER_CANVAS bound to destroyed image + corrupt PNG/JPEG/WebP bytes */
+    ig_image_destroy(ctx, img_quad);
+    ig_image_destroy(ctx, img_quad); /* double destroy safe */
+    CHECK(!ig_image_update_rgba8(ctx, img_quad, quad1, 128u, 128u), "update after destroy rejected on Vulkan");
+    ig_node_mark_dirty(ctx, n_sharp, IG_DIRTY_PAINT);
+    ig_node_mark_dirty(ctx, n_shader, IG_DIRTY_PAINT);
+    CHECK(ig_wl_backend_render_win(&be, win, true, NULL, fb2),
+          "Vulkan renders safely when IG_IMAGE and IG_SHADER_CANVAS reference destroyed image");
+
+    static const uint8_t k_bad_png[]  = { 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0xFF, 0xFF };
+    static const uint8_t k_bad_jpg[]  = { 0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 'J', 'F', 'I', 'F', 0x00 };
+    static const uint8_t k_bad_webp[] = { 'R', 'I', 'F', 'F', 0x10, 0x00, 0x00, 0x00, 'W', 'E', 'B', 'P', 'V', 'P', '8', ' ' };
+    static const uint8_t k_junk[]     = { 'N', 'O', 'T', '_', 'A', 'N', '_', 'I', 'M', 'G' };
+    CHECK(ig_image_is_null(ig_image_load_mem(ctx, NULL, 0u, 0u)), "load_mem rejects NULL");
+    CHECK(ig_image_is_null(ig_image_load_mem(ctx, k_bad_png, sizeof(k_bad_png), 0u)), "load_mem rejects corrupt PNG");
+    CHECK(ig_image_is_null(ig_image_load_mem(ctx, k_bad_jpg, sizeof(k_bad_jpg), 0u)), "load_mem rejects corrupt JPEG");
+    CHECK(ig_image_is_null(ig_image_load_mem(ctx, k_bad_webp, sizeof(k_bad_webp), 0u)), "load_mem rejects corrupt WebP");
+    CHECK(ig_image_is_null(ig_image_load_mem(ctx, k_junk, sizeof(k_junk), 0u)), "load_mem rejects unknown format");
+    CHECK(ig_image_is_null(ig_image_load_file(ctx, "/nonexistent/ig_qa_bad.png", 0u)), "load_file rejects missing file");
+
     free(fb1);
     free(fb2);
     free(spv_words);
@@ -1143,12 +1163,64 @@ static void test_vk_image_pipeline_and_loader(void) {
 
 #endif /* IG_TEST_IMAGES_VK */
 
+static void test_image_adversarial_edge_cases(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    uint8_t px[16];
+    memset(px, 0x55, sizeof(px));
+
+    /* NULL / 0x0 / huge dims */
+    CHECK(ig_image_is_null(ig_image_create_rgba8(NULL, px, 2u, 2u, 0u)), "null ctx rejected");
+    CHECK(ig_image_is_null(ig_image_create_rgba8(ctx, NULL, 2u, 2u, 0u)), "null pixels rejected");
+    CHECK(ig_image_is_null(ig_image_create_rgba8(ctx, px, 0u, 2u, 0u)), "0x2 rejected");
+    CHECK(ig_image_is_null(ig_image_create_rgba8(ctx, px, 2u, 0u, 0u)), "2x0 rejected");
+    CHECK(ig_image_is_null(ig_image_create_rgba8(ctx, px, IG_IMAGE_MAX_DIM + 1u, 1u, 0u)), "w > MAX_DIM rejected");
+    CHECK(ig_image_is_null(ig_image_create_rgba8(ctx, px, 1u, IG_IMAGE_MAX_DIM + 1u, 0u)), "h > MAX_DIM rejected");
+    CHECK(ig_image_is_null(ig_image_create_rgba8(ctx, px, 65536u, 65536u, 0u)), "huge overflow dims rejected");
+
+    /* Double destroy, update after destroy, stale generational handle reuse */
+    ig_image_t h1 = ig_image_create_rgba8(ctx, px, 2u, 2u, IG_IMAGE_LINEAR);
+    CHECK(!ig_image_is_null(h1) && ig_image_is_alive(ctx, h1), "h1 created");
+    ig_image_destroy(ctx, h1);
+    ig_image_destroy(ctx, h1); /* double destroy must be safe no-op */
+    CHECK(!ig_image_is_alive(ctx, h1), "h1 dead after double destroy");
+    CHECK(!ig_image_update_rgba8(ctx, h1, px, 2u, 2u), "update after destroy returns false");
+
+    ig_image_t h2 = ig_image_create_rgba8(ctx, px, 2u, 2u, IG_IMAGE_LINEAR);
+    CHECK(!ig_image_is_null(h2) && h2 != h1, "recycled slot produces new generational handle");
+    CHECK(!ig_image_is_alive(ctx, h1) && ig_image_is_alive(ctx, h2), "stale h1 cannot alias live h2");
+    ig_image_destroy(ctx, h1); /* destroying stale h1 must NOT kill live h2! */
+    CHECK(ig_image_is_alive(ctx, h2), "destroying stale h1 leaves recycled h2 alive");
+
+    /* IG_SHADER_CANVAS referencing destroyed image compiles render plan cleanly */
+    ig_win_t win = ig_win_create(ctx, "AdvImg", 320.0f, 240.0f, 1.0f);
+    ig_shader_desc_t sd;
+    memset(&sd, 0, sizeof(sd));
+    sd.name = "adv_img_sh";
+    ig_shader_t sh = ig_shader_register(ctx, &sd);
+    ig_node_t sh_n = IG_NODE_NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        sh_n = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
+            .shader = sh, .image = h2, .w = ig_px(100.0f), .h = ig_px(100.0f),
+        });
+    }
+    ig_image_destroy(ctx, h2);
+    ig_layout_solve(ctx, win);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    ig_render_plan_compile(ctx, win, &plan, true);
+    CHECK(!ig_node_is_null(sh_n) && plan.cmd_count > 0u, "render plan compiles safely with destroyed shader image");
+    ig_render_plan_free(&plan);
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_image_lifecycle_and_handles();
     test_image_fit_math();
     test_external_descriptors();
     test_deferred_sync_queue();
     test_render_plan_and_shader_transpile();
+    test_image_adversarial_edge_cases();
 #ifdef IG_TEST_IMAGES_VK
     test_vk_image_pipeline_and_loader();
 #endif

@@ -321,6 +321,8 @@ static void wv_parse_native_tree_rec(const char *obj, bool skip_text, int depth,
     char role[32] = "";
     char label[WV_LABEL_CAP] = "";
     double rect[4] = { 0.0, 0.0, 0.0, 0.0 };
+    bool has_in_vp = false;
+    bool json_in_vp = true;
 
     const char *vr = cdp_j_obj_find(p, "role");
     if (vr) (void)cdp_j_read_str(vr, role, sizeof(role), NULL);
@@ -328,6 +330,8 @@ static void wv_parse_native_tree_rec(const char *obj, bool skip_text, int depth,
     if (vl) (void)cdp_j_read_str(vl, label, sizeof(label), NULL);
     const char *vrc = cdp_j_obj_find(p, "rect");
     if (vrc) (void)wv_parse_rect4(vrc, rect);
+    const char *vvp = cdp_j_obj_find(p, "in_viewport");
+    if (vvp && cdp_j_read_bool(vvp, &json_in_vp, NULL)) has_in_vp = true;
 
     if (depth > 0 && (rect[2] <= 0.5 || rect[3] <= 0.5)) return;
 
@@ -337,14 +341,18 @@ static void wv_parse_native_tree_rec(const char *obj, bool skip_text, int depth,
     bool next_skip = skip_text;
     if (strcmp(role, "text") == 0) {
         if (!skip_text && trimmed[0]) {
-            (void)wv_nodes_push(out, role, trimmed, rect[0], rect[1], rect[2], rect[3], vp_w, vp_h);
+            if (wv_nodes_push(out, role, trimmed, rect[0], rect[1], rect[2], rect[3], vp_w, vp_h) && has_in_vp && !json_in_vp) {
+                out->nodes[out->count - 1].in_viewport = false;
+            }
         }
         return;
     }
 
     if (role[0] && strcmp(role, "window") != 0 && strcmp(role, "none") != 0) {
         if (trimmed[0]) {
-            (void)wv_nodes_push(out, role, trimmed, rect[0], rect[1], rect[2], rect[3], vp_w, vp_h);
+            if (wv_nodes_push(out, role, trimmed, rect[0], rect[1], rect[2], rect[3], vp_w, vp_h) && has_in_vp && !json_in_vp) {
+                out->nodes[out->count - 1].in_viewport = false;
+            }
         }
         if (wv_role_skips_child_text(role)) next_skip = true;
     }

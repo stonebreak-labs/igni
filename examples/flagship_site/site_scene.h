@@ -66,6 +66,9 @@ static void site_on_route_change(ig_ctx_t *ctx, const char *path, void *ud) {
     } else if (strncmp(path, "/components", 11) == 0) {
         route = SITE_ROUTE_COMPONENTS;
         const char *slug = ig_router_param(ctx, "slug");
+        if ((!slug || !slug[0]) && path[11] == '/' && path[12] != '\0') {
+            slug = path + 12;
+        }
         comp_idx = slug ? (int32_t)site_find_comp_slug(slug) : 0;
         if (comp_idx == 0) {
             snprintf(win_title, sizeof(win_title), "Component Wiki — Igni " IGNI_VERSION_TAG);

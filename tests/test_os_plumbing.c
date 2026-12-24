@@ -801,6 +801,88 @@ static void test_linux_headless_wayland(void) {
 }
 #endif
 
+static void test_os_adversarial_inputs(void) {
+    /* 1. Path traversal & tiny buffer in app_id sanitization */
+    char clean[65];
+    CHECK(ig_prefs_sanitize_app_id("../evil", clean, sizeof(clean)) &&
+          strcmp(clean, "evil") == 0 && strstr(clean, "..") == NULL && strchr(clean, '/') == NULL,
+          "sanitize strips ../evil traversal");
+    CHECK(ig_prefs_sanitize_app_id("a/../../etc/passwd", clean, sizeof(clean)) &&
+          strstr(clean, "..") == NULL && strchr(clean, '/') == NULL,
+          "sanitize strips nested /../ traversal");
+    CHECK(ig_prefs_sanitize_app_id("...", clean, sizeof(clean)) && strcmp(clean, "igni") == 0,
+          "sanitize converts dots-only app_id to safe fallback 'igni'");
+    char tiny[3] = { 'X', 'Y', 'Z' };
+    CHECK(!ig_prefs_sanitize_app_id("...", tiny, sizeof(tiny)) && tiny[0] == '\0',
+          "sanitize returns false and NUL-terminates when fallback exceeds out_cap");
+
+    /* 2. Malformed % sequences, %00, embedded NUL, and huge text/uri-list */
+    const char bad_uris[] =
+        "file:///ok/trail%\n"
+        "file:///ok/short%2\n"
+        "file:///ok/hex%ZZx\n"
+        "file:///bad/nul%00tail\n"
+        "file:///bad/raw\0tail\n";
+    char **paths = NULL;
+    uint32_t cnt = ig_uri_list_parse(bad_uris, sizeof(bad_uris) - 1u, &paths, NULL);
+    CHECK(cnt == 3u, "malformed % preserved safely while %00 and raw NUL rejected");
+    if (cnt >= 3u) {
+        CHECK(strcmp(paths[0], "/ok/trail%") == 0, "trailing % safe");
+        CHECK(strcmp(paths[1], "/ok/short%2") == 0, "short %2 safe");
+        CHECK(strcmp(paths[2], "/ok/hex%ZZx") == 0, "non-hex %ZZ safe");
+    }
+    ig_uri_list_free(paths, cnt, NULL);
+
+    /* Huge 8192-byte URI line is rejected safely (>4096 cap) */
+    char *huge_uri = (char *)malloc(8220u);
+    if (huge_uri) {
+        memcpy(huge_uri, "file:///", 8u);
+        memset(huge_uri + 8u, 'a', 8192u);
+        huge_uri[8200u] = '\n';
+        huge_uri[8201u] = '\0';
+        char **hp = NULL;
+        uint32_t hc = ig_uri_list_parse(huge_uri, 8201u, &hp, NULL);
+        CHECK(hc == 0u && hp == NULL, "oversized >4096-byte URI rejected safely");
+        ig_uri_list_free(hp, hc, NULL);
+        free(huge_uri);
+    }
+
+    /* 3. Corrupt INI lines in prefs (embedded NUL in key, missing '=', garbage ints/floats/bools) */
+    mock_os_t m;
+    memset(&m, 0, sizeof(m));
+    static const char k_corrupt_ini[] =
+        "good=ok\n"
+        "no_equals_line\n"
+        "=empty_key\n"
+        "bad\0key=sneaky\n"
+        "bad_int=99999999999999999\n"
+        "bad_f32=1e9999\n"
+        "bad_bool=maybe\n"
+        "trail_bs=abc\\\n";
+    m.prefs_blob = (char *)malloc(sizeof(k_corrupt_ini));
+    memcpy(m.prefs_blob, k_corrupt_ini, sizeof(k_corrupt_ini));
+    m.prefs_blob_len = sizeof(k_corrupt_ini) - 1u;
+
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_backend_vtable_t vt;
+    memset(&vt, 0, sizeof(vt));
+    vt.ud         = &m;
+    vt.prefs_load = mock_prefs_load;
+    vt.prefs_save = mock_prefs_save;
+    ig_ctx_set_backend(ctx, &vt);
+
+    ig_prefs_t *pr = ig_prefs_open(ctx, "../evil.app");
+    CHECK(pr != NULL, "prefs open succeeds on corrupt INI & traversal app_id");
+    CHECK(strcmp(ig_prefs_get_str(pr, "good", ""), "ok") == 0, "valid INI key parsed");
+    CHECK(!ig_prefs_has(pr, "bad"), "embedded-NUL key rejected instead of truncating to 'bad'");
+    CHECK(ig_prefs_get_i32(pr, "bad_int", 42) == 42, "overflow i32 returns fallback");
+    CHECK(ig_prefs_get_f32(pr, "bad_f32", 3.5f) == 3.5f, "overflow f32 returns fallback");
+    CHECK(ig_prefs_get_bool(pr, "bad_bool", true) == true, "invalid bool returns fallback");
+    ig_prefs_close(pr);
+    free(m.prefs_blob);
+    ig_ctx_destroy(ctx);
+}
+
 int main(int argc, char **argv) {
     bool skip_vulkan = false;
     for (int i = 1; i < argc; i++) {
@@ -811,6 +893,7 @@ int main(int argc, char **argv) {
     test_prefs_core_roundtrip();
     test_file_drop_and_uri_list();
     test_mock_backend_services();
+    test_os_adversarial_inputs();
 #ifdef IG_TEST_LINUX_OS
     test_linux_xdg_prefs_only();
     if (!skip_vulkan) test_linux_headless_wayland();

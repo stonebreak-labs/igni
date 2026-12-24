@@ -403,7 +403,10 @@ bool ig_prefs_sanitize_app_id(const char *app_id, char *out_buf, size_t out_cap)
     if (o == 0u) {
         const char *fb = "igni";
         size_t fl = strlen(fb);
-        if (fl + 1u > out_cap) return false;
+        if (fl + 1u > out_cap) {
+            out_buf[0] = '\0';
+            return false;
+        }
         memcpy(out_buf, fb, fl + 1u);
         return true;
     }
@@ -450,7 +453,7 @@ static bool ig_prefs_parse_buf(ig_prefs_t *prefs, const char *data, size_t len) 
         if (eq == lstart || eq >= lend) continue;
 
         size_t klen = eq - lstart;
-        if (klen > 255u) continue;
+        if (klen > 255u || memchr(data + lstart, '\0', klen) != NULL) continue;
         char kbuf[256];
         memcpy(kbuf, data + lstart, klen);
         kbuf[klen] = '\0';

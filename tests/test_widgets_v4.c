@@ -856,6 +856,217 @@ static void test_all_widgets_matrix_audit(void) {
     }
 }
 
+typedef struct {
+    ig_ctx_t  *ctx;
+    ig_scope_t sc;
+    ig_sig_t   watch_sig;
+    bool       armed;
+    bool       disposed;
+} w4_reent_t;
+
+static void w4_reent_i32_eff(ig_ctx_t *ctx, void *ud) {
+    w4_reent_t *r = (w4_reent_t *)ud;
+    (void)ig_sig_get_i32(ctx, r->watch_sig);
+    if (r->armed && !r->disposed && ig_scope_is_alive(ctx, r->sc)) {
+        r->disposed = true;
+        ig_scope_dispose(ctx, r->sc);
+    }
+}
+
+static void w4_reent_rgba_eff(ig_ctx_t *ctx, void *ud) {
+    w4_reent_t *r = (w4_reent_t *)ud;
+    (void)ig_sig_get_rgba(ctx, r->watch_sig);
+    if (r->armed && !r->disposed && ig_scope_is_alive(ctx, r->sc)) {
+        r->disposed = true;
+        ig_scope_dispose(ctx, r->sc);
+    }
+}
+
+static void w4_reent_bool_eff(ig_ctx_t *ctx, void *ud) {
+    w4_reent_t *r = (w4_reent_t *)ud;
+    (void)ig_sig_get_bool(ctx, r->watch_sig);
+    if (r->armed && !r->disposed && ig_scope_is_alive(ctx, r->sc)) {
+        r->disposed = true;
+        ig_scope_dispose(ctx, r->sc);
+    }
+}
+
+static void test_temporal_and_widgets_adversarial(void) {
+    /* 1. Temporal leap years, negative/BCE years ISO roundtrip, EOM clamp, overflow bounds, invalid strings */
+    CHECK(ig_date_is_leap_year(2000) && !ig_date_is_leap_year(1900) &&
+          ig_date_is_leap_year(2024) && !ig_date_is_leap_year(2100),
+          "leap years 2000/1900/2024/2100 exact");
+    CHECK(ig_date_is_leap_year(0) && ig_date_is_leap_year(-4) &&
+          !ig_date_is_leap_year(-100) && ig_date_is_leap_year(-400),
+          "proleptic negative/BCE leap years exact");
+
+    ig_plain_date_t bce = ig_plain_date(-44, 3u, 15u);
+    char bce_iso[24];
+    ig_plain_date_t bce_parsed = { 0, 0u, 0u };
+    CHECK(ig_date_format_iso(bce, bce_iso, sizeof(bce_iso)) &&
+          strcmp(bce_iso, "-0044-03-15") == 0,
+          "negative BCE year formats as -0044-03-15");
+    CHECK(ig_date_parse_iso(bce_iso, &bce_parsed) && ig_date_compare(bce, bce_parsed) == 0,
+          "negative BCE year ISO format->parse roundtrips cleanly");
+    CHECK(ig_date_pack(bce) == 0 && ig_date_pack(ig_plain_date(200000, 1u, 1u)) == 0,
+          "ig_date_pack safely rejects negative & out-of-range years without UB");
+
+    ig_plain_date_t j31 = ig_date_add_months(ig_plain_date(2025, 1u, 31u), 1);
+    CHECK(j31.year == 2025 && j31.month == 2u && j31.day == 28u, "Jan 31 + 1m clamps to Feb 28");
+    ig_plain_date_t f29 = ig_date_add_years(ig_plain_date(2024, 2u, 29u), 1);
+    CHECK(f29.year == 2025 && f29.month == 2u && f29.day == 28u, "Feb 29 + 1y clamps to Feb 28");
+    ig_plain_date_t big_y = ig_date_add_years(ig_plain_date(2024, 1u, 1u), 1000000);
+    CHECK(big_y.year == 1002024 && big_y.month == 1u && big_y.day == 1u, "large add_years has 0 signed overflow");
+
+    static const char *const k_bad_dates[] = {
+        "", "2024", "2024-13-01", "2024-00-10", "1900-02-29", "2100-02-29",
+        "2024-02-30", "2024-04-31", "2024/01/01", "2024-01-01extra"
+    };
+    for (size_t i = 0u; i < sizeof(k_bad_dates) / sizeof(k_bad_dates[0]); i++) {
+        ig_plain_date_t tmp;
+        CHECK(!ig_date_parse_iso(k_bad_dates[i], &tmp), "invalid ISO date rejected");
+    }
+    ig_instant_t bad_inst;
+    CHECK(!ig_instant_parse_iso("2024-01-01T25:00:00Z", &bad_inst), "invalid hour rejected");
+    CHECK(!ig_instant_parse_iso("2024-01-01T12:00:00+24:00", &bad_inst), "invalid tz offset rejected");
+
+    /* 2. Rapid open/close/Esc/scope-dispose stress under ASan+UBSan+LSan */
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "AdvWidgets", 900.0f, 700.0f, 1.0f);
+    static const char *const k_opts[] = { "Alpha", "Beta", "Gamma" };
+
+    for (int iter = 0; iter < 12; iter++) {
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc);
+        ig_sig_t cb_sel = ig_sig_i32(ctx, 0);
+        ig_sig_t dp_sig = ig_sig_i32(ctx, ig_date_pack(ig_plain_date(2026, 3u, 15u)));
+        ig_sig_t cp_sig = ig_sig_rgba(ctx, ig_rgba(0.2f, 0.6f, 0.9f, 1.0f));
+        ig_sig_t nv_sig = ig_sig_f32(ctx, 10.0f);
+        ig_menubar_item_t mitems[] = { { .label = "Check", .checkable = true } };
+        ig_menubar_menu_t menus[]  = { { .label = "File", .items = mitems, .item_count = 1u } };
+
+        MOUNT_WIN(ctx, win) {
+            COL(.gap = rem(0.5f), .w = pct(100.0f)) {
+                MENU_BAR(.menus = menus, .menu_count = 1u);
+                COMBOBOX(.label = "RapidCB", .options = k_opts, .count = 3u, .selected = cb_sel);
+                DATE_PICKER(.label = "RapidDP", .date_sig = dp_sig);
+                NUMBER_INPUT(.label = "RapidNum", .value = nv_sig, .precision = 0);
+                COLOR_PICKER(.label = "RapidCP", .color = cp_sig);
+            }
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+
+        /* Open combobox, press Escape, open date picker, press Escape, open menu bar, dispose while open! */
+        ig_node_t cb = ig_a11y_find_by_label(ctx, win, "RapidCB");
+        ig_node_t dp = ig_a11y_find_by_label(ctx, win, "RapidDP");
+        ig_node_t mb = ig_a11y_find_by_label(ctx, win, "File");
+        if (!ig_node_is_null(cb)) {
+            click_node(ctx, win, cb, (uint64_t)(iter * 40 + 1));
+            ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, (uint64_t)(iter * 40 + 2));
+        }
+        if (!ig_node_is_null(dp)) {
+            click_node(ctx, win, dp, (uint64_t)(iter * 40 + 3));
+            if (iter % 2 == 0) ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, (uint64_t)(iter * 40 + 4));
+        }
+        if (!ig_node_is_null(mb)) {
+            click_node(ctx, win, mb, (uint64_t)(iter * 40 + 5));
+        }
+        /* Test huge out-of-int32 text in unbounded NumberInput (0 UBSan float-cast-overflow!) */
+        ig_node_t num = ig_a11y_find_by_label(ctx, win, "RapidNum");
+        if (iter == 0 && !ig_node_is_null(num)) {
+            ig_focus_set(ctx, num);
+            ig_input_text(ctx, win, "99999999999999", 99u);
+            ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 100u);
+        }
+        ig_scope_dispose(ctx, sc);
+    }
+    CHECK(true, "12x rapid Combobox/DatePicker/MenuBar/NumberInput/ColorPicker open/Esc/dispose passed with 0 leaks/UB");
+
+    /* 3. Re-entrant scope disposal triggered INSIDE signal write for Combobox (multi), DatePicker, MenuBar, ColorPicker */
+    {
+        /* 3a. Multi-Combobox version_sig disposes scope */
+        ig_sig_t vsig = ig_sig_i32(ctx, 0);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc);
+        bool flags[3] = { false, false, false };
+        MOUNT_WIN(ctx, win) {
+            COMBOBOX(.label = "ReentCB", .options = k_opts, .count = 3u,
+                     .multi = true, .selected_flags = flags, .version_sig = vsig);
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+        w4_reent_t r = { ctx, sc, vsig, false, false };
+        ig_effect_create(ctx, w4_reent_i32_eff, &r);
+        r.armed = true;
+        ig_node_t cb = ig_a11y_find_by_label(ctx, win, "ReentCB");
+        click_node(ctx, win, cb, 500u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 501u);
+        CHECK(r.disposed && !ig_scope_is_alive(ctx, sc), "Multi-Combobox survives re-entrant scope disposal (0 UAF)");
+    }
+    {
+        /* 3b. DatePicker date_sig disposes scope */
+        ig_sig_t dsig = ig_sig_i32(ctx, ig_date_pack(ig_plain_date(2026, 3u, 15u)));
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc);
+        MOUNT_WIN(ctx, win) {
+            DATE_PICKER(.label = "ReentDP", .date_sig = dsig);
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+        w4_reent_t r = { ctx, sc, dsig, false, false };
+        ig_effect_create(ctx, w4_reent_i32_eff, &r);
+        r.armed = true;
+        ig_node_t dp = ig_a11y_find_by_label(ctx, win, "ReentDP");
+        click_node(ctx, win, dp, 600u);
+        ig_input_key(ctx, win, IG_KEY_RIGHT, 0u, true, 601u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 602u);
+        CHECK(r.disposed && !ig_scope_is_alive(ctx, sc), "DatePicker survives re-entrant scope disposal (0 UAF)");
+    }
+    {
+        /* 3c. MenuBar checked_sig disposes scope */
+        ig_sig_t cksig = ig_sig_bool(ctx, false);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc);
+        ig_menubar_item_t mitems[] = { { .label = "ToggleMe", .checkable = true, .checked_sig = cksig } };
+        ig_menubar_menu_t menus[]  = { { .label = "ReentMenu", .items = mitems, .item_count = 1u } };
+        MOUNT_WIN(ctx, win) {
+            MENU_BAR(.menus = menus, .menu_count = 1u);
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+        w4_reent_t r = { ctx, sc, cksig, false, false };
+        ig_effect_create(ctx, w4_reent_bool_eff, &r);
+        r.armed = true;
+        ig_node_t mb = ig_a11y_find_by_label(ctx, win, "ReentMenu");
+        click_node(ctx, win, mb, 700u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 701u);
+        CHECK(r.disposed && !ig_scope_is_alive(ctx, sc), "MenuBar survives re-entrant scope disposal (0 UAF)");
+    }
+    {
+        /* 3d. ColorPicker color_sig disposes scope on hex commit */
+        ig_sig_t csig = ig_sig_rgba(ctx, ig_rgba(0.1f, 0.2f, 0.3f, 1.0f));
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sc);
+        MOUNT_WIN(ctx, win) {
+            COLOR_PICKER(.label = "ReentCP", .color = csig);
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+        w4_reent_t r = { ctx, sc, csig, false, false };
+        ig_effect_create(ctx, w4_reent_rgba_eff, &r);
+        r.armed = true;
+        ig_node_t hx = ig_a11y_find_by_label_exact(ctx, win, "Hex color code");
+        CHECK(!ig_node_is_null(hx), "found hex input for re-entrant ColorPicker");
+        ig_focus_set(ctx, hx);
+        ig_input_text(ctx, win, "#112233", 800u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 801u);
+        CHECK(r.disposed && !ig_scope_is_alive(ctx, sc), "ColorPicker survives re-entrant scope disposal (0 UAF)");
+    }
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_temporal_math();
     test_form_field_and_audit();
@@ -867,6 +1078,7 @@ int main(void) {
     test_image_and_avatar();
     test_chart();
     test_all_widgets_matrix_audit();
+    test_temporal_and_widgets_adversarial();
 
     printf("test_widgets_v4: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

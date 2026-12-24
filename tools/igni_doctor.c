@@ -1286,6 +1286,29 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
         snprintf(fpath, sizeof(fpath), "%s/%s", root, k_metric_docs[i]);
         scan_file_for_stale_claims(fpath, k_stale_doc_metrics, n_doc_stale);
     }
+
+    static const char *const k_stale_v3_counts[] = {
+        "42 retained",
+        "42 Retained",
+        "11 commands",
+        " 11 CLI"
+    };
+    static const char *const k_v4_count_docs[] = {
+        "AGENTS.md",
+        "README.md",
+        "DESIGN-SYSTEM.md",
+        "skills/igni-craft/SKILL.md",
+        "skills/igni-testing/SKILL.md",
+        "skills/igni-components/SKILL.md",
+        "skills/igni-shaders/SKILL.md",
+        "skills/igni-backends/SKILL.md"
+    };
+    for (size_t i = 0u; i < sizeof(k_v4_count_docs) / sizeof(k_v4_count_docs[0]); i++) {
+        char fpath[512];
+        snprintf(fpath, sizeof(fpath), "%s/%s", root, k_v4_count_docs[i]);
+        scan_file_for_stale_claims(fpath, k_stale_v3_counts,
+                                   sizeof(k_stale_v3_counts) / sizeof(k_stale_v3_counts[0]));
+    }
 }
 
 static void scan_file_for_stale_brand(const char *fpath) {

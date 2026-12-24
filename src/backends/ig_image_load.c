@@ -156,6 +156,7 @@ static bool ig_decode_png_mem(const uint8_t *bytes, size_t len,
     }
 
     ig_png_mem_reader_t reader = { bytes, len, 0u };
+    png_set_user_limits(png, IG_IMAGE_MAX_DIM, IG_IMAGE_MAX_DIM);
     png_set_read_fn(png, &reader, ig_png_mem_read_cb);
     png_read_info(png, info);
 
@@ -187,6 +188,10 @@ static bool ig_decode_png_mem(const uint8_t *bytes, size_t len,
         png_set_gray_to_rgb(png);
     }
     png_read_update_info(png, info);
+    if (png_get_rowbytes(png, info) != (size_t)w * 4u) {
+        png_destroy_read_struct(&png, &info, NULL);
+        return false;
+    }
 
     uint8_t *rgba = (uint8_t *)malloc((size_t)nbytes);
     png_bytep *rows = (png_bytep *)malloc((size_t)h * sizeof(png_bytep));
@@ -245,6 +250,11 @@ static bool ig_decode_jpeg_mem(const uint8_t *bytes, size_t len,
     jpeg_create_decompress(&cinfo);
     jpeg_mem_src(&cinfo, bytes, (unsigned long)len);
     if (jpeg_read_header(&cinfo, TRUE) != JPEG_HEADER_OK) {
+        jpeg_destroy_decompress(&cinfo);
+        return false;
+    }
+    if (cinfo.image_width == 0u || cinfo.image_height == 0u ||
+        cinfo.image_width > IG_IMAGE_MAX_DIM || cinfo.image_height > IG_IMAGE_MAX_DIM) {
         jpeg_destroy_decompress(&cinfo);
         return false;
     }
@@ -310,6 +320,11 @@ static bool ig_decode_webp_mem(const uint8_t *bytes, size_t len,
     }
     uint8_t *dec = WebPDecodeRGBA(bytes, len, &w, &h);
     if (!dec) return false;
+    if (w <= 0 || h <= 0 || (uint32_t)w > IG_IMAGE_MAX_DIM || (uint32_t)h > IG_IMAGE_MAX_DIM ||
+        (uint64_t)(uint32_t)w * (uint64_t)(uint32_t)h * 4u > (uint64_t)UINT32_MAX) {
+        WebPFree(dec);
+        return false;
+    }
     size_t nbytes = (size_t)w * (size_t)h * 4u;
     uint8_t *rgba = (uint8_t *)malloc(nbytes);
     if (!rgba) {

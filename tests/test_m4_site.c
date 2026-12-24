@@ -733,71 +733,79 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Compare Igni against GPUI", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* F. Navigate to Real Live C11 Studio + Compile/Run All 4 Templates + Syntax Error + Live WCAG Bug Audit */
+    /* F. Navigate to Phase 3A Hybrid AI-Driven Live Workbench Studio (#/studio) */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Igni C11 Studio"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Igni Live Workbench Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Live Signal Counter") && strstr(r.out, "Clicks: 3") &&
-          strstr(r.out, "PASS \xC2\xB7 0 issues"),
-          "Studio: default Counter & Signals template auto-compiles & mounts with PASS · 0 issues");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Reactive Telemetry Panel") &&
+          strstr(r.out, "studio.c (<igni/short.h>)") && strstr(r.out, "PASS \xC2\xB7 0 issues"),
+          "Studio: default Reactive Telemetry Panel mounts with studio.c (<igni/short.h>) & PASS · 0 issues");
     proc_res_free(&r);
 
-    r = ctl_va(sock, "click-label", "Add +1", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click live compiled Add +1 button"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Boost +10%", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click live Boost +10% button"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Clicks: 4"),
-          "Studio: live compiled widget responds to clicks (Clicks: 3 -> Clicks: 4)");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Events: 3"),
+          "Studio: default preview responds to Boost +10% (Events: 2 -> Events: 3)");
     proc_res_free(&r);
 
-    /* Switch to Template 2 (Settings Card) & Template 3 (Vector & Card) */
-    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Settings Card", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Settings Card template"); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Display & Renderer Settings") && strstr(r.out, "PASS \xC2\xB7 0 issues"),
-          "Studio: Settings Card template compiles & passes live WCAG audit");
-    proc_res_free(&r);
-
-    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Vector & Card", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Vector & Card template"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Cycle Accent", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: interact with compiled Vector & Card widget"); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "2D Bezier Vector Emblem") && strstr(r.out, "Token: Success"),
-          "Studio: Vector & Card template renders Bezier emblem & responds to Cycle Accent");
-    proc_res_free(&r);
-
-    /* Intentional WCAG Bug template: compile -> audit catches violations -> switch back -> 0 issues */
-    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "WCAG Bug Demo", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: load Intentional WCAG Bug template"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Compile and run C11 code (Ctrl+Enter)", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: compile Intentional WCAG Bug template"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Run live WCAG audit on preview", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: run live WCAG audit on buggy preview"); proc_res_free(&r);
+    /* Guided Demo 1: Fix Contrast & Overflow -> Step 1 catches WCAG bugs -> Step 3+4 fixes & passes */
+    r = ctl_va(sock, "click-label", "1. Fix Contrast & Overflow", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: load Demo 1 (Fix Contrast & Overflow)"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: advance Demo 1 to Step 1 (compile buggy card)"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "FAIL \xC2\xB7") &&
           strstr(r.out, "CONTRAST_LOW") && strstr(r.out, "HIT_TARGET_SMALL"),
-          "Studio: live WCAG auditor catches CONTRAST_LOW & HIT_TARGET_SMALL in Intentional WCAG Bug");
+          "Studio: live WCAG auditor catches CONTRAST_LOW & HIT_TARGET_SMALL in Demo 1");
     proc_res_free(&r);
 
-    /* Intentional syntax error recovery: type broken C11 -> Compile & Run -> inline error shown without crash */
+    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Publish Build") && strstr(r.out, "PASS \xC2\xB7 0 issues"),
+          "Studio: Demo 1 applies <igni/short.h> fix & restores PASS · 0 issues");
+    proc_res_free(&r);
+
+    /* Switch Workbench tabs (A/B Review, Review Pins) & Freeform mode */
+    r = ctl_va(sock, "click-label", "2. Hero Card A/B Redesign", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: load Demo 2 (Hero Card A/B Redesign)"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Option A") && strstr(r.out, "Apply Winner"),
+          "Studio: A/B Review tab displays Option A diff & Apply Winner");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Review Pins", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to Review Pins tab"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Add Review Pin", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: add Review Pin on preview stage"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Try Your Own Prompt", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to Try Your Own Prompt (Freeform) tab"); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Generate & Compile"),
+          "Studio: Freeform AI tab mounts Generate & Compile prompt controls");
+    proc_res_free(&r);
+
+    /* Intentional syntax error recovery: type broken C11 -> Run -> inline error shown without crash */
     r = ctl_va(sock, "click-label", "Studio C11 code editor", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "type", "!!!BROKEN_SYNTAX", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Compile and run C11 code (Ctrl+Enter)", NULL, NULL, NULL);
+    r = ctl_va(sock, "click-label", "Compile and run studio.c (Ctrl+Enter)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: compile broken C11 safely without crashing"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Compiler error") && strstr(r.out, "studio.c:"),
           "Studio: broken C11 displays exact inline studio.c compiler error");
     proc_res_free(&r);
 
-    /* Switch back to clean Counter & Signals template -> 0 issues */
-    r = ctl_va(sock, "click-label", "Starter Template", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Counter & Signals", NULL, NULL, NULL); proc_res_free(&r);
+    /* Reset stage back to clean Reactive Telemetry Panel -> PASS · 0 issues */
+    r = ctl_va(sock, "click-label", "Reset Studio stage", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Audit", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Compile and run studio.c (Ctrl+Enter)", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "PASS \xC2\xB7 0 issues") && strstr(r.out, "0 err \xC2\xB7 0 lint"),
-          "Studio: switching back to Counter & Signals restores clean build and PASS · 0 issues");
+          "Studio: Reset & Run restores clean build and PASS · 0 issues");
     proc_res_free(&r);
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
     r = ctl_va(sock, "key", "Ctrl+K", NULL, NULL, NULL);
@@ -1225,7 +1233,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 3. #/studio: live preview frame (Tablet/Narrow/Full) + 150%/200% zoom stay 0 audit issues */
+    /* 3. #/studio: live preview frame (Full/MD/XS) + Workbench tabs stay 0 audit issues */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
@@ -1233,17 +1241,18 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
             "--size", "1280x800", "--font-px", "15", "--route", "#/studio",
             "--cmd",
             "assert-audit; "
-            "click-label --exact \"Tablet (640px)\"; assert-audit; "
-            "click-label --exact \"Narrow (310px)\"; assert-audit; "
+            "click-label --exact \"MD\"; assert-audit; "
+            "click-label --exact \"XS\"; assert-audit; "
             "click-label --exact \"Full\"; assert-audit; "
-            "click-label --exact \"150%\"; assert-audit; "
-            "click-label --exact \"200%\"; assert-audit; "
-            "click-label --exact \"100%\"; assert-audit",
+            "click-label --exact \"A/B Review\"; assert-audit; "
+            "click-label --exact \"Review Pins\"; assert-audit; "
+            "click-label --exact \"Inspector\"; assert-audit; "
+            "click-label --exact \"Audit\"; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
-              "m11e: #/studio live Preview Frame (Full/Tablet/Narrow) + Text Zoom (100%/150%/200%) pass 0 audit issues");
+              "m11e: #/studio live Preview Frame (Full/MD/XS) + Workbench tabs pass 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }
@@ -1788,7 +1797,7 @@ static void test_round4_ux_regressions(void) {
             "resize 1280 820; assert-visible \"DOCUMENTATION\"; assert-audit; "
             "route #/studio; "
             "resize 360 720; assert-audit; "
-            "resize 1280 820; assert-visible \"studio.c (ISO C11)\"; assert-visible \"Live Preview\"; assert-audit; "
+            "resize 1280 820; assert-visible \"studio.c (<igni/short.h>)\"; assert-visible \"Live Preview Stage\"; assert-audit; "
             "route #/examples/topology; "
             "resize 360 720; assert-audit; "
             "resize 1280 820; assert-visible \"Game / Direct Bypass\"; assert-visible \"INSPECTOR\"; assert-audit",

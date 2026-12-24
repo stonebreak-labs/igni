@@ -34,18 +34,21 @@ typedef enum {
 
 typedef struct ig_resource ig_resource_t;
 
+typedef void (*ig_res_data_free_fn)(void *data, void *ud);
+
 /* Value-type completion token passed to fetchers; safe to pass across threads to
  * ig_resource_resolve() / ig_resource_reject() without touching UI state directly. */
 typedef struct {
-    ig_ctx_t      *ctx;
-    ig_resource_t *res;
-    uint64_t       token;
-    uint64_t       res_id;
-    ig_scope_t     scope;
+    ig_ctx_t           *ctx;
+    ig_resource_t      *res;
+    uint64_t            token;
+    uint64_t            res_id;
+    ig_scope_t          scope;
+    ig_res_data_free_fn default_free_fn;
+    void               *default_free_ud;
 } ig_res_req_t;
 
 typedef void (*ig_res_fetch_fn)(ig_ctx_t *ctx, ig_res_req_t req, void *ud);
-typedef void (*ig_res_data_free_fn)(void *data, void *ud);
 
 typedef struct {
     ig_sig_t            source_sig; /* optional reactive trigger signal (any type); refetches on change */
