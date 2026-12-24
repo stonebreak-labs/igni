@@ -286,11 +286,27 @@ static void studio_tool_resolve_pin_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     ig_str_buf_init(&rep_b, ig_alloc_default());
     (void)ig_agent_json_get_str(args_json, "reply", &rep_b);
     const char *reply = (rep_b.len > 0u) ? ig_str_buf_cstr(&rep_b) : "Resolved by local agent.";
+
+    char step_lbl[64], jbuf[256];
+    snprintf(step_lbl, sizeof(step_lbl), "igni ctl comment-resolve %d", (int)pid);
+    if (!st->last_compile_ok || st->current_src.len == 0u) {
+        st->wb_open_pins = ig_wb_comment_open_count(st->real_wb);
+        snprintf(jbuf, sizeof(jbuf),
+                 "{\"ok\":false,\"id\":%d,\"open_pins\":%u,\"error\":\"cannot resolve pin while studio.c has a build error; fix and compile studio.c first\"}",
+                 (int)pid, (unsigned)st->wb_open_pins);
+        if (tidx != STUDIO_STEP_NONE) {
+            (void)ig_agent_add_step(ctx, agent, tidx, IG_AGENT_STEP_WARN,
+                                    step_lbl, "blocked", "json", jbuf);
+        }
+        ig_str_buf_free(&rep_b);
+        studio_sync_context_and_mobile(st);
+        ig_agent_tool_finish(ctx, agent, call_id, jbuf);
+        return;
+    }
+
     bool ok = (has_id && pid > 0) ? ig_wb_resolve_comment(st->real_wb, (uint32_t)pid, reply) : false;
     st->wb_open_pins = ig_wb_comment_open_count(st->real_wb);
 
-    char step_lbl[64], jbuf[128];
-    snprintf(step_lbl, sizeof(step_lbl), "igni ctl comment-resolve %d", (int)pid);
     snprintf(jbuf, sizeof(jbuf), "{\"ok\":%s,\"id\":%d,\"open_pins\":%u}",
              ok ? "true" : "false", (int)pid, (unsigned)st->wb_open_pins);
     if (tidx != STUDIO_STEP_NONE) {
@@ -706,7 +722,7 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
         .temperature       = 0.0f,
         .has_temperature   = true,
         .max_steps         = 6u,
-        .max_history_bytes = 1400u, /* system+8 tools ~2.8k tok on 4k Ollama ctx; <=1.4KB (~350 tok) keeps ~950+ tok output headroom */
+        .max_history_bytes = 3200u, /* trimmed prompt+8 tools ~1.7k tok; 3.2KB (~800 tok) fits 4k ctx & boosts 16k multi-turn memory */
         .tools             = tools,
         .tool_count        = 8u,
         .send_request      = studio_agent_send_http,

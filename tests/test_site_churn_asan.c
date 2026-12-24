@@ -1208,6 +1208,85 @@ int main(void) {
                 app.studio_compile_fn = saved_cmp;
             }
 
+            /* 9b. Compact system prompt size bound + workbench_resolve_pin guard on broken build */
+            {
+                CHECK(sizeof(k_studio_ai_system_prompt) <= 3600u &&
+                      strlen(k_studio_ai_system_prompt) <= 3400u,
+                      "k_studio_ai_system_prompt stays compact (<= 3400 chars / <= 3600 bytes)");
+                if (sizeof(k_studio_ai_system_prompt) > 3600u || strlen(k_studio_ai_system_prompt) > 3400u) {
+                    fprintf(stderr, "k_studio_ai_system_prompt too large: sizeof=%zu strlen=%zu\n",
+                            sizeof(k_studio_ai_system_prompt), strlen(k_studio_ai_system_prompt));
+                }
+
+                site_studio_compile_fn saved_cmp = app.studio_compile_fn;
+                app.studio_compile_fn  = mock_studio_compile;
+                g_mock_http_post_calls = 0u;
+                g_mock_compile_calls   = 0u;
+
+                studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+                ig_str_buf_set_cstr(&st->current_src, k_studio_build_clean);
+                uint32_t guard_pin = ig_wb_add_comment(st->real_wb, "Stage", 0.0f, 0.0f, "Broken build pin guard test");
+                CHECK(guard_pin > 0u && ig_wb_comment_open_count(st->real_wb) == 1u,
+                      "anchored 1 open pin for broken-build resolve guard test");
+
+                /* (a) While last_compile_ok == false, workbench_resolve_pin MUST refuse and keep pin open */
+                st->last_compile_ok = false;
+                studio_send_ai_prompt(st, "Resolve pin while build is broken", false);
+                uint32_t guard_tidx = ig_agent_turn_count(st->agent) - 1u;
+
+                char sse_res[512];
+                snprintf(sse_res, sizeof(sse_res),
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"rp_blk\",\"function\":{\"name\":\"workbench_resolve_pin\",\"arguments\":\"{\\\"id\\\":%u,\\\"reply\\\":\\\"Tried early\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n",
+                    (unsigned)guard_pin);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_res, (uint32_t)strlen(sse_res), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+
+                ig_agent_step_info_t blk_s;
+                bool got_blk = ig_agent_step_info(st->agent, guard_tidx, 0u, &blk_s);
+                const char *blk_json = got_blk ? ig_sig_get_str(ctx, blk_s.code_sig) : "";
+                CHECK(ig_wb_comment_open_count(st->real_wb) == 1u &&
+                      got_blk && blk_s.state == IG_AGENT_STEP_WARN &&
+                      strcmp(ig_sig_get_str(ctx, blk_s.metric_sig), "blocked") == 0 &&
+                      asan_json_is_valid(blk_json) &&
+                      strstr(blk_json, "\"ok\":false") != NULL &&
+                      strstr(blk_json, "cannot resolve pin while studio.c has a build error") != NULL,
+                      "workbench_resolve_pin blocks resolution with WARN step while last_compile_ok == false");
+
+                /* (b) Once last_compile_ok == true (with compiled source), workbench_resolve_pin succeeds */
+                st->last_compile_ok = true;
+                snprintf(sse_res, sizeof(sse_res),
+                    "data: {\"choices\":[{\"delta\":{\"tool_calls\":["
+                    "{\"index\":0,\"id\":\"rp_ok\",\"function\":{\"name\":\"workbench_resolve_pin\",\"arguments\":\"{\\\"id\\\":%u,\\\"reply\\\":\\\"Fixed and compiled\\\"}\"}}"
+                    "]}}]}\n\n"
+                    "data: [DONE]\n\n",
+                    (unsigned)guard_pin);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_res, (uint32_t)strlen(sse_res), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+
+                ig_agent_step_info_t ok_s;
+                bool got_ok = ig_agent_step_info(st->agent, guard_tidx, 1u, &ok_s);
+                const char *ok_json = got_ok ? ig_sig_get_str(ctx, ok_s.code_sig) : "";
+                CHECK(ig_wb_comment_open_count(st->real_wb) == 0u &&
+                      got_ok && ok_s.state == IG_AGENT_STEP_DONE &&
+                      strcmp(ig_sig_get_str(ctx, ok_s.metric_sig), "resolved") == 0 &&
+                      asan_json_is_valid(ok_json) &&
+                      strstr(ok_json, "\"ok\":true") != NULL,
+                      "workbench_resolve_pin resolves pin cleanly once last_compile_ok == true");
+
+                const char *sse_guard_done =
+                    "data: {\"choices\":[{\"delta\":{\"content\":\"Fixed build and resolved pin.\"}}]}\n\n"
+                    "data: [DONE]\n\n";
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_CHUNK,
+                                     sse_guard_done, (uint32_t)strlen(sse_guard_done), &app);
+                studio_on_http_event(g_mock_http_last_token, SITE_HTTP_EV_EOF, "", 0u, &app);
+                app.studio_compile_fn = saved_cmp;
+            }
+
             /* 10. Real non-blocking async native Studio compile + stale-generation cancellation (0 leaks/UAF) */
             {
                 site_apply_hash(&app, "#/studio/local-ai");
