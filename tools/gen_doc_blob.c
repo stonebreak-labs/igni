@@ -161,7 +161,7 @@ static const site_doc_page_t k_extra_docs[3] = {
             "cc -std=c11 -O2 main.c $(pkg-config --static --cflags --libs igni) -o my_app\n"
             "\n"
             "# 2. Freestanding WebAssembly build (Clang + wasm-ld, zero Emscripten/Node)\n"
-            "make wasm-site\n"
+            "./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\n"
             "\n"
             "# 3. Verify fractional DPI parity, Native-vs-Browser WASM parity, touch & drift\n"
             "./bin/igni verify --bin ./bin/igni-site --view \"home:\" \\\n"

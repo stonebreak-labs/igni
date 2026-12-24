@@ -1772,7 +1772,7 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     if (!site_bytes) {
         if (explicit_mode) {
             add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                      "Missing site/igni_site.wasm (run `make wasm-site`)");
+                      "Missing site/igni_site.wasm (run `./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm`)");
         }
         return;
     }
@@ -1820,7 +1820,7 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     if (!cd) {
         if (explicit_mode) {
             add_drift("site/chunks", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                      "Missing site/chunks directory (run `make wasm-site`)");
+                      "Missing site/chunks directory (run `./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm`)");
         }
         wasm_sym_list_free(&main_exports);
         return;

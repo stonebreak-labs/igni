@@ -1,7 +1,8 @@
 # Dynamic cc.wasm guest SDK exports for Studio (#/studio) & Playground (#/).
-# Passed to `igni build --wasm --exports` so guest C11 modules compiled at runtime
-# in the browser can call all <igni/short.h>, reactivity, A/B Review, and widget APIs
-# even when not imported directly by static route chunks.
+# Auto-discovered by `igni build <app> --wasm` (zero `--exports` flag needed)
+# so guest C11 modules compiled at runtime in the browser can call all
+# <igni/short.h>, reactivity, A/B Review, and widget APIs even when not
+# imported directly by static route chunks.
 
 # A/B Review (Workbench Review tab)
 --export-if-defined=ig_ab_register

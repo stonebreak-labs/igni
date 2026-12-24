@@ -74,7 +74,11 @@ jobs:
 
       - name: Rebuild freestanding WebAssembly site with live CI benchmarks
         run: |
-          make -j$(nproc) WASM_LD=wasm-ld wasm-site wasm-hello
+          make -j$(nproc) WASM_LD=wasm-ld musl-tools wasm-sdk-objs site-data studio-sdk
+          WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm --force
+          WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --force
+          HSZ=$(stat -c%s site/igni_hello.wasm)
+          test "$HSZ" -le 230400 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 230400 B"; exit 1; }
           test -s site/igni_site.wasm
           test -f site/.nojekyll
           test -s site/index.html
