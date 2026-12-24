@@ -286,6 +286,49 @@ struct IgShaderOut {
 }
 `;
   const shaderPipes = new Map();
+  let allowAsyncPipeline = typeof device.createRenderPipelineAsync === "function";
+  function createCustomPipeSync(shaderId, ver, entry, desc, forDrs1x) {
+    let pushedScope = false;
+    try {
+      if (typeof device.pushErrorScope === "function") {
+        device.pushErrorScope("validation");
+        pushedScope = true;
+      }
+      const pipe = device.createRenderPipeline(desc);
+      if (pushedScope) {
+        pushedScope = false;
+        device.popErrorScope().then((gpuErr) => {
+          if (gpuErr) {
+            console.error("WebGPU custom shader validation error:", gpuErr.message || gpuErr);
+            const cur = shaderPipes.get(shaderId);
+            if (cur && cur.ver === ver) {
+              cur.mod = null;
+              cur.pipe = null;
+              cur.pipe1x = null;
+              cur.pending = false;
+              cur.pending1x = false;
+              cur.failed = true;
+            }
+          }
+        }).catch(() => {});
+      }
+      if (forDrs1x) entry.pipe1x = pipe;
+      else entry.pipe = pipe;
+      return pipe;
+    } catch (err) {
+      if (pushedScope) {
+        device.popErrorScope().catch(() => {});
+      }
+      console.error("WebGPU custom shader error:", err);
+      entry.mod = null;
+      entry.pipe = null;
+      entry.pipe1x = null;
+      entry.pending = false;
+      entry.pending1x = false;
+      entry.failed = true;
+      return null;
+    }
+  }
   function getShaderPipe(shaderId, shaderCtx, forDrs1x = false) {
     if (!shaderCtx || !shaderId || deviceLost) return null;
     const ver = shaderCtx.getVer(shaderId);
@@ -356,7 +399,7 @@ struct IgShaderOut {
     entry.mod = mod;
     shaderPipes.set(shaderId, entry);
 
-    if (typeof device.createRenderPipelineAsync === "function") {
+    if (allowAsyncPipeline) {
       if (forDrs1x) entry.pending1x = true;
       else entry.pending = true;
       try {
@@ -375,6 +418,22 @@ struct IgShaderOut {
             helpers.onShaderReady();
           }
         }, (err) => {
+          if (deviceLost) return;
+          const isInternalAsyncErr = Boolean(
+            err && (err.reason === "internal" || /Instance reference no longer exists/i.test(String(err.message || err)))
+          );
+          if (isInternalAsyncErr) {
+            allowAsyncPipeline = false;
+            if (shaderPipes.get(shaderId) === entry && entry.ver === ver && !entry.failed && (forDrs1x || targetSamples === sceneSampleCount)) {
+              if (forDrs1x) entry.pending1x = false;
+              else entry.pending = false;
+              const fallbackPipe = createCustomPipeSync(shaderId, ver, entry, desc, forDrs1x);
+              if (fallbackPipe && typeof helpers.onShaderReady === "function") {
+                helpers.onShaderReady();
+              }
+            }
+            return;
+          }
           console.error("WebGPU custom shader error:", err);
           if (shaderPipes.get(shaderId) === entry && entry.ver === ver) {
             if (forDrs1x) entry.pending1x = false;
@@ -391,46 +450,7 @@ struct IgShaderOut {
       return null;
     }
 
-    let pushedScope = false;
-    try {
-      if (typeof device.pushErrorScope === "function") {
-        device.pushErrorScope("validation");
-        pushedScope = true;
-      }
-      const pipe = device.createRenderPipeline(desc);
-      if (pushedScope) {
-        pushedScope = false;
-        device.popErrorScope().then((gpuErr) => {
-          if (gpuErr) {
-            console.error("WebGPU custom shader validation error:", gpuErr.message || gpuErr);
-            const cur = shaderPipes.get(shaderId);
-            if (cur && cur.ver === ver) {
-              cur.mod = null;
-              cur.pipe = null;
-              cur.pipe1x = null;
-              cur.pending = false;
-              cur.pending1x = false;
-              cur.failed = true;
-            }
-          }
-        }).catch(() => {});
-      }
-      if (forDrs1x) entry.pipe1x = pipe;
-      else entry.pipe = pipe;
-      return pipe;
-    } catch (err) {
-      if (pushedScope) {
-        device.popErrorScope().catch(() => {});
-      }
-      console.error("WebGPU custom shader error:", err);
-      entry.mod = null;
-      entry.pipe = null;
-      entry.pipe1x = null;
-      entry.pending = false;
-      entry.pending1x = false;
-      entry.failed = true;
-      return null;
-    }
+    return createCustomPipeSync(shaderId, ver, entry, desc, forDrs1x);
   }
 
   const atlasTex = device.createTexture({
