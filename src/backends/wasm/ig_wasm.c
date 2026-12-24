@@ -151,15 +151,18 @@ static uint32_t        g_a11y_last_kb     = 0u;
 static uint32_t        g_a11y_last_wins   = 0u;
 static bool            g_a11y_dirty_pending = false;
 static bool            g_a11y_force_sync    = false;
+static bool            g_a11y_print_mode    = false;
 static double          g_a11y_last_sync_ms  = 0.0;
 static bool            g_prev_anim_active   = false;
 static double          g_last_resize_ms     = 0.0;
 static int             g_pending_gpu_tier       = -1;
 static int             g_pending_reduced_motion = -1;
+static int             g_pending_high_contrast  = -1;
 static int             g_pending_color_scheme   = -1; /* -1 = unset, 0 = light, 1 = dark */
 static int             g_pending_preset         = -1; /* -1 = unset, 0..3 = saved user preset */
 static float           g_pending_zoom           = 0.0f;
 static int             g_last_synced_preset     = -1;
+static float           g_caret_rect[4]          = { 0.0f, 0.0f, 2.0f, 18.0f };
 
 extern size_t   ig_wasm_heap_used_bytes(void);
 extern size_t   ig_wasm_heap_high_water_bytes(void);
@@ -289,6 +292,24 @@ static wasm_mat2d_t wmat_from_layer(ig_affine2d_t tf, ig_rect_t rect, float scal
     return m;
 }
 
+static __attribute__((noinline)) void wasm_init_quad_base(
+        wasm_gpu_quad_t *q, float kind, const float clip[4], wasm_mat2d_t mat, float op) {
+    memset(q, 0, sizeof(*q));
+    memcpy(q->clip_rect, clip, sizeof(q->clip_rect));
+    q->params[0]    = kind;
+    q->xform_mat[0] = mat.a; q->xform_mat[1] = mat.b;
+    q->xform_mat[2] = mat.c; q->xform_mat[3] = mat.d;
+    q->xform_t[0]   = mat.tx; q->xform_t[1] = mat.ty; q->xform_t[2] = op;
+}
+
+static void wasm_set_quad_rgba(float dst[4], ig_rgba_t c) {
+    dst[0] = c.r; dst[1] = c.g; dst[2] = c.b; dst[3] = c.a;
+}
+
+static void wasm_set_quad_radii(float dst[4], ig_radii_t r, float scale) {
+    dst[0] = r.tl * scale; dst[1] = r.tr * scale; dst[2] = r.br * scale; dst[3] = r.bl * scale;
+}
+
 static void wasm_push_quad(const wasm_gpu_quad_t *q) {
     if (g_quad_count >= WASM_MAX_QUADS) return;
     uint32_t qi = g_quad_count++;
@@ -326,7 +347,7 @@ void ig_wasm_push_glyph_quad(float x, float y, float w, float h,
 
 /* ==================== Backend Vtable Implementation ==================== */
 
-static wasm_win_slot_t *find_wasm_win(ig_win_t h) {
+static __attribute__((noinline)) wasm_win_slot_t *find_wasm_win(ig_win_t h) {
     for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
         if (g_wins[i].active && ig_win_eq(g_wins[i].handle, h)) return &g_wins[i];
     }
@@ -711,16 +732,18 @@ static void wasm_walk_a11y_node(ig_node_t node, uint32_t sem_parent_raw,
     bool clipped_out = false;
     if (depth > 0u) {
         if (rc.w <= 0.5f || rc.h <= 0.5f) return;
-        ig_rect_t vp_local = { -ox, -oy, g_vp_w, g_vp_h };
-        vis = ig_rect_intersect(ig_rect_intersect(rc, lo->clip_rect), vp_local);
-        if (vis.w <= 0.5f || vis.h <= 0.5f) {
-            clipped_out = true;
-            const ig_layout_in_t *li = ig_node_get_layout(g_ctx, node);
-            bool clips_kids = li && (li->scroll_x || li->scroll_y || li->clip_overflow);
-            if (clips_kids && node.raw != focused_raw) {
-                /* Keep focused descendant reachable if inside this clipped subtree?
-                 * Focused node is scrolled into view on focus; cull off-screen clipped subtrees cleanly. */
-                return;
+        if (!g_a11y_print_mode) {
+            ig_rect_t vp_local = { -ox, -oy, g_vp_w, g_vp_h };
+            vis = ig_rect_intersect(ig_rect_intersect(rc, lo->clip_rect), vp_local);
+            if (vis.w <= 0.5f || vis.h <= 0.5f) {
+                clipped_out = true;
+                const ig_layout_in_t *li = ig_node_get_layout(g_ctx, node);
+                bool clips_kids = li && (li->scroll_x || li->scroll_y || li->clip_overflow);
+                if (clips_kids && node.raw != focused_raw) {
+                    /* Keep focused descendant reachable if inside this clipped subtree?
+                     * Focused node is scrolled into view on focus; cull off-screen clipped subtrees cleanly. */
+                    return;
+                }
             }
         }
     }
@@ -873,15 +896,11 @@ static void wasm_emit_span_pill_bg(float text_x, float adv_phys, float base_x_ph
     if (rad > max_r) rad = max_r;
 
     wasm_gpu_quad_t pq;
-    memset(&pq, 0, sizeof(pq));
+    wasm_init_quad_base(&pq, 0.0f, clip, mat, op);
     pq.rect[0] = px0; pq.rect[1] = py0; pq.rect[2] = pw; pq.rect[3] = pill_h;
     pq.radii[0] = pq.radii[1] = pq.radii[2] = pq.radii[3] = rad;
-    pq.fill_rgba[0] = pill->bg.r; pq.fill_rgba[1] = pill->bg.g;
-    pq.fill_rgba[2] = pill->bg.b; pq.fill_rgba[3] = pill->bg.a;
-    memcpy(pq.clip_rect, clip, sizeof(pq.clip_rect));
-    pq.params[0] = 0.0f; pq.params[2] = 1.0f;
-    memcpy(pq.xform_mat, g_cur_mat, sizeof(pq.xform_mat));
-    pq.xform_t[0] = mat.tx; pq.xform_t[1] = mat.ty; pq.xform_t[2] = op;
+    wasm_set_quad_rgba(pq.fill_rgba, pill->bg);
+    pq.params[2] = 1.0f;
     wasm_push_quad(&pq);
 }
 
@@ -943,65 +962,75 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
     g_cur_mat[0] = mat.a; g_cur_mat[1] = mat.b; g_cur_mat[2] = mat.c; g_cur_mat[3] = mat.d;
     g_cur_tx[0] = mat.tx; g_cur_tx[1] = mat.ty; g_cur_tx[2] = op;
 
-    if (cmd->span_count > 0u && plan->spans) {
-        const ig_text_span_t *spans = plan->spans + cmd->span_offset;
-        uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
-        float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
-        float pen_y = base_y_phys;
-        uint32_t pos = 0u;
-        while (pos < len) {
-            if (txt[pos] == '\n') { pen_y += line_h_phys; pos++; continue; }
-            uint32_t ls = pos;
-            uint32_t le = pos;
-            float line_w_phys = 0.0f;
-            if (!cmd->wrap) {
-                while (pos < len && txt[pos] != '\n') pos++;
-                le = pos;
-                if (le > ls && txt[le - 1u] == '\r') le--;
-                line_w_phys = wasm_measure_spanned_range(cmd, spans, cmd->span_count,
+    const ig_text_span_t *spans = (cmd->span_count > 0u && plan->spans) ? (plan->spans + cmd->span_offset) : NULL;
+    uint32_t span_count = spans ? cmd->span_count : 0u;
+    uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
+    float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
+    float space_w_phys = (span_count == 0u) ? (ig_wasm_js_measure_run(base_slot, fpx, scale, " ", 1u) * scale) : 0.0f;
+    float pen_y = base_y_phys;
+    uint32_t pos = 0u;
+    while (pos < len) {
+        if (txt[pos] == '\n') { pen_y += line_h_phys; pos++; continue; }
+        uint32_t ls = pos;
+        uint32_t le = pos;
+        float line_w_phys = 0.0f;
+        if (!cmd->wrap) {
+            while (pos < len && txt[pos] != '\n') pos++;
+            le = pos;
+            if (le > ls && txt[le - 1u] == '\r') le--;
+            if (span_count > 0u || cmd->text_align != 0u) {
+                line_w_phys = wasm_measure_spanned_range(cmd, spans, span_count,
                                                          base_slot, fpx, scale, txt, ls, le);
-            } else {
-                while (pos < len && txt[pos] == ' ') pos++;
-                ls = pos;
-                le = pos;
-                float pending_sp_w = 0.0f;
-                while (pos < len && txt[pos] != '\n') {
-                    if (txt[pos] == ' ') {
-                        uint32_t sp0 = pos;
-                        while (pos < len && txt[pos] == ' ') pos++;
-                        if (line_w_phys > 0.0f) {
-                            pending_sp_w += wasm_measure_spanned_range(
-                                cmd, spans, cmd->span_count, base_slot, fpx, scale, txt, sp0, pos);
-                        }
-                        continue;
-                    }
-                    uint32_t ws = pos;
-                    while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
-                    float ww = wasm_measure_spanned_range(cmd, spans, cmd->span_count,
-                                                          base_slot, fpx, scale, txt, ws, pos);
-                    float need = line_w_phys + pending_sp_w + ww;
-                    if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
-                        need > max_w_phys + 0.5f * scale) {
-                        pos = ws;
-                        break;
-                    }
-                    line_w_phys = need;
-                    le = pos;
-                    pending_sp_w = 0.0f;
-                }
             }
-            if (le > ls) {
-                float dx_phys = 0.0f;
-                if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) {
-                    dx_phys = fmaxf(0.0f, (cmd->rect.w * scale - line_w_phys) * 0.5f);
-                } else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) {
-                    dx_phys = fmaxf(0.0f, cmd->rect.w * scale - line_w_phys);
+        } else {
+            while (pos < len && txt[pos] == ' ') pos++;
+            ls = pos;
+            le = pos;
+            float pending_sp_w = 0.0f;
+            while (pos < len && txt[pos] != '\n') {
+                if (txt[pos] == ' ') {
+                    uint32_t sp0 = pos;
+                    while (pos < len && txt[pos] == ' ') pos++;
+                    if (line_w_phys > 0.0f) {
+                        pending_sp_w += (span_count == 0u)
+                                      ? ((float)(pos - sp0) * space_w_phys)
+                                      : wasm_measure_spanned_range(cmd, spans, span_count, base_slot, fpx, scale, txt, sp0, pos);
+                    }
+                    continue;
                 }
-                float pen_x = base_x_phys + dx_phys;
+                uint32_t ws = pos;
+                while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
+                float ww = (span_count == 0u)
+                         ? (ig_wasm_js_measure_run(base_slot, fpx, scale, txt + ws, pos - ws) * scale)
+                         : wasm_measure_spanned_range(cmd, spans, span_count, base_slot, fpx, scale, txt, ws, pos);
+                float need = line_w_phys + pending_sp_w + ww;
+                if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
+                    need > max_w_phys + 0.5f * scale) {
+                    pos = ws;
+                    break;
+                }
+                line_w_phys = need;
+                le = pos;
+                pending_sp_w = 0.0f;
+            }
+        }
+        if (le > ls) {
+            float dx_phys = 0.0f;
+            if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) {
+                dx_phys = fmaxf(0.0f, (cmd->rect.w * scale - line_w_phys) * 0.5f);
+            } else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) {
+                dx_phys = fmaxf(0.0f, cmd->rect.w * scale - line_w_phys);
+            }
+            float pen_x = base_x_phys + dx_phys;
+            if (span_count == 0u) {
+                ig_wasm_js_emit_run(base_slot, fpx, scale, pen_x, pen_y,
+                                     cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
+                                     stem_dark_base, txt + ls, le - ls);
+            } else {
                 uint32_t p = ls;
                 while (p < le) {
                     uint32_t run_end = le;
-                    const ig_text_span_t *sp = wasm_span_at(spans, cmd->span_count, p, le, &run_end);
+                    const ig_text_span_t *sp = wasm_span_at(spans, span_count, p, le, &run_end);
                     uint32_t rslot = base_slot;
                     ig_rgba_t rcol = cmd->color;
                     float rsd = stem_dark_base;
@@ -1034,78 +1063,20 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                                          rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
                     if (rul && adv > 1.0f) {
                         wasm_gpu_quad_t uq;
-                        memset(&uq, 0, sizeof(uq));
+                        wasm_init_quad_base(&uq, 0.0f, clip, mat, op);
                         uq.rect[0] = text_x; uq.rect[1] = run_y + rfpx * 1.12f * scale;
                         uq.rect[2] = adv;    uq.rect[3] = fmaxf(1.0f, roundf(1.25f * scale));
-                        uq.fill_rgba[0] = rcol.r; uq.fill_rgba[1] = rcol.g; uq.fill_rgba[2] = rcol.b; uq.fill_rgba[3] = rcol.a;
-                        memcpy(uq.clip_rect, clip, sizeof(uq.clip_rect));
-                        uq.params[0] = 0.0f; uq.params[2] = 1.0f;
-                        memcpy(uq.xform_mat, g_cur_mat, sizeof(uq.xform_mat));
-                        uq.xform_t[0] = mat.tx; uq.xform_t[1] = mat.ty; uq.xform_t[2] = op;
+                        wasm_set_quad_rgba(uq.fill_rgba, rcol);
+                        uq.params[2] = 1.0f;
                         wasm_push_quad(&uq);
                     }
                     pen_x = text_x + adv + (ins.right_inner + ins.right_outer) * scale;
                     p = run_end;
                 }
             }
-            pen_y += line_h_phys;
-            if (pos < len && txt[pos] == '\n') pos++;
         }
-        return;
-    }
-
-    uint32_t slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
-    float max_w_log = cmd->rect.w > 1.0f ? cmd->rect.w : 1e6f;
-    float space_w = ig_wasm_js_measure_run(slot, fpx, scale, " ", 1u);
-    float line_y = base_y_phys;
-    size_t i = 0u;
-    while (i < len) {
-        if (txt[i] == '\n') { line_y += line_h_phys; i++; continue; }
-        if (!cmd->wrap) {
-            size_t ls = i;
-            while (i < len && txt[i] != '\n') i++;
-            float dx = 0.0f;
-            if (cmd->text_align != 0u && i > ls) {
-                float lw = ig_wasm_js_measure_run(slot, fpx, scale, txt + ls, (uint32_t)(i - ls));
-                if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - lw) * 0.5f);
-                else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - lw);
-            }
-            ig_wasm_js_emit_run(slot, fpx, scale, (cmd->rect.x + dx) * scale, line_y,
-                                 cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
-                                 stem_dark_base, txt + ls, (uint32_t)(i - ls));
-            if (i < len && txt[i] == '\n') { line_y += line_h_phys; i++; }
-            continue;
-        }
-        while (i < len && txt[i] == ' ') i++;
-        size_t ls = i, le = i;
-        float cur_w = 0.0f;
-        uint32_t pending_spaces = 0u;
-        while (i < len && txt[i] != '\n') {
-            if (txt[i] == ' ') {
-                if (cur_w > 0.0f) pending_spaces++;
-                i++;
-                continue;
-            }
-            size_t ws = i;
-            while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
-            size_t wl = i - ws;
-            float ww = wl > 0u ? ig_wasm_js_measure_run(slot, fpx, scale, txt + ws, (uint32_t)wl) : 0.0f;
-            float need = cur_w + (float)pending_spaces * space_w + ww;
-            if (cur_w > 0.0f && max_w_log > fpx * 1.5f && need > max_w_log + 0.25f) { i = ws; break; }
-            cur_w = need;
-            le = i;
-            pending_spaces = 0u;
-        }
-        if (le > ls) {
-            float dx = 0.0f;
-            if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - cur_w) * 0.5f);
-            else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - cur_w);
-            ig_wasm_js_emit_run(slot, fpx, scale, (cmd->rect.x + dx) * scale, line_y,
-                                 cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
-                                 stem_dark_base, txt + ls, (uint32_t)(le - ls));
-        }
-        line_y += line_h_phys;
-        if (i < len && txt[i] == '\n') i++;
+        pen_y += line_h_phys;
+        if (pos < len && txt[pos] == '\n') pos++;
     }
 }
 
@@ -1131,7 +1102,7 @@ static void wasm_blur_dirty_reset(wasm_blur_dirty_t *bd, uint32_t blur_q, uint32
     bd->overflow         = false;
 }
 
-static void wasm_blur_dirty_add(wasm_blur_dirty_t *bd, float x0, float y0, float x1, float y1,
+static __attribute__((noinline)) void wasm_blur_dirty_add(wasm_blur_dirty_t *bd, float x0, float y0, float x1, float y1,
                                 uint32_t shadow_node_raw) {
     if (!bd->has_blur || bd->overflow) return;
     if (x1 <= x0 || y1 <= y0) return;
@@ -1155,7 +1126,7 @@ static bool wasm_blur_dirty_overlaps(const wasm_blur_dirty_t *bd, float x0, floa
     return false;
 }
 
-static void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h,
+static __attribute__((noinline)) void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h,
                               float *ox0, float *oy0, float *ox1, float *oy1) {
     float xs[4] = { x, x + w, x, x + w };
     float ys[4] = { y, y, y + h, y + h };
@@ -1169,6 +1140,16 @@ static void wasm_mat2d_bounds(wasm_mat2d_t m, float x, float y, float w, float h
         if (py > maxy) maxy = py;
     }
     *ox0 = minx; *oy0 = miny; *ox1 = maxx; *oy1 = maxy;
+}
+
+static __attribute__((noinline)) void wasm_blur_dirty_add_rect(wasm_blur_dirty_t *bd,
+                                                               wasm_mat2d_t mat, const float clip[4],
+                                                               float x, float y, float w, float h) {
+    if (!bd || !bd->has_blur || bd->overflow) return;
+    float bx0, by0, bx1, by1;
+    wasm_mat2d_bounds(mat, x, y, w, h, &bx0, &by0, &bx1, &by1);
+    wasm_blur_dirty_add(bd, fmaxf(clip[0], bx0), fmaxf(clip[1], by0),
+                        fminf(clip[2], bx1), fminf(clip[3], by1), 0u);
 }
 
 static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys_h,
@@ -1235,6 +1216,7 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 if (clip_sp + 1 < 32) {
                     float nx0, ny0, nx1, ny1;
                     float nr[4];
+                    const float cr[4] = { c->radius.tl, c->radius.tr, c->radius.br, c->radius.bl };
                     if (c->border_w > 0.01f && c->rect.w > 0.0f && c->rect.h > 0.0f) {
                         float bw = c->border_w;
                         float bw_phys = fmaxf(1.0f, roundf(bw * scale));
@@ -1244,19 +1226,15 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                         ny1 = oy_phys + roundf((c->rect.y + c->rect.h + bw) * scale) - bw_phys;
                         if (nx1 < nx0) nx1 = nx0;
                         if (ny1 < ny0) ny1 = ny0;
-                        nr[0] = (c->radius.tl > 0.001f) ? fmaxf(0.0f, (c->radius.tl + bw) * scale - bw_phys) : 0.0f;
-                        nr[1] = (c->radius.tr > 0.001f) ? fmaxf(0.0f, (c->radius.tr + bw) * scale - bw_phys) : 0.0f;
-                        nr[2] = (c->radius.br > 0.001f) ? fmaxf(0.0f, (c->radius.br + bw) * scale - bw_phys) : 0.0f;
-                        nr[3] = (c->radius.bl > 0.001f) ? fmaxf(0.0f, (c->radius.bl + bw) * scale - bw_phys) : 0.0f;
+                        for (int k = 0; k < 4; k++) {
+                            nr[k] = (cr[k] > 0.001f) ? fmaxf(0.0f, (cr[k] + bw) * scale - bw_phys) : 0.0f;
+                        }
                     } else {
                         nx0 = ox_phys + roundf(c->rect.x * scale);
                         ny0 = oy_phys + roundf(c->rect.y * scale);
                         nx1 = ox_phys + roundf((c->rect.x + c->rect.w) * scale);
                         ny1 = oy_phys + roundf((c->rect.y + c->rect.h) * scale);
-                        nr[0] = c->radius.tl * scale;
-                        nr[1] = c->radius.tr * scale;
-                        nr[2] = c->radius.br * scale;
-                        nr[3] = c->radius.bl * scale;
+                        for (int k = 0; k < 4; k++) nr[k] = cr[k] * scale;
                     }
                     float ix0 = fmaxf(clip[0], nx0);
                     float iy0 = fmaxf(clip[1], ny0);
@@ -1336,22 +1314,15 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     }
                 }
                 wasm_gpu_quad_t q;
-                memset(&q, 0, sizeof(q));
+                wasm_init_quad_base(&q, 3.0f, clip, mat, op);
                 q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
                 q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
-                q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
-                q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
-                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
-                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
-                q.border_rgba[0] = c->border_color.r; q.border_rgba[1] = c->border_color.g;
-                q.border_rgba[2] = c->border_color.b; q.border_rgba[3] = c->border_color.a;
-                memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
-                q.params[0] = 3.0f;
+                wasm_set_quad_radii(q.radii, c->radius, scale);
+                wasm_set_quad_rgba(q.fill_rgba, c->color);
+                wasm_set_quad_rgba(q.border_rgba, c->border_color);
                 q.params[1] = c->glass_crystal ? ((c->glass_bevel_px > 0.5f ? c->glass_bevel_px : 7.0f) * scale) : 0.0f;
                 q.params[2] = c->glass_crystal ? 1.0f : 0.0f;
                 q.params[3] = is_dark ? 1.0f : 0.0f;
-                q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
-                q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 wasm_push_quad(&q);
                 if (bd) {
                     wasm_blur_dirty_add(bd, fmaxf(clip[0], bx0), fmaxf(clip[1], by0),
@@ -1361,25 +1332,19 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
             }
             case IG_CMD_SHADOW: {
                 wasm_gpu_quad_t q;
-                memset(&q, 0, sizeof(q));
+                wasm_init_quad_base(&q, 2.0f, clip, mat, op);
                 q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
                 q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
                 q.uv[0] = c->shadow_ox * scale; q.uv[1] = c->shadow_oy * scale;
                 q.uv[2] = c->shadow_blur * scale; q.uv[3] = c->shadow_spread * scale;
-                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
-                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
-                q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
-                q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
-                memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
-                q.params[0] = 2.0f;
-                q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
-                q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
+                wasm_set_quad_rgba(q.fill_rgba, c->color);
+                wasm_set_quad_radii(q.radii, c->radius, scale);
                 wasm_push_quad(&q);
                 break;
             }
             case IG_CMD_RECT: {
                 wasm_gpu_quad_t q;
-                memset(&q, 0, sizeof(q));
+                wasm_init_quad_base(&q, 0.0f, clip, mat, op);
                 bool is_axis = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
                                 fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
                 if (is_axis) {
@@ -1398,21 +1363,14 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
                     q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
                 }
-                q.fill_rgba[0] = c->color.r; q.fill_rgba[1] = c->color.g;
-                q.fill_rgba[2] = c->color.b; q.fill_rgba[3] = c->color.a;
-                q.border_rgba[0] = c->border_color.r; q.border_rgba[1] = c->border_color.g;
-                q.border_rgba[2] = c->border_color.b; q.border_rgba[3] = c->border_color.a;
-                q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
-                q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
-                memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
-                q.params[0] = 0.0f;
+                wasm_set_quad_rgba(q.fill_rgba, c->color);
+                wasm_set_quad_rgba(q.border_rgba, c->border_color);
+                wasm_set_quad_radii(q.radii, c->radius, scale);
                 q.params[1] = (is_axis && c->border_w > 0.01f)
                             ? fmaxf(1.0f, roundf(c->border_w * scale))
                             : (c->border_w * scale);
                 q.params[2] = (float)c->bg_kind;
                 q.params[3] = c->grad_angle_deg * (3.14159265358979323846f / 180.0f);
-                q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
-                q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
                 q.xform_t[3] = (float)(c->grad_stop_count >= 2u ? c->grad_stop_count : 2u);
                 q.extra1[0]  = c->inner_rim;
                 q.extra1[1]  = c->tactile_sheen;
@@ -1420,30 +1378,20 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 q.extra1[3]  = c->light_perim;
                 if (c->bg_kind == IG_BG_LINEAR_GRAD || c->bg_kind == IG_BG_RADIAL_GRAD) {
                     const ig_grad_stop_t *gs = c->grad_stops;
-                    q.grad_s0[0] = gs[0].color.r; q.grad_s0[1] = gs[0].color.g; q.grad_s0[2] = gs[0].color.b; q.grad_s0[3] = gs[0].color.a;
-                    q.grad_s1[0] = gs[1].color.r; q.grad_s1[1] = gs[1].color.g; q.grad_s1[2] = gs[1].color.b; q.grad_s1[3] = gs[1].color.a;
-                    q.grad_s2[0] = gs[2].color.r; q.grad_s2[1] = gs[2].color.g; q.grad_s2[2] = gs[2].color.b; q.grad_s2[3] = gs[2].color.a;
-                    q.grad_s3[0] = gs[3].color.r; q.grad_s3[1] = gs[3].color.g; q.grad_s3[2] = gs[3].color.b; q.grad_s3[3] = gs[3].color.a;
-                    q.grad_pos[0] = gs[0].pos; q.grad_pos[1] = gs[1].pos; q.grad_pos[2] = gs[2].pos; q.grad_pos[3] = gs[3].pos;
+                    float *dst_stops[4] = { q.grad_s0, q.grad_s1, q.grad_s2, q.grad_s3 };
+                    for (int s = 0; s < 4; s++) {
+                        wasm_set_quad_rgba(dst_stops[s], gs[s].color);
+                        q.grad_pos[s] = gs[s].pos;
+                    }
                 }
                 wasm_push_quad(&q);
-                if (bd && bd->has_blur) {
-                    float rx0, ry0, rx1, ry1;
-                    wasm_mat2d_bounds(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], &rx0, &ry0, &rx1, &ry1);
-                    wasm_blur_dirty_add(bd, fmaxf(clip[0], rx0), fmaxf(clip[1], ry0),
-                                        fminf(clip[2], rx1), fminf(clip[3], ry1), 0u);
-                }
+                wasm_blur_dirty_add_rect(bd, mat, clip, q.rect[0], q.rect[1], q.rect[2], q.rect[3]);
                 break;
             }
             case IG_CMD_TEXT:
                 wasm_emit_text(plan, c, scale, is_dark, clip, mat, op);
-                if (bd && bd->has_blur) {
-                    float tx0, ty0, tx1, ty1;
-                    wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
-                                      c->rect.w * scale, c->rect.h * scale, &tx0, &ty0, &tx1, &ty1);
-                    wasm_blur_dirty_add(bd, fmaxf(clip[0], tx0), fmaxf(clip[1], ty0),
-                                        fminf(clip[2], tx1), fminf(clip[3], ty1), 0u);
-                }
+                wasm_blur_dirty_add_rect(bd, mat, clip, c->rect.x * scale, c->rect.y * scale,
+                                         c->rect.w * scale, c->rect.h * scale);
                 break;
             case IG_CMD_ICON:
             case IG_CMD_VECTOR_PATH:
@@ -1460,13 +1408,8 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     vo->xform_mat[0] = mat.a; vo->xform_mat[1] = mat.b;
                     vo->xform_mat[2] = mat.c; vo->xform_mat[3] = mat.d;
                     vo->xform_t[0]   = mat.tx; vo->xform_t[1] = mat.ty;
-                    if (bd && bd->has_blur) {
-                        float vx0, vy0, vx1, vy1;
-                        wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
-                                          c->rect.w * scale, c->rect.h * scale, &vx0, &vy0, &vx1, &vy1);
-                        wasm_blur_dirty_add(bd, fmaxf(clip[0], vx0), fmaxf(clip[1], vy0),
-                                            fminf(clip[2], vx1), fminf(clip[3], vy1), 0u);
-                    }
+                    wasm_blur_dirty_add_rect(bd, mat, clip, c->rect.x * scale, c->rect.y * scale,
+                                             c->rect.w * scale, c->rect.h * scale);
                 }
                 break;
             case IG_CMD_SHADER: {
@@ -1550,13 +1493,8 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     so->xform_mat[2] = mat.c; so->xform_mat[3] = mat.d;
                     so->xform_t[0]   = mat.tx * sx; so->xform_t[1] = mat.ty * sy;
                     so->xform_t[2]   = op * c->opacity;
-                    if (bd && bd->has_blur) {
-                        float shx0, shy0, shx1, shy1;
-                        wasm_mat2d_bounds(mat, c->rect.x * scale, c->rect.y * scale,
-                                          c->rect.w * scale, c->rect.h * scale, &shx0, &shy0, &shx1, &shy1);
-                        wasm_blur_dirty_add(bd, fmaxf(clip[0], shx0), fmaxf(clip[1], shy0),
-                                            fminf(clip[2], shx1), fminf(clip[3], shy1), 0u);
-                    }
+                    wasm_blur_dirty_add_rect(bd, mat, clip, c->rect.x * scale, c->rect.y * scale,
+                                             c->rect.w * scale, c->rect.h * scale);
                 }
                 break;
             }
@@ -1646,6 +1584,9 @@ int ig_wasm_init(float w, float h, float scale) {
     if (g_pending_zoom >= 0.5f && g_pending_zoom <= 2.5f) {
         ig_theme_set_zoom(g_ctx, g_pending_zoom);
     }
+    if (g_pending_high_contrast >= 0) {
+        ig_theme_set_high_contrast(g_ctx, g_pending_high_contrast != 0);
+    }
 
     g_primary_win = ig_win_create(g_ctx, g_app_desc.title ? g_app_desc.title : "Igni",
                                    g_vp_w, g_vp_h, g_dpi);
@@ -1685,7 +1626,7 @@ void ig_wasm_resize(float w, float h, float scale) {
     }
 }
 
-static wasm_win_slot_t *pick_win_at(float x, float y, float *lx, float *ly) {
+static __attribute__((noinline)) wasm_win_slot_t *pick_win_at(float x, float y, float *lx, float *ly) {
     /* Hit-test top-most popups first, then secondary windows, then primary (exact reverse render Z-order) */
     for (int pass = 0; pass < 2; pass++) {
         bool want_popup = (pass == 0);
@@ -1970,6 +1911,60 @@ void ig_wasm_input_text(const char *txt, uint32_t txt_len, double now_ms) {
 __attribute__((export_name("ig_wasm_focus_is_text_input")))
 uint32_t ig_wasm_focus_is_text_input(void) {
     return (g_ctx && ig_focus_is_text_input(g_ctx)) ? 1u : 0u;
+}
+
+__attribute__((export_name("ig_wasm_ime_preedit")))
+void ig_wasm_ime_preedit(const char *ptr, uint32_t len, uint32_t cursor_byte, double now_ms) {
+    if (!g_ctx) return;
+    g_last_resize_ms = 0.0;
+    const char *s = (ptr && len > 0u) ? ptr : "";
+    ig_input_ime_preedit(g_ctx, wasm_active_input_win(), s, cursor_byte, (uint64_t)now_ms);
+    g_force_redraw = true;
+}
+
+__attribute__((export_name("ig_wasm_update_caret_rect")))
+uint32_t ig_wasm_update_caret_rect(void) {
+    ig_rect_t rc;
+    if (!g_ctx || !ig_focus_caret_rect(g_ctx, &rc)) return 0u;
+    wasm_win_slot_t *ws = find_wasm_win(wasm_active_input_win());
+    float ox = ws ? ws->offset_x : 0.0f;
+    float oy = ws ? ws->offset_y : 0.0f;
+    g_caret_rect[0] = rc.x + ox;
+    g_caret_rect[1] = rc.y + oy;
+    g_caret_rect[2] = rc.w > 1.0f ? rc.w : 2.0f;
+    g_caret_rect[3] = rc.h > 1.0f ? rc.h : 18.0f;
+    return 1u;
+}
+
+__attribute__((export_name("ig_wasm_caret_rect_ptr")))
+const float *ig_wasm_caret_rect_ptr(void) {
+    return g_caret_rect;
+}
+
+__attribute__((export_name("ig_wasm_set_print_mode")))
+void ig_wasm_set_print_mode(int enabled) {
+    bool want = (enabled != 0);
+    g_a11y_print_mode = want;
+    if (g_ctx) {
+        wasm_sync_a11y_tree(want ? 0u : ig_focus_get(g_ctx).raw);
+        g_a11y_dirty_pending = false;
+        g_a11y_force_sync    = false;
+    }
+}
+
+__attribute__((export_name("ig_wasm_set_high_contrast")))
+void ig_wasm_set_high_contrast(int enabled) {
+    g_pending_high_contrast = enabled ? 1 : 0;
+    g_force_redraw = true;
+    if (g_ctx) {
+        ig_theme_set_high_contrast(g_ctx, enabled != 0);
+    }
+}
+
+__attribute__((export_name("ig_wasm_get_high_contrast")))
+uint32_t ig_wasm_get_high_contrast(void) {
+    if (g_ctx) return ig_theme_high_contrast(g_ctx) ? 1u : 0u;
+    return g_pending_high_contrast > 0 ? 1u : 0u;
 }
 
 __attribute__((export_name("ig_wasm_set_gpu_tier")))

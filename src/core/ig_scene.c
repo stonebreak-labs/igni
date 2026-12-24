@@ -7,13 +7,22 @@
 
 /* ==================== Growable SoA Helpers ==================== */
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+void *ig_grow_array_raw(const ig_alloc_t *a, void *ptr, uint32_t old_cap, uint32_t new_cap, size_t elem_sz) {
+    uint8_t *np = (uint8_t *)ig_mem_realloc(a, ptr, (size_t)new_cap * elem_sz);
+    if (!np) return NULL;
+    if (new_cap > old_cap) {
+        memset(np + (size_t)old_cap * elem_sz, 0, (size_t)(new_cap - old_cap) * elem_sz);
+    }
+    return np;
+}
+
 #define IG_GROW_ARRAY(alloc, ptr, old_cap, new_cap, type) \
     do { \
-        type *_np = (type *)ig_mem_realloc((alloc), (ptr), (size_t)(new_cap) * sizeof(type)); \
+        type *_np = (type *)ig_grow_array_raw((alloc), (ptr), (old_cap), (new_cap), sizeof(type)); \
         if (!_np) return false; \
-        if ((new_cap) > (old_cap)) { \
-            memset(_np + (old_cap), 0, (size_t)((new_cap) - (old_cap)) * sizeof(type)); \
-        } \
         (ptr) = _np; \
     } while (0)
 
@@ -183,27 +192,40 @@ static bool ig_u32_free_push(const ig_alloc_t *a, uint32_t **stack, uint32_t *co
     return true;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static void *ig_side_pool_alloc(const ig_alloc_t *a, void *pool, uint32_t *count, uint32_t *cap,
+                                uint32_t *free_list, uint32_t *free_count,
+                                size_t elem_sz, uint32_t init_cap, uint32_t *out_idx) {
+    uint32_t slot;
+    if (*free_count > 0u) {
+        slot = free_list[--(*free_count)];
+    } else {
+        if (*count >= *cap) {
+            uint32_t ncap = *cap ? (*cap * 2u) : init_cap;
+            void *np = ig_mem_realloc(a, pool, (size_t)ncap * elem_sz);
+            if (!np) return NULL;
+            pool = np;
+            *cap = ncap;
+        }
+        slot = (*count)++;
+    }
+    memset((uint8_t *)pool + (size_t)slot * elem_sz, 0, elem_sz);
+    *out_idx = slot;
+    return pool;
+}
+
 ig_node_content_t *ig_node_content_ensure(ig_ctx_t *ctx, uint32_t idx) {
     ig_nodes_soa_t *n = &ctx->nodes;
     uint32_t cidx = n->content_idx[idx];
     if (cidx != IG_INVALID_IDX) return &n->content_pool[cidx];
-
-    if (n->content_free_count > 0u) {
-        cidx = n->content_free[--n->content_free_count];
-    } else {
-        if (n->content_count >= n->content_cap) {
-            uint32_t ncap = n->content_cap ? (n->content_cap * 2u) : 64u;
-            ig_node_content_t *np = (ig_node_content_t *)ig_mem_realloc(
-                &ctx->alloc, n->content_pool, (size_t)ncap * sizeof(ig_node_content_t));
-            if (!np) return NULL;
-            n->content_pool = np;
-            n->content_cap  = ncap;
-        }
-        cidx = n->content_count++;
-    }
-
-    ig_node_content_t *c = &n->content_pool[cidx];
-    memset(c, 0, sizeof(*c));
+    ig_node_content_t *np = (ig_node_content_t *)ig_side_pool_alloc(
+        &ctx->alloc, n->content_pool, &n->content_count, &n->content_cap,
+        n->content_free, &n->content_free_count, sizeof(ig_node_content_t), 64u, &cidx);
+    if (!np) return NULL;
+    n->content_pool = np;
+    ig_node_content_t *c = &np[cidx];
     c->fg_tok     = IG_TOK_FG_PRIMARY;
     c->image_tint = ig_rgba(1.0f, 1.0f, 1.0f, 1.0f);
     n->content_idx[idx] = cidx;
@@ -232,23 +254,12 @@ ig_node_a11y_t *ig_node_a11y_ensure(ig_ctx_t *ctx, uint32_t idx) {
     ig_nodes_soa_t *n = &ctx->nodes;
     uint32_t aidx = n->a11y_idx[idx];
     if (aidx != IG_INVALID_IDX) return &n->a11y_pool[aidx];
-
-    if (n->a11y_free_count > 0u) {
-        aidx = n->a11y_free[--n->a11y_free_count];
-    } else {
-        if (n->a11y_count >= n->a11y_cap) {
-            uint32_t ncap = n->a11y_cap ? (n->a11y_cap * 2u) : 64u;
-            ig_node_a11y_t *np = (ig_node_a11y_t *)ig_mem_realloc(
-                &ctx->alloc, n->a11y_pool, (size_t)ncap * sizeof(ig_node_a11y_t));
-            if (!np) return NULL;
-            n->a11y_pool = np;
-            n->a11y_cap  = ncap;
-        }
-        aidx = n->a11y_count++;
-    }
-
-    ig_node_a11y_t *a = &n->a11y_pool[aidx];
-    memset(a, 0, sizeof(*a));
+    ig_node_a11y_t *np = (ig_node_a11y_t *)ig_side_pool_alloc(
+        &ctx->alloc, n->a11y_pool, &n->a11y_count, &n->a11y_cap,
+        n->a11y_free, &n->a11y_free_count, sizeof(ig_node_a11y_t), 64u, &aidx);
+    if (!np) return NULL;
+    n->a11y_pool = np;
+    ig_node_a11y_t *a = &np[aidx];
     if (n->kind[idx] == IG_NODE_TEXT)       a->role = IG_A11Y_ROLE_TEXT;
     else if (n->kind[idx] == IG_NODE_IMAGE) a->role = IG_A11Y_ROLE_IMAGE;
     n->a11y_idx[idx] = aidx;
@@ -271,23 +282,12 @@ ig_style_ext_t *ig_node_style_ext_ensure(ig_ctx_t *ctx, uint32_t idx) {
     ig_nodes_soa_t *n = &ctx->nodes;
     uint32_t sidx = n->style_ext_idx[idx];
     if (sidx != IG_INVALID_IDX) return &n->style_ext_pool[sidx];
-
-    if (n->style_ext_free_count > 0u) {
-        sidx = n->style_ext_free[--n->style_ext_free_count];
-    } else {
-        if (n->style_ext_count >= n->style_ext_cap) {
-            uint32_t ncap = n->style_ext_cap ? (n->style_ext_cap * 2u) : 32u;
-            ig_style_ext_t *np = (ig_style_ext_t *)ig_mem_realloc(
-                &ctx->alloc, n->style_ext_pool, (size_t)ncap * sizeof(ig_style_ext_t));
-            if (!np) return NULL;
-            n->style_ext_pool = np;
-            n->style_ext_cap  = ncap;
-        }
-        sidx = n->style_ext_count++;
-    }
-
-    ig_style_ext_t *ext = &n->style_ext_pool[sidx];
-    memset(ext, 0, sizeof(*ext));
+    ig_style_ext_t *np = (ig_style_ext_t *)ig_side_pool_alloc(
+        &ctx->alloc, n->style_ext_pool, &n->style_ext_count, &n->style_ext_cap,
+        n->style_ext_free, &n->style_ext_free_count, sizeof(ig_style_ext_t), 32u, &sidx);
+    if (!np) return NULL;
+    n->style_ext_pool = np;
+    ig_style_ext_t *ext = &np[sidx];
     ext->transform = ig_affine_identity();
     n->style_ext_idx[idx] = sidx;
     return ext;
@@ -306,23 +306,12 @@ ig_layout_ext_t *ig_node_layout_ext_ensure(ig_ctx_t *ctx, uint32_t idx) {
     ig_nodes_soa_t *n = &ctx->nodes;
     uint32_t lidx = n->layout_ext_idx[idx];
     if (lidx != IG_INVALID_IDX) return &n->layout_ext_pool[lidx];
-
-    if (n->layout_ext_free_count > 0u) {
-        lidx = n->layout_ext_free[--n->layout_ext_free_count];
-    } else {
-        if (n->layout_ext_count >= n->layout_ext_cap) {
-            uint32_t ncap = n->layout_ext_cap ? (n->layout_ext_cap * 2u) : 64u;
-            ig_layout_ext_t *np = (ig_layout_ext_t *)ig_mem_realloc(
-                &ctx->alloc, n->layout_ext_pool, (size_t)ncap * sizeof(ig_layout_ext_t));
-            if (!np) return NULL;
-            n->layout_ext_pool = np;
-            n->layout_ext_cap  = ncap;
-        }
-        lidx = n->layout_ext_count++;
-    }
-
-    ig_layout_ext_t *lx = &n->layout_ext_pool[lidx];
-    memset(lx, 0, sizeof(*lx));
+    ig_layout_ext_t *np = (ig_layout_ext_t *)ig_side_pool_alloc(
+        &ctx->alloc, n->layout_ext_pool, &n->layout_ext_count, &n->layout_ext_cap,
+        n->layout_ext_free, &n->layout_ext_free_count, sizeof(ig_layout_ext_t), 64u, &lidx);
+    if (!np) return NULL;
+    n->layout_ext_pool = np;
+    ig_layout_ext_t *lx = &np[lidx];
     lx->grid_pool_idx = IG_INVALID_IDX;
     n->layout_ext_idx[idx] = lidx;
     return lx;
@@ -346,24 +335,13 @@ ig_grid_data_t *ig_node_grid_ensure(ig_ctx_t *ctx, uint32_t idx) {
     if (!lx) return NULL;
     uint32_t gidx = lx->grid_pool_idx;
     if (gidx != IG_INVALID_IDX) return &n->grid_pool[gidx];
-
-    if (n->grid_free_count > 0u) {
-        gidx = n->grid_free[--n->grid_free_count];
-    } else {
-        if (n->grid_count >= n->grid_cap) {
-            uint32_t ncap = n->grid_cap ? (n->grid_cap * 2u) : 16u;
-            ig_grid_data_t *np = (ig_grid_data_t *)ig_mem_realloc(
-                &ctx->alloc, n->grid_pool, (size_t)ncap * sizeof(ig_grid_data_t));
-            if (!np) return NULL;
-            n->grid_pool = np;
-            n->grid_cap  = ncap;
-        }
-        gidx = n->grid_count++;
-    }
-
-    memset(&n->grid_pool[gidx], 0, sizeof(ig_grid_data_t));
+    ig_grid_data_t *np = (ig_grid_data_t *)ig_side_pool_alloc(
+        &ctx->alloc, n->grid_pool, &n->grid_count, &n->grid_cap,
+        n->grid_free, &n->grid_free_count, sizeof(ig_grid_data_t), 16u, &gidx);
+    if (!np) return NULL;
+    n->grid_pool = np;
     lx->grid_pool_idx = gidx;
-    return &n->grid_pool[gidx];
+    return &np[gidx];
 }
 
 void ig_node_grid_release(ig_ctx_t *ctx, uint32_t idx) {
@@ -380,24 +358,13 @@ ig_node_meta_t *ig_node_meta_ensure(ig_ctx_t *ctx, uint32_t idx) {
     ig_nodes_soa_t *n = &ctx->nodes;
     uint32_t midx = n->meta_idx[idx];
     if (midx != IG_INVALID_IDX) return &n->meta_pool[midx];
-
-    if (n->meta_free_count > 0u) {
-        midx = n->meta_free[--n->meta_free_count];
-    } else {
-        if (n->meta_count >= n->meta_cap) {
-            uint32_t ncap = n->meta_cap ? (n->meta_cap * 2u) : 32u;
-            ig_node_meta_t *np = (ig_node_meta_t *)ig_mem_realloc(
-                &ctx->alloc, n->meta_pool, (size_t)ncap * sizeof(ig_node_meta_t));
-            if (!np) return NULL;
-            n->meta_pool = np;
-            n->meta_cap  = ncap;
-        }
-        midx = n->meta_count++;
-    }
-
-    memset(&n->meta_pool[midx], 0, sizeof(ig_node_meta_t));
+    ig_node_meta_t *np = (ig_node_meta_t *)ig_side_pool_alloc(
+        &ctx->alloc, n->meta_pool, &n->meta_count, &n->meta_cap,
+        n->meta_free, &n->meta_free_count, sizeof(ig_node_meta_t), 32u, &midx);
+    if (!np) return NULL;
+    n->meta_pool = np;
     n->meta_idx[idx] = midx;
-    return &n->meta_pool[midx];
+    return &np[midx];
 }
 
 void ig_node_meta_release(ig_ctx_t *ctx, uint32_t idx) {
@@ -738,6 +705,21 @@ bool ig_open_url(ig_ctx_t *ctx, const char *url) {
         return ctx->backend.open_url(ctx->backend.ud, url);
     }
     return false;
+}
+
+bool ig_resolve_url(ig_ctx_t *ctx, const char *url, char *out_buf, uint32_t out_cap) {
+    if (!url || !url[0] || !out_buf || out_cap < 2u) return false;
+    if (!ig_url_is_safe_href(url)) return false;
+    if (ctx && ctx->has_backend && ctx->backend.resolve_url &&
+        ctx->backend.resolve_url(ctx->backend.ud, url, out_buf, out_cap) &&
+        out_buf[0] != '\0') {
+        return true;
+    }
+    size_t len = strlen(url);
+    if (len >= (size_t)out_cap) len = (size_t)out_cap - 1u;
+    memcpy(out_buf, url, len);
+    out_buf[len] = '\0';
+    return true;
 }
 
 void ig_win_set_route(ig_ctx_t *ctx, ig_win_t win, const char *hash, const char *title) {
@@ -2331,6 +2313,62 @@ bool ig_node_get_selected_text(const ig_ctx_t *ctx, ig_node_t node, ig_str_buf_t
     const ig_node_content_t *c = ig_node_content_ro(ctx, idx);
     if (!c || !c->text) return false;
     return ig_str_buf_set(out, c->text + lo, (size_t)(hi - lo));
+}
+
+bool ig_ctx_node_in_text_selection(const ig_ctx_t *ctx, ig_node_t node) {
+    uint32_t lo = 0u, hi = 0u;
+    return ig_node_get_text_selection(ctx, node, &lo, &hi);
+}
+
+static void ig_sel_collect_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t depth,
+                                ig_str_buf_t *out, bool *any_found) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx] || depth > 64u) return;
+    if (ctx->nodes.kind[idx] == IG_NODE_TEXT) {
+        const ig_node_content_t *c = ig_node_content_ro(ctx, idx);
+        if (c && c->text && c->sel_anchor != c->sel_cursor) {
+            uint32_t a = c->sel_anchor <= c->text_len ? c->sel_anchor : c->text_len;
+            uint32_t b = c->sel_cursor <= c->text_len ? c->sel_cursor : c->text_len;
+            uint32_t lo = a < b ? a : b, hi = a < b ? b : a;
+            if (hi > lo) {
+                *any_found = true;
+                if (out) {
+                    if (out->len > 0u) (void)ig_str_buf_append(out, "\n", 1u);
+                    (void)ig_str_buf_append(out, c->text + lo, (size_t)(hi - lo));
+                } else {
+                    return;
+                }
+            }
+        }
+    }
+    for (uint32_t ch = ctx->nodes.first_child[idx]; ch != IG_INVALID_IDX; ch = ctx->nodes.next_sib[ch]) {
+        ig_sel_collect_walk(ctx, ch, depth + 1u, out, any_found);
+        if (!out && *any_found) return;
+    }
+}
+
+bool ig_ctx_has_text_selection(const ig_ctx_t *ctx) {
+    if (!ctx) return false;
+    uint32_t lo = 0u, hi = 0u;
+    if (ig_node_get_text_selection(ctx, ctx->active_text_sel_node, &lo, &hi)) return true;
+    uint32_t ridx = 0u;
+    if (ctx->text_sel_multi && ig_node_resolve(ctx, ctx->text_sel_scope_root, &ridx)) {
+        bool found = false;
+        ig_sel_collect_walk(ctx, ridx, 0u, NULL, &found);
+        return found;
+    }
+    return false;
+}
+
+bool ig_ctx_get_selected_text(const ig_ctx_t *ctx, ig_str_buf_t *out) {
+    if (!ctx || !out) return false;
+    ig_str_buf_clear(out);
+    uint32_t ridx = 0u;
+    if (ctx->text_sel_multi && ig_node_resolve(ctx, ctx->text_sel_scope_root, &ridx)) {
+        bool found = false;
+        ig_sel_collect_walk(ctx, ridx, 0u, out, &found);
+        if (found) return out->len > 0u;
+    }
+    return ig_node_get_selected_text(ctx, ctx->active_text_sel_node, out);
 }
 
 void ig_node_set_icon(ig_ctx_t *ctx, ig_node_t node, ig_icon_t icon, float size_rem,

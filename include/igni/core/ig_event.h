@@ -180,6 +180,7 @@ void       ig_focus_clear(ig_ctx_t *ctx);
 ig_node_t ig_focus_get(const ig_ctx_t *ctx);
 bool       ig_focus_is_keyboard_mode(const ig_ctx_t *ctx);
 bool       ig_focus_is_text_input(const ig_ctx_t *ctx);
+bool       ig_focus_caret_rect(const ig_ctx_t *ctx, ig_rect_t *out_rect);
 ig_node_t ig_focus_next(ig_ctx_t *ctx, ig_win_t win);
 ig_node_t ig_focus_prev(ig_ctx_t *ctx, ig_win_t win);
 ig_node_t ig_focus_step_ex(ig_ctx_t *ctx, ig_win_t win, int dir,

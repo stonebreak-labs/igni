@@ -515,15 +515,31 @@ static void manifesto_build_divider(ig_ctx_t *ctx) {
     });
 }
 
-static void manifesto_build_chapter_head(ig_ctx_t *ctx, const char *eyebrow, const char *title) {
+static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
+                                         const char *anchor, const char *eyebrow, const char *title) {
+    ig_ctx_t *_ig_ctx = ctx;
+    if (anchor && anchor[0]) {
+        ig_router_set_anchor(ctx, ig_builder_parent(ctx), anchor);
+    }
     (void)ig_build_text(ctx, eyebrow, &(ig_text_t){
         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
     });
-    ig_node_t ch = ig_build_text(ctx, title, &(ig_text_t){
-        .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-    });
-    ig_a11y_set_role(ctx, ch, IG_A11Y_ROLE_HEADING);
-    ig_a11y_set_heading_level(ctx, ch, 2u);
+    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+        ig_node_t ch = ig_build_text(ctx, title, &(ig_text_t){
+            .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+        });
+        if (!ig_node_is_null(ch)) {
+            ig_layout_in_t hli = *ig_node_get_layout(ctx, ch);
+            hli.width     = ig_grow(1.0f);
+            hli.flex_grow = 1.0f;
+            ig_node_set_layout(ctx, ch, &hli);
+        }
+        ig_a11y_set_role(ctx, ch, IG_A11Y_ROLE_HEADING);
+        ig_a11y_set_heading_level(ctx, ch, 2u);
+        if (anchor && anchor[0]) {
+            (void)site_build_permalink_btn(ctx, app, "/manifesto", anchor, title);
+        }
+    }
 }
 
 /* ── Breakout Visual (Ch 02): Interactive Signal Pipeline Diagram (56rem) ── */
@@ -1163,7 +1179,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f),
                                     .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                     }) {
-                        manifesto_build_chapter_head(ctx,
+                        manifesto_build_chapter_head(ctx, app, "stack-collapse",
                             "01 \xC2\xB7 STACK COLLAPSE & WHY NATIVE WINS",
                             "Native is going to eat the stack again");
                         (void)manifesto_build_cited_text(ctx, cite_rt,
@@ -1227,7 +1243,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            manifesto_build_chapter_head(ctx,
+                            manifesto_build_chapter_head(ctx, app, "reactivity-memory",
                                 "02 \xC2\xB7 REACTIVITY & MEMORY",
                                 "Fine-grained signals fit flat C memory naturally");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
@@ -1251,7 +1267,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            manifesto_build_chapter_head(ctx,
+                            manifesto_build_chapter_head(ctx, app, "c11-vs-rust-gpui",
                                 "03 \xC2\xB7 C11 VS. RUST & GPUI",
                                 "Why C11 instead of Rust and GPUI?");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
@@ -1365,7 +1381,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            manifesto_build_chapter_head(ctx,
+                            manifesto_build_chapter_head(ctx, app, "plain-c",
                                 "04 \xC2\xB7 PLAIN .C OVER UI LANGUAGES",
                                 "Plain .c files beat custom UI languages");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
@@ -1448,7 +1464,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            manifesto_build_chapter_head(ctx,
+                            manifesto_build_chapter_head(ctx, app, "verification",
                                 "05 \xC2\xB7 BUILT-IN VERIFICATION",
                                 "The build should catch visual bugs before users do");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
@@ -1473,7 +1489,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            manifesto_build_chapter_head(ctx,
+                            manifesto_build_chapter_head(ctx, app, "agent-tooling",
                                 "06 \xC2\xB7 AGENT-NATIVE CLI TOOLING",
                                 "Built for humans and AI agents from the terminal up");
                             (void)manifesto_build_cited_text(ctx, cite_rt,
@@ -1503,7 +1519,7 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
                                         .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
                         }) {
-                            manifesto_build_chapter_head(ctx,
+                            manifesto_build_chapter_head(ctx, app, "status",
                                 "07 \xC2\xB7 WHERE " IGNI_VERSION_TAG " STANDS",
                                 "Where " IGNI_VERSION_TAG " stands today, and what comes next");
                         }

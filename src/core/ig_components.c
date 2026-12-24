@@ -7751,10 +7751,12 @@ static void ig_def_cmenu_link_copy(ig_ctx_t *ctx, void *ud) {
 
 static void ig_def_cmenu_text_copy(ig_ctx_t *ctx, void *ud) {
     (void)ud;
-    if (!ctx || !ig_node_is_alive(ctx, ctx->cmenu_node)) return;
+    if (!ctx) return;
     ig_str_buf_t sb;
     ig_str_buf_init(&sb, ctx->alloc);
-    if (ig_node_get_selected_text(ctx, ctx->cmenu_node, &sb) && sb.len > 0u) {
+    if ((ig_ctx_get_selected_text(ctx, &sb) && sb.len > 0u) ||
+        (ig_node_is_alive(ctx, ctx->cmenu_node) &&
+         ig_node_get_selected_text(ctx, ctx->cmenu_node, &sb) && sb.len > 0u)) {
         ig_clipboard_set(ctx, sb.data, sb.len);
     }
     ig_str_buf_free(&sb);
@@ -7787,23 +7789,16 @@ bool ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, floa
         return ig_context_menu_is_open(menu);
     }
 
-    /* 2. Selected static text node -> Copy menu */
-    if (ig_node_is_alive(ctx, ctx->active_text_sel_node) &&
-        ig_node_eq(target, ctx->active_text_sel_node)) {
-        uint32_t sidx = 0u;
-        if (ig_node_resolve(ctx, target, &sidx)) {
-            const ig_node_content_t *cn = ig_node_content_ro(ctx, sidx);
-            if (cn && cn->sel_anchor != cn->sel_cursor) {
-                ig_context_menu_t *menu = ig_win_menu(ctx, win);
-                if (!menu) return false;
-                ctx->cmenu_node = target;
-                const ig_menu_item_t items[1] = {
-                    { .label = "Copy", .shortcut = "Ctrl+C", .on_select = ig_def_cmenu_text_copy },
-                };
-                ig_context_menu_open(menu, x, y, items, 1u);
-                return ig_context_menu_is_open(menu);
-            }
-        }
+    /* 2. Selected static/multi-node text -> Copy menu */
+    if (ig_ctx_node_in_text_selection(ctx, target)) {
+        ig_context_menu_t *menu = ig_win_menu(ctx, win);
+        if (!menu) return false;
+        ctx->cmenu_node = target;
+        const ig_menu_item_t items[1] = {
+            { .label = "Copy", .shortcut = "Ctrl+C", .on_select = ig_def_cmenu_text_copy },
+        };
+        ig_context_menu_open(menu, x, y, items, 1u);
+        return ig_context_menu_is_open(menu);
     }
     return false;
 }
@@ -8568,6 +8563,7 @@ static void ig_ta_sync_view(ig_ctx_t *ctx, ig_ta_rt_t *rt) {
     uint32_t cidx = 0u;
     if (ig_node_resolve(ctx, rt->caret_node, &cidx)) {
         if (focused && !rt->disabled && !rt->read_only) {
+            ctx->ime_caret_node = rt->caret_node;
             ig_layout_hot_t *cli = &ctx->nodes.layout_hot[cidx];
             ig_layout_ext_t *clx = ig_node_layout_ext_ensure(ctx, cidx);
             cli->display = (uint8_t)IG_DISPLAY_FLEX;
