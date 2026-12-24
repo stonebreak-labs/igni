@@ -2,7 +2,7 @@
 #define IGNI_FLAGSHIP_SITE_VIEW_STUDIO_H
 
 #include "site_state.h"
-#include "site_studio_demos.h"
+#include "site_data/site_studio_demos_blob_z.h"
 #include "site_studio_ai.h"
 
 /* ==================== Section 6: Agentic UI Studio (#/studio) ====================

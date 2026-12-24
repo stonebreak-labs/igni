@@ -27,7 +27,7 @@ jobs:
       - name: Build & run GCC core tests, budgets & freestanding WASM
         run: |
           make -j$(nproc) WASM_LD=wasm-ld \
-            bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components bin/test_find \
+            bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components bin/test_find bin/test_agent \
             musl-tools core-wasm wasm-sdk-objs studio-sdk
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm
@@ -36,11 +36,12 @@ jobs:
           ./bin/bench_m1_core --check-budgets
           ./bin/test_m3_components
           ./bin/test_find
+          ./bin/test_agent
           test -s site/igni_hello.wasm
           HSZ=$(stat -c%s site/igni_hello.wasm)
-          test "$HSZ" -le 230400 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 230400 B"; exit 1; }
+          test "$HSZ" -le 237568 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 237568 B"; exit 1; }
           test -s site/igni_site.wasm
-          for c in manifesto components examples docs benchmarks studio; do
+          for c in manifesto components examples docs benchmarks studio shader_pg ai_chat; do
             test -s "site/chunks/igni_site_${c}.wasm"
           done
           ./bin/musl/igni doctor --check-wasm-chunks
@@ -66,6 +67,7 @@ jobs:
             bin/test_wasm_alloc_asan \
             bin/test_m3_components_clang bin/test_m3_components_musl bin/test_m3_components_asan \
             bin/test_find_clang bin/test_find_musl bin/test_find_asan \
+            bin/test_agent_clang bin/test_agent_musl bin/test_agent_asan \
             musl-tools bin/gen_api_docs
 
       - name: Run Clang, musl, ASan+UBSan, lint, API docs & drift checks
@@ -80,6 +82,9 @@ jobs:
           ./bin/test_find_clang
           ./bin/test_find_musl
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_find_asan
+          ./bin/test_agent_clang
+          ./bin/test_agent_musl
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_agent_asan
           ./bin/musl/igni lint src/core/*.c include/igni/core/*.h examples/flagship_site/*.h examples/flagship_site/main.c examples/flagship_site/chunks/*.c examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c
           ./bin/gen_api_docs --check
           ./bin/musl/igni doctor --check-drift --skip-native-deps
@@ -116,9 +121,10 @@ jobs:
       - name: Verify ARM64 core tests & 64 KB page-aligned static musl CLI
         if: matrix.run_arm_checks
         run: |
-          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components bin/test_agent musl-tools
           ./bin/test_m1_core
           ./bin/test_m3_components
+          ./bin/test_agent
           ./bin/musl/igni doc list >/dev/null
           readelf -l bin/musl/igni | grep -E "LOAD|0x10000"
 

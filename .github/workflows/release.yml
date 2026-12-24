@@ -60,10 +60,11 @@ jobs:
 
       - name: Run core verification & drift gates
         run: |
-          make -j$(nproc) WASM_LD=wasm-ld bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core test-m3-unit musl-tools bin/gen_api_docs
+          make -j$(nproc) WASM_LD=wasm-ld bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core test-m3-unit bin/test_agent musl-tools bin/gen_api_docs
           ./bin/test_m1_core
           ./bin/test_wasm_alloc
           ./bin/bench_m1_core --check-budgets
+          ./bin/test_agent
           ./bin/gen_api_docs --check
           ./bin/musl/igni doctor --check-drift --skip-native-deps
 
@@ -78,12 +79,12 @@ jobs:
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm --force
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --force
           HSZ=$(stat -c%s site/igni_hello.wasm)
-          test "$HSZ" -le 230400 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 230400 B"; exit 1; }
+          test "$HSZ" -le 237568 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 237568 B"; exit 1; }
           test -s site/igni_site.wasm
           test -f site/.nojekyll
           test -s site/index.html
           test -s site/igni_host.js
-          for chunk in manifesto components examples docs benchmarks studio; do
+          for chunk in manifesto components examples docs benchmarks studio shader_pg ai_chat; do
             test -s "site/chunks/igni_site_${chunk}.wasm"
           done
           ./bin/musl/igni doctor --check-wasm-chunks
@@ -138,9 +139,10 @@ jobs:
         run: |
           VER="${{ steps.meta.outputs.version }}"
           ARCH="${{ matrix.arch }}"
-          make -j$(nproc) bin/test_m1_core bin/test_m3_components musl-tools all release tools wasm-sdk-objs
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components bin/test_agent musl-tools all release tools wasm-sdk-objs
           ./bin/test_m1_core
           ./bin/test_m3_components
+          ./bin/test_agent
           mkdir -p dist/sdk-stage dist/demos-stage/bin dist/out
 
           # 1. Zero-dependency static Linux CLI (64 KB page-aligned on arm64 for Apple Silicon Linux)

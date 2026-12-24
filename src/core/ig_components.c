@@ -2398,9 +2398,19 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
             .role           = IG_TYPE_BODY,
             .fg_tok         = IG_TOK_FG_PRIMARY,
             .non_selectable = true,
-            .no_shrink      = true,
+            .overflow       = IG_TEXT_ELLIPSIS,
             .show_from_bp   = IG_FROM_BP(IG_BP_SM),
         });
+        {
+            uint32_t pidx = 0u;
+            if (ig_node_resolve(ctx, rt->active_pill_txt, &pidx)) {
+                ig_layout_ext_t *plx = ig_node_layout_ext_ensure(ctx, pidx);
+                if (plx) {
+                    plx->max_w = ig_rem(8.5f);
+                    plx->min_w = ig_px(0.0f);
+                }
+            }
+        }
         ig_build_icon(ctx, IG_ICON_CHEVRON_DOWN, &(ig_icon_spec_t){
             .size_rem     = 0.85f,
             .fg_tok       = IG_TOK_FG_SECONDARY,

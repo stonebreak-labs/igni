@@ -2566,6 +2566,7 @@ static void ig_ed_ensure_slots(ig_ctx_t *ctx, ig_ed_rt_t *rt, uint32_t want) {
         ig_node_append(ctx, sl->row_box, sl->gutter_txt);
         ig_node_set_text_style(ctx, sl->gutter_txt, ed_font_role(rt), IG_TOK_FG_TERTIARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text_selectable(ctx, sl->gutter_txt, false);
+        ig_node_set_text_fixed_box(ctx, sl->gutter_txt, true);
         ig_node_set_pointer_events(ctx, sl->gutter_txt, IG_PE_NONE);
         {
             uint32_t gidx = 0u;
@@ -2576,6 +2577,7 @@ static void ig_ed_ensure_slots(ig_ctx_t *ctx, ig_ed_rt_t *rt, uint32_t want) {
         ig_node_append(ctx, sl->row_box, sl->code_txt);
         ig_node_set_text_style(ctx, sl->code_txt, ed_font_role(rt), IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text_selectable(ctx, sl->code_txt, false);
+        ig_node_set_text_fixed_box(ctx, sl->code_txt, true);
         ig_node_set_pointer_events(ctx, sl->code_txt, IG_PE_NONE);
         {
             uint32_t cidx = 0u;

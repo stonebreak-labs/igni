@@ -65,6 +65,7 @@ bool ig_wb_run_stage_audit(ig_wb_t *wb, ig_wb_audit_summary_t *out) {
     return true;
 }
 
+#ifndef IG_NO_CTL
 /* ==================== Shared Ctl Command Dispatcher ==================== */
 
 static void wb_unquote_tail(const char *src, char *out, size_t cap) {
@@ -408,3 +409,4 @@ bool ig_wb_handle_ctl_cmd(ig_wb_t *wb, const char *line, ig_str_buf_t *resp) {
 
     return false;
 }
+#endif /* !IG_NO_CTL */

@@ -11,7 +11,7 @@ description: >-
 
 # Igni Testing Playbook
 
-Every indexing, build, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `478 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every indexing, build, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `530 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 > **Hard Boundary (`igni` vs. `make`):** `make` is strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and core unit tests (`make check`). **Every app build, `.so` hot-reload, WASM bundle, lint, and verification pass goes through `igni` (`igni index` -> `igni build` / `igni workbench <app> --live` -> `igni check`).**
 >

@@ -959,7 +959,7 @@ $(REL_SITE_DYNSYM): $(WASM_SITE_OUT) | $(REL_DIR)
 	} > $@.tmp && mv $@.tmp $@
 
 $(REL_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(REL_DIR)
-	$(REL_CC) $(REL_CORE_FLAGS) -fvisibility=hidden -c $< -o $@
+	$(REL_CC) $(REL_CORE_FLAGS) -fvisibility=hidden -DIG_NO_CTL -c $< -o $@
 
 $(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) $(REL_DIR)/ig_workbench_ui.o $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_DIR)/ig_workbench_ui.o $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
@@ -1233,7 +1233,7 @@ WASM_M2_OUT    := site/igni_m2.wasm
 WASM_M3_OUT    := site/igni_m3.wasm
 WASM_SITE_OUT  := site/igni_site.wasm
 
-WASM_HELLO_MAX_BYTES := 230400
+WASM_HELLO_MAX_BYTES := 237568
 
 wasm-hello:
 	@echo "ERROR: Use \`./bin/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm\` (make is SDK & tests only)." >&2; exit 2

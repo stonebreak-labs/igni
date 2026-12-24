@@ -1411,7 +1411,8 @@ ig_node_t ig_build_number_input(ig_ctx_t *ctx, const ig_number_input_t *spec) {
 
     ig_node_t val_txt = ig_build_text(ctx, "0", &(ig_text_t){
         .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
-        .align = IG_TEXT_RIGHT, .non_selectable = true,
+        .align = IG_TEXT_RIGHT, .overflow = IG_TEXT_ELLIPSIS,
+        .non_selectable = true, .fixed_box = true,
     });
     {
         uint32_t vidx = 0u;
@@ -4531,7 +4532,8 @@ ig_node_t ig_build_chart(ig_ctx_t *ctx, const ig_chart_t *spec) {
     for (uint32_t t = 0u; t < yticks; t++) {
         rt->y_tick_txts[t] = ig_build_text(ctx, "0", &(ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-            .monospace = true, .align = IG_TEXT_RIGHT, .non_selectable = true,
+            .monospace = true, .align = IG_TEXT_RIGHT,
+            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true, .fixed_box = true,
         });
     }
     ig_builder_pop(ctx);

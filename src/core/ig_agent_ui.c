@@ -787,6 +787,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
                 ig_layout_in_t li = *ig_node_get_layout(ctx, sbtn);
                 li.flex_shrink = 0.0f;
                 li.min_w       = ig_rem(5.0f);
+                li.max_w       = ig_rem(10.0f);
                 li.pad         = ig_pad_xy_rem(0.55f, 0.28f);
                 ig_node_set_layout(ctx, sbtn, &li);
             }

@@ -249,7 +249,8 @@ static void home_play_mount_actions(ig_ctx_t *ctx, home_play_rt_t *rt) {
         /* Co-located Live / Modified / Compile-Speed Pill right next to Compile & Run */
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
-                        .gap = ig_rem(0.35f), .pad = ig_pad_xy_rem(0.58f, 0.20f) },
+                        .gap = ig_rem(0.35f), .pad = ig_pad_xy_rem(0.58f, 0.20f),
+                        .max_w = ig_rem(16.0f), .min_w = ig_px(0.0f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 9.0f },
         }) {
@@ -261,7 +262,7 @@ static void home_play_mount_actions(ig_ctx_t *ctx, home_play_rt_t *rt) {
             }
             rt->status_lbl = IG_TEXT_BIND(app->home_play_status, &(ig_text_t){
                 .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
-                .monospace = true, .no_shrink = true,
+                .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
             });
         }
 
@@ -449,10 +450,17 @@ static void home_play_mount_narrow(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
                 .monospace = true, .wrap = true, .non_selectable = true,
             });
-            IG_TEXT_BIND(rt->active_file_sig, &(ig_text_t){
+            ig_node_t af_node = IG_TEXT_BIND(rt->active_file_sig, &(ig_text_t){
                 .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY,
-                .monospace = true, .non_selectable = true,
+                .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
+                .non_selectable = true,
             });
+            if (ig_node_is_alive(ctx, af_node)) {
+                ig_layout_in_t afli = *ig_node_get_layout(ctx, af_node);
+                afli.max_w = ig_pct(100.0f);
+                afli.min_w = ig_px(0.0f);
+                ig_node_set_layout(ctx, af_node, &afli);
+            }
         }
         ig_node_on(ctx, tgl, IG_EV_CLICK,    false, home_play_on_code_toggle_click, rt);
         ig_node_on(ctx, tgl, IG_EV_KEY_DOWN, false, home_play_on_code_toggle_key,   rt);

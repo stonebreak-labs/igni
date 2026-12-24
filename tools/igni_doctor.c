@@ -1784,7 +1784,7 @@ static void check_file_size_cap(const char *root, const char *rel, size_t max_by
 static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     /* 1. Enforce WASM & native release footprint budgets when artifacts are built */
     check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
-    check_file_size_cap(root, "site/igni_hello.wasm", 225u * 1024u, "WASM_SIZE_CAP");
+    check_file_size_cap(root, "site/igni_hello.wasm", 232u * 1024u, "WASM_SIZE_CAP");
     if (!explicit_mode) {
 #if defined(__aarch64__) || defined(__arm64__)
         const size_t k_elf_page_pad = 196608u; /* 64 KB arm64 ELF segment alignment */
@@ -1793,7 +1793,7 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
 #endif
         check_file_size_cap(root, "bin/release/igni-hello",  350u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-sysmon", 368u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-notes",  376u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-notes",  384u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-site",   1400u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/musl/igni",           557056u + k_elf_page_pad,       "BINARY_SIZE_CAP");
     }

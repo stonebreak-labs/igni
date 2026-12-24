@@ -30,7 +30,7 @@ static void site_bh_sync_stage_height(ig_ctx_t *ctx, site_bh_rt_t *rt, ig_rect_t
 
     float avail_h_rem = scroll_rect.h / rem_px;
     bool  tight       = (!rt->compact && avail_h_rem < 39.5f);
-    float min_stage   = rt->compact ? 28.5f : (tight ? 32.5f : 38.0f);
+    float min_stage   = rt->compact ? 28.5f : (tight ? 33.5f : 38.5f);
     float stage_h_rem = (avail_h_rem > min_stage) ? avail_h_rem : min_stage;
     if (stage_h_rem > 76.0f) stage_h_rem = 76.0f;
     float target_h_px = stage_h_rem * rem_px;
@@ -537,7 +537,8 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
 
                         ig_node_t sp = ig_build_box(ctx, &(ig_box_t){
                             .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
-                                        .pad = ig_pad_xy_rem(0.75f, 0.36f) },
+                                        .pad = ig_pad_xy_rem(0.75f, 0.36f),
+                                        .max_w = ig_pct(100.0f) },
                             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
                                         .radius_rem = 0.50f, .elev = IG_ELEV_1 },
                         });
@@ -545,7 +546,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                         IG_INTO(sp) {
                             ig_node_t st = IG_TEXT("0 \xE2\x80\x93 1.5 MB  \xC2\xB7  Igni in full", &(ig_text_t){
                                 .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
-                                .monospace = true, .wrap = true, .non_selectable = true,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                             });
                             if (brt) brt->hdr_stat_txt = st;
                         }
@@ -707,7 +708,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                         IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                             .gap = ig_rem(0.36f), .wrap = true, .w = ig_pct(100.0f) }) {
                             if (brt) {
-                                IG_BUTTON(&(ig_btn_t){
+                                ig_node_t pbtn = IG_BUTTON(&(ig_btn_t){
                                     .label      = "Play",
                                     .label_sig  = brt->play_lbl.sig,
                                     .a11y_label = "Play four-beat orders of magnitude scale journey",
@@ -716,6 +717,11 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                     .on_click   = site_bh_on_play,
                                     .ud         = brt,
                                 });
+                                if (ig_node_is_alive(ctx, pbtn)) {
+                                    ig_layout_in_t pli = *ig_node_get_layout(ctx, pbtn);
+                                    pli.max_w = ig_rem(7.5f);
+                                    ig_node_set_layout(ctx, pbtn, &pli);
+                                }
                             }
 
                             IG_BOX(&(ig_box_t){

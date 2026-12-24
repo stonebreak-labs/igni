@@ -9,7 +9,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 
 [![ISO C11](https://img.shields.io/badge/ISO_C11-pure_core-00a3d9?style=flat-square)](#architecture-docs)
 [![Platforms](https://img.shields.io/badge/Wayland%2BVulkan_%7C_WebGPU_%7C_WebGL2-272a2f?style=flat-square)](BACKEND-GUIDE.md)
-[![Version](https://img.shields.io/badge/v0.3.1-191c21?style=flat-square)](ROADMAP.md)
+[![Version](https://img.shields.io/badge/v0.4.0-191c21?style=flat-square)](ROADMAP.md)
 [![License](https://img.shields.io/badge/MIT-2ea043?style=flat-square)](LICENSE)
 
 **[⚡ Live WASM Demo & Studio →](https://igni.stonebreak.dev/)** · **[Quick Start](#quick-start)** · **[Benchmarks](#benchmarks)** · **[AI Agent Skills](#ai-agents)** · **[Docs](#architecture-docs)**
@@ -25,19 +25,23 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 | **Standalone Native Desktop Notes (`./bin/igni-notes`)** | **Live Controls in Stonebreak Light (`#/components/sliders`)** |
 | File-backed UTF-8 gap-buffer editor, sidebar search & `Ctrl+K` palette | Horizontal/vertical sliders, bars & vector ring synced to one signal |
 
-## 🖥️ Platform Support & `v0.3.1` Status
+## 🖥️ Platform Support & `v0.4.0` Status
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+, including optional `wlr-layer-shell-unstable-v1`, `wl_output` v4 hotplug, and opt-in premultiplied transparent swapchains) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
-- **New in `v0.3.1`:** Optional Wayland `wlr-layer-shell-unstable-v1` multi-monitor desktop shell support + opt-in transparent Vulkan windows (`0 B` added to core/WASM); 12-item Browser Compatibility & native web ergonomics sweep (synchronous native clipboard, incremental interactive ARIA bridge + landmarks, real link `href` / `Ctrl/Cmd+Click` / middle-click / context menus, `Tab` escape + Skip to Main Content, macOS `Cmd` chords, keyboard scrolling, `prefers-color-scheme` sync, persistent crisp zoom, and opt-in dead-code-stripped core `Ctrl+F` Find bar `ig_win_find()`); and Flagship Site reorganization.
-- **In `v0.3.0`:** Single-source GLSL 450 `igni shader` (with `--wasm-from-glsl` / `ig_shader_register_glsl`), declarative `IG_ROUTER` + zero-bundler lazy WASM route chunks, live `IG_SHADER_PLAYGROUND` (#42), Workbench A/B Review + `--shader`, multi-route `igni verify --wasm --routes`, exact-pixel browser zoom, and `llms.txt` / ARD SEO.
-- **In progress (`v0.4.0` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), GPU raster image widget (`IMAGE`), and native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility). See [ROADMAP.md](ROADMAP.md).
+- **New in `v0.4.0`:**
+  - **GPU Image Pipeline & External Surfaces:** Hardware `IG_IMAGE` texture uploads, mipmaps, `contain`/`cover`/`fill` fit, SDF rounded-rect clipping, shader texture sampling, and zero-copy external GPU surfaces (`DMA-BUF` / `VkImage` / `GPUExternalTexture`), dead-code-stripped to `0 B` when unused.
+  - **Everyday Native OS Plumbing & Browser Ergonomics:** Opt-in file Open/Save dialogs (`xdg-desktop-portal` / `<input type="file">`), external file drag-and-drop, SSD/CSD window chrome, desktop notifications, system tray, external URL open, persistent settings (`XDG_CONFIG_HOME` / `localStorage`), cross-paragraph text selection, IME/dead-key bridge, pinch-zoom re-rasterization, `@media print`, `prefers-contrast` sync, and `#/route#anchor` permalinks.
+  - **Reactive Tables & 59 Retained Components (Including Pure-C11 AI & Agent Primitives):** Zero-churn reactive `IG_TABLE` and 100k-row `IG_DATA_GRID`, `ig_resource_t` async primitives, `FormField`, `Combobox`, `NumberInput`, `DatePicker`, `MenuBar`, `ColorPicker`, `Image`/`Avatar`, `Chart`, plus pure-C11 AI & Agent components (`ig_agent_t`, `IG_CHAT_THREAD`, `IG_TOOL_STEP`, `IG_CHAT_COMPOSER`).
+  - **Unified 15-Command `igni` CLI & Guided Workbench Studio:** Added `igni index`, `igni build`, `igni run`, and `igni check --stress-text` alongside non-blocking Workbench live studio hot-reloads and a full **Shaders** tab, interactive **Guided Workbench Demos** in `#/studio`, Stitch-matched recessed inline code chips, fixed `Ctrl+F` prose highlight layering, and zero-bundler lazy WASM route chunks (`8` chunks including `shader_pg` and `ai_chat`).
+- **Previously in `v0.3.x`:** Wayland `wlr-layer-shell-unstable-v1` + transparent windows, core `Ctrl+F` Find bar (`ig_win_find()`), browser ARIA/clipboard/link ergonomics, single-source GLSL 450 `igni shader`, declarative `IG_ROUTER`, Workbench A/B Review, and multi-route `igni verify --wasm`.
+- **Upcoming (`v0.4.1+` / `1.0`):** Native Windows (Win32 + Vulkan/D3D12), macOS (Cocoa + Metal), native OS screen-reader bridges (AT-SPI2 / UIA / NSAccessibility), bounded drag-preview helper, and rendered-pixel contrast auditing over custom shaders. See [ROADMAP.md](ROADMAP.md).
 
 ## ⚡ What Makes It Different
 
 - **Fine-grained retained signals instead of per-frame rebuilds:** Unlike immediate-mode libraries (Dear ImGui, Raylib) that re-run layout and widget construction every frame, Igni mounts views once into flat Struct-of-Arrays pools. Updating a slider, progress fill, color, or theme mutates only the affected leaf with zero layout passes.
 - **Scope-owned memory (`STATE` / `ig_scope_alloc`):** Every window, conditional branch (`SHOW`), and keyed list row (`FOR`) owns a reactive scope. Unmounting a view frees its nodes, signals, memos, event listeners, and scope-allocated state in one sweep via 32-bit generational handles — no per-widget `free()` and no dangling callbacks.
 - **One `.c` file to native Linux and freestanding WASM (Thin-Host law):** Write one `main()` with `APP_MAIN(...)` / `ig_app_run()` and zero `#ifdef __wasm__` guards. Both Wayland+Vulkan and browser WebGPU/WebGL2 share one pure-C11 core for touch drag & inertial scroll momentum (`ig_input_touch_*`), physical-pixel fractional-DPI text parity, and universal portal-root containment.
-- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 56 retained widgets (including virtualized 100k-row `DATA_GRID`, `COMBOBOX`, `DATE_PICKER`, `COLOR_PICKER`, `MENU_BAR`, `IMAGE`, `CHART`, `PROSE` optically scaled inline code chips, proportional `TEXTAREA`, declarative `ROUTER`, and live `SHADER_PLAYGROUND`); growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`SHADER_CANVAS`); and built-in WCAG/overflow/portal auditing.
+- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, and CSS Grid layout in `rem`; 59 retained widgets (including virtualized 100k-row `DATA_GRID`, `COMBOBOX`, `DATE_PICKER`, `COLOR_PICKER`, `MENU_BAR`, `IMAGE`, `CHART`, `PROSE` optically scaled inline code chips, proportional `TEXTAREA`, declarative `ROUTER`, live `SHADER_PLAYGROUND`, and pure-C11 AI/Agent chat & tool-step widgets); growable UTF-8 gap-buffer text/code editor; 100k-row virtualized list; OLED-calibrated grayscale typography (HarfBuzz + FreeType); custom GPU fragment shaders (`SHADER_CANVAS`); and built-in WCAG/overflow/portal auditing.
 
 <a id="quick-start"></a>
 ## 🚀 Quick Start
@@ -132,9 +136,9 @@ APP_MAIN(.title = "Igni", .default_w = 480.0f, .default_h = 320.0f, .on_mount = 
 Additional repo build targets:
 
 ```bash
-make -j release       # Stripped native Linux binaries (302 KB Hello, 1.0 MB Site)
+make -j release       # Stripped native Linux binaries (349 KB Hello, 1.4 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (478 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (530 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -142,12 +146,12 @@ make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (478 KB)
 
 Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-craft](skills/igni-craft/SKILL.md)** — Golden 3-command agent loop (`index -> build -> check`), `igni workbench`-first live dev, clean-code hygiene (`--strict-hygiene`), reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, OLED physical-pixel typography
-- **[igni-components](skills/igni-components/SKILL.md)** — all 56 widgets (`.max_lines` clamp + auto-tooltip, `IG_ICON_BUTTON` `.tooltip`, `PROSE`, `TEXTAREA`, `ROUTER` + auto WASM chunks, `SHADER_PLAYGROUND`, keyboard contracts)
+- **[igni-components](skills/igni-components/SKILL.md)** — all 59 widgets (`.max_lines` clamp + auto-tooltip, `IG_ICON_BUTTON` `.tooltip`, `PROSE`, `TEXTAREA`, `ROUTER` + auto WASM chunks, `SHADER_PLAYGROUND`, AI/Agent chat primitives, keyboard contracts)
 - **[igni-shaders](skills/igni-shaders/SKILL.md)** — single-source GLSL 450 shaders (`igni shader`), portable ABI (`SH001..SH010`), linear-light craft, DRS & GPU tiering
 - **[igni-testing](skills/igni-testing/SKILL.md)** — one-command `igni check --stress-text` + Contact-Sheet PNG, `--strict-hygiene`, `verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one `478 KB` static C11 binary (`igni`, zero external runtime deps) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one `530 KB` static C11 binary (`igni`, zero external runtime deps) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Golden 3-Command Agent Loop
 
@@ -182,9 +186,9 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 | `igni verify [--stress-text] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme × hostile dynamic-text matrix + Native-vs-Browser WASM parity |
 | `igni audit --bin <app> [--explore] [--screenshots-dir <dir>]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl with opened-overlay capture & semantic defect paths |
 | `igni ctl run --bin <app> --cmd '...'` | Zero-browser driver (pointer, native `touch-swipe`, keyboard, screenshots, PNG diffs) |
-| `igni doc [list\|api\|show\|search\|skills]` | Offline `< 2 ms` terminal docs for all 56 widgets, API symbols, guides, and 5 agent skills |
+| `igni doc [list\|api\|show\|search\|skills]` | Offline `< 2 ms` terminal docs for all 59 widgets, API symbols, guides, and 5 agent skills |
 | `igni doctor [--check-drift] [--json]` | Toolchain diagnostics and header, doc, skill, schema, web-shell & WASM chunk drift checks |
-| `igni schema [--component\|--tokens\|--cli\|--compact]` | RFC 8259 JSON catalog of all 56 widgets, theme tokens, CLI tools, and audit rules |
+| `igni schema [--component\|--tokens\|--cli\|--compact]` | RFC 8259 JSON catalog of all 59 widgets, theme tokens, CLI tools, and audit rules |
 | `igni shader <init\|check\|compile>` | Single-source GLSL 450 linter, WGSL/WebGL2/SPIR-V transpiler & DEFLATE header packer |
 | `igni learn <ingest\|propose>` | Failure-to-guardrail JSONL ledger generating skill and test proposals |
 
@@ -193,20 +197,20 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`df92670`, `2026-12-23`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`6c4d099`, `2026-12-24`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `10.4 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Paint-Only Signal Update (100k tree)** | `43 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
-| **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `3.31 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **100,000-Node SoA Mount** | `13.4 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Paint-Only Signal Update (100k tree)** | `44 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
+| **Dirty-Subtree Layout (100k tree)** | `0.04 ms` | `3` nodes visited via intrinsic measure cache |
+| **100,000-Row Virtualized Scroll** | `3.47 µs/frame` | `O(visible)`, `27` row scopes mounted |
 | **Headless Core WASM** | `78 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `204 KB` (`82 KB` Br) | `117 KB` Br total incl. `igni_host.js` + shaders |
-| **Hello App (Native Linux)** | `302 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `478 KB` | All 15 index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps) |
+| **Hello App (WASM)** | `227 KB` (`92 KB` Br) | `139 KB` Br total incl. `igni_host.js` + shaders |
+| **Hello App (Native Linux)** | `349 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
+| **Static `igni` CLI (`musl`)** | `530 KB` | All 15 index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps) |
 
-Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `36 KB` Brotli).
+Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser shell + shaders add `46 KB` Brotli).
 
 See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://igni.stonebreak.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts.
 

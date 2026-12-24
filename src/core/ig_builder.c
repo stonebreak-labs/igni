@@ -535,7 +535,9 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
         if (ig_node_resolve(ctx, icon_node, &iidx)) ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
     }
     if (has_label_sig) {
-        text_node = ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
+        text_node = ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){
+            .role = IG_TYPE_BODY, .fg_tok = fg_tok, .overflow = IG_TEXT_ELLIPSIS,
+        });
     } else if (spec && spec->label && spec->label[0]) {
         text_node = ig_build_text(ctx, spec->label, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
     }
