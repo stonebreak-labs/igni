@@ -4,8 +4,8 @@
 /*
  * Single-source-of-truth Igni CLI subcommand catalog (Pure ISO C11, zero OS headers).
  *
- * Ordered by everyday developer workflow first, specialized tools second:
- *   1. Everyday Loop     (init, workbench, lint, verify, audit, ctl)
+ * Ordered by everyday developer & agent workflow first, specialized tools second:
+ *   1. Everyday Loop     (index, init, build, run, workbench, check, lint, verify, audit, ctl)
  *   2. Reference & Health (doc, doctor, schema)
  *   3. Specialized Tools  (shader, learn)
  *
@@ -26,34 +26,42 @@
 
 #define IG_CLI_COMMANDS(X) \
     /* Everyday Loop */ \
+    X(index, \
+      "index [outline <file>|find <query>] [dir] [--json]", \
+      "Sub-15ms pure-C11 codebase map, outline, route, shader & UI-label lookup", \
+      "Map files, outlines, routes, shaders & UI labels in <15ms") \
     X(init, \
       "init <hello|dashboard|editor> <dir>", \
       "Scaffold a pure-C11 Igni project (hello, dashboard, or editor)", \
       "Scaffold a hello, dashboard, or editor project") \
     X(build, \
       "build [path] [--release|--mod|--wasm] [--out <path>] [--sdk <dir>] [--verbose] [--json]", \
-      "Build pure-C11 native, release, workbench .so, or freestanding wasm32 projects (auto-compiles shaders/*.frag)", \
-      "Build native, release, .so module, or freestanding WASM") \
+      "Sub-second -O0 native, --release, --mod .so, or --wasm builder (auto shaders/*.frag & chunks/*.c)", \
+      "Build native, release, .so module, or auto-chunked WASM") \
     X(run, \
       "run [path] [--release|--wasm] [--port <N>] [-- app_args...]", \
       "Incrementally build and run a native app directly (or serve --wasm locally)", \
       "Incrementally build and launch native or WASM app") \
     X(workbench, \
-      "workbench (--module <mod.so> | --shader <file.frag>) [--watch <dir>]", \
-      "Sub-second .so & live GLSL 450 shader hot-reload studio with Inspector, pins & A/B review", \
+      "workbench (<app_dir> | --module <mod.so> | --shader <file.frag>) [--live]", \
+      "Zero-config sub-second .so & live GLSL 450 hot-reload studio with Inspector, pins & A/B review", \
       "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
+    X(check, \
+      "check <app-dir-or-bin> [--routes <list>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--json]", \
+      "One-command gate: build + lint + verify (--stress-text) + audit --explore + Contact-Sheet PNG", \
+      "Build, lint, stress-verify, explore & stitch 1 contact sheet") \
     X(lint, \
-      "lint [--json] <files...>", \
-      "Token-aware static design-system & core-isolation C11 linter", \
-      "Catch raw pixels, hardcoded colors, and OS leaks") \
+      "lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files...>", \
+      "Token-aware static design-system, hygiene & core-isolation C11 linter", \
+      "Catch raw pixels, hardcoded colors, oversize views & OS leaks") \
     X(verify, \
-      "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--wasm <site_dir> [--routes r1,r2]]", \
-      "Parallel warm-worker WCAG/overflow matrix (--dpi) & multi-route Native-vs-Browser WASM parity (--wasm --routes)", \
-      "Test viewports, DPI, fonts, themes & WASM parity") \
+      "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--stress-text] [--wasm <site_dir> [--routes r1,r2]]", \
+      "Parallel warm-worker WCAG/overflow/--stress-text matrix & multi-route Native-vs-Browser WASM parity", \
+      "Test viewports, DPI, stress-text, themes & WASM parity") \
     X(audit, \
-      "audit --bin <app> [--explore] [--routes ...]", \
-      "Multi-route headless audit, Dark<->Light roundtrip, flicker & --explore", \
-      "Crawl routes for WCAG, flicker, and theme roundtrip") \
+      "audit --bin <app> [--explore] [--routes ...] [--screenshots-dir <dir>]", \
+      "Multi-route headless audit, Dark<->Light roundtrip, flicker & --explore (with overlay capture)", \
+      "Crawl routes & overlays for WCAG, flicker & theme roundtrip") \
     X(ctl, \
       "ctl [run --bin <app> | --sock <path> <cmd...>]", \
       "Playwright-grade live socket driver, assertions & PNG diff/filmstrip", \

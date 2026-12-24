@@ -719,27 +719,33 @@ static core_bench_t measure_core_bench(void) {
 static double measure_cold_musl_build_s(void) {
     if (!find_in_path("musl-gcc")) return 0.0;
 
-    static const char *const k_srcs[11] = {
+    static const char *const k_srcs[17] = {
         "tools/igni.c",
+        "tools/ig_deflate.c",
         "tools/ig_minipng.c",
         "tools/igni_init.c",
+        "tools/igni_build.c",
         "tools/igni_lint.c",
+        "tools/igni_shader.c",
+        "src/core/ig_shader_transpile.c",
         "tools/igni_verify.c",
         "tools/igni_audit.c",
+        "tools/igni_check.c",
         "tools/igni_ctl.c",
         "tools/igni_doc.c",
         "tools/igni_schema.c",
         "tools/igni_doctor.c",
-        "tools/igni_learn.c"
+        "tools/igni_learn.c",
+        "tools/igni_index.c"
     };
     char tmpdir[] = "/tmp/ig_gen_musl_XXXXXX";
     if (!mkdtemp(tmpdir)) return 0.0;
 
-    char objs[11][192];
-    pid_t pids[11];
+    char objs[17][192];
+    pid_t pids[17];
     double t0 = now_ms();
 
-    for (int i = 0; i < 11; i++) {
+    for (int i = 0; i < 17; i++) {
         snprintf(objs[i], sizeof(objs[i]), "%s/o%d.o", tmpdir, i);
         pid_t pid = fork();
         if (pid == 0) {
@@ -750,7 +756,7 @@ static double measure_cold_musl_build_s(void) {
                 (void)dup2(dn, STDERR_FILENO);
                 close(dn);
             }
-            char *av[24];
+            char *av[28];
             int k = 0;
             av[k++] = "musl-gcc";
             av[k++] = "-std=c11";
@@ -766,9 +772,11 @@ static double measure_cold_musl_build_s(void) {
             av[k++] = "-fno-unwind-tables";
             av[k++] = "-fmerge-all-constants";
             if (i == 0) av[k++] = "-DIGNI_HEADLESS_ONLY";
-            if (i == 4) av[k++] = "-pthread";
-            if (i == 5 || i == 6) av[k++] = "-DIG_MINIPNG";
-            if (i == 7) av[k++] = "-Ibuild";
+            if (i == 3 || i == 12) av[k++] = "-Ibuild";
+            if (i == 6 || i == 7) { av[k++] = "-Iinclude"; av[k++] = "-Iinclude/igni/core"; }
+            if (i == 7) av[k++] = "-DIGNI_SHADER_TRANSPILE_ONLY";
+            if (i == 8) av[k++] = "-pthread";
+            if (i == 9 || i == 11) av[k++] = "-DIG_MINIPNG";
             av[k++] = "-c";
             av[k++] = (char *)k_srcs[i];
             av[k++] = "-o";
@@ -781,7 +789,7 @@ static double measure_cold_musl_build_s(void) {
     }
 
     bool ok = true;
-    for (int i = 0; i < 11; i++) {
+    for (int i = 0; i < 17; i++) {
         if (pids[i] < 0) { ok = false; continue; }
         int st = 0;
         while (waitpid(pids[i], &st, 0) < 0) {
@@ -793,10 +801,10 @@ static double measure_cold_musl_build_s(void) {
     char out_bin[192];
     snprintf(out_bin, sizeof(out_bin), "%s/igni", tmpdir);
     if (ok) {
-        char *link_av[24];
+        char *link_av[32];
         int k = 0;
         link_av[k++] = "musl-gcc";
-        for (int i = 0; i < 11; i++) link_av[k++] = objs[i];
+        for (int i = 0; i < 17; i++) link_av[k++] = objs[i];
         link_av[k++] = "-static";
         link_av[k++] = "-pthread";
         link_av[k++] = "-Wl,--gc-sections";
@@ -810,7 +818,7 @@ static double measure_cold_musl_build_s(void) {
     }
     double elapsed_s = (now_ms() - t0) / 1000.0;
 
-    for (int i = 0; i < 11; i++) unlink(objs[i]);
+    for (int i = 0; i < 17; i++) unlink(objs[i]);
     unlink(out_bin);
     (void)rmdir(tmpdir);
     return ok ? elapsed_s : 0.0;
@@ -1084,7 +1092,7 @@ int main(int argc, char **argv) {
 
     double   lint_ms = 0.0, doc_ms = 0.0, schema_ms = 0.0, doctor_ms = 0.0;
     uint32_t lint_files = 0u;
-    uint32_t comp_count = 41u, tool_count = 11u, audit_rule_count = 15u;
+    uint32_t comp_count = 56u, tool_count = 15u, audit_rule_count = 20u;
     uint32_t icon_count = count_builtin_icons();
     uint32_t skill_count = count_agent_skills();
     uint32_t api_sym_count = parse_api_sym_count();

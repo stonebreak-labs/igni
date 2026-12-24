@@ -4,24 +4,40 @@
 
 **Igni** is a lean, hardware-first, **OS- & compositor-agnostic** pure ISO C11 Data-Oriented Retained UI Framework with SolidJS-inspired fine-grained reactivity and 4× MSAA linear-light SDF + Post-FX & 2D Vector GPU rendering under **Stonebreak Labs** — shipping static `musl` unity builds (`0` external runtime VMs) and freestanding WebAssembly builds. (`legacy-clay-v0.3.0` git tag preserves the archived pre-rewrite Clay snapshot for legacy Ogreland consumers.)
 
-## Primary Co-Development Workflow (`igni workbench`-First)
+## Golden 3-Command Agent Loop (`igni`-First)
 
-Start all UI design, layout, component, and visual polish work inside the live hot-reloading Workbench studio rather than editing blind:
+Every AI agent and developer MUST default to Igni's pure-C11 3-command loop (`igni index -> igni build -> igni check`) instead of ad-hoc `grep`/`sed`/`make`/screenshot scripts:
 
-```bash
-./bin/igni workbench --module build/flagship_site_mod.so --live
-```
+1. **Orient (`< 15 ms`, ~700–3k tokens) — NEVER blind-grep or `sed`-paginate C files first:**
+   ```bash
+   ./bin/igni index <subdir> --json                 # Scoped project map, routes, shaders & oversize files
+   ./bin/igni index outline <file.c> --json         # File TOC: structs, functions, widgets & exact line spans
+   ./bin/igni index find <sym-or-ui-label> --json   # Symbol, route, shader & visible UI-label lookup
+   ```
+2. **Build & Hot-Reload (`< 1 s` `-O0` unity) — HARD BOUNDARY on `make` vs `igni`:**
+   ```bash
+   ./bin/igni build <app>             # Fast -O0 native dev build (< 1 s, .d depfiles, auto shaders/*.frag)
+   ./bin/igni build <app> --mod       # Hot-reloadable Workbench .so module (~0.8 s)
+   ./bin/igni build <app> --wasm      # Incremental WASM + auto chunks/*.c + import-driven exports (~0.22 s)
+   ./bin/igni workbench <app> --live  # Zero-config live studio (< 2 ms .so reload, Inspector, pins, A/B)
+   ```
+   **HARD BOUNDARY:** `make` is strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and core unit tests (`make check`). **EVERY app build, hot-reload, WASM bundle, lint, and check goes through `igni`!** Stay on `-O0` dev builds during inner loops; reserve `--release` and multi-browser `--wasm` parity for final sign-off.
+3. **Verify in 1 Shot + 1 Image Read — NEVER write ad-hoc bash/`ctl` screenshot scripts or read 15 separate PNGs:**
+   ```bash
+   ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
+   ```
+   Chains `igni build` + `igni lint --strict-hygiene` (file `<= 1,000` lines, `mount_*` `<= 220` lines, `DYNAMIC_TEXT_UNBOUNDED`) + `igni verify --stress-text` (hostile dynamic text + uncapped floating overlays) + `igni audit --explore` (capturing every route, all opened overlays, and semantic defect `"path"` diagnostics) and writes **ONE labeled `contact_sheet.png`** — inspect that single image directly via `read_file`!
 
-Iterate live with `< 2 ms` route-preserving `.so` hot-reloads, live Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), and Dark/Light switches, the Element Inspector (`Ctrl+Shift+I`), Figma-style Inline Review Comments (`Ctrl+Shift+C`, `igni ctl comments --open`, `comment-resolve`), and the built-in A/B Review tab (`Ctrl+Shift+A`, `igni ctl ab`, `ab-select`, `ab-pick`). Run `igni lint`, `igni verify` (including `--dpi 1.0,1.25,1.5`), `igni audit`, and `igni doctor --check-drift` as the automated mechanical safety net around the live studio.
+For interactive layout, visual polish, and live user steering, run `./bin/igni workbench <app> --live` (or `--module build/flagship_site_mod.so --live`) with `< 2 ms` route-preserving `.so` hot-reloads, live Breakpoint (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), Dark/Light switches, Element Inspector (`Ctrl+Shift+I`), Figma-style Inline Review Comments (`Ctrl+Shift+C`, `igni ctl comments --open`, `comment-resolve`), and native A/B Review (`Ctrl+Shift+A`, `igni ctl ab`, `ab-select`, `ab-pick`).
 
 ## Repository Architecture
 
-- **`include/igni/` + `src/core/` (`libigni_core.a`):** 100% pure ISO C11 (`-std=c11`, zero OS/GPU/font/image/POSIX headers). Contains the growable SoA retained scene graph with 32-bit generational handles, SolidJS-inspired fine-grained signals/memos/effects/scopes (`ig_scope_alloc`, `_Generic` `ig_get`/`ig_set`, `IG_SHOW`, `IG_SWITCH`, `IG_REACTIVE_SLOT`, keyed `IG_FOR`, `O(visible)` `IG_VLIST`), owned Flexbox/Flex-Wrap/CSS Grid layout solver, Capture→Target→Bubble event router with native touch/fling scroll physics, UTF-8 gap-buffer text engine (`ig_doc_t`), WCAG 2.2 AA+ theme engine, 56 retained components (including `IG_DATA_GRID`, `IG_FORM_FIELD`, `IG_COMBOBOX`, `IG_NUMBER_INPUT`, `IG_DATE_PICKER`, `IG_MENU_BAR`, `IG_COLOR_PICKER`, `IG_IMAGE`, `IG_AVATAR`, `IG_CHART`, `IG_SKELETON`, `IG_SPINNER`, `IG_ALERT`, `IG_EMPTY_STATE`, `IG_PROSE`, `IG_TEXTAREA`, `IG_ROUTER`, and `IG_SHADER_PLAYGROUND`), universal portal-root containment (`ig_node_is_portal_root()`), causal trace ring buffer (`--trace-json`), and runtime geometric/WCAG auditor (`--audit-json`, `--dump-tree`). Compiles cleanly under `gcc`, `clang`, static `musl-gcc`, ASan+UBSan+LSan, and freestanding `clang --target=wasm32 -nostdlib`.
+- **`include/igni/` + `src/core/` (`libigni_core.a`):** 100% pure ISO C11 (`-std=c11`, zero OS/GPU/font/image/POSIX headers). Contains the growable SoA retained scene graph with 32-bit generational handles, SolidJS-inspired fine-grained signals/memos/effects/scopes (`ig_scope_alloc`, `_Generic` `ig_get`/`ig_set`, `IG_SHOW`, `IG_SWITCH`, `IG_REACTIVE_SLOT`, keyed `IG_FOR`, `O(visible)` `IG_VLIST`), owned Flexbox/Flex-Wrap/CSS Grid layout solver, Capture→Target→Bubble event router with native touch/fling scroll physics, UTF-8 gap-buffer text engine (`ig_doc_t`) with core `overflow-wrap: break-word` and `.max_lines` clamp + automatic truncation tooltips, WCAG 2.2 AA+ theme engine, 56 retained components (including `IG_ICON_BUTTON` visual `.tooltip`, `IG_DATA_GRID`, `IG_FORM_FIELD`, `IG_COMBOBOX`, `IG_NUMBER_INPUT`, `IG_DATE_PICKER`, `IG_MENU_BAR`, `IG_COLOR_PICKER`, `IG_IMAGE`, `IG_AVATAR`, `IG_CHART`, `IG_SKELETON`, `IG_SPINNER`, `IG_ALERT`, `IG_EMPTY_STATE`, `IG_PROSE`, `IG_TEXTAREA`, `IG_ROUTER`, and `IG_SHADER_PLAYGROUND`), universal portal-root containment (`ig_node_is_portal_root()`), causal trace ring buffer (`--trace-json`), and runtime geometric/WCAG auditor (`--audit-json`, `--dump-tree`). Compiles cleanly under `gcc`, `clang`, static `musl-gcc`, ASan+UBSan+LSan, and freestanding `clang --target=wasm32 -nostdlib`.
 - **`include/igni/backends/` + `src/backends/`:** Thin, pluggable platform & GPU backends behind `ig_backend_vtable_t`:
   - `wayland/` + `vulkan/`: Native Linux Wayland + Vulkan (`144 Hz`, 4× MSAA `RGBA16F`, OLED 4-phase CIE $L^*$ FreeType/HarfBuzz typography, multi-window `xdg_toplevel` + `xdg_popup`, `0 MiB` idle dGPU VRAM, `0%` idle CPU).
   - `wasm/`: Freestanding `wasm32` (`clang --target=wasm32 -nostdlib` + `wasm-ld`/`rust-lld`) driving WebGPU (WGSL) with automatic WebGL2 (GLSL ES 3.00) fallback via a thin `site/igni_host.js` shell (`100dvh`, `visualViewport`, `overscroll-behavior: none`).
 - **`shaders/`:** Embedded SPIR-V Vulkan shaders plus browser WGSL (`shaders/webgpu/`) and GLSL ES 3.00 (`shaders/webgl2/`) counterparts.
-- **`tools/`:** One unified zero-Python, pure-C11 developer & agent CLI **`bin/igni`** (plus static zero-dependency **`bin/musl/igni`** for CI) consolidating all 13 commands: `igni workbench` (`inotify` `.so` hot-reload host + Shaders Studio), `igni init`, `igni build`, `igni run`, `igni lint`, `igni shader` (single-source GLSL 450 linter, WGSL/WebGL2/SPIR-V transpiler, minifier & DEFLATE header packer), `igni verify`, `igni audit`, `igni ctl`, `igni doc`, `igni schema`, `igni doctor`, and `igni learn`.
+- **`tools/`:** One unified zero-Python, pure-C11 developer & agent CLI **`bin/igni`** (plus static zero-dependency **`bin/musl/igni`** for CI) consolidating all **15** commands: `igni index`, `igni init`, `igni build`, `igni run`, `igni workbench`, `igni check`, `igni lint`, `igni verify`, `igni audit`, `igni ctl`, `igni doc`, `igni doctor`, `igni schema`, `igni shader`, and `igni learn`.
 - **`skills/`:** 5 self-contained engineering skills (`igni-craft`, `igni-components`, `igni-shaders`, `igni-testing`, `igni-backends`).
 
 ## Non-Negotiable Rules
@@ -30,6 +46,6 @@ Iterate live with `< 2 ms` route-preserving `.so` hot-reloads, live Breakpoint (
 2. **Thin-Host / Core-First Law:** Platform hosts (`wayland`, `wasm`, `site/igni_host.js`) ONLY forward raw OS events (`ig_input_pointer_*`, `ig_input_touch_down/move/up/cancel`, `ig_input_wheel`, `ig_input_key`, `ig_input_text`) and execute pre-computed draw commands. Never duplicate interaction physics (touch drag slop, rolling-window fling velocity, inertial momentum, axis locking) or font-size rounding in JavaScript or platform glue — keep it once in pure C11 core and verify natively with `igni` (zero browser, zero Node, zero Python).
 3. **Pure ISO C11 Core Isolation & Static `musl` Unity Build:** `include/igni/core/` and `src/core/` MUST NEVER include OS, Wayland, Vulkan, POSIX, font, or image headers — enforced by `make check`, static `musl-gcc` single-TU unity builds, `igni doctor --check-drift`, and freestanding `clang --target=wasm32 -nostdlib`.
 4. **100% Pure `.c` Authoring (Zero Templating / DSL / Codegen):** Never introduce a custom templating syntax, UI DSL, or external code generator outside the C compiler. Restrained ISO C11 macros and designated initializers only.
-5. **Mandatory Craft Gate:** Read and follow [skills/igni-craft/SKILL.md](skills/igni-craft/SKILL.md) before designing, editing, or reviewing any component, example, or showcase UI.
-6. **Mechanical Enforcement (Zero Browser, Zero Python, Zero Allowlist):** Express layout dimensions/breakpoints in `rem`, wire runtime WCAG/layout/portal-containment auditing, and pass `igni lint`, `igni verify --dpi 1.0,1.25,1.5`, `igni audit`, `igni doctor --check-drift`, benchmarks, roundtrip pixel-diffs, and live interactive journeys before signing off.
+5. **Mandatory Craft & Hygiene Gate:** Read and follow [skills/igni-craft/SKILL.md](skills/igni-craft/SKILL.md) before designing, editing, or reviewing any component, example, or showcase UI. Keep files `<= 1,000` lines and `mount_*` functions `<= 220` lines (`igni lint --strict-hygiene`), bound dynamic text with `.wrap = true`, `.max_lines`, or `.overflow = IG_TEXT_ELLIPSIS`, and wire visual `.tooltip` + `.a11y_label` on icon buttons.
+6. **Mechanical Enforcement (Zero Browser, Zero Python, Zero Allowlist):** Express layout dimensions/breakpoints in `rem`, wire runtime WCAG/layout/portal-containment auditing, and pass `igni check <app> --stress-text --screenshots-dir /tmp/chk --json` (inspecting the single `contact_sheet.png`), `igni verify --dpi 1.0,1.25,1.5`, `igni doctor --check-drift`, benchmarks, and live interactive journeys before signing off.
 7. **Never `git push` without explicit user approval.**

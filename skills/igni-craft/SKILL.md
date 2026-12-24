@@ -2,12 +2,13 @@
 name: igni-craft
 description: >-
   REQUIRED before designing, editing, or reviewing any Igni pure-C11 interface.
-  Enforces igni workbench-first live hot-reload co-development, Data-Oriented Retained
-  Scene Graph + fine-grained signals (IG_MOUNT, IG_BOX, IG_GRID, ig_scope_alloc,
-  _Generic typed signals, IG_REACTIVE_SLOT, ig_app_run), Responsive Design 101 in
-  CSS rem, Universal Portal-Root Containment, WCAG 2.2 AA+ contrast & keyboard nav,
-  OLED 4-phase CIE L* physical-pixel text parity & inline code chips (IG_PROSE),
-  and the zero-browser pure-C11 CLI loop (workbench -> lint -> verify --dpi -> audit -> PNG).
+  Enforces the Golden 3-Command Agent Loop (igni index -> igni build / workbench ->
+  igni check --stress-text + 1 contact_sheet.png), Clean-Code Hygiene (--strict-hygiene),
+  Data-Oriented Retained Scene Graph + fine-grained signals (IG_MOUNT, IG_BOX, IG_GRID,
+  ig_scope_alloc, _Generic typed signals, IG_REACTIVE_SLOT, ig_app_run), Responsive Design
+  101 in CSS rem, core overflow-wrap: break-word + .max_lines auto-tooltip + IG_ICON_BUTTON
+  tooltips, Universal Portal-Root Containment, WCAG 2.2 AA+ contrast & keyboard nav, and
+  OLED 4-phase CIE L* physical-pixel text parity & inline code chips (IG_PROSE).
 ---
 
 # Igni Craft Skill
@@ -15,6 +16,32 @@ description: >-
 Every Igni application MUST feel like a flagship native desktop app across **every window size (`310px` narrow tiles to `1920px+` ultrawide), every system font size (`10–28 px` / `200%` WCAG zoom), every theme preset (Dark & Light with `0.0000%` roundtrip drift), and every keyboard-only workflow** — while compiling cleanly from a single pure `.c` file to native Linux Wayland+Vulkan and freestanding WebAssembly (`WebGPU` + `WebGL2`).
 
 This skill is a **mandatory pre-flight design & review gate**, not an after-the-fact checklist.
+
+---
+
+## 0. The Golden 3-Command Agent Loop (Default Workflow)
+
+Always run Igni's 3-command pure-C11 loop instead of blind `grep`/`sed`, ad-hoc `make` targets, or multi-PNG bash scripts:
+
+```bash
+# 1. ORIENT (< 15 ms, ~700–3k tokens) — NEVER blind-grep or sed-paginate C files first!
+./bin/igni index <subdir> --json                 # Project map, routes, shaders & oversize files
+./bin/igni index outline <file.c> --json         # Exact line spans for structs, functions & widgets
+./bin/igni index find <sym-or-ui-label> --json   # Symbol, route, shader & visible UI-label lookup
+
+# 2. BUILD & HOT-RELOAD (< 1 s -O0 unity) — HARD BOUNDARY: use `igni` for ALL app builds!
+./bin/igni build <app>                           # Fast -O0 native dev build (< 1 s, .d depfiles)
+./bin/igni build <app> --mod                     # Hot-reloadable Workbench .so (~0.8 s)
+./bin/igni build <app> --wasm                    # Incremental WASM + auto chunks/*.c + auto-exports (~0.22 s)
+./bin/igni workbench <app> --live                # Zero-config live studio (< 2 ms .so hot-reload)
+
+# 3. VERIFY IN 1 SHOT + 1 IMAGE READ — NEVER write ad-hoc screenshot scripts or read 15 PNGs!
+./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
+# -> Chains build + lint (--strict-hygiene) + verify (--stress-text) + audit --explore (all overlays)
+# -> Writes ONE labeled `/tmp/chk/contact_sheet.png`: inspect that single image via `read_file`!
+```
+
+**HARD BOUNDARY (`make` vs. `igni`):** `make` is strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and core unit tests (`make check`). **Every app build, `.so` hot-reload, WASM bundle, lint, and verification pass goes through `igni`.**
 
 ---
 
@@ -38,7 +65,17 @@ Igni is **mount-once, never an immediate-mode render loop**. Components construc
 
 ---
 
-## 2. Responsive Design 101 (True CSS `rem` & 5 Viewport Regimes)
+## 2. Clean-Code Hygiene Law (`igni lint --strict-hygiene`)
+
+Giant monolithic view files and 500-line `mount_*` functions wreck both human review and agent context windows. `igni lint --strict-hygiene` (run automatically inside `igni check`) enforces three structural laws:
+
+1. **File Size Limit (`FILE_TOO_LARGE`, `<= 1,000` lines):** Split large views, sections, and data tables into focused `#include`d sub-headers (`view_header.h`, `view_inspector.h`, `view_table.h`) while keeping the fast `-O0` single-TU unity build (`< 1 s`) intact!
+2. **Mount Function Limit (`FUNCTION_TOO_LARGE`, `<= 220` lines):** Keep every `mount_*` function focused on one coherent region and extract logical sub-panels into `static void mount_<part>(...)` helpers.
+3. **Bounded Dynamic Text (`DYNAMIC_TEXT_UNBOUNDED`):** Every dynamic text binding (`IG_TEXT_BIND`, reactive `.text_sig` / `.label_sig`) MUST explicitly declare its overflow contract: `.wrap = true` (paired with `.max_lines` when clamping card/list previews) OR `.overflow = IG_TEXT_ELLIPSIS` (single-line ellipsis + automatic tooltip). Never mount unbounded dynamic strings inside flex rows, pills, or cards.
+
+---
+
+## 3. Responsive Design 101 (True CSS `rem` & 5 Viewport Regimes)
 
 Express **every** layout size, gap, padding, and column cap in CSS `rem` (`ig_rem(n)`, `ig_pad_rem(n)`, `ig_pad_xy_rem(x, y)`), percentages (`ig_pct(100.0f)`), or flex/grid tracks (`ig_grow(1.0f)`, `IG_GRID` with `"repeat(auto-fit, minmax(15rem, 1fr))"`):
 
@@ -50,28 +87,29 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`ig_re
 | **Desktop Window** | `IG_BP_LG` (`48..64rem`, e.g. `1040×700`) | Multi-column grids (`16rem 1fr`, `repeat(auto-fit, minmax(14rem, 1fr))`) with clear visual hierarchy. |
 | **Wide / Maximized** | `IG_BP_XL` (`>= 64rem`, e.g. `1280×760+`) | Cap readable prose/cards via `.max_w = ig_rem(32..68)` centered inside full-bleed base surfaces — never stretch forms or paragraphs across 1800px. |
 
-### Mechanical Layout Rules (Enforced by `igni lint` & `ig_audit_window`)
+### Mechanical Layout & Text Overflow Rules (Enforced by `igni lint` & `ig_audit_window`)
 - **The Design System Is Law (Never a Guideline):** Every surface, card, control, radius, spacing, and typographic role MUST strictly obey `DESIGN-SYSTEM.md` and Igni's built-in components (`IG_CARD`, `IG_BUTTON`, `IG_BADGE`, etc.). Never hand-style a raw `IG_BOX` with boxy 4-sided card borders (`border_tok = IG_TOK_BORDER_SUBTLE` on elevated/card surfaces) or ad-hoc overrides that deviate from Stonebreak Core's stepped tonal elevation (`SURFACE_BASE -> CARD -> ELEVATED -> POPOVER`) + analytical 1px top specular rim (`inner_rim = 0.145f`) + SDF shadow standard.
 - **Declarative Breakpoint Visibility & Responsive Nav:** Use `.show_from_bp = IG_FROM_BP(bp)`, `.show_until_bp = IG_UNTIL_BP(bp)`, `.stack_below_bp = IG_BELOW_BP(bp)`, and `IG_NAV_MENU` so headers stay single-row from `310px` narrow tiles to ultrawide displays without duplicating trees.
 - **Zero raw-pixel breakpoints:** Never write `avail_w < 540.0f` — use `ig_breakpoint(tok, avail_w)` or `avail_w < ig_rem_px(tok, 42.0f)`.
 - **Zero unscaled fixed layout dimensions:** Never pass `ig_px(N > 6)` for layout sizes (only `<= 6px` hairlines/rings, or add `/* ig-lint-ok: <reason> */` for hardware optical constants).
 - **Zero raw color literals in views:** Always use semantic tokens (`IG_TOK_SURFACE_BASE`, `IG_TOK_SURFACE_CARD`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`, `IG_TOK_BORDER_SUBTLE`, `IG_TOK_ACCENT`) or `ig_tone_t` so all 4 theme presets switch atomically.
 - **Automatic scrollbar gutters:** Set `.scroll_y = true, .auto_gutter = true` on `IG_BOX` or use `IG_SCROLL` (auto-gutter enabled by default) so pill scrollbars never collide with child text or buttons.
-- **Zero mystery truncation:**
-  - Wrap primary titles, descriptions, and card copy with `.wrap = true`.
-  - For constrained single-line labels/cells, use `.overflow = IG_TEXT_ELLIPSIS` (automatically wires hover/focus tooltip showing the full un-truncated string when truncated!).
+- **Core `overflow-wrap: break-word`, `.max_lines` Clamping & Zero Mystery Truncation:**
+  - Igni's core layout engine automatically breaks long unbroken tokens (URLs, SHA hashes, file paths, compound identifiers) at character boundaries when `.wrap = true` (`overflow-wrap: break-word`) — zero horizontal blowouts on hostile text (`--stress-text`)!
+  - Set `.wrap = true, .max_lines = N` on multi-line card summaries, subtitles, and list previews to clamp cleanly to `N` lines, ellipsize the final line, and **automatically attach a hover/focus tooltip** revealing the full text whenever truncated!
+  - For constrained single-line labels/cells, use `.overflow = IG_TEXT_ELLIPSIS` (also auto-attaches a hover/focus tooltip when truncated).
 - **Universal Portal-Root Containment Law:** Every overlay (`IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `IG_SELECT`, `IG_NAV_MENU`, `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette`, custom portals, and drag ghosts) MUST mount inside and clamp to the nearest `ig_node_is_portal_root()` ancestor (such as `igni workbench`'s preview stage). `ig_audit_window()` mechanically flags any overlay or anchored child that escapes its enclosing portal root.
 - **Mobile Web Shell Contract:** Browser hosts (`site/index.html` + `site/igni_host.js`) MUST size with dynamic `100dvh` (never static `100vh`), track `visualViewport` resizes for mobile OS toolbars and virtual keyboards, and lock `overscroll-behavior: none` — mechanically enforced by `igni doctor --check-drift`.
 
 ---
 
-## 3. WCAG 2.2 AA+ Accessibility & Keyboard Operability
+## 4. WCAG 2.2 AA+ Accessibility & Keyboard Operability
 
 1. **Linearized Contrast (WCAG 1.4.3 / 1.4.11):**
    - Never use `fg_muted` for readable text. Use `IG_TOK_FG_PRIMARY` (`1.00`), `IG_TOK_FG_SECONDARY` (`0.84`), and `IG_TOK_FG_TERTIARY` (`0.70`) — guaranteed `>= 4.5:1` across all 4 built-in presets (`Stonebreak Dark`, `Studio Indigo`, `Stonebreak Light`, `Warm Paper`).
    - Solid primary controls automatically compute dark/light ink via `ig_wcag_on_color()` (exact linear luminance crossover `L ≈ 0.19`).
-2. **Mandatory Accessible Names & Hit Targets (WCAG 2.5.8 / 4.1.2):**
-   - Every `IG_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `igni lint` and `IG_AUDIT_A11Y_LABEL_EMPTY`).
+2. **Mandatory Accessible Names, Icon-Button Tooltips & Hit Targets (WCAG 2.5.8 / 4.1.2):**
+   - Every `IG_ICON_BUTTON` MUST specify `.a11y_label = "..."` (enforced by both `igni lint` and `IG_AUDIT_A11Y_LABEL_EMPTY`) and automatically surfaces a delayed hover/focus visual tooltip (override or add shortcut hint via `.tooltip = "Toggle theme (Ctrl+D)"`).
    - Every focusable interactive element MUST meet `>= 24×24 px` (`IG_AUDIT_HIT_TARGET_SMALL`).
 3. **Full Keyboard Navigation (WCAG 2.1.1 / 2.1.2 / 2.4.3 / 2.4.7):**
    - Logical `Tab`/`Shift+Tab` order follows visual reading order with crisp `2 px` WCAG focus rings (`IG_TOK_FOCUS_RING`) shown in keyboard mode and hidden on pointer interaction.
@@ -81,7 +119,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`ig_re
 
 ---
 
-## 4. OLED-Ideal 4-Phase CIE $L^*$ Typography & Optical Surfaces
+## 5. OLED-Ideal 4-Phase CIE $L^*$ Typography & Optical Surfaces
 
 Igni renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **linear-light `RGBA16F`** with **4× hardware MSAA**:
 - **OLED-Safe Grayscale Text:** `FT_LOAD_TARGET_LIGHT` vertical-only auto-hinting + FreeType stem darkening + **4-phase fractional horizontal positioning (`0.00, 0.25, 0.50, 0.75 px`)** — zero RGB subpixel fringing on QD-OLED / WOLED panels (`<= 2 LSB`).
@@ -89,70 +127,61 @@ Igni renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **lin
 - **Inline Code-Chip Craft (`IG_PROSE`):** Inline monospace spans inside proportional prose render optically at `88%` of the base body font size (`ig_span_font_px`), reserve clean inner pill padding plus an outer breathing gap (`ig_span_pill_insets`) so adjacent `(`, `)`, and `,` punctuation never collides with pill edges, and are mechanically checked for WCAG AA contrast against their pill background by `ig_audit_window()`.
 - **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.
 - **Full Post-FX & Stonebreak Core Surfaces:** Stepped tonal elevation (`SURFACE_BASE` -> `CARD` -> `ELEVATED` -> `POPOVER`), analytical curved 1 px inner top specular rims (`.inner_rim`), analytical single-quad `erf` SDF drop shadows (`.elev = IG_ELEV_1..3`), pooled Dual Kawase frosted crystal glass (`.backdrop_blur`, `.glass_crystal`), blue-noise dithered linear/radial gradients, `<= 0.12 px` adaptive Bezier 2D vectors, and custom GPU fragment shaders (`IG_SHADER_CANVAS`).
-- **Single-Source Custom Shaders (`igni shader`, Never Hand-Port WGSL/WebGL2):** Author ONE Vulkan GLSL 450 `.frag` file using the portable Igni ABI (`IgShaderUbo`, `v_uv`, `v_local_px`, `v_screen_px`, `out_color`). Always run the `igni shader` loop — `igni shader init <file.frag>` -> `igni shader check --json <file.frag>` -> `igni shader compile <file.frag> --out <out.h> --prefix <NAME>` — which transpiles, minifies, DEFLATE-packs, and emits one target-guarded C11 header (`ig_shader_desc_<NAME>()`). Never hand-write or maintain duplicate `.wgsl` or `_webgl2.frag` files.
+- **Single-Source Custom Shaders (`igni shader`, Never Hand-Port WGSL/WebGL2):** Author ONE Vulkan GLSL 450 `.frag` file using the portable Igni ABI (`IgShaderUbo`, `v_uv`, `v_local_px`, `v_screen_px`, `out_color`). Always run the `igni shader` loop (or let `igni build` auto-compile `shaders/*.frag`!) — never hand-write or maintain duplicate `.wgsl` or `_webgl2.frag` files.
 
 ---
 
-## 5. Visual Affordance & Meaningful Human Writing Gate
+## 6. Visual Affordance & Meaningful Human Writing Gate
 
 Passing layout and contrast math is necessary, never sufficient. Every UI must earn trust from a real human reader:
-- **Tooltips add new information after a real hover delay:** Never attach a tooltip that repeats an already-visible label. Pointer tooltips must wait behind a desktop hover delay (~450 ms) and dismiss on click/leave; only show truncation tooltips when text is actually ellipsized. Verify pointer hover sweeps visually.
+- **Tooltips add new information after a real hover delay:** Never attach a tooltip that repeats an already-visible label (icon-only buttons are the exception — they SHOULD show their concise action + shortcut). Pointer tooltips must wait behind a desktop hover delay (~450 ms) and dismiss on click/leave; only show truncation tooltips when text is actually ellipsized.
 - **Unmistakable interactive affordances:** Every control must look like what it does — sliders need a slim rail, tactile circular thumb, hover/drag state, and clear numeric value (never a flat progress bar); tables need hairline row dividers, generous cell padding, and pointer cursors only on genuinely interactive rows; custom graphics/diagrams must be visually audited for blank shapes, detached labels, or unintended open-path fills.
-- **Substantive writing, never acronym soup:** Real prose is welcome when it says something concrete — explain *why* a design choice matters, *what* problem it solves, and *what* trade-offs it makes in plain engineering English. Cut vapid buzzwords, stacked acronyms (`DOD SoA 4x MSAA RGBA16F CIE L* WCAG 2.2 AA+`), repetitive hype recaps, and synthetic demo labels (`Reactive Gain`, `Signal Energy`). Prefer focused, scannable interactive comparisons over dense multi-column walls.
+- **Substantive writing, never acronym soup:** Real prose is welcome when it says something concrete — explain *why* a design choice matters, *what* problem it solves, and *what* trade-offs it makes in plain engineering English. Cut vapid buzzwords, stacked acronyms, repetitive hype recaps, and synthetic demo labels.
 - **Authentic real-app showcases:** When showcasing or porting an existing real app, audit and preserve its signature interactions (drag-and-drop, per-node inspector controls, hover highlighting), not just its layout.
 
 ---
 
-## 6. Collaborative Workbench-First Co-Development & Verification Loop
+## 7. Collaborative Workbench-First Co-Development & Verification Loop
 
-Treat **`igni workbench`** as a live shared studio with the user, not a final demo stage. Work in **tight, visible feedback loops** rather than editing blind and saving up a big reveal at the end:
+Treat **`igni workbench`** as a live shared studio with the user, not a final demo stage. Work in **tight, visible feedback loops**:
 
-- **Show work early, reload continuously:** Launch `igni workbench --live` at the start of any UI, layout, copy, or visual task and push working increments into the live window (`< 2 ms` route-preserving `.so` hot-reloads) so the user can steer early instead of reacting to finished surprises.
-- **A/B test choices side by side:** Never silently rewrite large swathes of copy or redesign a layout in the dark. Present focused, small batches of real options inside Workbench's native **A/B Review** tab (`ig_ab_register()`, live scene-tree diff highlights, red/green word diffs, `Hold to Peek Original`), let the user pick or pin feedback directly on any option, then bake the winners in and strip temporary hooks.
-- **Close the pin loop fast:** Read open Figma-style review pins (`Ctrl+Shift+C` → `igni ctl comments --open`) and A/B picks (`igni ctl ab`), apply targeted fixes, hot-reload immediately, resolve pins with a clear note, and iterate until signed off.
+- **Show work early, reload continuously:** Launch `./bin/igni workbench <app> --live` (auto-builds `-O0` `.so` on save via `igni build --mod` with `< 2 ms` route-preserving reload) so the user can steer early instead of reacting to finished surprises.
+- **A/B test choices side by side:** Present focused batches of options inside Workbench's native **A/B Review** tab (`ig_ab_register()`, live scene-tree diff highlights, red/green word diffs, `Hold to Peek Original`), read picks via `igni ctl ab`, bake winners in, and strip temporary hooks.
+- **Close the pin loop fast:** Read open Figma-style review pins (`Ctrl+Shift+C` → `igni ctl comments --open`), apply targeted fixes, hot-reload immediately, and resolve pins with a clear note.
 
-Then lock every approved result with the automated pure-C11 gates around the studio (zero browser, zero Node, zero Python):
+Then lock every approved result with **one command + one image read**:
 
 ```bash
-# 0. Primary Co-Development Loop — live hot-reloading Workbench studio
-#    < 2 ms route-preserving .so reloads, live Breakpoint (Full/XS/SM/MD/LG),
-#    Zoom (100%/125%/150%), Dark/Light, Element Inspector (Ctrl+Shift+I),
-#    Figma-style Inline Review Comments (Ctrl+Shift+C), and Native A/B Review (Ctrl+Shift+A).
-./bin/igni workbench --module build/flagship_site_mod.so --live
-./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open
-./bin/igni ctl --sock /tmp/igni-workbench.sock ab
-./bin/igni ctl --sock /tmp/igni-workbench.sock reload
-./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 "Fixed & verified."
+# 1. One-command gate: build + lint (--strict-hygiene) + verify (--stress-text)
+#    + audit --explore (all routes & opened overlays) + 1 Contact-Sheet PNG
+./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
+# -> Inspect `/tmp/chk/contact_sheet.png` directly via `read_file`!
 
-# 0b. Native Workbench A/B Review Workflow (zero-cost in shipping native & WASM builds)
-#     Register ephemeral A/B options in on_mount() via `ig_ab_register()` (option 0 = Original)
-#     and read them with `ig_ab_get()` / `ig_ab_signal()` (optionally `ig_ab_mark_node()` for spotlight).
-#     Inside Workbench, the right sidebar opens the Review tab with < 0.1 ms option switching
-#     (Alt+1..Alt+6, Alt+[/]), automatic retained scene-graph diff outlines (Cyan modified /
-#     Green added / Amber moved), red/green word-level text diffs, hold-to-compare Peek Original,
-#     and option-tagged Ctrl+Shift+C pins persisted to `.igni-ab.json` + `.igni-comments.json`.
-#     Handoff: read decisions via `igni ctl ab`, bake winning variants into production views,
-#     and strip temporary `ig_ab_register()` / `ig_ab_get()` hooks once approved.
-
-# 1. Static token-aware design-system & core-isolation lint (0 findings)
-./bin/igni lint --json <touched_sources.c>
-
-# 2. Parallel ruthless overflow + portal containment + WCAG matrix
-#    (viewports x fractional DPI x fonts x dark/light)
-./bin/igni verify --json --bin ./bin/<app> --view "default:" \
-  --viewports 310x620,450x540,760x620,1040x700,1280x760 \
-  --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light
-
-# 2b. Optional Native-vs-Browser WASM parity gate (pure C11 CDP/BiDi, zero Node/Python)
-./bin/igni verify --bin ./bin/<app> --wasm ./site --json
-
-# 3. 1-command headless audit + Dark<->Light roundtrip (0.0000%) + anti-flicker + stateful crawl
-./bin/igni audit --bin ./bin/<app> --size 1280x760 --explore --json --screenshots-dir /tmp/audit_pngs
-
-# 4. Inspect rendered PNGs directly & verify zero drift / full native suite
-# When aligning UI to a Stitch/external reference, render and inspect the reference PNGs directly alongside our rendered PNGs before and after building — never work from class-name summaries.
+# 2. Pre-release sign-off only: optimized build, multi-DPI, browser parity & repo drift
+./bin/igni build <app> --release
+./bin/igni verify --bin <bin> --wasm ./site --routes "/,#/docs" --json
 ./bin/igni doctor --check-drift --json
-make check
+```
+
+---
+
+## 8. Agent Harness Pro Tips & Pitfalls
+
+- **Scope `igni index` to `<subdir>` or start with `find`/`outline`:** Running `igni index examples/my-app --json` costs ~3k tokens (`find` / `outline` cost ~700–2k tokens) and finishes in `< 15 ms`. Never dump a 200-file monorepo root into context when you only need one feature!
+- **Never mix `make` and `igni` for apps:** `make` builds the Igni SDK (`libigni`, `bin/igni`) and core unit tests; `igni build` / `igni workbench` / `igni check` build and verify every app. Mixing them produces stale `.o` artifacts and wasted 10-second full rebuilds.
+- **Never write ad-hoc bash/`ctl` screenshot scripts:** `igni check --screenshots-dir /tmp/chk` captures every route AND every opened overlay automatically and stitches ONE labeled `contact_sheet.png`. Read that single image instead of burning 15 separate image reads!
+- **Stay on `-O0` dev builds (`< 1 s`) during inner loops:** `igni build` defaults to fast `-O0` incremental builds (`~0.8 s` `--mod`, `~0.22 s` incremental `--wasm` with auto-chunks & import-driven exports). Save `--release` (`-Os -flto` / `wasm-opt`) and multi-browser `--wasm` parity for final sign-off!
+- **Mechanical `PreToolUse` Harness Hook Recipe (Claude Code / Antigravity / Codex):** Enforce the loop automatically so agents never slip back into raw `grep`/`make`/screenshot loops:
+```bash
+#!/usr/bin/env bash
+# PreToolUse hook (reads tool JSON on stdin; exit 2 blocks with stderr guidance)
+cmd=$(jq -r '.tool_input.command // empty')
+case "$cmd" in
+  *"grep -r"*|*"rg "*|*"sed -n"*)
+    echo "Use \`igni index <subdir> --json\`, \`outline\`, or \`find\` (<15ms) first." >&2; exit 2 ;;
+  *"make "*app*|*"make wasm-site"*|*"ctl run"*"screenshot"*)
+    echo "Use \`igni build <app> [--mod|--wasm]\` and \`igni check <app> --stress-text --screenshots-dir /tmp/chk\`." >&2; exit 2 ;;
+esac
 ```
 
 Consult `./bin/igni doc list`, `./bin/igni doc show <topic>`, and `./bin/igni schema --compact` from the terminal whenever you need authoritative API signatures, props, or examples.
