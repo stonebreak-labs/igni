@@ -141,10 +141,10 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
 
 .PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools \
         update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
-        wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
+        wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-workbench-shared \
         test-m4 test-m10 test-build-transforms pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -497,6 +497,7 @@ IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni_schema.o \
 	$(IGNI_OBJ_DIR)/igni_doctor.o \
 	$(IGNI_OBJ_DIR)/igni_learn.o \
+	$(IGNI_OBJ_DIR)/ig_workbench_ui.o \
 	$(IGNI_OBJ_DIR)/igni_workbench.o
 
 $(IGNI_OBJ_DIR):
@@ -549,7 +550,12 @@ NATIVE_HEADERS := \
 	include/igni/backends/vulkan/ig_vk.h \
 	include/igni/backends/vulkan/ig_text_atlas.h
 
-$(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c $(IGNI_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
+WORKBENCH_HDR := include/igni/workbench/ig_workbench.h
+
+$(IGNI_OBJ_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
+	$(CC) $(CORE_CFLAGS) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c $(IGNI_HDR) $(WORKBENCH_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
@@ -1300,6 +1306,15 @@ $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_D
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
+$(WASM_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+$(WASM_DIR)/chunk_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
+
+workbench-wasm-obj: $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
+	@ls -lh $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
+
 $(WASM_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
 
@@ -1415,6 +1430,30 @@ $(TEST_M10_BIN): tests/test_m10_tools.c tools/ig_minipng.c tools/ig_minipng.h to
 
 test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(PC_UNINSTALLED_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
+
+# ── Shared Pure-C11 Workbench UI Suite (gcc, clang, musl, ASan, freestanding wasm32) ─
+TEST_WB_BIN   := $(BIN_DIR)/test_workbench_shared
+TEST_WB_CLANG := $(BIN_DIR)/test_workbench_shared_clang
+TEST_WB_MUSL  := $(BIN_DIR)/test_workbench_shared_musl
+TEST_WB_ASAN  := $(BIN_DIR)/test_workbench_shared_asan
+
+$(TEST_WB_BIN): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_WB_CLANG): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_WB_MUSL): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_WB_ASAN): tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) tests/test_workbench_shared.c src/workbench/ig_workbench_ui.c $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-workbench-shared: $(TEST_WB_BIN) $(TEST_WB_CLANG) $(TEST_WB_MUSL) $(TEST_WB_ASAN) $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
+	./$(TEST_WB_BIN)
+	./$(TEST_WB_CLANG)
+	./$(TEST_WB_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_WB_ASAN)
 
 # ── Phase 2B: Unified CLI `igni build`/`run`, Workbench Shader Studio & 2D Transforms ─
 TEST_P2B_BIN := $(BIN_DIR)/test_build_and_transforms

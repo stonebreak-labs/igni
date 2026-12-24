@@ -431,7 +431,8 @@ static loc_counts_t measure_codebase_loc(void) {
                   + count_file_lines("site/igni_host.js");
     loc.shaders   = count_dir_lines_rec("shaders", k_sh_ext, 3u, true);
     loc.framework = loc.headers + loc.core + loc.native_be + loc.wasm_be + loc.shaders;
-    loc.tools     = count_dir_lines_rec("tools", k_ch_ext, 2u, false);
+    loc.tools     = count_dir_lines_rec("tools", k_ch_ext, 2u, false)
+                  + count_dir_lines_rec("src/workbench", k_ch_ext, 2u, false);
     loc.combined  = loc.framework + loc.tools;
     return loc;
 }
