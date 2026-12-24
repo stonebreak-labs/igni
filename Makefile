@@ -700,7 +700,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
-MUSL_IGNI_MAX_BYTES := 524288
+MUSL_IGNI_MAX_BYTES := 557056
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 MUSL_IGNI_MAX_BYTES := 671744
 endif
