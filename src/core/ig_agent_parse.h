@@ -338,6 +338,102 @@ bool ig_agent_json_get_i32(const char *json, const char *key, int32_t *out_val) 
     return ag_parse_i32_slice(json + vs, ve - vs, out_val);
 }
 
+/* ==================== Control Tag Matching & Stripping ==================== */
+
+typedef struct {
+    const char *open;
+    const char *close1;
+    const char *close2;
+    bool        is_think;
+} ag_ctrl_tag_t;
+
+static const ag_ctrl_tag_t k_ag_ctrl_tags[4] = {
+    { "<tool_response>",   "</tool_response>",   NULL,                 false },
+    { "<|tool_response|>", "<|/tool_response|>", "</|tool_response|>", false },
+    { "<think>",           "</think>",           NULL,                 true  },
+    { "<|thought|>",       "<|/thought|>",       "</|thought|>",       true  },
+};
+
+static uint8_t ag_match_ctrl_open(const char *s, size_t len, size_t *out_olen) {
+    if (!s || len == 0u || s[0] != '<') return 0u;
+    for (uint8_t i = 0u; i < 4u; i++) {
+        size_t ol = strlen(k_ag_ctrl_tags[i].open);
+        if (len >= ol && ag_ieq_n(s, k_ag_ctrl_tags[i].open, ol)) {
+            if (out_olen) *out_olen = ol;
+            return (uint8_t)(i + 1u);
+        }
+    }
+    return 0u;
+}
+
+static bool ag_find_ctrl_close(const char *s, size_t len, size_t start,
+                               uint8_t tag_kind, size_t *out_close_end) {
+    if (!s || tag_kind == 0u || tag_kind > 4u || start >= len) return false;
+    const ag_ctrl_tag_t *t = &k_ag_ctrl_tags[tag_kind - 1u];
+    const char *cs[2] = { t->close1, t->close2 };
+    for (size_t j = start; j < len; j++) {
+        if (s[j] != '<') continue;
+        for (uint8_t k = 0u; k < 2u; k++) {
+            if (!cs[k]) continue;
+            size_t cl = strlen(cs[k]);
+            if (j + cl <= len && ag_ieq_n(s + j, cs[k], cl)) {
+                if (out_close_end) *out_close_end = j + cl;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool ag_match_ctrl_close_at(const char *s, size_t len, size_t pos, size_t *out_clen) {
+    for (uint8_t ti = 0u; ti < 4u; ti++) {
+        const char *cs[2] = { k_ag_ctrl_tags[ti].close1, k_ag_ctrl_tags[ti].close2 };
+        for (uint8_t k = 0u; k < 2u; k++) {
+            if (!cs[k]) continue;
+            size_t cl = strlen(cs[k]);
+            if (pos + cl <= len && ag_ieq_n(s + pos, cs[k], cl)) {
+                if (out_clen) *out_clen = cl;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static void ag_strip_control_tags(const char *src, size_t len, ig_str_buf_t *out) {
+    ig_str_buf_clear(out);
+    if (!src || len == 0u) return;
+    size_t i = 0u;
+    uint32_t nl_run = 0u;
+    while (i < len) {
+        if (src[i] == '<') {
+            size_t olen = 0u, clen = 0u;
+            uint8_t kind = ag_match_ctrl_open(src + i, len - i, &olen);
+            if (kind != 0u) {
+                size_t close_end = len;
+                i = ag_find_ctrl_close(src, len, i + olen, kind, &close_end) ? close_end : len;
+                continue;
+            }
+            if (ag_match_ctrl_close_at(src, len, i, &clen)) { i += clen; continue; }
+        }
+        char ch = src[i++];
+        if (ch == '\n') {
+            if (++nl_run <= 2u) ig_str_buf_append(out, &ch, 1u);
+        } else {
+            nl_run = 0u;
+            ig_str_buf_append(out, &ch, 1u);
+        }
+    }
+    if (out->data && out->len > 0u) {
+        size_t s = 0u, e = out->len;
+        while (s < e && isspace((unsigned char)out->data[s])) s++;
+        while (e > s && isspace((unsigned char)out->data[e - 1u])) e--;
+        if (s > 0u && e > s) memmove(out->data, out->data + s, e - s);
+        out->len = e - s;
+        out->data[out->len] = '\0';
+    }
+}
+
 /* ==================== Mid-Stream Envelope Suppression & Inline Extraction ==================== */
 
 static ag_env_match_t ag_match_prefix_list(const char *s, size_t len,
@@ -354,8 +450,12 @@ static ag_env_match_t ag_match_stream_envelope(const char *s, size_t len, bool i
     if (!s || len == 0u) return AG_ENV_NO;
     char c0 = s[0];
     if (c0 == '<') {
-        static const char *const k_tags[] = { "<tool_call>", "<|tool_call|>" };
-        return ag_match_prefix_list(s, len, k_tags, 2u);
+        static const char *const k_tags[] = {
+            "<tool_call>", "<|tool_call|>",
+            "<tool_response>", "<|tool_response|>",
+            "<think>", "<|thought|>"
+        };
+        return ag_match_prefix_list(s, len, k_tags, 6u);
     }
     if (c0 == '`') {
         if (len < 3u) return (len == 1u || s[1] == '`') ? AG_ENV_PREFIX : AG_ENV_NO;
@@ -740,13 +840,14 @@ static void ag_strip_redundant_fences(const char *src, size_t len, ig_str_buf_t 
     size_t i = 0u;
     uint32_t nl_run = 0u;
     while (i < len) {
-        /* Strip fenced code blocks ```...``` (and unclosed trailing ```...) */
+        /* Strip fenced code blocks ```...``` (and unclosed or bare trailing ```) */
         if (i + 3u <= len && src[i] == '`' && src[i + 1u] == '`' && src[i + 2u] == '`') {
             size_t p = i + 3u;
             while (p < len && (isalnum((unsigned char)src[p]) || src[p] == '_' || src[p] == '-')) p++;
             while (p < len && (src[p] == ' ' || src[p] == '\t')) p++;
             if (p < len && src[p] == '\r') p++;
-            if (p < len && src[p] == '\n') {
+            if (p >= len) { i = len; break; }
+            if (src[p] == '\n') {
                 size_t j = p + 1u;
                 bool closed = false;
                 while (j + 3u <= len) {

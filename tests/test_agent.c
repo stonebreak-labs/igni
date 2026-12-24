@@ -943,6 +943,125 @@ static void test_ui_components_and_wcag_audit_matrix(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== D2. Control Tag Suppression (<tool_response> / <think>) ==================== */
+
+static void test_control_tag_suppression(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    tool_stream_cap_t cap;
+    memset(&cap, 0, sizeof(cap));
+    cap.m = &m;
+    ig_str_buf_init(&cap.last_val, ig_alloc_default());
+    stream_cap_reset(&cap);
+
+    ig_agent_tool_t tools[1] = {
+        { .name = "write_studio_code", .description = "Write code", .execute = tool_write_code, .ud = &m },
+    };
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .endpoint       = "http://localhost:11434/v1/chat/completions",
+        .model          = "qwen2.5-coder:7b",
+        .tools          = tools, .tool_count = 1u,
+        .send_request   = cap_send_req,
+        .on_turn_done   = cap_turn_done,
+        .on_error       = mock_error,
+        .on_tool_stream = on_test_tool_stream,
+        .ud             = &cap,
+    });
+
+    /* 1. Echoed <tool_response>{"ok":false,...}</tool_response> (0 tool calls) -> 0 leak, clean empty turn */
+    CHECK(ig_agent_send(ctx, ag, "Retry build", NULL), "ctrl test #1 send");
+    uint32_t t1 = ig_agent_turn_count(ag) - 1u;
+    const char *echo_resp =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_response>{\\\"ok\\\":false,\\\"error\\\":\\\"bad\\\"}</tool_response>\"}}]}\n"
+        "data: [DONE]\n";
+    bool leaked = false;
+    for (size_t i = 0u; i < strlen(echo_resp); i++) {
+        ig_agent_feed_sse(ctx, ag, m.last_req_token, echo_resp + i, 1u);
+        ig_agent_turn_info_t ti;
+        if (ig_agent_turn_info(ag, t1, &ti) && ti.text && ti.text[0] != '\0') leaked = true;
+    }
+    CHECK(!leaked, "ZERO <tool_response> or JSON leaked during 1-byte streaming");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    ig_agent_turn_info_t ti1;
+    CHECK(ig_agent_turn_info(ag, t1, &ti1) && ti1.text[0] == '\0',
+          "empty turn after stripping <tool_response> stays clean at EOF");
+    CHECK(m.err_count == 0u && m.done_count == 1u, "echoed <tool_response> finishes cleanly without error");
+
+    /* 2. Unclosed trailing <tool_response>{... -> 0 leak during streaming or at EOF */
+    CHECK(ig_agent_send(ctx, ag, "Unclosed test", NULL), "ctrl test #2 send");
+    uint32_t t2 = ig_agent_turn_count(ag) - 1u;
+    const char *unclosed_resp =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_response>{\\\"ok\\\":false,\\\"error\\\":\\\"trunc\"}}]}\n";
+    leaked = false;
+    for (size_t i = 0u; i < strlen(unclosed_resp); i++) {
+        ig_agent_feed_sse(ctx, ag, m.last_req_token, unclosed_resp + i, 1u);
+        ig_agent_turn_info_t ti;
+        if (ig_agent_turn_info(ag, t2, &ti) && ti.text && ti.text[0] != '\0') leaked = true;
+    }
+    CHECK(!leaked, "ZERO unclosed <tool_response> leaked during streaming");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    ig_agent_turn_info_t ti2;
+    CHECK(ig_agent_turn_info(ag, t2, &ti2) && ti2.text[0] == '\0',
+          "unclosed <tool_response> stripped completely at EOF");
+
+    /* 3. <think>reasoning</think>Final answer. + <|tool_response|>...<|/tool_response|> -> only Final answer. */
+    CHECK(ig_agent_send(ctx, ag, "Think test", NULL), "ctrl test #3 send");
+    uint32_t t3 = ig_agent_turn_count(ag) - 1u;
+    const char *think_resp =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<think>secret reasoning</think>\"}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<|tool_response|>{\\\"ok\\\":true}<|/tool_response|>\"}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Final answer.\"}}]}\n";
+    leaked = false;
+    for (size_t i = 0u; i < strlen(think_resp); i++) {
+        ig_agent_feed_sse(ctx, ag, m.last_req_token, think_resp + i, 1u);
+        ig_agent_turn_info_t ti;
+        if (ig_agent_turn_info(ag, t3, &ti) && ti.text &&
+            (strstr(ti.text, "<think>") || strstr(ti.text, "secret") ||
+             strstr(ti.text, "tool_response") || strstr(ti.text, "\"ok\""))) {
+            leaked = true;
+        }
+    }
+    CHECK(!leaked, "ZERO <think> or <|tool_response|> leaked during streaming");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    ig_agent_turn_info_t ti3;
+    CHECK(ig_agent_turn_info(ag, t3, &ti3) && strcmp(ti3.text, "Final answer.") == 0,
+          "<think>reasoning</think>Final answer. keeps exact Final answer. at EOF");
+
+    /* 4. <tool_response> followed by <tool_call> -> 0 leak, streams code live, executes tool on EOF */
+    stream_cap_reset(&cap);
+    m.tool_exec_count = 0u;
+    CHECK(ig_agent_send(ctx, ag, "Resp then call", NULL), "ctrl test #4 send");
+    uint32_t t4 = ig_agent_turn_count(ag) - 1u;
+    const char *resp_then_call =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_response>{\\\"ok\\\":false,\\\"error\\\":\\\"err\\\"}</tool_response>\"}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"write_studio_code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"void on_mount(void){}\\\"}}</tool_call>\"}}]}\n";
+    leaked = false;
+    for (size_t i = 0u; i < strlen(resp_then_call); i++) {
+        ig_agent_feed_sse(ctx, ag, m.last_req_token, resp_then_call + i, 1u);
+        ig_agent_turn_info_t ti;
+        if (ig_agent_turn_info(ag, t4, &ti) && ti.text && ti.text[0] != '\0') leaked = true;
+    }
+    CHECK(!leaked, "ZERO leak when <tool_response> is followed by <tool_call>");
+    CHECK(cap.call_count > 0u && strcmp(cap.last_tool, "write_studio_code") == 0 &&
+          strcmp(ig_str_buf_cstr(&cap.last_val), "void on_mount(void){}") == 0,
+          "partial tool-call streaming fires cleanly after </tool_response>");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "write_studio_code") == 0,
+          "<tool_call> after <tool_response> executed cleanly on EOF");
+    const char *fin = "data: {\"choices\":[{\"delta\":{\"content\":\"Fixed build.\\n```\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, fin, strlen(fin));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    ig_agent_turn_info_t ti4;
+    CHECK(ig_agent_turn_info(ag, t4, &ti4) && strcmp(ti4.text, "Fixed build.") == 0,
+          "clean final prose after tool_response -> tool_call -> fix (and bare trailing ``` stripped)");
+
+    ig_str_buf_free(&cap.last_val);
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_sse_chunk_splits_and_formats();
     test_native_tool_calls_streaming();
@@ -950,6 +1069,7 @@ int main(void) {
     test_mid_turn_suppression_no_leak();
     test_lifecycle_async_cancel_rollback_dispose();
     test_partial_tool_call_streaming();
+    test_control_tag_suppression();
     test_ui_components_and_wcag_audit_matrix();
 
     printf("test_agent: %d passed, %d failed\n", g_pass, g_fail);

@@ -56,7 +56,8 @@ typedef struct {
 typedef enum {
     AG_STREAM_PROBE = 0,
     AG_STREAM_PROSE = 1,
-    AG_STREAM_SUPPRESS = 2
+    AG_STREAM_SUPPRESS = 2,
+    AG_STREAM_SUPPRESS_TAG = 3
 } ag_stream_mode_t;
 
 typedef enum {
@@ -124,6 +125,7 @@ struct ig_agent {
     uint32_t              delta_count;
     double                stream_start_ms;
     ag_stream_mode_t      stream_mode;
+    uint8_t               suppress_tag_kind;
     size_t                suppress_start;
     size_t                last_stream_obj_start;
     size_t                last_stream_arg_bytes;
@@ -206,6 +208,7 @@ static void ag_reset_step_buffers(ig_agent_t *ag) {
     ag->sse_done = false;
     ag->sse_events_parsed = 0u;
     ag->stream_mode = AG_STREAM_PROBE;
+    ag->suppress_tag_kind = 0u;
     ag->suppress_start = 0u;
     ag->last_stream_obj_start = 0u;
     ag->last_stream_arg_bytes = 0u;

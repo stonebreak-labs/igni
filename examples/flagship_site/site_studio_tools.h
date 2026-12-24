@@ -454,7 +454,10 @@ static void studio_agent_on_turn_done(ig_ctx_t *ctx, ig_agent_t *agent,
 
     if (st->ai_turn_used_tools) {
         if (!final_text || !final_text[0]) {
-            ig_agent_set_turn_text(ctx, agent, turn_idx, "Applied changes to studio.c and compiled live.");
+            ig_agent_set_turn_text(ctx, agent, turn_idx,
+                                   st->last_compile_ok
+                                       ? "Applied changes to studio.c and compiled live."
+                                       : "Build failed. Click Fix build error or refine your prompt to retry.");
         }
         studio_sync_context_and_mobile(st);
         return;
@@ -642,8 +645,10 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
 
     if (include_wb_ctx && st->real_wb) {
         if (st->last_compile_err[0]) {
+            char compact_err[480];
+            studio_compact_compile_errors(st->last_compile_err, compact_err, sizeof(compact_err));
             ig_str_buf_append_cstr(&ctx_b, "Compiler error:\n");
-            ig_str_buf_append_cstr(&ctx_b, st->last_compile_err);
+            ig_str_buf_append_cstr(&ctx_b, compact_err);
             ig_str_buf_append_cstr(&ctx_b, "\n");
         }
         if (st->last_audit_err[0]) {

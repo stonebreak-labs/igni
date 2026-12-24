@@ -304,10 +304,25 @@ static void ag_emit_inline_tool_stream(ig_ctx_t *ctx, ig_agent_t *ag) {
 }
 
 static void ag_enter_suppress(ig_ctx_t *ctx, ig_agent_t *ag, size_t env_start) {
-    ag->stream_mode    = AG_STREAM_SUPPRESS;
-    ag->suppress_start = env_start;
     ig_str_buf_clear(&ag->probe_buf);
     ig_str_buf_clear(&ag->prose_hold);
+    size_t olen = 0u;
+    uint8_t ctrl_kind = (env_start < ag->step_content.len)
+        ? ag_match_ctrl_open(ag->step_content.data + env_start,
+                             ag->step_content.len - env_start, &olen)
+        : 0u;
+    if (ctrl_kind != 0u) {
+        ag->stream_mode       = AG_STREAM_SUPPRESS_TAG;
+        ag->suppress_tag_kind = ctrl_kind;
+        ag->suppress_start    = env_start + olen;
+        if (k_ag_ctrl_tags[ctrl_kind - 1u].is_think) {
+            ag_set_status(ctx, ag, "Thinking...");
+        }
+        return;
+    }
+    ag->stream_mode       = AG_STREAM_SUPPRESS;
+    ag->suppress_tag_kind = 0u;
+    ag->suppress_start    = env_start;
     ag_set_status(ctx, ag, "Preparing tool call...");
     ag_emit_inline_tool_stream(ctx, ag);
 }
@@ -350,29 +365,63 @@ static void ag_flush_prose_scan(ig_ctx_t *ctx, ig_agent_t *ag) {
 
 static void ag_handle_content_delta(ig_ctx_t *ctx, ig_agent_t *ag, const char *delta, size_t len) {
     if (!delta || len == 0u) return;
+    size_t slice_off = ag->step_content.len;
     ig_str_buf_append(&ag->step_content, delta, len);
     ag_update_tok_rate(ctx, ag);
 
-    if (ag->stream_mode == AG_STREAM_SUPPRESS) {
-        ag_emit_inline_tool_stream(ctx, ag);
-        return;
-    }
-    if (ag->stream_mode == AG_STREAM_PROBE) {
-        ig_str_buf_append(&ag->probe_buf, delta, len);
-        size_t ts = ag_skip_ws(ag->probe_buf.data, ag->probe_buf.len, 0u);
-        if (ts >= ag->probe_buf.len) return;
-        ag_env_match_t m = ag_match_stream_envelope(ag->probe_buf.data + ts,
-                                                    ag->probe_buf.len - ts, ag->tool_count > 0u);
-        if (m == AG_ENV_MATCH) { ag_enter_suppress(ctx, ag, ts); return; }
-        if (m == AG_ENV_PREFIX) return;
-        ag->stream_mode = AG_STREAM_PROSE;
-        ig_str_buf_set(&ag->prose_hold, ag->probe_buf.data, ag->probe_buf.len);
-        ig_str_buf_clear(&ag->probe_buf);
+    for (;;) {
+        if (ag->stream_mode == AG_STREAM_SUPPRESS) {
+            ag_emit_inline_tool_stream(ctx, ag);
+            return;
+        }
+        if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) {
+            size_t close_end = 0u;
+            if (!ag_find_ctrl_close(ag->step_content.data, ag->step_content.len,
+                                    ag->suppress_start, ag->suppress_tag_kind, &close_end)) {
+                return;
+            }
+            ag->suppress_tag_kind = 0u;
+            ag->stream_mode = (ag->live_prose.len == 0u) ? AG_STREAM_PROBE : AG_STREAM_PROSE;
+            slice_off = close_end;
+            if (slice_off >= ag->step_content.len) return;
+        }
+
+        const char *sp = ag->step_content.data + slice_off;
+        size_t slen = ag->step_content.len - slice_off;
+        if (slen == 0u) return;
+
+        if (ag->stream_mode == AG_STREAM_PROBE) {
+            ig_str_buf_append(&ag->probe_buf, sp, slen);
+            size_t ts = ag_skip_ws(ag->probe_buf.data, ag->probe_buf.len, 0u);
+            if (ts >= ag->probe_buf.len) return;
+            ag_env_match_t m = ag_match_stream_envelope(ag->probe_buf.data + ts,
+                                                        ag->probe_buf.len - ts, ag->tool_count > 0u);
+            if (m == AG_ENV_MATCH) {
+                size_t rem_after_ts = ag->probe_buf.len - ts;
+                size_t env_start = (ag->step_content.len >= rem_after_ts)
+                                 ? (ag->step_content.len - rem_after_ts) : 0u;
+                ag_enter_suppress(ctx, ag, env_start);
+                if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) continue;
+                return;
+            }
+            if (m == AG_ENV_PREFIX) return;
+            ag->stream_mode = AG_STREAM_PROSE;
+            if (ag->live_prose.len == 0u && ts > 0u) {
+                ig_str_buf_set(&ag->prose_hold, ag->probe_buf.data + ts, ag->probe_buf.len - ts);
+            } else {
+                ig_str_buf_set(&ag->prose_hold, ag->probe_buf.data, ag->probe_buf.len);
+            }
+            ig_str_buf_clear(&ag->probe_buf);
+            ag_flush_prose_scan(ctx, ag);
+            if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) continue;
+            return;
+        }
+
+        ig_str_buf_append(&ag->prose_hold, sp, slen);
         ag_flush_prose_scan(ctx, ag);
+        if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) continue;
         return;
     }
-    ig_str_buf_append(&ag->prose_hold, delta, len);
-    ag_flush_prose_scan(ctx, ag);
 }
 
 static ag_tc_t *ag_find_or_add_stream_tc(ig_agent_t *ag, int32_t index) {
@@ -694,17 +743,22 @@ void ig_agent_feed_eof(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token) {
                    src->arguments.len > 0u ? ig_str_buf_cstr(&src->arguments) : "{}");
     }
 
+    /* Strip echoed control tags (<tool_response>, <think>, etc.) BEFORE inline tool extraction & final prose */
+    ig_str_buf_t stripped_step;
+    ig_str_buf_init(&stripped_step, agent->alloc);
+    ag_strip_control_tags(ig_str_buf_cstr(&agent->step_content), agent->step_content.len, &stripped_step);
+
     /* Universal inline tool-call fallback + prose cleaning */
     ig_str_buf_t final_content;
     ig_str_buf_init(&final_content, agent->alloc);
-    ig_str_buf_set(&final_content, ig_str_buf_cstr(&agent->step_content), agent->step_content.len);
+    ig_str_buf_set(&final_content, ig_str_buf_cstr(&stripped_step), stripped_step.len);
 
-    if (agent->step_content.len > 0u && agent->tool_count > 0u) {
+    if (stripped_step.len > 0u && agent->tool_count > 0u) {
         ag_tc_t *inline_tcs = NULL;
         uint32_t inline_n = 0u, inline_cap = 0u;
         ig_str_buf_t cleaned;
         ig_str_buf_init(&cleaned, agent->alloc);
-        ag_extract_inline_tool_calls(agent, agent->step_content.data, agent->step_content.len,
+        ag_extract_inline_tool_calls(agent, stripped_step.data, stripped_step.len,
                                      &inline_tcs, &inline_n, &inline_cap, &cleaned);
         if (inline_n > 0u) {
             if (tc_n == 0u) {
@@ -716,6 +770,7 @@ void ig_agent_feed_eof(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token) {
         ig_str_buf_free(&cleaned);
         ag_tc_list_free(agent->alloc, &inline_tcs, &inline_n, &inline_cap);
     }
+    ig_str_buf_free(&stripped_step);
 
     if (tc_n > 0u) {
         agent->turn_used_tools = true;
@@ -774,12 +829,14 @@ void ig_agent_feed_eof(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token) {
     }
 
     ag_trim_buf(&final_content);
-    if (final_content.len == 0u && agent->step_idx == 0u) {
+    if (final_content.len == 0u && agent->step_content.len == 0u && agent->step_idx == 0u) {
         ig_str_buf_free(&final_content);
         ig_agent_feed_error(ctx, agent, req_token, "Model returned an empty response.");
         return;
     }
-    (void)ag_msg_push(agent, "assistant", ig_str_buf_cstr(&final_content), true);
+    if (final_content.len > 0u) {
+        (void)ag_msg_push(agent, "assistant", ig_str_buf_cstr(&final_content), true);
+    }
     ag_finish_turn(ctx, agent, ig_str_buf_cstr(&final_content));
     ig_str_buf_free(&final_content);
 }
