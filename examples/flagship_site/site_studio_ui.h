@@ -179,9 +179,14 @@ static void studio_on_send_click(ig_ev_t *ev, void *ud) {
         }
         st->ai_busy = false;
         uint32_t tidx = st->streamer.turn_idx;
-        if (tidx < st->turn_count && st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
-            studio_turn_update_step(st, tidx, st->ai_status_step_idx,
-                                    STUDIO_STEP_WARN, "Stopped by user", "cancelled");
+        if (tidx < st->turn_count) {
+            if (st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, tidx, st->ai_status_step_idx,
+                                        STUDIO_STEP_WARN, "Stopped by user", "cancelled");
+            } else {
+                (void)studio_turn_add_step(st, tidx, STUDIO_STEP_WARN,
+                                           "Stopped by user", "cancelled", NULL, NULL, NULL);
+            }
         }
         studio_stop_stream(st, "Stopped", IG_TONE_WARNING, true);
         IG_BATCH(ev->ctx) {

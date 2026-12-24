@@ -316,13 +316,28 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
                  st->last_audit_issues == 1u ? "issue" : "issues");
         ig_wb_set_status(st->real_wb, wb_st, NULL);
 
+        uint32_t open_pins = ig_wb_comment_open_count(st->real_wb);
         ig_str_buf_t rj;
         ig_str_buf_init(&rj, ig_alloc_default());
-        char head[128];
+        char head[160];
         snprintf(head, sizeof(head),
-                 "{\"ok\":true,\"compile_ms\":%.1f,\"error\":\"\",\"audit_issues\":%u,\"first_issue\":",
-                 compile_ms, (unsigned)st->last_audit_issues);
+                 "{\"ok\":true,\"compile_ms\":%.1f,\"error\":\"\",\"audit_issues\":%u,\"open_pins\":%u,\"open_pin_ids\":[",
+                 compile_ms, (unsigned)st->last_audit_issues, (unsigned)open_pins);
         ig_str_buf_set_cstr(&rj, head);
+        if (open_pins > 0u) {
+            uint32_t total_c = ig_wb_comment_count(st->real_wb);
+            uint32_t emitted = 0u;
+            for (uint32_t ci = 0u; ci < total_c; ci++) {
+                ig_wb_comment_summary_t cs;
+                if (ig_wb_get_comment_summary(st->real_wb, ci, &cs) && !cs.resolved) {
+                    char idb[20];
+                    snprintf(idb, sizeof(idb), "%s%u", emitted ? "," : "", (unsigned)cs.id);
+                    ig_str_buf_append_cstr(&rj, idb);
+                    emitted++;
+                }
+            }
+        }
+        ig_str_buf_append_cstr(&rj, "],\"first_issue\":");
         studio_json_append_escaped(&rj, st->last_audit_err);
         ig_str_buf_append_cstr(&rj, "}");
         studio_send_tool_result(st, cid, ig_str_buf_cstr(&rj));

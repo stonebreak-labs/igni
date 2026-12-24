@@ -415,9 +415,22 @@ static void studio_handle_tool_call(studio_wb_t *st, const char *payload, uint32
     uint32_t tidx = st->streamer.turn_idx;
     if (tidx >= st->turn_count && st->turn_count > 0u) tidx = st->turn_count - 1u;
 
-    if (!st->ai_turn_used_tools && tidx < st->turn_count && st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
-        studio_turn_update_step(st, tidx, st->ai_status_step_idx,
-                                STUDIO_STEP_ACTIVE, "Running Workbench agent tools...", "tools");
+    if (!st->ai_turn_used_tools && tidx < st->turn_count) {
+        studio_turn_t *t = &st->turns[tidx];
+        if (st->ai_status_step_idx < t->step_count &&
+            st->ai_status_step_idx == t->step_count - 1u) {
+            studio_tool_step_t *sp = &t->steps[st->ai_status_step_idx];
+            free(sp->code_owned);
+            sp->code_owned  = NULL;
+            sp->code_static = NULL;
+            sp->has_code    = false;
+            t->step_count--;
+            if (st->compile_step_idx == st->ai_status_step_idx) {
+                st->compile_step_idx = STUDIO_MAX_TOOL_STEPS;
+            }
+            ig_sig_set_i32(st->ctx, st->turns_rev_sig, ig_sig_get_i32(st->ctx, st->turns_rev_sig) + 1);
+        }
+        st->ai_status_step_idx = STUDIO_MAX_TOOL_STEPS;
     }
     st->ai_turn_used_tools = true;
     st->ai_need_prose_sep  = true;
@@ -461,6 +474,17 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
     if (kind == STUDIO_AI_EV_DELTA) {
         if (!st->ai_busy || st->ai_active_gen != st->ai_req_gen) return;
         studio_streamer_t *sm = &st->streamer;
+        if (progress_pct == 1u) {
+            /* Prose-replace sync from host: replaces st->streamer.buf and text_sig cleanly */
+            if (sm->turn_idx < st->turn_count) {
+                ig_str_buf_set_cstr(&sm->buf, "");
+                if (text && len > 0u) ig_str_buf_append(&sm->buf, text, len);
+                st->ai_need_prose_sep = false;
+                ig_sig_set_str(ctx, st->turns[sm->turn_idx].text_sig, ig_str_buf_cstr(&sm->buf));
+                studio_chat_maybe_autoscroll(st);
+            }
+            return;
+        }
         if (text && len > 0u && sm->turn_idx < st->turn_count) {
             if (st->ai_need_prose_sep) {
                 if (sm->buf.len > 0u) ig_str_buf_append_cstr(&sm->buf, "\n\n");
@@ -538,8 +562,10 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
         studio_parse_ai_response(full_raw, &prose_b, &code_b, &act);
 
         if (tidx < st->turn_count) {
-            if (st->ai_turn_used_tools && st->streamer.buf.len > 0u && !act.has_code) {
-                ig_sig_set_str(ctx, st->turns[tidx].text_sig, ig_str_buf_cstr(&st->streamer.buf));
+            if (st->ai_turn_used_tools && !act.has_code) {
+                const char *ps = (text && len > 0u) ? text : ig_str_buf_cstr(&st->streamer.buf);
+                ig_sig_set_str(ctx, st->turns[tidx].text_sig,
+                               (ps && ps[0]) ? ps : "Applied changes to studio.c and compiled live.");
             } else {
                 const char *ps = ig_str_buf_cstr(&prose_b);
                 ig_sig_set_str(ctx, st->turns[tidx].text_sig,
@@ -549,12 +575,20 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
         if (act.has_code) {
             (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
                                        "Write studio.c", NULL, "studio.c", NULL, ig_str_buf_cstr(&code_b));
-            studio_turn_update_step(st, tidx, st->ai_status_step_idx,
-                                    STUDIO_STEP_ACTIVE, "Compiling studio.c...", "...");
-            studio_compile_source(st, ig_str_buf_cstr(&code_b), tidx, st->ai_status_step_idx);
+            uint32_t cmp_sidx = st->ai_status_step_idx;
+            if (cmp_sidx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, tidx, cmp_sidx,
+                                        STUDIO_STEP_ACTIVE, "Compiling studio.c...", "...");
+            } else {
+                cmp_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
+                                                "Compiling studio.c...", "...", NULL, NULL, NULL);
+            }
+            studio_compile_source(st, ig_str_buf_cstr(&code_b), tidx, cmp_sidx);
         } else if (st->ai_turn_used_tools) {
-            studio_turn_update_step(st, tidx, st->ai_status_step_idx,
-                                    STUDIO_STEP_DONE, "Workbench agent loop complete", "done");
+            if (st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, tidx, st->ai_status_step_idx,
+                                        STUDIO_STEP_DONE, "Workbench agent loop complete", "done");
+            }
         } else {
             const char *ps = ig_str_buf_cstr(&prose_b);
             if (ps && ps[0]) {
@@ -594,8 +628,13 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
             ig_sig_set_str(ctx, st->ai_send_label_sig, "Send");
         }
         if (tidx < st->turn_count) {
-            studio_turn_update_step(st, tidx, st->compile_step_idx,
-                                    STUDIO_STEP_WARN, "Local AI note", "offline");
+            if (st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, tidx, st->ai_status_step_idx,
+                                        STUDIO_STEP_WARN, "Local AI note", "offline");
+            } else {
+                (void)studio_turn_add_step(st, tidx, STUDIO_STEP_WARN,
+                                           "Local AI note", "offline", NULL, NULL, NULL);
+            }
             ig_sig_set_str(ctx, st->turns[tidx].text_sig, short_msg[0] ? short_msg : "Local AI request failed.");
         }
     }

@@ -319,8 +319,8 @@ int main(void) {
                   strcmp(k_studio_rate_labels[0], "10/s") == 0 &&
                   strcmp(k_studio_rate_labels[1], "100/s") == 0 &&
                   strcmp(k_studio_rate_labels[2], "1k/s") == 0 &&
-                  ig_sig_get_i32(ctx, st->rate_sig) == (int32_t)STUDIO_RATE_10,
-                  "Stream speed presets are 10/s | 100/s | 1k/s and default to 10/s");
+                  ig_sig_get_i32(ctx, st->rate_sig) == (int32_t)STUDIO_RATE_100,
+                  "Stream speed presets are 10/s | 100/s | 1k/s and default to 100/s");
             CHECK(st->turn_count == 0u && !st->streamer.streaming && !st->guided_auto &&
                   ig_timer_is_null(st->step_timer),
                   "Build & Audit (Demo) boots fresh with zero auto-play and zero active timers");
@@ -549,7 +549,14 @@ int main(void) {
                 studio_send_ai_prompt(st, "Inspect, patch, test XS, resolve pins & open A/B", false);
                 uint32_t tool_tidx = st->streamer.turn_idx;
 
-                /* 7a. read_studio_code */
+                /* 7a. Prose-replace sync (progress_pct == 1u) erases leaked pre-tool JSON cleanly */
+                studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 50u, "Checking code... {\"name\":\"read_studio_code\"}", 45u, &app);
+                studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 1u, "Checking code...", 16u, &app);
+                CHECK(strcmp(ig_sig_get_str(ctx, st->turns[tool_tidx].text_sig), "Checking code...") == 0 &&
+                      strcmp(ig_str_buf_cstr(&st->streamer.buf), "Checking code...") == 0,
+                      "STUDIO_AI_EV_DELTA progress_pct==1 replaces streamer.buf and text_sig cleanly");
+
+                /* 7b. read_studio_code */
                 const char *tc1 = "call_1\x1fread_studio_code\x1f{}";
                 studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc1, (uint32_t)strlen(tc1), &app);
                 const char *j1 = strchr(g_mock_ai_last_payload, '\x1f');
@@ -559,7 +566,7 @@ int main(void) {
                       strstr(j1 + 1, "\"ok\":true") != NULL && strstr(j1 + 1, "on_mount") != NULL,
                       "read_studio_code returns valid JSON with line-numbered studio.c");
 
-                /* 7b. patch_studio_code */
+                /* 7c. patch_studio_code */
                 const char *tc2 = "call_2\x1fpatch_studio_code\x1f{\"search\":\"GPU Telemetry Card\",\"replace\":\"Patched Telemetry Card\"}";
                 studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc2, (uint32_t)strlen(tc2), &app);
                 const char *j2 = strchr(g_mock_ai_last_payload, '\x1f');
@@ -568,8 +575,9 @@ int main(void) {
                       strncmp(g_mock_ai_last_payload, "call_2\x1f", 7) == 0 &&
                       j2 != NULL && asan_json_is_valid(j2 + 1) &&
                       strstr(j2 + 1, "\"ok\":true") != NULL && strstr(j2 + 1, "\"compile_ms\":42.0") != NULL &&
+                      strstr(j2 + 1, "\"open_pins\":0") != NULL &&
                       strstr(g_mock_compile_last_src, "Patched Telemetry Card") != NULL,
-                      "patch_studio_code applies targeted replacement, compiles, audits, and returns valid JSON");
+                      "patch_studio_code applies targeted replacement, compiles, audits, and returns valid JSON with open_pins");
 
                 /* 7c. workbench_set_breakpoint("xs") */
                 const char *tc3 = "call_3\x1fworkbench_set_breakpoint\x1f{\"breakpoint\":\"xs\"}";
@@ -634,26 +642,26 @@ int main(void) {
                       strstr(j6 + 1, "\"selected_idx\":1") != NULL,
                       "workbench_open_ab opens real Workbench A/B Review sidebar, selects option 1, and returns valid JSON");
 
-                /* 7g. Final assistant summary + render + audit 0 issues */
-                studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 90u, "Patched and verified cleanly.", 29u, &app);
+                /* 7g. Final assistant summary + chronological tool order + render + audit 0 issues */
+                studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 1u, "Patched and verified cleanly.", 29u, &app);
                 studio_on_ai_host_event(STUDIO_AI_EV_CODE, 100u, "Patched and verified cleanly.", 29u, &app);
-                CHECK(!st->ai_busy && st->turns[tool_tidx].step_count >= 7u,
-                      "multi-turn tool loop renders all indented tool-step rows and completes cleanly");
+                CHECK(!st->ai_busy && st->turns[tool_tidx].step_count == 6u,
+                      "multi-turn tool loop drops placeholder status row and renders exactly 6 chronological tool steps");
 
-                /* Verify exact tool-step row labels rendered */
-                bool saw_read = false, saw_patch = false, saw_bp = false, saw_pins = false, saw_res = false, saw_ab = false;
-                for (uint32_t si = 0u; si < st->turns[tool_tidx].step_count; si++) {
-                    const char *lbl = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[si].label_sig);
-                    if (!lbl) continue;
-                    if (strstr(lbl, "Read studio.c")) saw_read = true;
-                    if (strstr(lbl, "Patch studio.c")) saw_patch = true;
-                    if (strstr(lbl, "Workbench: Breakpoint -> XS")) saw_bp = true;
-                    if (strstr(lbl, "Workbench: Read 2 open pins")) saw_pins = true;
-                    if (strstr(lbl, "Workbench: Resolved pin #")) saw_res = true;
-                    if (strstr(lbl, "Workbench: Open A/B Review")) saw_ab = true;
-                }
-                CHECK(saw_read && saw_patch && saw_bp && saw_pins && saw_res && saw_ab,
-                      "all 6 live Workbench tool-step rows appear in chat turn timeline");
+                /* Verify strictly chronological top-to-bottom tool-step order (no upside-down complete row) */
+                const char *s0 = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[0].label_sig);
+                const char *s1 = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[1].label_sig);
+                const char *s2 = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[2].label_sig);
+                const char *s3 = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[3].label_sig);
+                const char *s4 = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[4].label_sig);
+                const char *s5 = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[5].label_sig);
+                CHECK(s0 && strstr(s0, "Read studio.c") != NULL &&
+                      s1 && strstr(s1, "Patch studio.c") != NULL &&
+                      s2 && strstr(s2, "Workbench: Breakpoint -> XS") != NULL &&
+                      s3 && strstr(s3, "Workbench: Read 2 open pins") != NULL &&
+                      s4 && strstr(s4, "Workbench: Resolved pin #") != NULL &&
+                      s5 && strstr(s5, "Workbench: Open A/B Review") != NULL,
+                      "all 6 live Workbench tool-step rows appear strictly chronologically top-to-bottom");
 
                 ig_layout_solve(ctx, win);
                 (void)ig_render_plan_compile(ctx, win, &plan, true);

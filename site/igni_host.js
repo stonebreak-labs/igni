@@ -3189,13 +3189,15 @@ export async function mountIgni(canvas, opts = {}) {
     "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
     "You have real Workbench tools: read_studio_code, write_studio_code, patch_studio_code, workbench_set_breakpoint, workbench_get_pins, workbench_resolve_pin, and workbench_open_ab.",
     "Workflow (STRICT):",
-    "- ALWAYS call write_studio_code({ code }) for new cards/widgets, or read_studio_code() then patch_studio_code({ search, replace }) for targeted edits. Do NOT paste raw ```c code blocks directly in chat.",
-    "- Every write_studio_code / patch_studio_code call compiles live via cc.wasm and runs ig_wb_run_stage_audit(), returning { ok, compile_ms, error, audit_issues, first_issue }.",
+    "- ALWAYS use the Workbench tools: call write_studio_code({ code }) for new cards/widgets, or read_studio_code() then patch_studio_code({ search, replace }) for targeted edits.",
+    "- NEVER paste raw ```c code blocks or raw JSON in chat replies; always use the Workbench tools and keep chat replies to 1-2 crisp plain-English sentences.",
+    "- Every write_studio_code / patch_studio_code call compiles live via cc.wasm and runs ig_wb_run_stage_audit(), returning { ok, compile_ms, error, audit_issues, open_pins, open_pin_ids, first_issue }.",
     "- If ok is false or audit_issues > 0, immediately fix the exact C11 error or WCAG issue and call write_studio_code / patch_studio_code again before finishing.",
+    "- Whenever open Workbench review pins exist (in the prompt context or when open_pins > 0 / open_pin_ids is non-empty in a tool result): FIRST call patch_studio_code or write_studio_code so your fix compiles live on the stage, and THEN call workbench_resolve_pin({ id, reply }) for each ID in open_pin_ids BEFORE giving your final reply. Never ask the user for a pin ID.",
     "- Optionally call workbench_set_breakpoint({ breakpoint: \"xs\" }) to verify narrow layout and restore \"full\".",
-    "- Once ok is true and audit_issues is 0, stop calling tools and reply with 1-2 crisp sentences in plain English summarizing what you built.",
+    "- Once ok is true, audit_issues is 0, and every addressed open pin has been resolved with workbench_resolve_pin, stop calling tools and reply with 1-2 crisp plain-English sentences summarizing what changed.",
     STUDIO_AI_SHORT_CHEATSHEET,
-    "IMPORTANT: To write or update studio.c, you MUST call the `write_studio_code` or `patch_studio_code` tool. Do NOT output a fenced ```c block directly in chat.",
+    "IMPORTANT: NEVER paste raw ```c code blocks or raw JSON in chat replies. Always call write_studio_code / patch_studio_code to edit studio.c, and ALWAYS call workbench_resolve_pin({ id, reply }) for each open pin you fixed before your final reply.",
   ].join("\n");
 
   const STUDIO_AI_TOOLS = [
@@ -3502,8 +3504,8 @@ export async function mountIgni(canvas, opts = {}) {
       if (matched) stripSpans.push([m.index, m.index + m[0].length]);
     }
 
-    /* 2. Fenced ```json ... ``` or ``` ... ``` blocks containing tool-call JSON */
-    const fenceRe = /```(?:json|tool_call)?\s*\n([\s\S]*?)```/gi;
+    /* 2. Fenced ```json / ```tool_call / ``` blocks containing tool-call JSON */
+    const fenceRe = /```[a-z0-9_-]*[ \t]*\r?\n([\s\S]*?)```/gi;
     while ((m = fenceRe.exec(src)) !== null) {
       const s0 = m.index, e0 = m.index + m[0].length;
       if (overlapsExisting(s0, e0)) continue;
@@ -3539,6 +3541,76 @@ export async function mountIgni(canvas, opts = {}) {
       cleanedProse = out.trim();
     }
     return { toolCalls, cleanedProse };
+  }
+
+  function matchStreamEnvelope(s, includeCodeFence) {
+    if (!s) return "no";
+    const low = s.toLowerCase();
+    if (low[0] === "<") {
+      const tags = ["<tool_call>", "<|tool_call|>"];
+      for (const tag of tags) {
+        if (low.startsWith(tag)) return "match";
+        if (tag.startsWith(low)) return "prefix";
+      }
+      return "no";
+    }
+    if (low[0] === "`") {
+      if (low === "`" || low === "``") return "prefix";
+      if (!low.startsWith("```")) return "no";
+      if (/^```(?:json|tool_call)(?:[\s{\[]|$)/i.test(s)) {
+        if (/^```(?:json|tool_call)[\s{\[]/i.test(s)) return "match";
+        return "prefix";
+      }
+      if (includeCodeFence && /^```(?:c|c11|cpp|h)?[ \t]*\r?\n/i.test(s)) return "match";
+      if (s.length < 16 && !/\r|\n/.test(s)) {
+        const after = low.slice(3);
+        if (!after) return "prefix";
+        const langs = includeCodeFence ? ["json", "tool_call", "c", "c11", "cpp", "h"] : ["json", "tool_call"];
+        for (const lang of langs) {
+          if (lang.startsWith(after)) return "prefix";
+        }
+        if (includeCodeFence && /^(?:c|c11|cpp|h)?[ \t]+$/.test(after)) return "prefix";
+      }
+      return "no";
+    }
+    if (low[0] === "{" || low[0] === "[") {
+      let rest = low;
+      if (rest[0] === "[") {
+        rest = rest.slice(1).trimStart();
+        if (!rest) return s.length < 24 ? "prefix" : "no";
+        if (rest[0] !== "{") return "no";
+      }
+      rest = rest.slice(1).trimStart();
+      if (!rest) return s.length < 24 ? "prefix" : "no";
+      if (rest[0] !== "\"") return "no";
+      rest = rest.slice(1);
+      const keys = ["name\"", "function\"", "tool\""];
+      for (const k of keys) {
+        if (rest.startsWith(k)) return "match";
+        if (k.startsWith(rest)) return s.length < 32 ? "prefix" : "no";
+      }
+      return "no";
+    }
+    return "no";
+  }
+
+  function extractFencedOnMountCode(text) {
+    const src = String(text || "");
+    const re = /```(?:c|c11|cpp|h)?[ \t]*\r?\n([\s\S]*?)```/gi;
+    let m;
+    while ((m = re.exec(src)) !== null) {
+      const code = (m[1] || "").trim();
+      if (code && /\bon_mount\s*\(/.test(code)) return code;
+    }
+    return "";
+  }
+
+  function stripRedundantCodeFences(text) {
+    let out = String(text || "");
+    out = out.replace(/```[a-z0-9_-]*[ \t]*\r?\n[\s\S]*?```/gi, "");
+    out = out.replace(/```(?:c|c11|cpp|h|json|tool_call)?[ \t]*\r?\n[\s\S]*$/gi, "");
+    out = out.replace(/<\|?tool_call\|?>[\s\S]*?<\/\|?tool_call\|?>/gi, "");
+    return out.replace(/\n{3,}/g, "\n\n").trim();
   }
 
   function buildStudioAiMessages(prompt, curCode, errCtx) {
@@ -3590,6 +3662,8 @@ export async function mountIgni(canvas, opts = {}) {
 
     let useTools = true;
     const maxSteps = 6;
+    let turnCleanProse = "";
+    let turnUsedTools = false;
     sendStudioAiEvent(1, 0, `Streaming ${model}...`);
     try {
       for (let step = 0; step < maxSteps; step++) {
@@ -3646,9 +3720,42 @@ export async function mountIgni(canvas, opts = {}) {
         let stepContent = "";
         let streamMode = "probe"; /* "probe" | "prose" | "suppress" */
         let probeBuf = "";
+        let proseHold = "";
         let suppressedChars = 0;
         let lastSuppressMs = 0;
         const tcMap = new Map();
+
+        const enterSuppress = (initialLen) => {
+          streamMode = "suppress";
+          suppressedChars = initialLen;
+          probeBuf = "";
+          proseHold = "";
+          lastSuppressMs = performance.now();
+          sendStudioAiEvent(1, Math.max(1, Math.round(suppressedChars / 4)), "Drafting Workbench tool call...");
+        };
+
+        const flushProseScan = () => {
+          while (proseHold.length > 0) {
+            const idx = proseHold.search(/[<`{\[]/);
+            if (idx === -1) {
+              sendStudioAiEvent(5, 50, proseHold);
+              proseHold = "";
+              return;
+            }
+            if (idx > 0) {
+              sendStudioAiEvent(5, 50, proseHold.slice(0, idx));
+              proseHold = proseHold.slice(idx);
+            }
+            const m = matchStreamEnvelope(proseHold, useTools);
+            if (m === "match") {
+              enterSuppress(proseHold.length);
+              return;
+            }
+            if (m === "prefix") return;
+            sendStudioAiEvent(5, 50, proseHold[0]);
+            proseHold = proseHold.slice(1);
+          }
+        };
 
         const handleContentDelta = (delta) => {
           if (!delta) return;
@@ -3668,38 +3775,20 @@ export async function mountIgni(canvas, opts = {}) {
             probeBuf += delta;
             const trimmed = probeBuf.trimStart();
             if (!trimmed) return;
-            const isInlineEnvelope =
-              /^(?:<\|?tool_call\|?>|```json\b|\{\s*"(?:name|function|tool)"|\[\s*\{\s*"(?:name|function|tool)")/i.test(trimmed);
-            if (isInlineEnvelope) {
-              streamMode = "suppress";
-              suppressedChars = probeBuf.length;
-              probeBuf = "";
-              lastSuppressMs = performance.now();
-              sendStudioAiEvent(1, Math.max(1, Math.round(suppressedChars / 4)), "Drafting Workbench tool call...");
+            const m = matchStreamEnvelope(trimmed, useTools);
+            if (m === "match") {
+              enterSuppress(probeBuf.length);
               return;
             }
-            const maybeEnvelope =
-              trimmed.length < 32 &&
-              /^(?:<(?:\|?t?o?o?l?_?c?a?l?l?\|?>?)?|```(?:j|js|jso|json)?|\{(?:\s*(?:"(?:n|na|nam|name|f|fu|fun|func|funct|functi|functio|function|t|to|too|tool)?"?)?)?|\[\s*\{?(?:\s*(?:"(?:n|na|nam|name)?"?)?)?)$/i.test(trimmed);
-            if (maybeEnvelope) return;
+            if (m === "prefix") return;
             streamMode = "prose";
-            const toEmit = probeBuf;
+            proseHold = probeBuf;
             probeBuf = "";
-            sendStudioAiEvent(5, 50, toEmit);
+            flushProseScan();
             return;
           }
-          /* Already in prose mode: suppress if an inline <tool_call> or ```json envelope starts mid-turn */
-          const markerMatch = delta.match(/(<\|?tool_call\|?>|```json\b)/i);
-          if (markerMatch && typeof markerMatch.index === "number") {
-            const before = delta.slice(0, markerMatch.index);
-            if (before) sendStudioAiEvent(5, 50, before);
-            streamMode = "suppress";
-            suppressedChars = delta.length - markerMatch.index;
-            lastSuppressMs = performance.now();
-            sendStudioAiEvent(1, Math.max(1, Math.round(suppressedChars / 4)), "Drafting Workbench tool call...");
-            return;
-          }
-          sendStudioAiEvent(5, 50, delta);
+          proseHold += delta;
+          flushProseScan();
         };
 
         const mergeToolCalls = (arr) => {
@@ -3787,19 +3876,43 @@ export async function mountIgni(canvas, opts = {}) {
 
         /* Universal fallback: parse inline JSON / <tool_call> / ```json tool calls emitted in content */
         let finalContent = stepContent;
-        if (toolCalls.length === 0 && stepContent.trim()) {
+        if (stepContent.trim()) {
           const parsedInline = extractInlineToolCalls(stepContent, mySeq, step);
           if (parsedInline.toolCalls.length > 0) {
-            toolCalls = parsedInline.toolCalls;
-            studioAiState.inlineToolCallCount += toolCalls.length;
+            if (toolCalls.length === 0) {
+              toolCalls = parsedInline.toolCalls;
+              studioAiState.inlineToolCallCount += toolCalls.length;
+            }
             finalContent = parsedInline.cleanedProse;
           }
         }
 
         if (toolCalls.length > 0) {
+          /* Safety net: if a small local model pasted a full studio.c ```c block alongside a
+           * non-code tool call (e.g. workbench_resolve_pin) without calling write/patch, run
+           * write_studio_code first so the stage compiles & updates before resolving the pin! */
+          const hasCodeTool = toolCalls.some((tc) => tc.function.name === "write_studio_code" || tc.function.name === "patch_studio_code");
+          if (!hasCodeTool) {
+            const fencedCode = extractFencedOnMountCode(finalContent);
+            if (fencedCode) {
+              toolCalls.unshift({
+                id: `call_fence_${mySeq}_${step}`,
+                type: "function",
+                function: { name: "write_studio_code", arguments: JSON.stringify({ code: fencedCode }) },
+              });
+            }
+          }
+          turnUsedTools = true;
+          const stepClean = stripRedundantCodeFences(finalContent);
+          if (stepClean) {
+            turnCleanProse = turnCleanProse ? (turnCleanProse + "\n\n" + stepClean) : stepClean;
+          }
+          /* Prose-replace sync (progress_pct === 1) so C always mirrors cleaned prose with 0 leaked JSON/code */
+          sendStudioAiEvent(5, 1, turnCleanProse);
+
           studioAiMessages.push({
             role: "assistant",
-            content: finalContent || null,
+            content: stepClean || null,
             tool_calls: toolCalls,
           });
           for (const tc of toolCalls) {
@@ -3822,18 +3935,33 @@ export async function mountIgni(canvas, opts = {}) {
             });
           }
           if (step === maxSteps - 1) {
-            sendStudioAiEvent(3, 100, "");
+            sendStudioAiEvent(3, 100, turnCleanProse);
             return;
           }
           continue;
         }
 
-        /* Flush any buffered probe text if no tool call was matched */
+        if (turnUsedTools) {
+          const stepClean = stripRedundantCodeFences(finalContent);
+          if (stepClean) {
+            turnCleanProse = turnCleanProse ? (turnCleanProse + "\n\n" + stepClean) : stepClean;
+          }
+          sendStudioAiEvent(5, 1, turnCleanProse);
+          studioAiMessages.push({ role: "assistant", content: stepClean || turnCleanProse });
+          sendStudioAiEvent(3, 100, turnCleanProse);
+          return;
+        }
+
+        /* Flush any buffered probe/hold text if no tool call was matched */
         if (streamMode === "probe" && probeBuf) {
           sendStudioAiEvent(5, 80, probeBuf);
           probeBuf = "";
+        } else if (proseHold) {
+          sendStudioAiEvent(5, 80, proseHold);
+          proseHold = "";
         } else if (streamMode === "suppress" && finalContent) {
-          sendStudioAiEvent(5, 80, finalContent);
+          const previewProse = stripRedundantCodeFences(finalContent);
+          if (previewProse) sendStudioAiEvent(5, 1, previewProse);
         }
 
         if (!finalContent.trim() && step === 0) {
