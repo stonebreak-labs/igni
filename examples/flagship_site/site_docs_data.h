@@ -600,7 +600,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "igni build my_app --release\n"
             "\n"
             "# 2. Freestanding WebAssembly (discovers route chunks and shaders automatically)\n"
-            "igni build my_app --wasm --release   # deploy: index.html, igni_host.js, shaders/, .wasm\n"
+            "igni build my_app --wasm --release   # deploy: index.html, igni_*.js, shaders/, .wasm\n"
             "\n"
             "# 3. Run build, lint, text-stress, and multi-route WCAG checks in one command\n"
             "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",

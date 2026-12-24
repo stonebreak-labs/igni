@@ -29,7 +29,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 
 - **Works today:** Linux desktop (Wayland + Vulkan 1.1+, including optional `wlr-layer-shell-unstable-v1`, `ext-session-lock-v1`, `wl_output` v4 hotplug, and opt-in premultiplied transparent swapchains) and modern browsers (freestanding WebAssembly + WebGPU with automatic WebGL2 fallback).
 - **New in `v0.4.1`:**
-  - **Core & Browser Runtime Performance Hardening:** Layout-time wrapped-text prewrap cache skipping per-frame line scanning on scroll frames, `O(log N)` hover URL truncation, touch scroll container latching & input coalescing, WASM C-side text width caching, word-level browser `GlyphAtlas` with tight dirty-box uploads, and scroll-settled ARIA bridge synchronization.
+  - **Core & Browser Runtime Performance Hardening:** Layout-time wrapped-text prewrap cache skipping per-frame line scanning on scroll frames, `O(log N)` hover URL truncation, touch scroll container latching & queued per-frame touch samples, WASM C-side text width caching, word-level browser `GlyphAtlas` with tight dirty-box uploads, non-blocking custom shader compilation (`KHR_parallel_shader_compile` + `createRenderPipelineAsync`), partial-region WebGL2 MSAA resolve/tile invalidation with a rolling GPU watchdog, and active-touch/scroll-settled ARIA bridge synchronization.
   - **Lazy Browser Host Split & Zero-Flash Mobile Navigation:** Structurally split the browser runtime into `igni_host.js` + lazy-loaded `igni_webgpu.js` / `igni_webgl2.js` / `igni_web_os.js` (zero unused backend or OS glue fetched on initial load), paired with hybrid mobile route preloading (`ig_router_chunk_at`) and synchronous zero-flash WASM chunk instantiation.
   - **Native Linux Wayland & Vulkan Hardening:** Added `ext-session-lock-v1` multi-output session lock surface role with live output hotplug, guarded Vulkan mid-frame glyph atlas wipes, and collapsed startup `gsettings` font/theme probes into a single fork.
 - **Previously in `v0.4.0`:** GPU image pipeline & external surfaces (`IG_IMAGE`, `DMA-BUF`/`VkImage`/`GPUExternalTexture`), native OS plumbing & browser ergonomics (file dialogs, drag-and-drop, SSD/CSD chrome, notifications, tray, persistent prefs, cross-paragraph selection, IME, `@media print`, `#/route#anchor`), reactive `IG_TABLE` & 100k-row `IG_DATA_GRID`, 59 retained components including pure-C11 AI/Agent primitives, unified 15-command `igni` CLI (`index`, `build`, `run`, `check --stress-text`), Guided Workbench Studio (`#/studio`), and 8 zero-bundler lazy WASM route chunks.
@@ -197,21 +197,21 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`c2c511b`, `2026-12-24`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`a75d18c`, `2026-12-24`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `10.9 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Paint-Only Signal Update (100k tree)** | `42 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
-| **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `3.37 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **100,000-Node SoA Mount** | `14.1 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Paint-Only Signal Update (100k tree)** | `44 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
+| **Dirty-Subtree Layout (100k tree)** | `0.07 ms` | `3` nodes visited via intrinsic measure cache |
+| **100,000-Row Virtualized Scroll** | `3.50 µs/frame` | `O(visible)`, `27` row scopes mounted |
 | **Render Plan Compile (243 nodes)** | `6.8 µs` | Cached vectors & layout-time text prewrap |
 | **Headless Core WASM** | `78 KB` (`32 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
-| **Hello App (WASM)** | `231 KB` (`94 KB` Br) | `138 KB` Br total incl. lazy WebGPU host JS (`37 KB` Br) + shaders |
+| **Hello App (WASM)** | `231 KB` (`94 KB` Br) | `139 KB` Br total incl. lazy WebGPU host JS (`38 KB` Br) + shaders |
 | **Hello App (Native Linux)** | `351 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
 | **Static `igni` CLI (`musl`)** | `534 KB` | All 14 headless index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps; native `bin/igni` adds `workbench` for 15) |
 
-Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser host JS + shaders add `44 KB` Brotli on WebGPU or `35 KB` Br JS on WebGL2, with `igni_web_os.js` lazy-loaded on demand).
+Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser host JS + shaders add `45 KB` Brotli on WebGPU or `36 KB` Br JS on WebGL2, with `igni_web_os.js` lazy-loaded on demand).
 
 See [examples/flagship_site/site_benchmarks_data.h](examples/flagship_site/site_benchmarks_data.h) or the live [`#/benchmarks` view](https://igni.stonebreak.dev/#/benchmarks) for full toolkit comparisons (GPUI, Qt 6, Electron) and exact codebase line counts.
 

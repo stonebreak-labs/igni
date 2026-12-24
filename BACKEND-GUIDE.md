@@ -85,8 +85,8 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 3. **OLED 4-Phase CIE $L^*$ Typography:** Rasterize grayscale coverage with `FT_LOAD_TARGET_LIGHT` + stem darkening across 4 horizontal phases, snap glyph quads to integer physical pixels, and apply the continuous CIE $L^*$ foreground-luminance curve (`mix(1 - (1 - cov)^1.95, cov^1.48, Y^(1/3))`) across all shader targets.
 4. **Reference Shaders:**
    - **Vulkan SPIR-V (GLSL 450):** `shaders/ui_sdf.{vert,frag}`, `shaders/ui_vector.{vert,frag}`, `shaders/ui_blur.{vert,frag}`, `shaders/ui_shader.vert` (shared custom-shader VS)
-   - **WebGPU (WGSL):** `shaders/webgpu/ui_sdf.wgsl`, `ui_vector.wgsl`, `ui_blur.wgsl` (plus host `WGSL_SHADER_VS` prefix in `site/igni_host.js`)
-   - **WebGL2 (GLSL ES 3.00):** `shaders/webgl2/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}` (plus host `GLSL_SHADER_VS` prefix in `site/igni_host.js`)
+   - **WebGPU (WGSL):** `shaders/webgpu/ui_sdf.wgsl`, `ui_vector.wgsl`, `ui_blur.wgsl` (plus host `WGSL_SHADER_VS` prefix in `site/igni_webgpu.js`)
+   - **WebGL2 (GLSL ES 3.00):** `shaders/webgl2/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}` (plus host `GLSL_SHADER_VS` prefix in `site/igni_webgl2.js`)
 
 ---
 
@@ -160,4 +160,4 @@ Beyond standard `xdg_toplevel` windows and `xdg_popup` menus, the native Linux W
 Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify` (including `--dpi 1.0,1.25,1.5` and `--wasm <site_dir>` for pure-C11 Native-vs-Browser geometry/DPR/MAE/runtime parity), `igni audit`, and `igni ctl` (including `dpi <scale>`, `touch-tap`, and `touch-swipe`) validate every app in pure C11 with zero Node or Python.
 
 - **Native Linux Wayland + Vulkan:** `src/backends/wayland/ig_wayland.c`, `src/backends/vulkan/ig_vk.c`, `src/backends/vulkan/ig_text_atlas.c`
-- **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/ig_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/igni_host.js`, `site/index.html`
+- **Freestanding WASM + WebGPU/WebGL2:** `src/backends/wasm/ig_wasm.c`, `src/backends/wasm/wasm_libc.c`, `site/igni_host.js`, `site/igni_webgpu.js`, `site/igni_webgl2.js`, `site/igni_web_os.js`, `site/index.html`
