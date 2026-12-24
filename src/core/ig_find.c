@@ -363,10 +363,12 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
                                   uint32_t idx, ig_node_t h,
                                   const ig_node_content_t *cn,
                                   const ig_layout_out_t *lo,
-                                  uint32_t slo, uint32_t shi, bool is_active) {
+                                  uint32_t slo, uint32_t shi, bool is_active,
+                                  bool overlay_pills) {
     if (!cn || cn->text_len == 0u || shi <= slo) return;
     if (slo >= cn->text_len) return;
     if (shi > cn->text_len) shi = cn->text_len;
+    if (overlay_pills && !ig_text_range_overlaps_pill(cn, slo, shi)) return;
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
@@ -374,14 +376,30 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
     float line_h = ceilf(fpx * 1.38f);
     float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
 
-    /* Warm amber tint for matches; brighter electric-cyan + crisp rim for the active match */
-    ig_rgba_t fill_col = is_active
-        ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.46f : 0.36f)
-        : ig_rgba_a(ctx->tokens.warning_bg, ctx->tokens.is_dark ? 0.34f : 0.28f);
-    float bd_w = is_active ? 1.0f : 0.0f;
-    ig_rgba_t bd_col = is_active
-        ? ig_rgba_a(ctx->tokens.accent_fg, ctx->tokens.is_dark ? 0.85f : 0.78f)
-        : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    /* Pre-text: warm amber tint for matches, brighter cyan + 1px rim for active match.
+     * Post-text pill overlays: translucent tint + crisp border so matches over opaque
+     * IG_PROSE inline code chips stand out clearly in both Dark and Light themes while
+     * keeping monospace glyphs sharp and legible. */
+    ig_rgba_t fill_col;
+    float bd_w;
+    ig_rgba_t bd_col;
+    if (overlay_pills) {
+        fill_col = is_active
+            ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.42f : 0.36f)
+            : ig_rgba_a(ctx->tokens.warning_bg, ctx->tokens.is_dark ? 0.38f : 0.36f);
+        bd_w = is_active ? 1.5f : 1.0f;
+        bd_col = is_active
+            ? ig_rgba_a(ctx->tokens.accent_fg, ctx->tokens.is_dark ? 0.92f : 0.88f)
+            : ig_rgba_a(ctx->tokens.warning_fg, ctx->tokens.is_dark ? 0.88f : 0.85f);
+    } else {
+        fill_col = is_active
+            ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.46f : 0.36f)
+            : ig_rgba_a(ctx->tokens.warning_bg, ctx->tokens.is_dark ? 0.34f : 0.28f);
+        bd_w = is_active ? 1.0f : 0.0f;
+        bd_col = is_active
+            ? ig_rgba_a(ctx->tokens.accent_fg, ctx->tokens.is_dark ? 0.85f : 0.78f)
+            : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    }
 
     float ly = lo->rect.y;
     uint32_t pos = 0u, lnum = 0u;
@@ -391,21 +409,22 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
         if (shi > ln.start && slo < ln.end) {
             uint32_t r0 = slo > ln.start ? slo : ln.start;
             uint32_t r1 = shi < ln.end ? shi : ln.end;
-            float align_dx = 0.0f;
-            if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
-                align_dx = fmaxf(0.0f, (lo->rect.w - ln.width) * 0.5f);
-            } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
-                align_dx = fmaxf(0.0f, lo->rect.w - ln.width);
-            }
-            float x0 = (r0 > ln.start)
-                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r0)
-                : 0.0f;
-            float x1 = (r1 > ln.start)
-                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r1)
-                : 0.0f;
-            if (x1 > x0 + 0.5f) {
-                ig_rect_t qr = { lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
-                ig_render_plan_push_highlight_rect(plan, h, qr, 3.0f, fill_col, bd_w, bd_col);
+            if (ig_text_range_overlaps_pill(cn, r0, r1) == overlay_pills) {
+                float align_dx = 0.0f;
+                if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
+                    align_dx = fmaxf(0.0f, (lo->rect.w - ln.width) * 0.5f);
+                } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
+                    align_dx = fmaxf(0.0f, lo->rect.w - ln.width);
+                }
+                float x0 = 0.0f, x1 = 0.0f;
+                ig_text_measure_highlight_x(ctx, cn, fpx, mono, wt, ln.start, r0, r1, &x0, &x1);
+                if (x1 > x0 + 0.5f) {
+                    ig_rect_t qr = overlay_pills
+                        ? (ig_rect_t){ lo->rect.x + align_dx + x0 - 1.0f, ly + 0.5f,
+                                       (x1 - x0) + 2.0f, line_h - 1.0f }
+                        : (ig_rect_t){ lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
+                    ig_render_plan_push_highlight_rect(plan, h, qr, 3.0f, fill_col, bd_w, bd_col);
+                }
             }
         }
         ly += line_h;
@@ -416,7 +435,8 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
     (void)idx;
 }
 
-static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan) {
+static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
+                                         bool overlay_pills) {
     if (!ctx || !plan || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return;
     uint16_t widx = ctx->nodes.window_idx[idx];
     if (widx == IG_INVALID_WIN_IDX) return;
@@ -426,6 +446,7 @@ static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_
     const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
     const ig_layout_out_t *lo = &ctx->nodes.layout_out[idx];
     if (!cn || cn->text_len == 0u) return;
+    if (overlay_pills && !ig_text_range_overlaps_pill(cn, 0u, cn->text_len)) return;
 
     ig_node_t h = ig_node_from_idx(ctx, idx);
     uint32_t first = 0u, cnt = 0u;
@@ -436,7 +457,8 @@ static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_
             uint32_t mi = first + k;
             const ig_find_match_t *m = &f->matches[mi];
             bool active = (f->active_idx >= 0 && (uint32_t)f->active_idx == mi);
-            find_emit_range_quads(ctx, plan, idx, h, cn, lo, m->start_byte, m->end_byte, active);
+            find_emit_range_quads(ctx, plan, idx, h, cn, lo, m->start_byte, m->end_byte,
+                                  active, overlay_pills);
         }
         return;
     }
@@ -460,7 +482,7 @@ static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_
                         uint32_t l0 = m->start_byte > row_doc_start ? (m->start_byte - row_doc_start) : 0u;
                         uint32_t l1 = m->end_byte < row_doc_end ? (m->end_byte - row_doc_start) : cn->text_len;
                         bool active = (f->active_idx >= 0 && (uint32_t)f->active_idx == mi);
-                        find_emit_range_quads(ctx, plan, idx, h, cn, lo, l0, l1, active);
+                        find_emit_range_quads(ctx, plan, idx, h, cn, lo, l0, l1, active, overlay_pills);
                     }
                 }
                 return;
@@ -477,7 +499,8 @@ static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_
                     uint32_t mi = first + k;
                     const ig_find_match_t *m = &f->matches[mi];
                     bool active = (f->active_idx >= 0 && (uint32_t)f->active_idx == mi);
-                    find_emit_range_quads(ctx, plan, idx, h, cn, lo, m->start_byte, m->end_byte, active);
+                    find_emit_range_quads(ctx, plan, idx, h, cn, lo, m->start_byte, m->end_byte,
+                                          active, overlay_pills);
                 }
             }
         }
@@ -555,12 +578,8 @@ static bool find_compute_text_match_rect(const ig_ctx_t *ctx, uint32_t idx,
         if (shi > ln.start && slo < ln.end) {
             uint32_t r0 = slo > ln.start ? slo : ln.start;
             uint32_t r1 = shi < ln.end ? shi : ln.end;
-            float x0 = (r0 > ln.start)
-                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r0)
-                : 0.0f;
-            float x1 = (r1 > ln.start)
-                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r1)
-                : 0.0f;
+            float x0 = 0.0f, x1 = 0.0f;
+            ig_text_measure_highlight_x(ctx, cn, fpx, mono, wt, ln.start, r0, r1, &x0, &x1);
             *out_rect = (ig_rect_t){ lo->rect.x + x0, ly, fmaxf(8.0f, x1 - x0), line_h };
             return true;
         }

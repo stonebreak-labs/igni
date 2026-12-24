@@ -947,7 +947,8 @@ struct ig_ctx {
     /* Monotonic ID counter for scope-owned async resources (ig_resource.c) */
     uint64_t             next_res_id;
     void               (*find_pre_compile)(ig_ctx_t *ctx, ig_win_t win);
-    void               (*find_emit_highlights)(ig_ctx_t *ctx, uint32_t node_idx, ig_render_plan_t *plan);
+    void               (*find_emit_highlights)(ig_ctx_t *ctx, uint32_t node_idx, ig_render_plan_t *plan,
+                                               bool overlay_pills);
     bool               (*find_has_win)(const ig_ctx_t *ctx, ig_win_t win);
     bool               (*find_is_open_win)(const ig_ctx_t *ctx, ig_win_t win);
 
@@ -1293,6 +1294,23 @@ float      ig_layout_measure_range_exact(const ig_ctx_t *ctx, const char *txt,
                                          const ig_text_span_t *spans, uint32_t span_count,
                                          float fpx, bool mono, uint8_t wt,
                                          uint32_t r0, uint32_t r1);
+void       ig_text_measure_highlight_x(const ig_ctx_t *ctx, const ig_node_content_t *cn,
+                                       float fpx, bool mono, uint8_t wt,
+                                       uint32_t line_start, uint32_t r0, uint32_t r1,
+                                       float *out_x0, float *out_x1);
+
+static inline bool ig_text_range_overlaps_pill(const ig_node_content_t *cn,
+                                               uint32_t r0, uint32_t r1) {
+    if (!cn || !cn->spans || cn->span_count == 0u || r1 <= r0) return false;
+    for (uint32_t i = 0u; i < cn->span_count; i++) {
+        const ig_text_span_t *sp = &cn->spans[i];
+        if (sp->len == 0u || !ig_span_has_pill(sp)) continue;
+        uint32_t s0 = sp->start;
+        uint32_t s1 = sp->start + sp->len;
+        if (s1 > r0 && s0 < r1) return true;
+    }
+    return false;
+}
 bool       ig_text_next_line(const ig_ctx_t *ctx, const char *txt, uint32_t len,
                              const ig_text_span_t *spans, uint32_t span_count,
                              float fpx, bool mono, uint8_t wt, bool wrap, float max_w,

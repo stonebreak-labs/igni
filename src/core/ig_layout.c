@@ -112,6 +112,38 @@ float ig_layout_measure_range_exact(const ig_ctx_t *ctx, const char *txt,
     return ig_layout_measure_run_exact(ctx, txt + r0, (size_t)(r1 - r0), fpx, mono, wt);
 }
 
+void ig_text_measure_highlight_x(const ig_ctx_t *ctx, const ig_node_content_t *cn,
+                                 float fpx, bool mono, uint8_t wt,
+                                 uint32_t line_start, uint32_t r0, uint32_t r1,
+                                 float *out_x0, float *out_x1) {
+    float x0 = (r0 > line_start)
+        ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count,
+                                        fpx, mono, wt, line_start, r0)
+        : 0.0f;
+    float x1 = (r1 > line_start)
+        ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count,
+                                        fpx, mono, wt, line_start, r1)
+        : 0.0f;
+    if (cn->spans && cn->span_count > 0u && r1 > r0) {
+        uint32_t d0 = r1;
+        const ig_text_span_t *sp0 = ig_layout_span_at(cn->spans, cn->span_count, r0, r1, &d0);
+        if (sp0 && ig_span_has_pill(sp0) && r0 == sp0->start) {
+            float rfpx0 = ig_span_font_px(sp0, fpx, mono);
+            ig_span_pill_insets_t ins0 = ig_span_pill_insets(sp0, sp0->start, sp0->start + sp0->len, rfpx0);
+            x0 += ins0.left_outer + ins0.left_inner;
+        }
+        uint32_t d1 = r1;
+        const ig_text_span_t *sp1 = ig_layout_span_at(cn->spans, cn->span_count, r1 - 1u, r1, &d1);
+        if (sp1 && ig_span_has_pill(sp1) && r1 == sp1->start + sp1->len) {
+            float rfpx1 = ig_span_font_px(sp1, fpx, mono);
+            ig_span_pill_insets_t ins1 = ig_span_pill_insets(sp1, sp1->start, sp1->start + sp1->len, rfpx1);
+            x1 -= ins1.right_inner + ins1.right_outer;
+        }
+    }
+    if (out_x0) *out_x0 = x0;
+    if (out_x1) *out_x1 = x1;
+}
+
 static uint32_t ig_utf8_next_cp_(const char *s, uint32_t pos, uint32_t end) {
     if (pos >= end) return end;
     pos++;

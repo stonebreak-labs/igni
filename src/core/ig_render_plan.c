@@ -62,6 +62,87 @@ void ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
     rc->border_color = border;
 }
 
+static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
+                                         ig_node_t h, const ig_node_content_t *cn,
+                                         const ig_layout_out_t *lo,
+                                         float fpx, bool mono, bool overlay_pills) {
+    if (!cn || cn->sel_anchor == cn->sel_cursor) return;
+    if (overlay_pills && !ig_text_range_overlaps_pill(cn, 0u, cn->text_len)) return;
+
+    uint32_t a = cn->sel_anchor <= cn->text_len ? cn->sel_anchor : cn->text_len;
+    uint32_t b = cn->sel_cursor <= cn->text_len ? cn->sel_cursor : cn->text_len;
+    uint32_t slo = a < b ? a : b;
+    uint32_t shi = a < b ? b : a;
+    if (overlay_pills && !ig_text_range_overlaps_pill(cn, slo, shi)) return;
+
+    float line_h = ceilf(fpx * 1.38f);
+    float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
+    uint8_t sel_wt = ig_type_role_weight(cn->type_role);
+    ig_rgba_t sel_col = overlay_pills
+        ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.40f : 0.34f)
+        : ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.34f : 0.26f);
+    float y_off = overlay_pills ? 0.5f : 0.0f;
+    float h_pad = overlay_pills ? 1.0f : 0.0f;
+
+    float ly = lo->rect.y;
+    uint32_t pos = 0u;
+    uint32_t lnum = 0u;
+    ig_text_line_t ln;
+    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                             fpx, mono, sel_wt, cn->wrap, max_w, pos, &ln)) {
+        uint32_t ls = ln.start, le = ln.end;
+        if (shi > ls && slo < le) {
+            uint32_t r0 = slo > ls ? slo : ls;
+            uint32_t r1 = shi < le ? shi : le;
+            float align_dx = 0.0f;
+            if (cn->text_align != 0u && le > ls) {
+                if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
+                    align_dx = fmaxf(0.0f, (lo->rect.w - ln.width) * 0.5f);
+                } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
+                    align_dx = fmaxf(0.0f, lo->rect.w - ln.width);
+                }
+            }
+            if (cn->spans && cn->span_count > 0u) {
+                uint32_t p = r0;
+                while (p < r1) {
+                    uint32_t seg_end = r1;
+                    const ig_text_span_t *sp = ig_layout_span_at(cn->spans, cn->span_count, p, r1, &seg_end);
+                    bool is_pill = ig_span_has_pill(sp);
+                    while (seg_end < r1) {
+                        uint32_t next_end = r1;
+                        const ig_text_span_t *nsp = ig_layout_span_at(cn->spans, cn->span_count,
+                                                                      seg_end, r1, &next_end);
+                        if (ig_span_has_pill(nsp) != is_pill) break;
+                        seg_end = next_end;
+                    }
+                    if (is_pill == overlay_pills) {
+                        float x0 = 0.0f, x1 = 0.0f;
+                        ig_text_measure_highlight_x(ctx, cn, fpx, mono, sel_wt, ls, p, seg_end, &x0, &x1);
+                        if (x1 > x0 + 0.5f) {
+                            ig_rect_t sr = { lo->rect.x + align_dx + x0, ly + y_off, x1 - x0, line_h - h_pad };
+                            ig_render_plan_push_highlight_rect(plan, h, sr, 3.0f, sel_col, 0.0f,
+                                                               ig_rgba(0.0f, 0.0f, 0.0f, 0.0f));
+                        }
+                    }
+                    p = seg_end;
+                }
+            } else if (!overlay_pills) {
+                float x0 = 0.0f, x1 = 0.0f;
+                ig_text_measure_highlight_x(ctx, cn, fpx, mono, sel_wt, ls, r0, r1, &x0, &x1);
+                if (x1 > x0 + 0.5f) {
+                    ig_rect_t sr = { lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
+                    ig_render_plan_push_highlight_rect(plan, h, sr, 3.0f, sel_col, 0.0f,
+                                                       ig_rgba(0.0f, 0.0f, 0.0f, 0.0f));
+                }
+            }
+        }
+        ly += line_h;
+        pos = ln.next_pos;
+        lnum++;
+        if (cn->wrap && cn->max_lines > 0u && lnum >= (uint32_t)cn->max_lines) break;
+    }
+}
+
 static uint32_t ig_plan_copy_text(ig_render_plan_t *plan, const char *s, uint32_t len) {
     if (!s || len == 0u) return 0u;
     if (plan->text_len + len + 1u > plan->text_cap) {
@@ -583,57 +664,14 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
         bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
 
-        /* Emit translucent selection highlight rects behind selectable text (0 layout passes!) */
+        /* Emit translucent selection highlight rects behind non-pill text (0 layout passes!) */
         if (cn->sel_anchor != cn->sel_cursor) {
-            uint32_t a = cn->sel_anchor <= cn->text_len ? cn->sel_anchor : cn->text_len;
-            uint32_t b = cn->sel_cursor <= cn->text_len ? cn->sel_cursor : cn->text_len;
-            uint32_t slo = a < b ? a : b;
-            uint32_t shi = a < b ? b : a;
-            float line_h = ceilf(fpx * 1.38f);
-            float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
-            uint8_t sel_wt = ig_type_role_weight(cn->type_role);
-            ig_rgba_t sel_col = ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.34f : 0.26f);
-
-            float ly = lo->rect.y;
-            uint32_t pos = 0u;
-            uint32_t lnum = 0u;
-            ig_text_line_t ln;
-            while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                                     fpx, mono, sel_wt, cn->wrap, max_w, pos, &ln)) {
-                uint32_t ls = ln.start, le = ln.end;
-                if (shi > ls && slo < le) {
-                    uint32_t r0 = slo > ls ? (slo - ls) : 0u;
-                    uint32_t r1 = shi < le ? (shi - ls) : (le - ls);
-                    float x0 = 0.0f, x1 = 0.0f, align_dx = 0.0f;
-                    if (cn->text_align != 0u && le > ls) {
-                        if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
-                            align_dx = fmaxf(0.0f, (lo->rect.w - ln.width) * 0.5f);
-                        } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
-                            align_dx = fmaxf(0.0f, lo->rect.w - ln.width);
-                        }
-                    }
-                    if (r0 > 0u) x0 = ig_measure_advance_px(ctx, cn->text + ls, r0, fpx, mono);
-                    if (r1 > 0u) x1 = ig_measure_advance_px(ctx, cn->text + ls, r1, fpx, mono);
-                    if (x1 > x0 + 0.5f) {
-                        ig_render_cmd_t *sc = ig_plan_push_cmd(plan, IG_CMD_RECT, h);
-                        if (sc) {
-                            sc->rect    = (ig_rect_t){ lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
-                            sc->radius  = ig_radii_all(3.0f);
-                            sc->bg_kind = IG_BG_SOLID;
-                            sc->color   = sel_col;
-                        }
-                    }
-                }
-                ly += line_h;
-                pos = ln.next_pos;
-                lnum++;
-                if (cn->wrap && cn->max_lines > 0u && lnum >= (uint32_t)cn->max_lines) break;
-            }
+            ig_emit_text_selection_rects(ctx, plan, h, cn, lo, fpx, mono, false);
         }
 
-        /* Optional Find-in-Page match highlights (0 B when ig_win_find() is unused!) */
+        /* Optional Find-in-Page match highlights behind non-pill text (0 B when ig_win_find() is unused!) */
         if (g_ig_find_hooks_registered && ctx->find_emit_highlights) {
-            ctx->find_emit_highlights(ctx, idx, plan);
+            ctx->find_emit_highlights(ctx, idx, plan, false);
         }
 
         ig_render_cmd_t *tc = ig_plan_push_cmd(plan, IG_CMD_TEXT, h);
@@ -785,6 +823,16 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                         }
                     }
                 }
+            }
+        }
+
+        /* Post-text overlay highlights for ranges overlapping opaque IG_PROSE code-chip pills */
+        if (cn->span_count > 0u) {
+            if (cn->sel_anchor != cn->sel_cursor) {
+                ig_emit_text_selection_rects(ctx, plan, h, cn, lo, fpx, mono, true);
+            }
+            if (g_ig_find_hooks_registered && ctx->find_emit_highlights) {
+                ctx->find_emit_highlights(ctx, idx, plan, true);
             }
         }
     } else if (cn && n->kind[idx] == IG_NODE_ICON && cn->icon != IG_ICON_NONE && self_vis) {

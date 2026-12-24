@@ -35,19 +35,25 @@ static hl_counts_t count_find_highlights(const ig_ctx_t *ctx, const ig_render_pl
     hl_counts_t out;
     memset(&out, 0, sizeof(out));
     const ig_tokens_t *tok = ig_ctx_tokens(ctx);
-    ig_rgba_t want_amber = ig_rgba_a(tok->warning_bg, tok->is_dark ? 0.34f : 0.28f);
-    ig_rgba_t want_cyan  = ig_rgba_a(tok->accent,     tok->is_dark ? 0.46f : 0.36f);
+    ig_rgba_t want_amber_bg  = ig_rgba_a(tok->warning_bg, tok->is_dark ? 0.34f : 0.28f);
+    ig_rgba_t want_amber_ovl = ig_rgba_a(tok->warning_bg, tok->is_dark ? 0.38f : 0.36f);
+    ig_rgba_t want_cyan_bg   = ig_rgba_a(tok->accent,     tok->is_dark ? 0.46f : 0.36f);
+    ig_rgba_t want_cyan_ovl  = ig_rgba_a(tok->accent,     tok->is_dark ? 0.42f : 0.36f);
 
     for (uint32_t i = 0u; i < plan->cmd_count; i++) {
         const ig_render_cmd_t *c = &plan->cmds[i];
         if (c->kind != IG_CMD_RECT || c->bg_kind != IG_BG_SOLID) continue;
-        if (rgba_near(c->color, want_amber, 0.02f) && c->border_w < 0.1f) {
+        bool is_amber = (rgba_near(c->color, want_amber_bg, 0.02f) && c->border_w < 0.1f) ||
+                        (rgba_near(c->color, want_amber_ovl, 0.02f) && c->border_w >= 0.9f && c->border_w < 1.3f);
+        bool is_cyan  = (rgba_near(c->color, want_cyan_bg, 0.02f) && c->border_w >= 0.9f) ||
+                        (rgba_near(c->color, want_cyan_ovl, 0.02f) && c->border_w >= 1.4f);
+        if (is_amber) {
             out.total_amber++;
             out.last_amber_rect = c->rect;
             if (!ig_node_is_null(filter_node) && ig_node_eq(c->node, filter_node)) {
                 out.amber_for_node++;
             }
-        } else if (rgba_near(c->color, want_cyan, 0.02f) && c->border_w >= 0.9f) {
+        } else if (is_cyan) {
             out.total_cyan++;
             out.last_cyan_rect = c->rect;
             if (!ig_node_is_null(filter_node) && ig_node_eq(c->node, filter_node)) {
@@ -867,6 +873,115 @@ static void test_workbench_stage_containment_and_siblings(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== 7. IG_PROSE Inline Code-Chip Highlight & Selection Z-Order ==================== */
+
+static void test_prose_code_chip_highlight_zorder(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "Prose Highlight Z-Order", 960.0f, 540.0f, 1.0f);
+    ig_node_t prose = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            prose = IG_PROSE(&(ig_prose_t){
+                .text = "Run `igni build` and `igni check` for plain igni apps.",
+            });
+        }
+    }
+
+    ig_find_t *f = ig_win_find(ctx, win);
+    ig_layout_solve(ctx, win);
+    ig_find_open(f);
+    ig_find_set_query(f, "igni");
+    CHECK(ig_find_match_count(f) == 3u);
+
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    const ig_theme_preset_t presets[2] = { IG_PRESET_STONEBREAK_DARK, IG_PRESET_STONEBREAK_LIGHT };
+    for (uint32_t pi = 0u; pi < 2u; pi++) {
+        ig_theme_apply_preset(ctx, presets[pi]);
+        ig_theme_commit_pending(ctx);
+        ig_find_set_query(f, "igni"); /* reset active index to 0 (first code chip) */
+        ig_layout_solve(ctx, win);
+        CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+
+        uint32_t text_idx = UINT32_MAX;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_TEXT && ig_node_eq(plan.cmds[i].node, prose)) {
+                text_idx = i; break;
+            }
+        }
+        CHECK(text_idx != UINT32_MAX);
+
+        uint32_t before_cnt = 0u, after_cnt = 0u, after_act = 0u, after_inact = 0u;
+        float before_x = 0.0f, after_x0 = 0.0f, after_x1 = 0.0f;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            const ig_render_cmd_t *c = &plan.cmds[i];
+            if (c->kind != IG_CMD_RECT || !ig_node_eq(c->node, prose)) continue;
+            if (i < text_idx) {
+                before_cnt++;
+                before_x = c->rect.x;
+                CHECK(c->border_w < 0.1f); /* inactive plain-text match */
+            } else if (i > text_idx) {
+                if (after_cnt == 0u) after_x0 = c->rect.x;
+                else if (after_cnt == 1u) after_x1 = c->rect.x;
+                after_cnt++;
+                if (c->border_w >= 1.4f) after_act++;
+                else if (c->border_w >= 0.9f) after_inact++;
+            }
+        }
+        /* Plain-text "igni" BEFORE IG_CMD_TEXT; both code-chip matches AFTER IG_CMD_TEXT! */
+        CHECK(before_cnt == 1u && after_cnt == 2u && after_act == 1u && after_inact == 1u);
+        CHECK(after_x1 > after_x0 + 20.0f && before_x > after_x1 + 20.0f);
+
+        /* Step to match 2 (plain-text "igni"): active plain highlight MUST still emit BEFORE text! */
+        ig_find_next(f);
+        ig_find_next(f);
+        CHECK(ig_find_active_index(f) == 2);
+        CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+        text_idx = UINT32_MAX;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_TEXT && ig_node_eq(plan.cmds[i].node, prose)) {
+                text_idx = i; break;
+            }
+        }
+        uint32_t act_before = 0u, inact_after = 0u;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            const ig_render_cmd_t *c = &plan.cmds[i];
+            if (c->kind != IG_CMD_RECT || !ig_node_eq(c->node, prose)) continue;
+            if (i < text_idx && c->border_w >= 0.9f) act_before++;
+            if (i > text_idx && c->border_w >= 0.9f && c->border_w < 1.3f) inact_after++;
+        }
+        CHECK(act_before == 1u && inact_after == 2u);
+    }
+
+    /* Close Find, then verify text selection spanning plain text + code chips splits cleanly pre/post text */
+    ig_find_close(f);
+    ig_node_set_text_selection(ctx, prose, 0u, 50u);
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true));
+    uint32_t sel_text_idx = UINT32_MAX;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        if (plan.cmds[i].kind == IG_CMD_TEXT && ig_node_eq(plan.cmds[i].node, prose)) {
+            sel_text_idx = i; break;
+        }
+    }
+    CHECK(sel_text_idx != UINT32_MAX);
+    uint32_t sel_before = 0u, sel_after = 0u;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        const ig_render_cmd_t *c = &plan.cmds[i];
+        if (c->kind != IG_CMD_RECT || !ig_node_eq(c->node, prose)) continue;
+        if (i < sel_text_idx) sel_before++;
+        else if (i > sel_text_idx) sel_after++;
+    }
+    /* Plain segments ("Run ", " and ", " for plain igni apps.") BEFORE; 2 code-chip pills AFTER */
+    CHECK(sel_before == 3u && sel_after == 2u);
+
+    ig_render_plan_free(&plan);
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_search_types_and_navigation();
     test_live_mutation_and_uaf_safety();
@@ -874,6 +989,7 @@ int main(void) {
     test_virtual_source_hook();
     test_portal_containment_and_wcag_matrix();
     test_workbench_stage_containment_and_siblings();
+    test_prose_code_chip_highlight_zorder();
 
     printf("test_find: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
