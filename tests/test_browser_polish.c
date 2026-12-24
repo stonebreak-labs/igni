@@ -737,12 +737,23 @@ static void test_wasm_backend_and_host_runtime_contracts(void) {
     }
 
     char *host_js = bp_read_file_text("site/igni_host.js");
+    char *wgpu_js = bp_read_file_text("site/igni_webgpu.js");
+    char *wgl2_js = bp_read_file_text("site/igni_webgl2.js");
+    char *wos_js  = bp_read_file_text("site/igni_web_os.js");
     if (host_js) {
         CHECK(strstr(host_js, "this.dirtyX0") != NULL &&
               strstr(host_js, "this.dirtyX1") != NULL &&
               strstr(host_js, "rawX0 & ~63") != NULL &&
-              strstr(host_js, "bytesPerRow: dw * 4") != NULL,
-              "site/igni_host.js uploads tight 2D dirty atlas slices with 256-byte WebGPU alignment");
+              wgpu_js != NULL && strstr(wgpu_js, "bytesPerRow: dw * 4") != NULL &&
+              wgl2_js != NULL && strstr(wgl2_js, "texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, dw, dh") != NULL,
+              "site/igni_host.js + lazy WebGPU/WebGL2 renderers upload tight 2D dirty atlas slices with 256-byte alignment");
+        CHECK(strstr(host_js, "import(\"./igni_webgpu.js\")") != NULL &&
+              strstr(host_js, "import(\"./igni_webgl2.js\")") != NULL &&
+              strstr(host_js, "import(\"./igni_web_os.js\")") != NULL &&
+              wos_js != NULL && strstr(wos_js, "openFileDialog") != NULL &&
+              strstr(wos_js, "saveFileDialog") != NULL &&
+              strstr(wos_js, "sendDesktopNotification") != NULL,
+              "site/igni_host.js lazily splits WebGPU, WebGL2, and optional Web OS plumbing into separate ES modules");
         CHECK(strstr(host_js, "chunkCompiledMod") != NULL &&
               strstr(host_js, "function instantiateChunkSync") != NULL &&
               strstr(host_js, "ig_wasm_router_chunk_at") != NULL &&
@@ -755,6 +766,9 @@ static void test_wasm_backend_and_host_runtime_contracts(void) {
               "site/igni_host.js coalesces touch moves, guards no-op visualViewport, and tracks drag slowFrameStreak");
         free(host_js);
     }
+    free(wgpu_js);
+    free(wgl2_js);
+    free(wos_js);
 }
 
 int main(void) {

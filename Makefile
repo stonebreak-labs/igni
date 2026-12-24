@@ -1418,7 +1418,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 skills/igni-shaders/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-shaders/
 	@install -m 644 skills/igni-backends/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-backends/
 	@install -m 644 src/backends/wasm/wasm_libc/*.h $(DESTDIR)$(PREFIX)/share/igni/wasm/wasm_libc/
-	@install -m 644 site/igni_host.js $(DESTDIR)$(PREFIX)/share/igni/wasm/
+	@install -m 644 site/igni_host.js site/igni_webgpu.js site/igni_webgl2.js site/igni_web_os.js $(DESTDIR)$(PREFIX)/share/igni/wasm/
 	@install -m 644 shaders/webgpu/*.wgsl $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu/
 	@install -m 644 shaders/webgl2/*.vert shaders/webgl2/*.frag $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2/
 	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o libigni_wasm_os.a libigni_wasm_pic.a wasm_image_load.o; do \

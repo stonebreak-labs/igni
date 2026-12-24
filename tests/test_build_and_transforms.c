@@ -226,11 +226,16 @@ static void test_cli_build_and_run(void) {
     {
         char *av[] = { (char *)"./bin/igni", (char *)"build", app_dir, (char *)"--wasm", (char *)"--json", NULL };
         int rc = run_cmd_capture(av, out, sizeof(out));
-        char host_js[320], wgsl_f[340];
+        char host_js[320], wgpu_js[320], wgl2_js[320], wos_js[320], wgsl_f[340];
         snprintf(host_js, sizeof(host_js), "%s/igni_host.js", app_dir);
-        snprintf(wgsl_f, sizeof(wgsl_f), "%s/shaders/webgpu/ui_sdf.wgsl", app_dir);
+        snprintf(wgpu_js, sizeof(wgpu_js), "%s/igni_webgpu.js", app_dir);
+        snprintf(wgl2_js, sizeof(wgl2_js), "%s/igni_webgl2.js", app_dir);
+        snprintf(wos_js,  sizeof(wos_js),  "%s/igni_web_os.js", app_dir);
+        snprintf(wgsl_f,  sizeof(wgsl_f),  "%s/shaders/webgpu/ui_sdf.wgsl", app_dir);
         CHECK(rc == 0 && file_exists(wasm_path), "igni build --wasm exits 0 and creates .wasm");
-        CHECK(file_exists(host_js) && file_exists(wgsl_f), "igni build --wasm stages igni_host.js & shaders");
+        CHECK(file_exists(host_js) && file_exists(wgpu_js) && file_exists(wgl2_js) &&
+              file_exists(wos_js) && file_exists(wgsl_f),
+              "igni build --wasm stages all 4 host JS modules & shaders");
     }
 
     /* 8. Execute via `igni run` (native headless audit) */

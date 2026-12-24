@@ -475,27 +475,45 @@ static void test_doctor_cli(void) {
     if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
     proc_free(&r);
 
-    /* Negative check: WEB_HOST_APP_LEAK catches app-specific/Studio symbols in site/igni_host.js */
+    /* Negative check: WEB_HOST_APP_LEAK catches app-specific/Studio symbols across all 4 generic host JS modules */
     char tmp_root[] = "/tmp/ig_m10_host_leak_XXXXXX";
     if (mkdtemp(tmp_root)) {
-        char site_dir[320], host_js[360];
+        char site_dir[320], host_js[360], wgpu_js[360], wgl2_js[360], wos_js[360];
         snprintf(site_dir, sizeof(site_dir), "%s/site", tmp_root);
-        snprintf(host_js, sizeof(host_js), "%s/igni_host.js", site_dir);
+        snprintf(host_js,  sizeof(host_js),  "%s/igni_host.js",   site_dir);
+        snprintf(wgpu_js,  sizeof(wgpu_js),  "%s/igni_webgpu.js", site_dir);
+        snprintf(wgl2_js,  sizeof(wgl2_js),  "%s/igni_webgl2.js", site_dir);
+        snprintf(wos_js,   sizeof(wos_js),   "%s/igni_web_os.js", site_dir);
         mkdir(site_dir, 0755);
         FILE *fp = fopen(host_js, "wb");
         if (fp) {
-            fputs("const visualViewport = 1;\nconst ig_studio_compile_run = 1;\nconst ollama = 1;\n", fp);
+            fputs("const visualViewport = 1;\nconst ig_studio_compile_run = 1;\n", fp);
             fclose(fp);
         }
+        fp = fopen(wgpu_js, "wb");
+        if (fp) { fputs("const studioWorker = 1;\n", fp); fclose(fp); }
+        fp = fopen(wgl2_js, "wb");
+        if (fp) { fputs("const cc_worker = 1;\n", fp); fclose(fp); }
+        fp = fopen(wos_js, "wb");
+        if (fp) { fputs("const ollama = 1;\n", fp); fclose(fp); }
+
         char *neg_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", tmp_root, "--json", NULL };
         proc_res_t nr = run_exec(neg_argv);
         CHECK(nr.rc != 0 && nr.out &&
               strstr(nr.out, "\"kind\":\"WEB_HOST_APP_LEAK\"") != NULL &&
               strstr(nr.out, "ig_studio_") != NULL &&
-              strstr(nr.out, "ollama") != NULL,
-              "igni doctor --check-drift flags WEB_HOST_APP_LEAK on app-specific site/igni_host.js symbols");
+              strstr(nr.out, "studioWorker") != NULL &&
+              strstr(nr.out, "cc_worker") != NULL &&
+              strstr(nr.out, "ollama") != NULL &&
+              strstr(nr.out, "site/igni_webgpu.js") != NULL &&
+              strstr(nr.out, "site/igni_webgl2.js") != NULL &&
+              strstr(nr.out, "site/igni_web_os.js") != NULL,
+              "igni doctor --check-drift flags WEB_HOST_APP_LEAK across all 4 generic host JS modules");
         proc_free(&nr);
         unlink(host_js);
+        unlink(wgpu_js);
+        unlink(wgl2_js);
+        unlink(wos_js);
         rmdir(site_dir);
         rmdir(tmp_root);
     }
@@ -1203,6 +1221,10 @@ static void test_sdk_install(void) {
         "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-testing/SKILL.md",
         "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-components/SKILL.md",
         "/tmp/ig_m10_pkg/usr/local/share/igni/skills/igni-backends/SKILL.md",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/wasm/igni_host.js",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/wasm/igni_webgpu.js",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/wasm/igni_webgl2.js",
+        "/tmp/ig_m10_pkg/usr/local/share/igni/wasm/igni_web_os.js",
     };
     int missing = 0;
     for (size_t i = 0u; i < sizeof(k_expected) / sizeof(k_expected[0]); i++) {

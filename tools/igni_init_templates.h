@@ -430,7 +430,8 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "                  --enable-mutable-globals --enable-multivalue --enable-reference-types\n"
     "IGNI_WASM_DIR := $(if $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_core_unity.o),$(IGNI_DIR)/share/igni/wasm,$(if $(wildcard $(IGNI_DIR)/build/wasm/wasm_core_unity.o),$(IGNI_DIR)/build/wasm,))\n"
     "IGNI_WASM_INC := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_libc $(IGNI_DIR)/include/igni/backends/wasm/wasm_libc $(IGNI_DIR)/src/backends/wasm/wasm_libc))\n"
-    "IGNI_HOST_JS  := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/igni_host.js $(IGNI_DIR)/site/igni_host.js))\n"
+    "IGNI_HOST_DIR := $(patsubst %/igni_host.js,%,$(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/igni_host.js $(IGNI_DIR)/site/igni_host.js)))\n"
+    "IGNI_HOST_FILES := igni_host.js igni_webgpu.js igni_webgl2.js igni_web_os.js\n"
     "IGNI_SHADERS  := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/shaders $(IGNI_DIR)/shaders))\n"
     "\n"
     ".PHONY: all release wasm lint verify audit clean\n"
@@ -446,7 +447,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "\t$(REL_CC) $(STRICT_C11) $(REL_FLAGS) $(IGNI_CFLAGS) main.c $(REL_LDFLAGS) -o $@ $(IGNI_LIBS)\n"
     "\n"
     "wasm: $(APP).wasm\n"
-    "\t@if [ -n \"$(IGNI_HOST_JS)\" ]; then cp -f \"$(IGNI_HOST_JS)\" ./igni_host.js; fi\n"
+    "\t@if [ -n \"$(IGNI_HOST_DIR)\" ]; then for f in $(IGNI_HOST_FILES); do if [ -f \"$(IGNI_HOST_DIR)/$$f\" ]; then cp -f \"$(IGNI_HOST_DIR)/$$f\" \"./$$f\"; fi; done; fi\n"
     "\t@if [ -n \"$(IGNI_SHADERS)\" ]; then mkdir -p shaders/webgpu shaders/webgl2 && cp -f \"$(IGNI_SHADERS)\"/webgpu/*.wgsl shaders/webgpu/ && cp -f \"$(IGNI_SHADERS)\"/webgl2/*.vert \"$(IGNI_SHADERS)\"/webgl2/*.frag shaders/webgl2/; fi\n"
     "\n"
     "$(APP).wasm: main.c\n"
@@ -472,7 +473,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "\t$(IGNI_BIN) audit --bin ./$(APP) --size 1280x760 --json\n"
     "\n"
     "clean:\n"
-    "\trm -rf $(APP) $(APP)-release $(APP).wasm $(APP).wasm.o igni_host.js shaders\n",
+    "\trm -rf $(APP) $(APP)-release $(APP).wasm $(APP).wasm.o $(IGNI_HOST_FILES) shaders\n",
 
     /* IG_INIT_TMPL_HTML */
     "<!DOCTYPE html>\n"

@@ -932,28 +932,41 @@ static void check_web_shell_hygiene(const char *root) {
             }
         }
 
-        /* 6b. Generic Host Isolation: site/igni_host.js must stay 100% generic for EVERY Igni app
-         *     with zero flagship-site Studio compiler, Local AI, or app-specific symbols. */
-        {
-            static const char *const k_banned_host_tokens[] = {
-                "ig_studio_", "cc_worker", "studio_worker", "cc.wasm",
-                "STUDIO_AI_", "ollama", "llama.cpp", "studio_guest",
-                "sdk_headers", "igni_site.wasm", "studioWorker", "studioAi"
-            };
+        free(js);
+    }
+
+    /* 6b. Generic Host Isolation: all 4 generic browser host ES modules must stay 100% generic
+     *     for EVERY Igni app with zero flagship-site Studio compiler, Local AI, or app-specific symbols. */
+    {
+        static const char *const k_host_js_modules[4] = {
+            "site/igni_host.js",
+            "site/igni_webgpu.js",
+            "site/igni_webgl2.js",
+            "site/igni_web_os.js"
+        };
+        static const char *const k_banned_host_tokens[] = {
+            "ig_studio_", "cc_worker", "studio_worker", "cc.wasm",
+            "STUDIO_AI_", "ollama", "llama.cpp", "studio_guest",
+            "sdk_headers", "igni_site.wasm", "studioWorker", "studioAi"
+        };
+        for (size_t m = 0u; m < sizeof(k_host_js_modules) / sizeof(k_host_js_modules[0]); m++) {
+            char mod_path[512];
+            snprintf(mod_path, sizeof(mod_path), "%s/%s", root, k_host_js_modules[m]);
+            char *mod_js = read_file_text(mod_path);
+            if (!mod_js) continue;
             for (size_t i = 0u; i < sizeof(k_banned_host_tokens) / sizeof(k_banned_host_tokens[0]); i++) {
-                const char *hit = find_substr_ci(js, k_banned_host_tokens[i]);
+                const char *hit = find_substr_ci(mod_js, k_banned_host_tokens[i]);
                 if (hit) {
                     char msg[256];
                     snprintf(msg, sizeof(msg),
-                             "App-specific / flagship-site symbol '%s' found in generic site/igni_host.js "
+                             "App-specific / flagship-site symbol '%s' found in generic %s "
                              "(move behind mountIgni opts.extraImports)",
-                             k_banned_host_tokens[i]);
-                    add_drift(js_path, line_number_at(js, hit), "WEB_HOST_APP_LEAK", msg);
+                             k_banned_host_tokens[i], k_host_js_modules[m]);
+                    add_drift(mod_path, line_number_at(mod_js, hit), "WEB_HOST_APP_LEAK", msg);
                 }
             }
+            free(mod_js);
         }
-
-        free(js);
     }
 
     /* 7. Discovery hygiene: evergreen site/llms.txt + ARD v1.0 manifest matching skills/igni-* */
@@ -1781,10 +1794,67 @@ static void check_file_size_cap(const char *root, const char *rel, size_t max_by
     }
 }
 
+static void check_hello_wasm_leak_tripwire(const char *root) {
+    char p[512];
+    snprintf(p, sizeof(p), "%s/site/igni_hello.wasm", root);
+    size_t len = 0u;
+    uint8_t *bytes = read_file_bytes(p, &len);
+    if (!bytes) return;
+
+    wasm_sym_list_t imports = {0};
+    wasm_sym_list_t exports = {0};
+    if (wasm_parse_sections(bytes, len, &imports, &exports)) {
+        /* Minimal apps like hello_app must strip opt-in libigni_wasm_os.a plumbing cleanly (0 B overhead). */
+        static const char *const k_banned_hello_imports[] = {
+            "ig_wasm_js_file_open",
+            "ig_wasm_js_file_save",
+            "ig_wasm_js_notify",
+            "ig_wasm_js_prefs_load",
+            "ig_wasm_js_prefs_save",
+            "ig_wasm_js_wall_clock_ms",
+            "ig_wasm_js_image_load_url",
+            "ig_wasm_js_image_load_mem"
+        };
+        static const char *const k_banned_hello_exports[] = {
+            "ig_wasm_os_alloc",
+            "ig_wasm_on_file_dialog",
+            "ig_wasm_file_drop"
+        };
+        for (size_t i = 0u; i < imports.count; i++) {
+            for (size_t b = 0u; b < sizeof(k_banned_hello_imports) / sizeof(k_banned_hello_imports[0]); b++) {
+                if (strcmp(imports.items[i].name, k_banned_hello_imports[b]) == 0) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "site/igni_hello.wasm unexpectedly imports opt-in OS/media symbol '%s' "
+                             "(check libigni_wasm_os.a stripping)",
+                             imports.items[i].name);
+                    add_drift("site/igni_hello.wasm", 0, "WASM_HELLO_OPT_IN_LEAK", msg);
+                }
+            }
+        }
+        for (size_t i = 0u; i < exports.count; i++) {
+            for (size_t b = 0u; b < sizeof(k_banned_hello_exports) / sizeof(k_banned_hello_exports[0]); b++) {
+                if (strcmp(exports.items[i].name, k_banned_hello_exports[b]) == 0) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "site/igni_hello.wasm unexpectedly exports opt-in OS symbol '%s' "
+                             "(check libigni_wasm_os.a stripping)",
+                             exports.items[i].name);
+                    add_drift("site/igni_hello.wasm", 0, "WASM_HELLO_OPT_IN_LEAK", msg);
+                }
+            }
+        }
+    }
+    wasm_sym_list_free(&imports);
+    wasm_sym_list_free(&exports);
+    free(bytes);
+}
+
 static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     /* 1. Enforce WASM & native release footprint budgets when artifacts are built */
     check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
     check_file_size_cap(root, "site/igni_hello.wasm", 232u * 1024u, "WASM_SIZE_CAP");
+    check_hello_wasm_leak_tripwire(root);
     if (!explicit_mode) {
 #if defined(__aarch64__) || defined(__arm64__)
         const size_t k_elf_page_pad = 196608u; /* 64 KB arm64 ELF segment alignment */

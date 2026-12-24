@@ -428,7 +428,10 @@ static loc_counts_t measure_codebase_loc(void) {
     loc.native_be = count_dir_lines_rec("src/backends/wayland", k_ch_ext, 2u, true)
                   + count_dir_lines_rec("src/backends/vulkan",  k_ch_ext, 2u, true);
     loc.wasm_be   = count_dir_lines_rec("src/backends/wasm", k_ch_ext, 2u, true)
-                  + count_file_lines("site/igni_host.js");
+                  + count_file_lines("site/igni_host.js")
+                  + count_file_lines("site/igni_webgpu.js")
+                  + count_file_lines("site/igni_webgl2.js")
+                  + count_file_lines("site/igni_web_os.js");
     loc.shaders   = count_dir_lines_rec("shaders", k_sh_ext, 3u, true);
     loc.framework = loc.headers + loc.core + loc.native_be + loc.wasm_be + loc.shaders;
     loc.tools     = count_dir_lines_rec("tools", k_ch_ext, 2u, false)
@@ -1053,11 +1056,19 @@ int main(int argc, char **argv) {
     }
     uint64_t studio_total_br = (cc_br > 0u && sdk_br > 0u) ? (cc_br + sdk_br) : (cc_gz + sdk_gz);
 
-    /* Measure browser host JS + WebGPU shader transfer (included in real browser first-load!) */
+    /* Measure browser host JS (core + WebGPU backend) + WebGPU shader transfer (included in real browser first-load!) */
     uint64_t host_js_raw = 0u, host_js_gz = 0u, host_js_br = 0u;
-    if (file_exists_nonempty("site/igni_host.js", &host_js_raw)) {
-        host_js_gz = measure_compressed_bytes("gzip", "site/igni_host.js");
-        host_js_br = measure_compressed_bytes("brotli", "site/igni_host.js");
+    static const char *const k_webgpu_first_load_js[2] = {
+        "site/igni_host.js",
+        "site/igni_webgpu.js"
+    };
+    for (size_t i = 0u; i < 2u; i++) {
+        uint64_t r = 0u;
+        if (file_exists_nonempty(k_webgpu_first_load_js[i], &r)) {
+            host_js_raw += r;
+            host_js_gz  += measure_compressed_bytes("gzip", k_webgpu_first_load_js[i]);
+            host_js_br  += measure_compressed_bytes("brotli", k_webgpu_first_load_js[i]);
+        }
     }
     uint64_t wgsl_raw = 0u, wgsl_gz = 0u, wgsl_br = 0u;
     measure_dir_transfer("site/shaders/webgpu", ".wgsl", &wgsl_raw, &wgsl_gz, &wgsl_br);

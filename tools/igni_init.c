@@ -316,7 +316,10 @@ int igni_cmd_init(int argc, char **argv) {
     FILE *fgi = fopen(gi_path, "wb");
     bool gi_ok = false;
     if (fgi) {
-        fprintf(fgi, "%s\n%s-release\n%s.wasm\n%s.wasm.o\nigni_host.js\nshaders/\n*.o\n",
+        fprintf(fgi,
+                "%s\n%s-release\n%s.wasm\n%s.wasm.o\n"
+                "igni_host.js\nigni_webgpu.js\nigni_webgl2.js\nigni_web_os.js\n"
+                "shaders/\n*.o\n",
                 app_name, app_name, app_name, app_name);
         gi_ok = (fclose(fgi) == 0);
     }

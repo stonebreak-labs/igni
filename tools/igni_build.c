@@ -1247,8 +1247,22 @@ static void bld_stage_wasm_assets(const bld_sdk_t *sdk, const char *out_dir, con
         wasm_file = wasm_fallback;
     }
     if (sdk->wasm_host_js[0]) {
-        snprintf(dst, sizeof(dst), "%.900s/igni_host.js", out_dir);
-        (void)bld_copy_file(sdk->wasm_host_js, dst);
+        static const char *const k_host_js_mods[4] = {
+            "igni_host.js",
+            "igni_webgpu.js",
+            "igni_webgl2.js",
+            "igni_web_os.js"
+        };
+        char host_dir[BLD_PATH_CAP];
+        bld_dirname(sdk->wasm_host_js, host_dir, sizeof(host_dir));
+        for (int i = 0; i < 4; i++) {
+            char src[BLD_PATH_CAP];
+            snprintf(src, sizeof(src), "%.850s/%s", host_dir, k_host_js_mods[i]);
+            snprintf(dst, sizeof(dst), "%.850s/%s", out_dir, k_host_js_mods[i]);
+            if (bld_file_exists(src)) {
+                (void)bld_copy_file(src, dst);
+            }
+        }
     }
     if (sdk->wasm_shaders_dir[0]) {
         static const char *const k_wgsl[3] = { "ui_sdf.wgsl", "ui_vector.wgsl", "ui_blur.wgsl" };
