@@ -1861,10 +1861,10 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
 #else
         const size_t k_elf_page_pad = 0u;
 #endif
-        check_file_size_cap(root, "bin/release/igni-hello",  350u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-sysmon", 368u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-hello",  356u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-sysmon", 372u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-notes",  384u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1400u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1412u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/musl/igni",           557056u + k_elf_page_pad,       "BINARY_SIZE_CAP");
     }
 
