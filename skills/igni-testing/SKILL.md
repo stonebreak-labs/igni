@@ -13,7 +13,7 @@ description: >-
 
 # Igni Testing Playbook
 
-Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `474 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every test, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `478 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 Start UI work inside **`igni workbench`** so humans and agents share one live visual canvas, then let `igni lint`, `igni verify`, `igni audit`, `igni ctl`, and `igni doctor --check-drift` act as the automated mechanical safety net around the studio.
 

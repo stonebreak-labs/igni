@@ -745,6 +745,7 @@ SITE_SRCS := \
 	examples/flagship_site/site_nav_meta.h \
 	examples/flagship_site/site_chunk_loading.h \
 	examples/flagship_site/site_state.h \
+	examples/flagship_site/site_art_gen.h \
 	examples/flagship_site/site_music_viz.h \
 	examples/flagship_site/site_stonebreak_bg.h \
 	examples/flagship_site/site_stage_dots.h \
@@ -763,8 +764,10 @@ SITE_SRCS := \
 	examples/flagship_site/site_view_home.h \
 	tools/igni_cli_catalog.h \
 	examples/flagship_site/site_view_manifesto.h \
+	examples/flagship_site/site_view_components_v4.h \
 	examples/flagship_site/site_view_components.h \
 	examples/flagship_site/site_view_examples.h \
+	examples/flagship_site/site_view_docs_v4.h \
 	examples/flagship_site/site_view_docs.h \
 	examples/flagship_site/site_benchmarks_data.h \
 	examples/flagship_site/site_view_benchmarks.h \
@@ -893,10 +896,10 @@ $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_HELLO_MAX_BYTES := 358400
-REL_SITE_MAX_BYTES  := 1146880
+REL_SITE_MAX_BYTES  := 1382400
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 REL_HELLO_MAX_BYTES := 555008
-REL_SITE_MAX_BYTES  := 1343488
+REL_SITE_MAX_BYTES  := 1597440
 endif
 
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
@@ -1170,7 +1173,7 @@ $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 
 studio-sdk: $(STUDIO_SDK_JSON)
 
-WASM_SITE_CHUNK_NAMES := manifesto components examples docs benchmarks studio
+WASM_SITE_CHUNK_NAMES := manifesto components shader_pg examples docs benchmarks studio
 WASM_SITE_CHUNKS      := $(addprefix site/chunks/igni_site_,$(addsuffix .wasm,$(WASM_SITE_CHUNK_NAMES)))
 WASM_CHUNK_CFLAGS     := --target=wasm32 -std=c11 -Oz -flto -fPIC -fvisibility=hidden \
                          -ffunction-sections -fdata-sections -fmerge-all-constants \
@@ -1232,13 +1235,20 @@ WASM_SITE_EXCLUDE_REGEX := $(subst $(WASM_SPACE),,^(\
 ig_app_run|\
 ig_ab_.*|\
 ig_ctx_has_router|ig_ctx_router_dispatch_.*|\
-ig_ctx_has_find_win|ig_ctx_find_is_open|\
-ig_ctx_has_images|ig_image_.*|ig_focus_caret_rect|\
+ig_ctx_has_find_win|ig_ctx_find_is_open|ig_find_.*|ig_win_find_peek|\
+ig_ctx_has_images|ig_image_update_rgba8|ig_image_create_external|ig_image_flags|ig_image_version|ig_image_is_external|ig_image_compute_fit|ig_image_drain_pending|ig_focus_caret_rect|\
 ig_router_handle_external|ig_router_on_chunk_ready|ig_router_on_chunk_error|\
 ig_a11y_dump_json|ig_a11y_dump_locators_json|ig_a11y_dump_scroll_info_json|\
 ig_a11y_find_by_label|ig_a11y_find_by_label_exact|ig_a11y_find_focusable_by_label|\
 ig_a11y_pending_changes|ig_a11y_drain_changes|\
-ig_inspector_dump_json|\
+ig_a11y_check_focus_obscured|ig_a11y_find_landmark|ig_a11y_perform_action|ig_a11y_role_name|\
+ig_inspector_dump_json|ig_inspector_create|ig_inspector_enabled_signal|ig_inspector_hovered|ig_inspector_is_enabled|ig_inspector_pin|ig_inspector_pinned|ig_inspector_set_enabled|ig_inspector_set_ignore_root|ig_ctx_inspector|\
+ig_hints_close|ig_hints_count|ig_hints_create|ig_hints_is_open|ig_hints_key_for_index|ig_hints_open|\
+ig_palette_create|ig_palette_match_count|ig_palette_set_query|\
+ig_ctx_host_owns_nav_shortcuts|ig_ctx_set_host_owns_nav_shortcuts|ig_ctx_set_shortcut_flags|ig_ctx_set_tab_yield_at_boundary|ig_ctx_shortcut_flags|ig_ctx_tab_yield_at_boundary|\
+ig_input_context_menu|ig_input_key_consumed|ig_input_set_mods|ig_event_dispatch|\
+ig_w_nav_menu|ig_vec_mesh_.*|ig_icon_tessellate|ig_gpu_tier_name|ig_cursor_name|\
+ig_affine_apply_rect|ig_affine_invert_rect|ig_focus_trap_current|ig_focus_step_ex|ig_focus_skip_to_main|ig_focus_is_keyboard_mode|ig_focus_is_text_input|\
 ig_trace_write_json|ig_trace_kind_name|ig_trace_set_enabled|ig_trace_is_enabled|\
 ig_trace_clear|ig_trace_count|ig_trace_total|ig_trace_get|\
 ig_render_plan_init|ig_render_plan_free|ig_render_plan_compile|\
@@ -1257,7 +1267,8 @@ ig_layout_set_measurer|ig_layout_set_measurer_w|\
 ig_shader_dynamic_scale_can_step_down|ig_shader_get_version|ig_shader_count|ig_shader_get_info|ig_shader_set_source_path|ig_shader_set_status|ig_shader_set_frame_time_us|ig_ctx_has_shaders|\
 ig_shader_transpile_.*|ig_shader_register_glsl|ig_build_shader_playground.*|\
 ig_win_resize|\
-ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|\
+ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|ig_theme_high_contrast|ig_theme_set_high_contrast|\
+ig_doc_set_preedit|ig_doc_clear_preedit|ig_doc_commit_preedit|ig_doc_preedit|ig_doc_move_.*|ig_doc_backspace|ig_doc_delete_forward|ig_doc_select_word_at|ig_doc_select_line_at|ig_a11y_get_href|ig_shader_render_scale|ig_shader_set_render_scale|ig_ctx_get_selected_text|ig_ctx_has_text_selection|ig_image_info|ig_image_destroy|\
 ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\
 ig_win_tooltips_peek|ig_tooltip_is_visible|ig_tooltip_active_text|ig_tooltip_active_rect|ig_tooltip_active_target|\
 ig_build_button_dispatch_|ig_build_icon_button_dispatch_|ig_build_table_dispatch_|\
@@ -1275,7 +1286,7 @@ $(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
 			| grep -oE 'ig_[a-zA-Z0-9_]+[[:space:]]*\(' \
 			| sed 's/[[:space:]]*($$//' \
 			| grep -vE '$(WASM_SITE_EXCLUDE_REGEX)'; \
-		for fn in $(WASM_STUDIO_LIBC_EXPORTS); do echo "$$fn"; done; \
+		for fn in $(WASM_STUDIO_LIBC_EXPORTS) ig_node_layout_ext_ensure ig_strdup_alloc ig_focus_enter_keyboard_mode; do echo "$$fn"; done; \
 	} | sort -u | sed 's/^/--export=/' > $@.tmp && mv $@.tmp $@
 
 $(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
@@ -1295,14 +1306,58 @@ $(WASM_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/ign
 $(WASM_DIR)/chunk_shader_playground.o: src/core/ig_shader_playground.c $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
 
+$(WASM_DIR)/chunk_datagrid.o: src/core/ig_datagrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/chunk_resource.o: src/core/ig_resource.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
 site/chunks/igni_site_components.wasm: examples/flagship_site/chunks/chunk_components.c \
-                                       $(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o \
+                                       $(WASM_DIR)/chunk_datagrid.o $(WASM_DIR)/chunk_resource.o \
+                                       $(WASM_DIR)/chunk_temporal.o $(WASM_DIR)/chunk_widgets_v4.o \
                                        $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
 	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
 	@mkdir -p site/chunks
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_components.o
 	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_components.o \
+		$(WASM_DIR)/chunk_datagrid.o $(WASM_DIR)/chunk_resource.o \
+		$(WASM_DIR)/chunk_temporal.o $(WASM_DIR)/chunk_widgets_v4.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+
+site/chunks/igni_site_shader_pg.wasm: examples/flagship_site/chunks/chunk_shader_pg.c \
+                                      $(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o \
+                                      $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	@mkdir -p site/chunks
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_shader_pg.o
+	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_shader_pg.o \
 		$(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+
+site/chunks/igni_site_docs.wasm: examples/flagship_site/chunks/chunk_docs.c \
+                                 $(WASM_DIR)/chunk_resource.o $(WASM_DIR)/chunk_temporal.o \
+                                 $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	@mkdir -p site/chunks
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_docs.o
+	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_docs.o \
+		$(WASM_DIR)/chunk_resource.o $(WASM_DIR)/chunk_temporal.o -o $@
+	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+
+site/chunks/igni_site_examples.wasm: examples/flagship_site/chunks/chunk_examples.c \
+                                     $(WASM_DIR)/chunk_widgets_v4.o \
+                                     $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
+	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
+	@mkdir -p site/chunks
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_examples.o
+	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_examples.o \
+		$(WASM_DIR)/chunk_widgets_v4.o -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 site/chunks/igni_site_%.wasm: examples/flagship_site/chunks/chunk_%.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)

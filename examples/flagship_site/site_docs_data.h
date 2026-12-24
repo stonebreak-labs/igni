@@ -5,11 +5,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_DOC_COUNT
-#define SITE_DOC_COUNT          15u
-#define SITE_DOC_HANDBOOK_COUNT 14u
-#define SITE_DOC_API_IDX        14u
+#define SITE_DOC_COUNT          17u
+#define SITE_DOC_HANDBOOK_COUNT 16u
+#define SITE_DOC_API_IDX        16u
 
-/* ==================== 15-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
+/* ==================== 17-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
 static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     /* 00: quick-start */
@@ -640,7 +640,80 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Pick a stage to inspect ready-to-copy commands and live measured timings.",
     },
 
-    /* 13: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
+    /* 14: async-data */
+    {
+        .slug         = "async-data",
+        .section      = "Application Patterns",
+        .title        = "Async Data & Networking",
+        .subtitle     = "Transport-agnostic ig_resource_t with stale-while-revalidate state, cancellation, and status widgets.",
+        .badge        = "Ch. 15",
+        .lead         = "`libigni_core` keeps zero HTTP or socket headers. `ig_resource_create()` wraps `ig_async_post()` so any worker thread or browser `fetch()` drives reactive UI cleanly.",
+        .body_a       = "Every resource tracks `IDLE -> LOADING -> READY -> REFRESHING -> ERROR`, discards stale generation tokens automatically, and cancels mid-flight work when its `ig_scope_t` closes.",
+        .heading_b    = "Pluggable Fetcher + Reactive Status UI",
+        .body_b       = "Write your view once against `ig_resource_state_sig()` using `IG_SWITCH`, `IG_SKELETON`, `IG_SPINNER`, `IG_ALERT`, and `IG_EMPTY_STATE`, then wire native threads or WebAssembly `fetch()` behind the same `ig_res_fetch_fn` callback.",
+        .code_title   = "async/resource_pattern.c",
+        .code_snippet =
+            "/* Value-type ig_res_req_t is safe to copy onto a background thread or JS callback */\n"
+            "static void fetch_metrics(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {\n"
+            "    /* Native: spawn/queue worker -> ig_resource_resolve(req, payload, free_fn, NULL)\n"
+            "     * WASM:   call JS fetch()    -> ig_resource_resolve(req, payload, free_fn, NULL) */\n"
+            "    start_transport_request(req, (app_t *)ud);\n"
+            "}\n"
+            "\n"
+            "ig_resource_t *res = ig_resource_create(ctx, &(ig_resource_desc_t){\n"
+            "    .source_sig = cluster_id.sig, /* auto-refetches whenever cluster_id changes */\n"
+            "    .fetch      = fetch_metrics,\n"
+            "    .free_data  = free_payload,\n"
+            "    .ud         = app,\n"
+            "});\n"
+            "\n"
+            "SWITCH(ig_resource_state_sig(res)) {\n"
+            "    MATCH(IG_RES_IDLE,       mount_empty_state, res);\n"
+            "    MATCH(IG_RES_LOADING,    mount_skeletons,   res);\n"
+            "    MATCH(IG_RES_READY,      mount_data_view,   res);\n"
+            "    MATCH(IG_RES_REFRESHING, mount_data_view,   res); /* stale-while-revalidate! */\n"
+            "    MATCH(IG_RES_ERROR,      mount_error_alert, res);\n"
+            "}",
+        .demo_title   = "Try It Live: Simulated Async Resource & Cancellation",
+        .demo_caption = "Trigger fetches, stale-while-revalidate refreshes, errors, or a 3-request race to watch stale tokens get discarded automatically.",
+    },
+
+    /* 15: platform-apis */
+    {
+        .slug         = "platform-apis",
+        .section      = "Application Patterns",
+        .title        = "GPU Images, Temporal & OS Plumbing",
+        .subtitle     = "Direct-to-metal GPU textures, pure-C11 Temporal calendar math, and opt-in native OS plumbing.",
+        .badge        = "Ch. 16",
+        .lead         = "Igni v0.4.0 adds three opt-in pure-C11 subsystems that dead-code-strip to 0 bytes when unused: `ig_image_t` GPU textures, `ig_plain_date_t` Temporal math, and `ig_os_*` / `ig_prefs_*`.",
+        .body_a       = "Upload RGBA8 textures or zero-copy `DMA-BUF` / `VkImage` / `ImageBitmap` surfaces, compute Gregorian dates without `<time.h>`, and check `ig_os_capabilities()` before file dialogs, notifications, or tray icons.",
+        .heading_b    = "Images, Temporal & Opt-In OS Plumbing Together",
+        .body_b       = "Attach texture lifetimes to `ig_image_own_in_scope()`, run duration math with end-of-month clamping, and persist preferences across XDG config files on Linux and `localStorage` in WebAssembly.",
+        .code_title   = "platform/v4_platform_apis.c",
+        .code_snippet =
+            "/* 1. GPU Image with mip-assisted blur backdrop (0 layout on fx updates) */\n"
+            "ig_image_t cover = ig_image_create_rgba8(ctx, rgba, w, h,\n"
+            "                                         IG_IMAGE_LINEAR | IG_IMAGE_MIPMAP);\n"
+            "ig_image_own_in_scope(ctx, cover);\n"
+            "IMAGE(cover, .w = pct(100.0f), .h = rem(10.0f), .fit = IG_FIT_COVER,\n"
+            "      .radius_rem = 0.65f, .blur_px = 20.0f, .saturation = 1.2f);\n"
+            "\n"
+            "/* 2. Pure ISO C11 Temporal math (end-of-month clamped, zero <time.h>) */\n"
+            "ig_plain_date_t today   = ig_temporal_today(ctx);\n"
+            "ig_plain_date_t next_mo = ig_date_add_months(today, 1);\n"
+            "int64_t         span    = ig_date_days_between(today, next_mo);\n"
+            "\n"
+            "/* 3. Opt-in OS plumbing (Linux XDG portals / D-Bus / Wayland + WASM fallbacks) */\n"
+            "ig_prefs_t *prefs = ig_prefs_open(ctx, \"com.stonebreak.myapp\");\n"
+            "ig_prefs_set_bool(prefs, \"dark_mode\", true);\n"
+            "if (ig_os_capabilities(ctx) & IG_OS_CAP_FILE_DIALOG) {\n"
+            "    ig_os_file_open(ctx, win, &(ig_file_dialog_opts_t){ .title = \"Open\" }, on_picked, app);\n"
+            "}",
+        .demo_title   = "Try It Live: Temporal Calendar Math & Runtime OS Capabilities",
+        .demo_caption = "Step dates across leap years and month-ends using pure-C11 Temporal and inspect active backend OS capabilities.",
+    },
+
+    /* 16: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
     {
         .slug         = "api",
         .section      = "Reference",
@@ -1377,7 +1450,123 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .gotcha_body  = "A layout can pass static audits while dropping clicks, clipping at `1.25x` DPI, or breaking touch momentum. Pair `igni verify --dpi` with `igni audit --explore` and targeted `igni ctl run` pointer and `touch-swipe` checks before shipping.",
     },
 
-    /* 13: api — Central Auto-Generated Searchable API Reference */
+    /* 14: async-data */
+    {
+        .chapter_num   = "15",
+        .sidebar_label = "15. Async Data & Net",
+        .shell_cmd     = NULL,
+        .shell_desc    = NULL,
+        .steps_heading = "Four Rules for Glitch-Free Async UI",
+        .step_count    = 4u,
+        .steps = {
+            {
+                .num        = "01",
+                .title      = "Never Mutate Scene Nodes from Worker Threads",
+                .body       = "Background threads and async callbacks never touch `ig_ctx_t` directly. Copy `ig_res_req_t` to your worker and finish via `ig_resource_resolve()` or `ig_resource_reject()`.",
+                .code_title = "async/native_vs_wasm.c",
+                .code       =
+                    "/* Native worker thread (libcurl, POSIX sockets, SQLite, IPC): */\n"
+                    "void *worker_fn(void *arg) {\n"
+                    "    job_t *j = (job_t *)arg;\n"
+                    "    char *body = http_get_blocking(j->url);\n"
+                    "    if (body) ig_resource_resolve(j->req, body, free_cstr, NULL);\n"
+                    "    else      ig_resource_reject(j->req, \"Connection timed out\");\n"
+                    "    free(j);\n"
+                    "    return NULL;\n"
+                    "}\n"
+                    "\n"
+                    "/* WebAssembly browser fetch() bridge callback: */\n"
+                    "void on_wasm_fetch_done(ig_res_req_t req, char *json_copy, const char *err) {\n"
+                    "    if (err) ig_resource_reject(req, err);\n"
+                    "    else     ig_resource_resolve(req, json_copy, free_cstr, NULL);\n"
+                    "}\n"
+                    "\n"
+                    "/* Mount once in your view scope (auto-cancelled on route unmount): */\n"
+                    "ig_resource_t res = ig_resource_create(ctx, &(ig_resource_desc_t){\n"
+                    "    .source_sig = query_sig.sig,\n"
+                    "    .fetcher    = start_transport_fetch,\n"
+                    "    .free_data  = free_cstr,\n"
+                    "});",
+            },
+            {
+                .num       = "02",
+                .title     = "Automatic Stale-Request Cancellation",
+                .body      = "Every `ig_resource_refetch()` or `source_sig` change increments the resource's 64-bit generation token. If request #1 finishes after request #2 starts, `ig_resource_resolve()` sees the mismatched token, runs `free_fn` immediately so nothing leaks, and leaves current UI state untouched.",
+            },
+            {
+                .num       = "03",
+                .title     = "Keep Stale Data Visible While Refetching",
+                .body      = "Refetching an already-loaded resource transitions from `IG_RES_READY` to `IG_RES_REFRESHING` instead of blanking the screen. Keep displaying `ig_resource_data()` while overlaying a compact `IG_SPINNER` bound to the resource's loading signal.",
+            },
+            {
+                .num       = "04",
+                .title     = "Scope-Owned Mid-Flight Teardown",
+                .body      = "`ig_resource_create()` attaches to the active `ig_scope_t`. When the user leaves the route before a slow fetch returns, the scope closes, invalidates the resource's generational handle, and guarantees zero UAF and zero leaked payloads.",
+            },
+        },
+        .gotcha_title = "Always supply a free_data destructor for heap payloads",
+        .gotcha_body  = "If a request is cancelled mid-flight or overtaken by a newer fetch, `ig_resource_resolve()` immediately invokes your `free_fn` (or the resource's default `free_data`) to release the discarded buffer cleanly under ASan+LSan.",
+    },
+
+    /* 15: platform-apis */
+    {
+        .chapter_num   = "16",
+        .sidebar_label = "16. Images, Time & OS",
+        .shell_cmd     = NULL,
+        .shell_desc    = NULL,
+        .steps_heading = "Three Opt-In Subsystems, Zero Unused Cost",
+        .step_count    = 4u,
+        .steps = {
+            {
+                .num        = "01",
+                .title      = "GPU Images, Fit Modes & Blurred Backdrops",
+                .body       = "Create GPU textures via `ig_image_create_rgba8()` (or native PNG/JPEG/WebP loaders), render with `IG_IMAGE` fit modes, and update `blur_px`, `saturation`, and `tint` with 0 layout passes.",
+                .code_title = "platform/image_backdrop.c",
+                .code       =
+                    "/* Upload tight-packed RGBA8 pixels once & attach lifetime to current scope */\n"
+                    "ig_image_t art = ig_image_create_rgba8(ctx, rgba, 128u, 128u,\n"
+                    "                                       IG_IMAGE_LINEAR | IG_IMAGE_MIPMAP);\n"
+                    "ig_image_own_in_scope(ctx, art);\n"
+                    "\n"
+                    "/* Render with Cover fit + rounded clip + mip-assisted blur backdrop */\n"
+                    "ig_node_t bg = IMAGE(art, .w = pct(100.0f), .h = rem(12.0f),\n"
+                    "                     .fit = IG_FIT_COVER, .radius_rem = 0.65f, .dimmed = true);\n"
+                    "ig_node_set_image_fx(ctx, bg, 24.0f, 1.25f, tint_rgba); /* 0 layout passes */\n"
+                    "\n"
+                    "/* Swap texture handle later without rebuilding any scene nodes */\n"
+                    "ig_node_set_image(ctx, bg, next_art, ig_rgba(0, 0, 0, 0), IG_FIT_COVER, true);",
+            },
+            {
+                .num       = "02",
+                .title     = "Zero-Copy External Surfaces (DMA-BUF / VkImage / Web)",
+                .body      = "Video players, camera pipelines, and 3D engines can composite straight into Igni's scene graph without CPU readbacks using external GPU handles: pass `IG_EXT_IMAGE_DMABUF` (Linux DRM fourcc/modifier), `IG_EXT_IMAGE_VK_IMAGE`, or `IG_EXT_IMAGE_WEB_HANDLE` (`ImageBitmap` / `HTMLVideoElement`).",
+            },
+            {
+                .num       = "03",
+                .title     = "Pure ISO C11 Temporal Calendar & Time Engine",
+                .body      = "`ig_temporal.h` delivers O(1) proleptic Gregorian civil/epoch-day math, ISO 8601 week numbering (`ig_date_iso_week()`), end-of-month clamped duration arithmetic (`Jan 31 + 1 month -> Feb 28/29`), `ig_date_range_t`, ISO parsing/formatting, and `ig_temporal_today()` with zero `<time.h>` or tzdata bloat.",
+            },
+            {
+                .num        = "04",
+                .title      = "Capability-Gated OS Plumbing (`ig_os_*` & `ig_prefs_*`)",
+                .body       = "Check `ig_os_capabilities(ctx)` for `IG_OS_CAP_FILE_DIALOG`, `IG_OS_CAP_FILE_DROP`, `IG_OS_CAP_WIN_CHROME`, `IG_OS_CAP_NOTIFY`, `IG_OS_CAP_TRAY`, and `IG_OS_CAP_PREFS`. Native Linux routes through XDG Desktop Portal, D-Bus `StatusNotifierItem`, and `xdg_decoration`; WASM degrades cleanly to browser File Picker, `localStorage`, and Notification APIs.",
+                .code_title = "platform/os_plumbing.c",
+                .code       =
+                    "/* External file drag-and-drop (Wayland wl_data_device & HTML5 DataTransfer) */\n"
+                    "ig_os_on_file_drop(ctx, drop_zone, on_files_dropped, app);\n"
+                    "\n"
+                    "/* Frameless CSD chrome + persistent key-value preferences */\n"
+                    "ig_win_set_decoration(ctx, win, IG_WIN_DECORATION_CSD);\n"
+                    "ig_prefs_t *p = ig_prefs_open(ctx, \"com.stonebreak.studio\");\n"
+                    "ig_prefs_set_i32(p, \"zoom_idx\", 1);\n"
+                    "ig_prefs_flush(p);",
+            },
+        },
+        .gotcha_title = "Keep opt-in OS & image subsystems out of minimal shells",
+        .gotcha_body  = "Because `ig_os.c`, `ig_temporal.c`, `ig_widgets_v4.c`, and `ig_image.c` live in self-contained translation units, minimal apps like `igni_hello.wasm` pay 0 bytes unless they explicitly call those APIs. Always attach textures to the active scope so route switches never leak VRAM.",
+    },
+
+    /* 16: api — Central Auto-Generated Searchable API Reference */
     {
         .chapter_num   = "API",
         .sidebar_label = "API Reference",

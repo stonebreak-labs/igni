@@ -1260,7 +1260,6 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
     static const char *const k_stale_doc_metrics[] = {
         "278 KB",
         "410 KB",
-        "478 KB",
         "348 KB",
         "206 KB",
         "11.9 ms",
@@ -1736,7 +1735,7 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
         check_file_size_cap(root, "bin/release/igni-hello",  350u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-sysmon", 368u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-notes",  376u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1120u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1350u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/musl/igni",           480u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
     }
 

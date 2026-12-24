@@ -4,6 +4,9 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 #include "site_music_viz.h"
+#ifndef IG_WASM_CHUNK_SHADER_PG
+#include "site_view_components_v4.h"
+#endif
 
 /* ==================== Section 3: Dedicated Component Wiki (#/components/<slug>) ==================== */
 
@@ -512,8 +515,9 @@ static void cw_on_clear_search(ig_ev_t *ev, void *ud) {
 }
 
 /* ── Overview Catalog Grid (Reactive live search + category filter!) ── */
-static const char *const k_cw_cat_labels[9] = {
-    "All", "Controls", "Selection", "Range", "Text & Code", "Layout & Nav", "Data Views", "Overlays", "GPU Shaders"
+static const char *const k_cw_cat_labels[12] = {
+    "All", "Controls", "Selection", "Range", "Text & Code", "Layout & Nav",
+    "Data Views", "Overlays", "GPU Shaders", "Data & Async", "Forms & Pickers", "Desktop & Media"
 };
 
 static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
@@ -542,7 +546,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
             }) {
                 for (uint32_t i = 0u; i < count; i++) {
                     const site_comp_catalog_item_t *it = &items[i];
-                    if (cat > 0 && cat < 9 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
+                    if (cat > 0 && cat < 12 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
                     if (q && q[0] != '\0') {
                         if (!site_str_icontains(it->name, q) &&
                             !site_str_icontains(it->category, q) &&
@@ -706,12 +710,14 @@ static void cw_sh_on_cycle(ig_ev_t *ev, void *ud) {
 }
 
 /* ── Page 11 (Shader Playground): Live Stonebreak GLSL 450 Shader ── */
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_SHADER_PG)
 static void cw_shader_drs_cleanup(void *ud) {
     ig_ctx_t *ctx = (ig_ctx_t *)ud;
     if (ctx) ig_shader_set_dynamic_scale(ctx, false, 60.0f, 0.50f);
 }
 
 #include "shaders/playground_waves.h"
+#endif
 
 /* ── Mount the Live Interactive Playground for Component Page `idx` ── */
 static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bool compact) {
@@ -742,7 +748,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 }
                 IG_CHIP_FLOW(&(ig_chip_flow_t){
                     .labels     = k_cw_cat_labels,
-                    .count      = 9u,
+                    .count      = 12u,
                     .active_sig = app->cw_cat_filter,
                 });
             }
@@ -1534,6 +1540,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
         }
 
         case 11u: { /* shader-playground: Live Editable GLSL 450 Shader Playground (Chunk-Local WASM) */
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_SHADER_PG)
             ig_sig_t freq_sig = ig_sig_f32(ctx, 2.20f);
             ig_sig_t glow_sig = ig_sig_f32(ctx, 1.05f);
 
@@ -1581,8 +1588,26 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                     });
                 }
             }
+#endif
             break;
         }
+
+#ifndef IG_WASM_CHUNK_SHADER_PG
+        case 12u: { /* data-async: 100k DataGrid + Skeleton, Spinner, Alert, EmptyState */
+            cw_mount_playground_data_async(ctx, app, compact);
+            break;
+        }
+
+        case 13u: { /* forms-pickers: FormField, Combobox, NumberInput, DatePicker, ColorPicker */
+            cw_mount_playground_forms_pickers(ctx, app, compact);
+            break;
+        }
+
+        case 14u: { /* desktop-media: MenuBar, Image, Avatar, Chart */
+            cw_mount_playground_desktop_media(ctx, app, compact);
+            break;
+        }
+#endif
     }
 }
 
