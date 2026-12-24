@@ -1468,6 +1468,16 @@ static void wl_wake(void *ud) {
     }
 }
 
+static void wl_async_lock(void *ud) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (be && be->async_mu_inited) (void)pthread_mutex_lock(&be->async_mu);
+}
+
+static void wl_async_unlock(void *ud) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (be && be->async_mu_inited) (void)pthread_mutex_unlock(&be->async_mu);
+}
+
 static ig_wl_win_t *alloc_win_slot(ig_wl_backend_t *be) {
     for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
         if (!be->wins[i].active) {
@@ -2399,11 +2409,18 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
     };
     if (IG_WL_HAS_FN(ig_linux_os_fill_vtable)) ig_linux_os_fill_vtable(&vt);
     ig_ctx_set_backend(ctx, &vt);
+    if (pthread_mutex_init(&be->async_mu, NULL) == 0) {
+        be->async_mu_inited = true;
+        ig_async_set_hooks(ctx, wl_wake, be, wl_async_lock, wl_async_unlock, be);
+    }
     return true;
 }
 
 void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (!be) return;
+    if (be->ctx) {
+        ig_async_set_hooks(be->ctx, NULL, NULL, NULL, NULL, NULL);
+    }
     while (be->dismiss_backdrops) {
         ig_wl_dismiss_backdrop_destroy(be->dismiss_backdrops);
     }
@@ -2457,6 +2474,10 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (be->comp)       wl_compositor_destroy(be->comp);
     if (be->reg)        wl_registry_destroy(be->reg);
     if (be->dpy)        wl_display_disconnect(be->dpy);
+    if (be->async_mu_inited) {
+        (void)pthread_mutex_destroy(&be->async_mu);
+        be->async_mu_inited = false;
+    }
     memset(be, 0, sizeof(*be));
 }
 

@@ -813,12 +813,14 @@ SITE_DATA_BLOB_HDRS := \
 	$(SITE_DATA_DIR)/site_docs_blob_z.h \
 	$(SITE_DATA_DIR)/site_api_blob_z.h \
 	$(SITE_DATA_DIR)/site_components_blob_z.h \
-	$(SITE_DATA_DIR)/site_studio_blob_z.h
+	$(SITE_DATA_DIR)/site_studio_blob_z.h \
+	$(SITE_DATA_DIR)/site_studio_demos_blob_z.h
 SITE_DATA_DEPS := \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_api_data.h \
 	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_studio_templates.h \
+	examples/flagship_site/site_studio_demos.h \
 	examples/flagship_site/site_benchmarks_data.h \
 	tools/ig_deflate.h tools/ig_minipng.h
 
@@ -1012,7 +1014,7 @@ $(ASAN_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS
 	$(CLANG) $(ASAN_CFLAGS) -c $< -o $@
 
 $(TEST_SITE_ASAN): tests/test_site_churn_asan.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) $(ASAN_DIR)/ig_workbench_ui.o $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
-	$(CLANG) $(ASAN_CFLAGS) -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_DIR)/ig_workbench_ui.o $(ASAN_CORE_OBJ) -o $@ -lm -ldl
+	$(CLANG) $(ASAN_CFLAGS) -pthread -I$(BUILD_DIR) -rdynamic tests/test_site_churn_asan.c $(ASAN_DIR)/ig_workbench_ui.o $(ASAN_CORE_OBJ) -o $@ -lm -ldl
 
 test-m4: tools examples flagship-mod $(TEST_M4_BIN) $(TEST_SITE_ASAN)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_SITE_ASAN)

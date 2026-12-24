@@ -1,5 +1,6 @@
 #ifndef IGNI_FLAGSHIP_SITE_STUDIO_DEMOS_H
 #define IGNI_FLAGSHIP_SITE_STUDIO_DEMOS_H
+#ifndef IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -603,4 +604,5 @@ static inline const char *studio_ab_baked_code(int32_t opt_idx) {
     return k_studio_ab_baked_orig;
 }
 
+#endif /* !IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H */
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_DEMOS_H */

@@ -1027,6 +1027,39 @@ static int run_screenshot_full(const char *sock, const char *args) {
     return saved ? 0 : 1;
 }
 
+static int run_wait_text(const char *sock, const char *args) {
+    char needle[256] = "";
+    char to_tok[64] = "";
+    const char *p = args;
+    if (!next_token_cli(&p, needle, sizeof(needle)) || !needle[0]) {
+        printf("{\"ok\":false,\"error\":\"wait-text requires substring\"}\n");
+        return 1;
+    }
+    int timeout_ms = 30000;
+    if (next_token_cli(&p, to_tok, sizeof(to_tok)) && to_tok[0]) {
+        int v = atoi(to_tok);
+        if (v > 0 && v <= 120000) timeout_ms = v;
+    }
+    int elapsed = 0;
+    while (elapsed <= timeout_ms) {
+        char *resp = NULL;
+        if (sock_send_line(sock, "tree", &resp) && resp && str_contains_ci(resp, needle)) {
+            free(resp);
+            printf("{\"ok\":true,\"matched\":");
+            json_print_escaped(needle);
+            printf(",\"elapsed_ms\":%d}\n", elapsed);
+            return 0;
+        }
+        free(resp);
+        sleep_ms_ctl(150);
+        elapsed += 150;
+    }
+    printf("{\"ok\":false,\"error\":\"wait-text timeout\",\"needle\":");
+    json_print_escaped(needle);
+    printf(",\"timeout_ms\":%d}\n", timeout_ms);
+    return 1;
+}
+
 /* ==================== Command Dispatch, Batch & One-Command Runner ==================== */
 
 static int exec_single_ctl_line(const char *sock, const char *line) {
@@ -1065,6 +1098,9 @@ static int exec_single_ctl_line(const char *sock, const char *line) {
     }
     if (strncmp(line, "assert-not-visible ", 19) == 0) {
         return run_assert_visibility(sock, line + 19, false);
+    }
+    if (strncmp(line, "wait-text ", 10) == 0) {
+        return run_wait_text(sock, line + 10);
     }
     if (strncmp(line, "assert-cursor ", 14) == 0) {
         return run_assert_cursor(sock, line + 14);

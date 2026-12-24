@@ -4,6 +4,7 @@
 #include "../../igni.h"
 #include "../vulkan/ig_vk.h"
 
+#include <pthread.h>
 #include <wayland-client.h>
 
 #ifdef __cplusplus
@@ -275,6 +276,8 @@ struct ig_wl_backend {
     int                                    repeat_fd;
     int                                    timer_fd;
     int                                    wake_fd;
+    pthread_mutex_t                        async_mu;
+    bool                                   async_mu_inited;
     int32_t                                repeat_rate;
     int32_t                                repeat_delay;
     uint32_t                               repeat_keycode;
