@@ -3094,65 +3094,108 @@ export async function mountIgni(canvas, opts = {}) {
     return studioWorker;
   }
 
-  /* ==================== Isolated On-Demand Studio Freeform AI Bridge ====================
-   * ZERO network fetches or model weights loaded on initial page load.
-   * Activated ONLY when the user explicitly clicks Generate (Local Server) or Load Local WebGPU Model.
+  /* ==================== Isolated On-Demand Studio Local Server AI Bridge ====================
+   * ZERO network fetches on initial page load.
+   * Activated ONLY when the user explicitly clicks Send to their local OpenAI-compatible server
+   * (Ollama, llama.cpp, or LM Studio).
    */
-  const STUDIO_AI_SYSTEM_PROMPT = [
-    "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
-    "Write 1 concise sentence followed by a fenced ```c ... ``` block defining:",
-    "  void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)",
-    "Rules:",
-    "- Start with `#include <igni/short.h>`.",
-    "- Allocate state via `my_t *s = STATE(ctx, my_t);` (never static mutable UI state).",
-    "- Use `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_str_fmt(b, ...)`.",
-    "- Widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, SEGMENTED, SELECT, DIVIDER.",
-    "- Use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true`, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`). Never include OS/POSIX headers.",
-    "- Complete working example:",
+  const STUDIO_AI_SHORT_CHEATSHEET = [
+    "Igni Pure ISO C11 (<igni/short.h>) Exact API Cheat Sheet:",
+    "- Required header: `#include <igni/short.h>` (ZERO OS/POSIX/stdio/stdlib headers!).",
+    "- Required entry point: `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`.",
+    "- State allocation: `my_t *s = STATE(ctx, my_t);` (never mutable static UI globals).",
+    "- Typed signals: `ig_sig_f32_t temp = ig_tsig_f32(ctx, 75.0f);`, `ig_sig_bool_t on = ig_tsig_bool(ctx, true);`, `ig_sig_i32_t n = ig_tsig_i32(ctx, 0);`.",
+    "- Read/write typed signals: `ig_get(ctx, s->temp)` and `ig_set(ctx, s->temp, v)`. Pass `.sig` to widget fields (e.g. `.value = s->temp.sig`, `.checked = s->on.sig`).",
+    "- Computed reactive strings/values: `ig_sig_t lbl = ig_memo_str(ctx, fmt_fn, s);` (`static void fmt_fn(ig_ctx_t *c, ig_str_buf_t *b, void *u) { ig_str_fmt(b, \"...\"); }`), `ig_sig_t frac = ig_memo_f32(ctx, frac_fn, s);`, `ig_sig_t tone = ig_memo_i32(ctx, tone_fn, s);`. Memos are ALREADY `ig_sig_t` (pass `s->lbl`, NOT `s->lbl.sig`!).",
+    "- CRITICAL: Every widget macro takes NAMED C11 designated initializers (`.field = val`), NEVER positional args (except `TEXT(\"literal\", ...)` and `TEXT_BIND(sig, ...)` where arg 1 is the string/signal):",
+    "  * `MOUNT(ctx, root) { ... }`",
+    "  * `CARD(.title = \"...\", .elev = IG_ELEV_1, .gap = rem(0.6f)) { ... }`",
+    "  * `BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.5f), .pad = pad_rem(0.75f), .w = pct(100.0f) }, .style = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f }) { ... }`",
+    "  * `ROW(.gap = rem(0.5f), .wrap = true, .align_y = IG_CENTER) { ... }`",
+    "  * `COL(.gap = rem(0.5f)) { ... }`",
+    "  * `TEXT(\"Static text\", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true)`",
+    "  * `TEXT_BIND(s->lbl, .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS)` (or `.wrap = true`)",
+    "  * `SLIDER(.label = \"CPU Temp\", .value = s->temp.sig, .min_val = 30.0f, .max_val = 100.0f, .step = 1.0f)` (fields are `.min_val`/`.max_val`, NOT `.min`/`.max`!)",
+    "  * `TOGGLE(.label = \"Fan Boost\", .checked = s->on.sig)` / `CHECKBOX(.label = \"...\", .checked = s->ok.sig)`",
+    "  * `BUTTON(.label = \"Reset\", .variant = IG_BTN_SOLID, .on_click = on_reset, .ud = s)` (variants: `IG_BTN_SOLID`, `IG_BTN_SURFACE`, `IG_BTN_GHOST`, `IG_BTN_DANGER`)",
+    "  * `BADGE(.text = \"Nominal\", .tone = IG_TONE_SUCCESS)` or `BADGE(.label_sig = s->b_txt, .tone_sig = s->b_tone)` (static label field is `.text`! tones: `IG_TONE_DEFAULT`, `IG_TONE_ACCENT`, `IG_TONE_SUCCESS`, `IG_TONE_WARNING`, `IG_TONE_DANGER`)",
+    "  * `PROGRESS_BAR(.label = \"Thermal Load\", .value = s->norm_sig, .tone = IG_TONE_ACCENT)` (`.value` MUST be normalized `[0.0f..1.0f]`; there is NO `.max` field!)",
+    "- Use ONLY standard ASCII (`->`, NOT unicode arrows, NO degree symbol — write `C`), define all `static` callbacks/helpers BEFORE `on_mount`, and use semantic tokens (`IG_TOK_SURFACE_CARD`, `IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`).",
+    "- Minimal compiling example:",
     "```c",
     "#include <igni/short.h>",
-    "typedef struct { ig_sig_f32_t level; ig_sig_t readout; } panel_t;",
-    "static void on_boost(ig_ev_t *ev, void *ud) {",
-    "    panel_t *s = (panel_t *)ud;",
-    "    float v = ig_get(ev->ctx, s->level) + 0.1f;",
-    "    ig_set(ev->ctx, s->level, v > 1.0f ? 1.0f : v);",
+    "typedef struct {",
+    "    ig_sig_f32_t  temp;",
+    "    ig_sig_bool_t boost;",
+    "    ig_sig_t      readout;",
+    "    ig_sig_t      norm;",
+    "    ig_sig_t      b_txt;",
+    "    ig_sig_t      b_tone;",
+    "} cpu_card_t;",
+    "static void on_reset(ig_ev_t *ev, void *ud) {",
+    "    cpu_card_t *s = (cpu_card_t *)ud;",
+    "    BATCH(ev->ctx) { ig_set(ev->ctx, s->temp, 55.0f); ig_set(ev->ctx, s->boost, false); }",
     "}",
     "static void fmt_ro(ig_ctx_t *c, ig_str_buf_t *b, void *u) {",
-    "    ig_str_fmt(b, \"Level: %d%%\", (int)(ig_get(c, ((panel_t *)u)->level) * 100.0f + 0.5f));",
+    "    cpu_card_t *s = (cpu_card_t *)u;",
+    "    ig_str_fmt(b, \"CPU: %d C | Fan Boost: %s\", (int)(ig_get(c, s->temp) + 0.5f), ig_get(c, s->boost) ? \"On\" : \"Off\");",
+    "}",
+    "static float calc_norm(ig_ctx_t *c, void *u) {",
+    "    float t = ig_get(c, ((cpu_card_t *)u)->temp);",
+    "    float n = (t - 30.0f) / 70.0f;",
+    "    return n < 0.0f ? 0.0f : (n > 1.0f ? 1.0f : n);",
+    "}",
+    "static void fmt_badge(ig_ctx_t *c, ig_str_buf_t *b, void *u) {",
+    "    float t = ig_get(c, ((cpu_card_t *)u)->temp);",
+    "    ig_str_fmt(b, t >= 80.0f ? \"Hot\" : \"Nominal\");",
+    "}",
+    "static int32_t calc_tone(ig_ctx_t *c, void *u) {",
+    "    return ig_get(c, ((cpu_card_t *)u)->temp) >= 80.0f ? (int32_t)IG_TONE_WARNING : (int32_t)IG_TONE_SUCCESS;",
     "}",
     "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {",
     "    (void)win; (void)ud;",
-    "    panel_t *s = STATE(ctx, panel_t);",
-    "    s->level = ig_tsig_f32(ctx, 0.5f);",
+    "    cpu_card_t *s = STATE(ctx, cpu_card_t);",
+    "    s->temp    = ig_tsig_f32(ctx, 55.0f);",
+    "    s->boost   = ig_tsig_bool(ctx, false);",
     "    s->readout = ig_memo_str(ctx, fmt_ro, s);",
+    "    s->norm    = ig_memo_f32(ctx, calc_norm, s);",
+    "    s->b_txt   = ig_memo_str(ctx, fmt_badge, s);",
+    "    s->b_tone  = ig_memo_i32(ctx, calc_tone, s);",
     "    MOUNT(ctx, root) {",
-    "        CARD(.title = \"Live Panel\", .elev = IG_ELEV_1, .gap = rem(0.6f)) {",
-    "            TEXT_BIND(s->readout, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);",
-    "            SLIDER(.label = \"Level\", .value = s->level.sig, .min_val = 0.0f, .max_val = 1.0f, .step = 0.01f);",
-    "            BUTTON(.label = \"Boost +10%\", .variant = IG_BTN_SOLID, .on_click = on_boost, .ud = s);",
+    "        CARD(.title = \"CPU Thermal Monitor\", .elev = IG_ELEV_1, .gap = rem(0.6f)) {",
+    "            ROW(.gap = rem(0.5f), .wrap = true, .align_y = IG_CENTER) {",
+    "                TEXT_BIND(s->readout, .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);",
+    "                BADGE(.label_sig = s->b_txt, .tone_sig = s->b_tone);",
+    "            }",
+    "            SLIDER(.label = \"Temperature (30-100 C)\", .value = s->temp.sig, .min_val = 30.0f, .max_val = 100.0f, .step = 1.0f);",
+    "            PROGRESS_BAR(.label = \"Thermal Load\", .value = s->norm, .tone = IG_TONE_ACCENT);",
+    "            ROW(.gap = rem(0.6f), .wrap = true, .align_y = IG_CENTER) {",
+    "                TOGGLE(.label = \"Fan Boost\", .checked = s->boost.sig);",
+    "                BUTTON(.label = \"Reset\", .variant = IG_BTN_SOLID, .on_click = on_reset, .ud = s);",
+    "            }",
     "        }",
     "    }",
     "}",
     "```",
   ].join("\n");
 
+  const STUDIO_AI_SYSTEM_PROMPT = [
+    "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
+    "Write 1 concise sentence followed by a fenced ```c ... ``` block defining `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`.",
+    STUDIO_AI_SHORT_CHEATSHEET,
+  ].join("\n");
+
   const STUDIO_AI_AGENT_SYSTEM_PROMPT = [
     "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
-    "You have real Workbench tools: read_studio_code, patch_studio_code, write_studio_code, workbench_set_breakpoint, workbench_get_pins, workbench_resolve_pin, and workbench_open_ab.",
-    "Workflow:",
-    "- Inspect existing code with read_studio_code() before making targeted edits with patch_studio_code({ search, replace }).",
-    "- For brand-new widgets or full rewrites, call write_studio_code({ code }).",
-    "- Every patch_studio_code / write_studio_code call compiles live via cc.wasm and runs ig_wb_run_stage_audit(), returning { ok, compile_ms, error, audit_issues, first_issue }.",
-    "- If ok is false or audit_issues > 0, fix the error or WCAG issue and re-verify before finishing.",
-    "- Use workbench_set_breakpoint({ breakpoint: \"xs\" }) to check narrow 310px layout and restore \"full\" when done.",
-    "- Use workbench_get_pins() and workbench_resolve_pin({ id, reply }) to read and resolve user review pins.",
-    "- After tools succeed, reply with 1-2 crisp sentences summarizing what changed and verified.",
-    "Igni C11 Rules:",
-    "- Always start studio.c with `#include <igni/short.h>` and define `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`.",
-    "- Allocate state via `my_t *s = STATE(ctx, my_t);` (never mutable static UI state).",
-    "- Use `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_str_fmt(b, ...)`.",
-    "- Widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, SEGMENTED, SELECT, DIVIDER.",
-    "- Use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true`, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`). Never include OS/POSIX headers.",
+    "You have real Workbench tools: read_studio_code, write_studio_code, patch_studio_code, workbench_set_breakpoint, workbench_get_pins, workbench_resolve_pin, and workbench_open_ab.",
+    "Workflow (STRICT):",
+    "- ALWAYS call write_studio_code({ code }) for new cards/widgets, or read_studio_code() then patch_studio_code({ search, replace }) for targeted edits. Do NOT paste raw ```c code blocks directly in chat.",
+    "- Every write_studio_code / patch_studio_code call compiles live via cc.wasm and runs ig_wb_run_stage_audit(), returning { ok, compile_ms, error, audit_issues, first_issue }.",
+    "- If ok is false or audit_issues > 0, immediately fix the exact C11 error or WCAG issue and call write_studio_code / patch_studio_code again before finishing.",
+    "- Optionally call workbench_set_breakpoint({ breakpoint: \"xs\" }) to verify narrow layout and restore \"full\".",
+    "- Once ok is true and audit_issues is 0, stop calling tools and reply with 1-2 crisp sentences in plain English summarizing what you built.",
+    STUDIO_AI_SHORT_CHEATSHEET,
+    "IMPORTANT: To write or update studio.c, you MUST call the `write_studio_code` or `patch_studio_code` tool. Do NOT output a fenced ```c block directly in chat.",
   ].join("\n");
 
   const STUDIO_AI_TOOLS = [
@@ -3246,20 +3289,22 @@ export async function mountIgni(canvas, opts = {}) {
     },
   ];
 
+  const STUDIO_KNOWN_TOOLS = new Set(STUDIO_AI_TOOLS.map((t) => t.function.name));
+
   const studioAiState = {
     backend: "none",
-    webgpuLoaded: false,
-    webgpuModel: "",
+    inFlight: false,
     fetchCount: 0,
+    toolCallCount: 0,
+    inlineToolCallCount: 0,
+    lastToolName: "",
+    lastToolResult: "",
     lastError: "",
   };
   let studioAiAbort = null;
   let studioAiGenSeq = 0;
   let studioAiMessages = [];
   let studioAiPendingTool = null;
-  let studioWebllmEngine = null;
-  let studioWebllmModelId = "";
-  let studioWebllmLoading = false;
 
   function cancelPendingStudioAiTool() {
     if (studioAiPendingTool) {
@@ -3274,6 +3319,7 @@ export async function mountIgni(canvas, opts = {}) {
     const sep = payload.indexOf("\x1f");
     const callId = sep >= 0 ? payload.slice(0, sep) : payload;
     const resultJson = sep >= 0 ? payload.slice(sep + 1) : "{\"ok\":false}";
+    studioAiState.lastToolResult = resultJson;
     if (studioAiPendingTool && studioAiPendingTool.callId === callId) {
       const pending = studioAiPendingTool;
       studioAiPendingTool = null;
@@ -3286,6 +3332,8 @@ export async function mountIgni(canvas, opts = {}) {
     return new Promise((resolve) => {
       if (mySeq !== studioAiGenSeq) { resolve(null); return; }
       cancelPendingStudioAiTool();
+      studioAiState.toolCallCount++;
+      studioAiState.lastToolName = name;
       const timer = setTimeout(() => {
         if (studioAiPendingTool && studioAiPendingTool.callId === callId) {
           studioAiPendingTool = null;
@@ -3330,18 +3378,167 @@ export async function mountIgni(canvas, opts = {}) {
     scheduleFn();
   }
 
-  function extractC11CodeBlock(raw) {
-    const text = String(raw || "").trim();
-    const fenceRe = /```(?:c|c11|cpp|clike)?\s*\n([\s\S]*?)```/i;
-    const m = text.match(fenceRe);
-    let code = m ? m[1].trim() : text;
-    if (!code.includes("on_mount") && text.includes("on_mount")) {
-      code = text;
+  function tryParseLooseJson(raw) {
+    const s = String(raw || "").trim();
+    if (!s || (s[0] !== "{" && s[0] !== "[")) return null;
+    try { return JSON.parse(s); } catch {}
+    /* Local 7B models occasionally emit literal newlines/tabs inside JSON string values */
+    let fixed = "";
+    let inStr = false;
+    let esc = false;
+    for (let i = 0; i < s.length; i++) {
+      const ch = s[i];
+      if (inStr) {
+        if (esc) {
+          fixed += ch;
+          esc = false;
+        } else if (ch === "\\") {
+          fixed += ch;
+          esc = true;
+        } else if (ch === "\"") {
+          fixed += ch;
+          inStr = false;
+        } else if (ch === "\n") {
+          fixed += "\\n";
+        } else if (ch === "\r") {
+          fixed += "\\r";
+        } else if (ch === "\t") {
+          fixed += "\\t";
+        } else {
+          fixed += ch;
+        }
+      } else {
+        if (ch === "\"") inStr = true;
+        fixed += ch;
+      }
     }
-    if (code && !code.includes("#include")) {
-      code = "#include <igni/short.h>\n\n" + code;
+    try { return JSON.parse(fixed); } catch { return null; }
+  }
+
+  function findBalancedJsonSpans(text) {
+    const spans = [];
+    const s = String(text || "");
+    const n = s.length;
+    let i = 0;
+    while (i < n) {
+      const ch = s[i];
+      if (ch !== "{" && ch !== "[") { i++; continue; }
+      const openCh = ch;
+      const closeCh = (openCh === "{") ? "}" : "]";
+      let depth = 0;
+      let inStr = false;
+      let esc = false;
+      let j = i;
+      for (; j < n; j++) {
+        const c = s[j];
+        if (inStr) {
+          if (esc) { esc = false; }
+          else if (c === "\\") { esc = true; }
+          else if (c === "\"") { inStr = false; }
+        } else {
+          if (c === "\"") { inStr = true; }
+          else if (c === openCh) { depth++; }
+          else if (c === closeCh) {
+            depth--;
+            if (depth === 0) {
+              spans.push({ start: i, end: j + 1, text: s.slice(i, j + 1) });
+              i = j + 1;
+              break;
+            }
+          }
+        }
+      }
+      if (depth !== 0) i++;
     }
-    return code;
+    return spans;
+  }
+
+  function collectKnownToolCalls(parsed, mySeq, step, outArr) {
+    if (!parsed || typeof parsed !== "object") return false;
+    if (Array.isArray(parsed)) {
+      let any = false;
+      for (const item of parsed) {
+        if (collectKnownToolCalls(item, mySeq, step, outArr)) any = true;
+      }
+      return any;
+    }
+    const fnObj = (parsed.function && typeof parsed.function === "object") ? parsed.function : parsed;
+    const name = (typeof fnObj.name === "string") ? fnObj.name.trim() : "";
+    if (!STUDIO_KNOWN_TOOLS.has(name)) return false;
+    let rawArgs = (fnObj.arguments !== undefined) ? fnObj.arguments : fnObj.parameters;
+    if (rawArgs === undefined) rawArgs = (parsed.arguments !== undefined) ? parsed.arguments : parsed.parameters;
+    let argsStr = "{}";
+    if (typeof rawArgs === "string") {
+      argsStr = rawArgs.trim() || "{}";
+    } else if (rawArgs && typeof rawArgs === "object") {
+      argsStr = JSON.stringify(rawArgs);
+    }
+    const idx = outArr.length;
+    outArr.push({
+      id: (typeof parsed.id === "string" && parsed.id) ? parsed.id : `call_inline_${mySeq}_${step}_${idx}`,
+      type: "function",
+      function: { name, arguments: argsStr },
+    });
+    return true;
+  }
+
+  function extractInlineToolCalls(text, mySeq, step) {
+    const src = String(text || "");
+    const toolCalls = [];
+    const stripSpans = [];
+    const overlapsExisting = (a, b) => stripSpans.some(([s, e]) => a < e && b > s);
+
+    /* 1. <tool_call>...</tool_call> or <|tool_call|>...<|/tool_call|> blocks */
+    const tagRe = /<\|?tool_call\|?>([\s\S]*?)<\/\|?tool_call\|?>/gi;
+    let m;
+    while ((m = tagRe.exec(src)) !== null) {
+      const inner = (m[1] || "").trim();
+      let matched = collectKnownToolCalls(tryParseLooseJson(inner), mySeq, step, toolCalls);
+      if (!matched) {
+        for (const sp of findBalancedJsonSpans(inner)) {
+          if (collectKnownToolCalls(tryParseLooseJson(sp.text), mySeq, step, toolCalls)) matched = true;
+        }
+      }
+      if (matched) stripSpans.push([m.index, m.index + m[0].length]);
+    }
+
+    /* 2. Fenced ```json ... ``` or ``` ... ``` blocks containing tool-call JSON */
+    const fenceRe = /```(?:json|tool_call)?\s*\n([\s\S]*?)```/gi;
+    while ((m = fenceRe.exec(src)) !== null) {
+      const s0 = m.index, e0 = m.index + m[0].length;
+      if (overlapsExisting(s0, e0)) continue;
+      const inner = (m[1] || "").trim();
+      if (!inner || (inner[0] !== "{" && inner[0] !== "[")) continue;
+      let matched = collectKnownToolCalls(tryParseLooseJson(inner), mySeq, step, toolCalls);
+      if (!matched) {
+        for (const sp of findBalancedJsonSpans(inner)) {
+          if (collectKnownToolCalls(tryParseLooseJson(sp.text), mySeq, step, toolCalls)) matched = true;
+        }
+      }
+      if (matched) stripSpans.push([s0, e0]);
+    }
+
+    /* 3. Bare brace-balanced top-level JSON objects/arrays in remaining text */
+    for (const sp of findBalancedJsonSpans(src)) {
+      if (overlapsExisting(sp.start, sp.end)) continue;
+      if (collectKnownToolCalls(tryParseLooseJson(sp.text), mySeq, step, toolCalls)) {
+        stripSpans.push([sp.start, sp.end]);
+      }
+    }
+
+    let cleanedProse = src;
+    if (stripSpans.length > 0) {
+      stripSpans.sort((a, b) => a[0] - b[0]);
+      let out = "";
+      let cursor = 0;
+      for (const [s0, e0] of stripSpans) {
+        if (s0 > cursor) out += src.slice(cursor, s0);
+        if (e0 > cursor) cursor = e0;
+      }
+      if (cursor < src.length) out += src.slice(cursor);
+      cleanedProse = out.trim();
+    }
+    return { toolCalls, cleanedProse };
   }
 
   function buildStudioAiMessages(prompt, curCode, errCtx) {
@@ -3377,6 +3574,7 @@ export async function mountIgni(canvas, opts = {}) {
     const ctrl = new AbortController();
     studioAiAbort = ctrl;
     studioAiState.backend = "local-server";
+    studioAiState.inFlight = true;
     studioAiState.lastError = "";
 
     if (studioAiMessages.length === 0) {
@@ -3392,7 +3590,7 @@ export async function mountIgni(canvas, opts = {}) {
 
     let useTools = true;
     const maxSteps = 6;
-    sendStudioAiEvent(1, 15, `Streaming ${model} from ${endpoint}...`);
+    sendStudioAiEvent(1, 0, `Streaming ${model}...`);
     try {
       for (let step = 0; step < maxSteps; step++) {
         if (mySeq !== studioAiGenSeq) return;
@@ -3446,7 +3644,63 @@ export async function mountIgni(canvas, opts = {}) {
 
         const ctype = (resp.headers.get("content-type") || "").toLowerCase();
         let stepContent = "";
+        let streamMode = "probe"; /* "probe" | "prose" | "suppress" */
+        let probeBuf = "";
+        let suppressedChars = 0;
+        let lastSuppressMs = 0;
         const tcMap = new Map();
+
+        const handleContentDelta = (delta) => {
+          if (!delta) return;
+          stepContent += delta;
+          if (mySeq !== studioAiGenSeq) return;
+          if (streamMode === "suppress") {
+            suppressedChars += delta.length;
+            const now = performance.now();
+            if (now - lastSuppressMs >= 100) {
+              lastSuppressMs = now;
+              const estToks = Math.max(1, Math.round(suppressedChars / 4));
+              sendStudioAiEvent(1, estToks, "Drafting Workbench tool call...");
+            }
+            return;
+          }
+          if (streamMode === "probe") {
+            probeBuf += delta;
+            const trimmed = probeBuf.trimStart();
+            if (!trimmed) return;
+            const isInlineEnvelope =
+              /^(?:<\|?tool_call\|?>|```json\b|\{\s*"(?:name|function|tool)"|\[\s*\{\s*"(?:name|function|tool)")/i.test(trimmed);
+            if (isInlineEnvelope) {
+              streamMode = "suppress";
+              suppressedChars = probeBuf.length;
+              probeBuf = "";
+              lastSuppressMs = performance.now();
+              sendStudioAiEvent(1, Math.max(1, Math.round(suppressedChars / 4)), "Drafting Workbench tool call...");
+              return;
+            }
+            const maybeEnvelope =
+              trimmed.length < 32 &&
+              /^(?:<(?:\|?t?o?o?l?_?c?a?l?l?\|?>?)?|```(?:j|js|jso|json)?|\{(?:\s*(?:"(?:n|na|nam|name|f|fu|fun|func|funct|functi|functio|function|t|to|too|tool)?"?)?)?|\[\s*\{?(?:\s*(?:"(?:n|na|nam|name)?"?)?)?)$/i.test(trimmed);
+            if (maybeEnvelope) return;
+            streamMode = "prose";
+            const toEmit = probeBuf;
+            probeBuf = "";
+            sendStudioAiEvent(5, 50, toEmit);
+            return;
+          }
+          /* Already in prose mode: suppress if an inline <tool_call> or ```json envelope starts mid-turn */
+          const markerMatch = delta.match(/(<\|?tool_call\|?>|```json\b)/i);
+          if (markerMatch && typeof markerMatch.index === "number") {
+            const before = delta.slice(0, markerMatch.index);
+            if (before) sendStudioAiEvent(5, 50, before);
+            streamMode = "suppress";
+            suppressedChars = delta.length - markerMatch.index;
+            lastSuppressMs = performance.now();
+            sendStudioAiEvent(1, Math.max(1, Math.round(suppressedChars / 4)), "Drafting Workbench tool call...");
+            return;
+          }
+          sendStudioAiEvent(5, 50, delta);
+        };
 
         const mergeToolCalls = (arr) => {
           if (!Array.isArray(arr)) return;
@@ -3501,10 +3755,7 @@ export async function mountIgni(canvas, opts = {}) {
                            || (mObj && mObj.content)
                            || (obj && obj.response)
                            || "";
-                if (delta) {
-                  stepContent += delta;
-                  if (mySeq === studioAiGenSeq) sendStudioAiEvent(5, 50, delta);
-                }
+                if (delta) handleContentDelta(delta);
                 if (dObj && dObj.tool_calls) mergeToolCalls(dObj.tool_calls);
                 if (mObj && mObj.tool_calls) mergeToolCalls(mObj.tool_calls);
               } catch {}
@@ -3515,14 +3766,14 @@ export async function mountIgni(canvas, opts = {}) {
           if (mySeq !== studioAiGenSeq) return;
           const ch0 = data && data.choices && data.choices[0];
           const mObj = (ch0 && ch0.message) || (data && data.message);
-          stepContent = (mObj && mObj.content) || (data && data.response) || "";
-          if (stepContent && mySeq === studioAiGenSeq) sendStudioAiEvent(5, 80, stepContent);
+          const bodyContent = (mObj && mObj.content) || (data && data.response) || "";
+          if (bodyContent) handleContentDelta(bodyContent);
           if (mObj && mObj.tool_calls) mergeToolCalls(mObj.tool_calls);
         }
 
         if (mySeq !== studioAiGenSeq) return;
 
-        const toolCalls = Array.from(tcMap.entries())
+        let toolCalls = Array.from(tcMap.entries())
           .sort((a, b) => a[0] - b[0])
           .map(([idx, rec]) => ({
             id: rec.id || `call_${mySeq}_${step}_${idx}`,
@@ -3532,12 +3783,23 @@ export async function mountIgni(canvas, opts = {}) {
               arguments: rec.function.arguments || "{}",
             },
           }))
-          .filter((tc) => tc.function.name.length > 0);
+          .filter((tc) => STUDIO_KNOWN_TOOLS.has(tc.function.name));
+
+        /* Universal fallback: parse inline JSON / <tool_call> / ```json tool calls emitted in content */
+        let finalContent = stepContent;
+        if (toolCalls.length === 0 && stepContent.trim()) {
+          const parsedInline = extractInlineToolCalls(stepContent, mySeq, step);
+          if (parsedInline.toolCalls.length > 0) {
+            toolCalls = parsedInline.toolCalls;
+            studioAiState.inlineToolCallCount += toolCalls.length;
+            finalContent = parsedInline.cleanedProse;
+          }
+        }
 
         if (toolCalls.length > 0) {
           studioAiMessages.push({
             role: "assistant",
-            content: stepContent || null,
+            content: finalContent || null,
             tool_calls: toolCalls,
           });
           for (const tc of toolCalls) {
@@ -3566,11 +3828,19 @@ export async function mountIgni(canvas, opts = {}) {
           continue;
         }
 
-        if (!stepContent.trim() && step === 0) {
+        /* Flush any buffered probe text if no tool call was matched */
+        if (streamMode === "probe" && probeBuf) {
+          sendStudioAiEvent(5, 80, probeBuf);
+          probeBuf = "";
+        } else if (streamMode === "suppress" && finalContent) {
+          sendStudioAiEvent(5, 80, finalContent);
+        }
+
+        if (!finalContent.trim() && step === 0) {
           throw new Error("Local server returned an empty response.");
         }
-        studioAiMessages.push({ role: "assistant", content: stepContent });
-        sendStudioAiEvent(3, 100, stepContent);
+        studioAiMessages.push({ role: "assistant", content: finalContent });
+        sendStudioAiEvent(3, 100, finalContent);
         return;
       }
     } catch (err) {
@@ -3587,97 +3857,7 @@ export async function mountIgni(canvas, opts = {}) {
       sendStudioAiEvent(4, 0, hint);
     } finally {
       if (studioAiAbort === ctrl) studioAiAbort = null;
-    }
-  }
-
-  async function loadStudioWebGpuModel(modelId) {
-    const targetModel = (modelId || "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC").trim();
-    if (studioWebllmLoading) return;
-    if (studioWebllmEngine && studioWebllmModelId === targetModel) {
-      studioAiState.webgpuLoaded = true;
-      studioAiState.webgpuModel = targetModel;
-      sendStudioAiEvent(2, 100, `Loaded ${targetModel} (cached in WebGPU)`);
-      return;
-    }
-    if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") {
-      const msg = "WebGPU is not available in this browser. Switch to Local Server (Ollama / llama.cpp) or use Chromium/Chrome with WebGPU enabled.";
-      studioAiState.lastError = msg;
-      sendStudioAiEvent(4, 0, msg);
-      return;
-    }
-    studioWebllmLoading = true;
-    studioAiState.backend = "webgpu";
-    studioAiState.lastError = "";
-    try {
-      const adapter = await navigator.gpu.requestAdapter();
-      if (!adapter) {
-        throw new Error("No WebGPU adapter found on this device. Switch to Local Server (Ollama / llama.cpp).");
-      }
-      sendStudioAiEvent(1, 5, "Importing WebLLM runtime (on demand)...");
-      studioAiState.fetchCount++;
-      const webllm = await import("https://esm.run/@mlc-ai/web-llm");
-      sendStudioAiEvent(1, 10, `Initializing ${targetModel}...`);
-      const engine = await webllm.CreateMLCEngine(targetModel, {
-        initProgressCallback: (report) => {
-          const pct = Math.max(10, Math.min(99, Math.round((report && typeof report.progress === "number" ? report.progress : 0.1) * 100)));
-          const txt = (report && report.text) ? report.text : `Loading ${targetModel} (${pct}%)`;
-          sendStudioAiEvent(1, pct, txt);
-        },
-      });
-      studioWebllmEngine = engine;
-      studioWebllmModelId = targetModel;
-      studioAiState.webgpuLoaded = true;
-      studioAiState.webgpuModel = targetModel;
-      sendStudioAiEvent(2, 100, `Ready: ${targetModel} (cached locally)`);
-    } catch (err) {
-      const msg = (err && err.message) ? err.message : String(err);
-      studioAiState.lastError = msg;
-      sendStudioAiEvent(4, 0, `WebGPU model load failed: ${msg}`);
-    } finally {
-      studioWebllmLoading = false;
-    }
-  }
-
-  async function runStudioWebGpuGen(payload) {
-    const segs = payload.split("\x1f");
-    const modelId = (segs[0] || studioWebllmModelId || "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC").trim();
-    const prompt  = segs[1] || "";
-    const curCode = segs[2] || "";
-    const errCtx  = segs[3] || "";
-
-    if (!studioWebllmEngine || studioWebllmModelId !== modelId) {
-      sendStudioAiEvent(4, 0, "Click 'Load WebGPU Model' first to download and initialize the selected model on demand.");
-      return;
-    }
-    const mySeq = ++studioAiGenSeq;
-    studioAiState.backend = "webgpu";
-    sendStudioAiEvent(1, 25, `Streaming C11 with ${modelId} on WebGPU...`);
-    try {
-      const stream = await studioWebllmEngine.chat.completions.create({
-        messages: buildStudioAiMessages(prompt, curCode, errCtx),
-        temperature: 0.2,
-        max_tokens: 1200,
-        stream: true,
-      });
-      let fullText = "";
-      for await (const chunk of stream) {
-        if (mySeq !== studioAiGenSeq) break;
-        const delta = (chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content) || "";
-        if (delta) {
-          fullText += delta;
-          if (mySeq === studioAiGenSeq) sendStudioAiEvent(5, 50, delta);
-        }
-      }
-      if (mySeq !== studioAiGenSeq) return;
-      if (!fullText.trim()) {
-        throw new Error("WebGPU model returned an empty response.");
-      }
-      sendStudioAiEvent(3, 100, fullText);
-    } catch (err) {
-      if (mySeq !== studioAiGenSeq) return;
-      const msg = (err && err.message) ? err.message : String(err);
-      studioAiState.lastError = msg;
-      sendStudioAiEvent(4, 0, `WebGPU generation failed: ${msg}`);
+      if (mySeq === studioAiGenSeq) studioAiState.inFlight = false;
     }
   }
 
@@ -3708,17 +3888,10 @@ export async function mountIgni(canvas, opts = {}) {
           : "";
         if (op === 1) {
           runStudioLocalServerAi(payload);
-        } else if (op === 2) {
-          loadStudioWebGpuModel(payload);
-        } else if (op === 3) {
-          runStudioWebGpuGen(payload);
         } else if (op === 4) {
           studioAiGenSeq++;
           if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} studioAiAbort = null; }
           cancelPendingStudioAiTool();
-          if (studioWebllmEngine && typeof studioWebllmEngine.interruptGenerate === "function") {
-            try { studioWebllmEngine.interruptGenerate(); } catch {}
-          }
           if (payload === "reset") {
             studioAiMessages = [];
           }

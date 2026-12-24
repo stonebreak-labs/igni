@@ -93,16 +93,23 @@ static void studio_wb_on_ab_changed(ig_wb_t *wb, uint32_t item_idx, int32_t sele
     studio_sync_context_and_mobile(st);
 }
 
-/* ==================== Chat Auto-Scroll (Only While Pinned to Bottom) ==================== */
+/* ==================== Chat Auto-Scroll (Post-Layout Same-Frame Snap, Zero Bounce) ==================== */
 
 static void studio_chat_maybe_autoscroll(studio_wb_t *st) {
     if (!st || !st->ctx || !st->chat_pinned_bottom) return;
     if (!ig_node_is_alive(st->ctx, st->chat_scroll)) return;
     const ig_layout_out_t *ro = ig_node_get_rect_out(st->ctx, st->chat_scroll);
     if (!ro) return;
-    float max_y = ro->content_h - ro->rect.h;
-    if (max_y < 0.0f) max_y = 0.0f;
+    float max_y = ro->content_h > ro->rect.h ? (ro->content_h - ro->rect.h) : 0.0f;
+    if (fabsf(ro->scroll_y - max_y) <= 0.5f) return;
+    st->chat_autoscrolling = true;
     ig_node_set_scroll(st->ctx, st->chat_scroll, 0.0f, max_y);
+    st->chat_autoscrolling = false;
+}
+
+static void studio_on_chat_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    (void)ctx; (void)node; (void)rect;
+    studio_chat_maybe_autoscroll((studio_wb_t *)ud);
 }
 
 static void studio_code_maybe_autoscroll(studio_wb_t *st) {
@@ -110,21 +117,32 @@ static void studio_code_maybe_autoscroll(studio_wb_t *st) {
     if (!ig_node_is_alive(st->ctx, st->streamer.code_scroll)) return;
     const ig_layout_out_t *ro = ig_node_get_rect_out(st->ctx, st->streamer.code_scroll);
     if (!ro) return;
-    float max_y = ro->content_h - ro->rect.h;
-    if (max_y < 0.0f) max_y = 0.0f;
+    float max_y = ro->content_h > ro->rect.h ? (ro->content_h - ro->rect.h) : 0.0f;
+    if (fabsf(ro->scroll_y - max_y) <= 0.5f) return;
     ig_node_set_scroll(st->ctx, st->streamer.code_scroll, 0.0f, max_y);
+}
+
+static void studio_on_code_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    (void)ctx; (void)node; (void)rect;
+    studio_code_maybe_autoscroll((studio_wb_t *)ud);
 }
 
 static void studio_on_chat_scroll(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st || !ig_node_is_alive(ev->ctx, st->chat_scroll)) return;
+    if (st->chat_autoscrolling) return;
+    if (ev->dy < -0.5f) {
+        /* User scrolled UP: immediately unpin so streaming never fights manual scroll! */
+        st->chat_pinned_bottom = false;
+        return;
+    }
     const ig_layout_out_t *ro = ig_node_get_rect_out(ev->ctx, st->chat_scroll);
     if (!ro) return;
     float max_y = ro->content_h - ro->rect.h;
     if (max_y <= 0.0f) {
         st->chat_pinned_bottom = true;
     } else {
-        st->chat_pinned_bottom = (ro->scroll_y >= max_y - 24.0f);
+        st->chat_pinned_bottom = (ro->scroll_y >= max_y - 16.0f);
     }
 }
 
@@ -435,16 +453,9 @@ static void studio_init_signals(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent
     st->endpoint_doc          = ig_doc_create(ctx, "http://localhost:11434/v1/chat/completions");
     st->model_doc             = ig_doc_create(ctx, "qwen2.5-coder:7b");
     st->model_pop_open        = ig_sig_bool(ctx, false);
-    st->model_btn_label       = ig_sig_str(ctx, "Model: qwen2.5");
-    st->ai_backend_sig        = ig_sig_i32(ctx, 0);
-    st->ai_webgpu_model_sig   = ig_sig_i32(ctx, 0);
-    st->ai_status_sig         = ig_sig_str(ctx, "0 bytes fetched");
-    st->ai_status_tone        = ig_sig_i32(ctx, (int32_t)IG_TONE_DEFAULT);
-    st->ai_progress_sig       = ig_sig_f32(ctx, 0.0f);
-    st->ai_show_progress      = ig_sig_bool(ctx, false);
+    st->model_btn_label       = ig_sig_str(ctx, "qwen2.5");
     st->ai_busy_sig           = ig_sig_bool(ctx, false);
     st->ai_send_label_sig     = ig_sig_str(ctx, "Send");
-    st->ai_webgpu_ready_sig   = ig_sig_bool(ctx, false);
 }
 
 static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t *st) {
@@ -504,6 +515,7 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
             });
             if (!ig_node_is_null(st->chat_scroll)) {
                 ig_node_on(ctx, st->chat_scroll, IG_EV_SCROLL, false, studio_on_chat_scroll, st);
+                ig_node_on_layout(ctx, st->chat_scroll, studio_on_chat_layout, st);
                 IG_INTO(st->chat_scroll) {
                     ig_node_t tr_slot = IG_REACTIVE_SLOT(st->turns_rev_sig, studio_mount_chat_turns, st);
                     if (!ig_node_is_null(tr_slot)) {
@@ -512,6 +524,7 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
                         tli.gap_y       = ig_rem(0.75f);
                         tli.flex_shrink = 0.0f;
                         ig_node_set_layout(ctx, tr_slot, &tli);
+                        ig_node_on_layout(ctx, tr_slot, studio_on_chat_layout, st);
                     }
                 }
             }

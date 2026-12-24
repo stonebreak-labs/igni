@@ -856,21 +856,14 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Configure local AI model", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Model Picker popover"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Model & Runtime") && strstr(r.out, "Local Server") &&
-          strstr(r.out, "Recommended") && strstr(r.out, "WebGPU"),
-          "Studio: Model Picker popover clearly recommends Local Server 7B+ tool loop");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Local AI Server") && strstr(r.out, "100% Local") &&
+          strstr(r.out, "Ollama") && strstr(r.out, "llama.cpp") && strstr(r.out, "LM Studio"),
+          "Studio: Model Picker popover shows dedicated Local AI Server presets (Ollama / llama.cpp / LM Studio)");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "WebGPU", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Experimental sandbox (single-turn C11 preview)") &&
-          strstr(r.out, "Qwen 0.5B (Fast)") &&
-          strstr(r.out, "Load WebGPU Model") && strstr(r.out, "0 bytes fetched"),
-          "Studio: WebGPU model picker clearly labeled Experimental sandbox with fast Qwen 0.5B and 0 bytes fetched");
-    proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Load WebGPU Model", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "llama.cpp", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"),
-          "Studio: WebGPU popover long status message wraps cleanly with 0 overlap/overflow audit issues");
+          "Studio: Local AI Server popover passes with 0 overlap/overflow audit issues");
     proc_res_free(&r);
     r = ctl_va(sock, "key", "Escape", NULL, NULL, NULL); proc_res_free(&r);
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */

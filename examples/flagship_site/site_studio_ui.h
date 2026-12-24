@@ -210,36 +210,22 @@ static void studio_on_model_btn_click(ig_ev_t *ev, void *ud) {
     ig_sig_set_bool(ev->ctx, st->model_pop_open, !open);
 }
 
-static void studio_on_backend_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
-    (void)ctx; (void)idx;
-    studio_sync_model_btn_label((studio_wb_t *)ud);
-}
-
-static void studio_on_webgpu_model_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
-    (void)ctx; (void)idx;
-    studio_sync_model_btn_label((studio_wb_t *)ud);
-}
-
 static void studio_on_model_doc_change(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
     (void)ctx; (void)doc;
     studio_sync_model_btn_label((studio_wb_t *)ud);
 }
 
-static void studio_on_webgpu_load_click(ig_ev_t *ev, void *ud) {
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ev || !ev->ctx || !st || !st->app || !st->app->studio_ai_send_fn) return;
-    if (st->ai_webgpu_loading) return;
-    int32_t wm = ig_sig_get_i32(ev->ctx, st->ai_webgpu_model_sig);
-    if (wm < 0 || wm >= (int32_t)STUDIO_WEBGPU_MODEL_COUNT) wm = 0;
-    st->ai_webgpu_loading = true;
-    IG_BATCH(ev->ctx) {
-        ig_sig_set_str(ev->ctx, st->ai_status_sig, "Initializing WebGPU model on demand...");
-        ig_sig_set_i32(ev->ctx, st->ai_status_tone, (int32_t)IG_TONE_ACCENT);
-        ig_sig_set_f32(ev->ctx, st->ai_progress_sig, 0.08f);
-        ig_sig_set_bool(ev->ctx, st->ai_show_progress, true);
+static void studio_on_server_preset_click(ig_ev_t *ev, void *ud) {
+    studio_btn_ud_t *u = (studio_btn_ud_t *)ud;
+    if (!ev || !ev->ctx || !u || !u->st || u->idx >= STUDIO_SERVER_PRESET_COUNT) return;
+    const studio_server_preset_t *p = &k_studio_server_presets[u->idx];
+    if (ig_doc_is_alive(ev->ctx, u->st->endpoint_doc)) {
+        ig_doc_set_text(ev->ctx, u->st->endpoint_doc, p->endpoint, strlen(p->endpoint));
     }
-    st->app->studio_ai_send_fn(STUDIO_AI_OP_WEBGPU_LOAD, k_studio_webgpu_models[wm],
-                               (uint32_t)strlen(k_studio_webgpu_models[wm]));
+    if (ig_doc_is_alive(ev->ctx, u->st->model_doc)) {
+        ig_doc_set_text(ev->ctx, u->st->model_doc, p->model, strlen(p->model));
+    }
+    studio_sync_model_btn_label(u->st);
 }
 
 static void studio_on_mobile_tab_click(ig_ev_t *ev, void *ud) {
@@ -345,12 +331,15 @@ static void studio_mount_step_code_live(ig_ctx_t *ctx, ig_node_t parent, void *u
                     u->st->streamer.code_scroll = sc;
                 }
                 IG_INTO(sc) {
-                    IG_TEXT_BIND(sp->code_text_sig, &(ig_text_t){
+                    ig_node_t ct = IG_TEXT_BIND(sp->code_text_sig, &(ig_text_t){
                         .role      = IG_TYPE_CODE,
                         .fg_tok    = IG_TOK_FG_PRIMARY,
                         .monospace = true,
                         .wrap      = true,
                     });
+                    if (!ig_node_is_null(ct)) {
+                        ig_node_on_layout(ctx, ct, studio_on_code_layout, u->st);
+                    }
                 }
             }
         }
@@ -505,7 +494,7 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 IG_TEXT("Start a local AI chat", &(ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                 });
-                IG_TEXT("Connect a local 7B+ tool-calling server (Ollama / llama.cpp) to inspect, patch, compile, and audit studio.c across multiple turns — or try WebGPU for a single-turn C11 preview. Zero network calls happen until you send.", &(ig_text_t){
+                IG_TEXT("Connect a local OpenAI-compatible server (Ollama, llama.cpp, or LM Studio) to inspect, patch, compile, and audit studio.c across multiple turns. Zero network calls happen until you send.", &(ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                 });
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .wrap = true }) {
@@ -575,116 +564,6 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     }
 }
 
-static void studio_mount_webgpu_progress(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (!st) return;
-    IG_MOUNT(ctx, parent) {
-        IG_PROGRESS_BAR(&(ig_progress_t){
-            .label = "Model download & shader compile",
-            .value = st->ai_progress_sig,
-            .tone  = IG_TONE_ACCENT,
-        });
-    }
-}
-
-static void studio_mount_model_popover_body(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (!st) return;
-    int32_t backend = ig_sig_get_i32(ctx, st->ai_backend_sig);
-
-    IG_MOUNT(ctx, parent) {
-        if (backend == 0) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.45f), .w = ig_pct(100.0f) }) {
-                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                    IG_TEXT("OpenAI-compatible SSE endpoint", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
-                    IG_BADGE(&(ig_badge_t){ .text = "Recommended", .tone = IG_TONE_SUCCESS });
-                }
-                IG_TEXT("Full multi-turn Workbench tool loop (read, patch, compile, audit, pins & A/B).", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
-                IG_TEXTFIELD(&(ig_textfield_t){
-                    .doc         = st->endpoint_doc,
-                    .placeholder = "http://localhost:11434/v1/chat/completions",
-                    .a11y_label  = "Local AI endpoint URL",
-                });
-                IG_TEXT("Model name (7B+ tool-calling recommended)", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
-                IG_TEXTFIELD(&(ig_textfield_t){
-                    .doc         = st->model_doc,
-                    .placeholder = "qwen2.5-coder:7b",
-                    .a11y_label  = "Local AI model name",
-                    .on_change   = studio_on_model_doc_change, .ud = st,
-                });
-                IG_TEXT("Run Ollama or llama.cpp with qwen2.5-coder:7b or qwen3:8b and CORS enabled (OLLAMA_ORIGINS=\"*\" ollama serve).", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
-                });
-            }
-        } else {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_pct(100.0f) }) {
-                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                    IG_TEXT("In-Browser WebGPU", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
-                    IG_BADGE(&(ig_badge_t){ .text = "Experimental", .tone = IG_TONE_WARNING });
-                }
-                IG_TEXT("Experimental sandbox (single-turn C11 preview)", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
-                {
-                    ig_node_t msel = IG_SELECT(&(ig_select_t){
-                        .options   = k_studio_webgpu_labels,
-                        .count     = STUDIO_WEBGPU_MODEL_COUNT,
-                        .selected  = st->ai_webgpu_model_sig,
-                        .w         = ig_pct(100.0f),
-                        .on_change = studio_on_webgpu_model_change,
-                        .ud        = st,
-                    });
-                    if (!ig_node_is_null(msel)) {
-                        ig_a11y_set_label(ctx, msel, "WebGPU model choice");
-                    }
-                }
-                ig_node_t load_btn = IG_BUTTON(&(ig_btn_t){
-                    .label = "Load WebGPU Model", .icon = IG_ICON_ZAP,
-                    .variant = IG_BTN_SOLID,
-                    .on_click = studio_on_webgpu_load_click, .ud = st,
-                });
-                if (!ig_node_is_null(load_btn)) {
-                    ig_layout_in_t lbi = *ig_node_get_layout(ctx, load_btn);
-                    lbi.width = ig_pct(100.0f);
-                    ig_node_set_layout(ctx, load_btn, &lbi);
-                }
-                /* IG_SHOW guarantees 0px height when hidden and clean in-flow layout when loading! */
-                {
-                    ig_node_t ps = IG_SHOW(st->ai_show_progress, studio_mount_webgpu_progress, NULL, st);
-                    if (!ig_node_is_null(ps)) {
-                        ig_layout_in_t pli = *ig_node_get_layout(ctx, ps);
-                        pli.width = ig_pct(100.0f);
-                        ig_node_set_layout(ctx, ps, &pli);
-                    }
-                }
-                /* Full-width wrapping status well — NEVER a non-wrapping IG_BADGE! */
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.55f, 0.42f),
-                                .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.42f },
-                }) {
-                    IG_TEXT_BIND(st->ai_status_sig, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                    });
-                }
-                IG_TEXT("0 bytes fetched until you click Load. For multi-turn Workbench tools, use Local Server with a 7B+ model.", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
-                });
-            }
-        }
-    }
-}
-
 static void studio_mount_replay_btn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
@@ -704,10 +583,16 @@ static void studio_mount_telemetry_pill(ig_ctx_t *ctx, ig_node_t parent, void *u
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
     IG_MOUNT(ctx, parent) {
-        IG_BADGE(&(ig_badge_t){
+        ig_node_t b = IG_BADGE(&(ig_badge_t){
             .label_sig = st->telemetry_sig,
             .tone_sig  = st->telemetry_tone_sig,
         });
+        if (!ig_node_is_null(b)) {
+            ig_layout_in_t li = *ig_node_get_layout(ctx, b);
+            li.min_w       = ig_rem(5.6f);
+            li.flex_shrink = 0.0f;
+            ig_node_set_layout(ctx, b, &li);
+        }
     }
 }
 
@@ -827,7 +712,6 @@ static void studio_mount_local_ctx_pill(ig_ctx_t *ctx, ig_node_t parent, void *u
 static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
-    static const char *const k_backend_labels[2] = { "Local Server", "WebGPU" };
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
@@ -844,7 +728,7 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
                 }
             }
 
-            /* Real Local AI Prompt Composer */
+            /* Real Local AI Prompt Composer — fixed-height non-wrapping footer row prevents streaming jank! */
             IG_BOX(&(ig_box_t){
                 .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
                             .pad = ig_pad_rem(0.52f), .w = ig_pct(100.0f), .no_shrink = true },
@@ -861,8 +745,11 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
                     .on_submit       = studio_on_prompt_submit,
                     .ud              = st,
                 });
-                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_rem(2.35f),
+                                .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .gap = ig_rem(0.35f), .no_shrink = true },
+                }) {
                     st->model_pop_anchor = IG_BUTTON(&(ig_btn_t){
                         .label_sig  = st->model_btn_label,
                         .a11y_label = "Configure local AI model",
@@ -870,46 +757,104 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
                         .variant    = IG_BTN_GHOST,
                         .on_click   = studio_on_model_btn_click, .ud = st,
                     });
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .wrap = true }) {
-                        (void)IG_SHOW(st->telemetry_visible_sig, studio_mount_telemetry_pill, NULL, st);
-                        IG_BUTTON(&(ig_btn_t){
-                            .label_sig  = st->ai_send_label_sig,
-                            .a11y_label = "Send prompt to local AI",
-                            .icon       = IG_ICON_ARROW_RIGHT,
-                            .variant    = IG_BTN_SOLID,
-                            .on_click   = studio_on_send_click, .ud = st,
+                    if (!ig_node_is_null(st->model_pop_anchor)) {
+                        ig_layout_in_t mli = *ig_node_get_layout(ctx, st->model_pop_anchor);
+                        mli.flex_shrink = 0.0f;
+                        mli.pad         = ig_pad_xy_rem(0.45f, 0.25f);
+                        ig_node_set_layout(ctx, st->model_pop_anchor, &mli);
+                    }
+                    /* Fixed-box paint-only tok/s readout — 0 layout passes & 0 height jitter! */
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_ROW, .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
+                                    .align_x = IG_END, .align_y = IG_CENTER, .clip_overflow = true },
+                    }) {
+                        IG_TEXT_BIND(st->telemetry_sig, &(ig_text_t){
+                            .role      = IG_TYPE_SMALL,
+                            .fg_tok    = IG_TOK_FG_TERTIARY,
+                            .monospace = true,
+                            .overflow  = IG_TEXT_ELLIPSIS,
+                            .align     = IG_TEXT_RIGHT,
+                            .fixed_box = true,
                         });
+                    }
+                    ig_node_t send_btn = IG_BUTTON(&(ig_btn_t){
+                        .label_sig  = st->ai_send_label_sig,
+                        .a11y_label = "Send prompt to local AI",
+                        .icon       = IG_ICON_ARROW_RIGHT,
+                        .variant    = IG_BTN_SOLID,
+                        .on_click   = studio_on_send_click, .ud = st,
+                    });
+                    if (!ig_node_is_null(send_btn)) {
+                        ig_layout_in_t sli = *ig_node_get_layout(ctx, send_btn);
+                        sli.flex_shrink = 0.0f;
+                        sli.min_w       = ig_rem(5.0f);
+                        sli.pad         = ig_pad_xy_rem(0.55f, 0.28f);
+                        ig_node_set_layout(ctx, send_btn, &sli);
                     }
                 }
             }
 
-            /* Clean Model Picker Popover (owned in the same scope as its anchor!) */
+            /* Dedicated Local OpenAI-Compatible Server Popover (Ollama / llama.cpp / LM Studio) */
             IG_POPOVER(&(ig_popover_t){
                 .open       = st->model_pop_open,
                 .anchor     = st->model_pop_anchor,
                 .side       = IG_SIDE_TOP,
-                .max_w      = ig_rem(24.0f),
-                .a11y_label = "Local AI model settings",
+                .max_w      = ig_rem(25.0f),
+                .a11y_label = "Local AI server settings",
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
-                                .w = ig_rem(22.0f), .max_w = ig_pct(100.0f) },
+                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
+                                .w = ig_rem(23.0f), .max_w = ig_pct(100.0f) },
                 }) {
                     IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
                                         .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                        IG_TEXT("Model & Runtime", &(ig_text_t){
+                        IG_TEXT("Local AI Server", &(ig_text_t){
                             .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
                         });
                         IG_BADGE(&(ig_badge_t){ .text = "100% Local", .tone = IG_TONE_SUCCESS });
                     }
-                    IG_SEGMENTED(&(ig_segmented_t){
-                        .labels     = k_backend_labels,
-                        .count      = 2u,
-                        .active     = st->ai_backend_sig,
-                        .a11y_label = "AI runtime backend",
-                        .on_change  = studio_on_backend_change, .ud = st,
+                    IG_TEXT("OpenAI-compatible endpoint for multi-turn Workbench tools (read, patch, compile, audit, pins & A/B).", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                     });
-                    IG_REACTIVE_SLOT(st->ai_backend_sig, studio_mount_model_popover_body, st);
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .wrap = true, .w = ig_pct(100.0f) }) {
+                        for (uint32_t pi = 0u; pi < STUDIO_SERVER_PRESET_COUNT; pi++) {
+                            studio_btn_ud_t *pu = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*pu));
+                            if (pu) { pu->st = st; pu->idx = pi; }
+                            ig_node_t pb = IG_BUTTON(&(ig_btn_t){
+                                .label      = k_studio_server_presets[pi].label,
+                                .a11y_label = k_studio_server_presets[pi].label,
+                                .variant    = IG_BTN_SURFACE,
+                                .on_click   = studio_on_server_preset_click,
+                                .ud         = pu,
+                            });
+                            site_btn_borderless(ctx, pb);
+                        }
+                    }
+                    IG_TEXT("Endpoint URL", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                    });
+                    IG_TEXTFIELD(&(ig_textfield_t){
+                        .doc         = st->endpoint_doc,
+                        .placeholder = "http://localhost:11434/v1/chat/completions",
+                        .a11y_label  = "Local AI endpoint URL",
+                    });
+                    IG_TEXT("Model name (7B+ tool-calling recommended)", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                    });
+                    IG_TEXTFIELD(&(ig_textfield_t){
+                        .doc         = st->model_doc,
+                        .placeholder = "qwen2.5-coder:7b",
+                        .a11y_label  = "Local AI model name",
+                        .on_change   = studio_on_model_doc_change, .ud = st,
+                    });
+                    IG_TEXT("Quick start (Ollama with CORS):", &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
+                    });
+                    IG_SHELL_CMD(&(ig_shell_cmd_t){
+                        .cmd             = "OLLAMA_ORIGINS=\"*\" ollama serve && ollama pull qwen2.5-coder:7b",
+                        .a11y_label      = "Copy Ollama setup command",
+                        .show_copy_toast = true,
+                    });
                 }
             }
         }

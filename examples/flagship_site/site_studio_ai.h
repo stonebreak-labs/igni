@@ -11,19 +11,15 @@
 #define STUDIO_MAX_TURNS           16u
 #define STUDIO_MAX_TOOL_STEPS      12u
 #define STUDIO_PROMPT_CHIPS         4u
-#define STUDIO_WEBGPU_MODEL_COUNT   3u
 
 typedef enum {
     STUDIO_AI_OP_SERVER      = 1u,
-    STUDIO_AI_OP_WEBGPU_LOAD = 2u,
-    STUDIO_AI_OP_WEBGPU_GEN  = 3u,
     STUDIO_AI_OP_CANCEL      = 4u, /* payload "reset" also clears JS multi-turn history */
     STUDIO_AI_OP_TOOL_RESULT = 5u  /* payload: "<call_id>\x1f<result_json>" */
 } studio_ai_op_t;
 
 typedef enum {
     STUDIO_AI_EV_STATUS       = 1u,
-    STUDIO_AI_EV_WEBGPU_READY = 2u,
     STUDIO_AI_EV_CODE         = 3u,
     STUDIO_AI_EV_ERROR        = 4u,
     STUDIO_AI_EV_DELTA        = 5u,
@@ -73,22 +69,18 @@ static const char *const k_studio_prompt_chip_texts[STUDIO_PROMPT_CHIPS] = {
     "Build a compact deploy checklist card with 3 checkboxes, a live completion progress bar, and a Ship Release button.",
 };
 
-static const char *const k_studio_webgpu_models[STUDIO_WEBGPU_MODEL_COUNT] = {
-    "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC",
-    "SmolLM2-360M-Instruct-q4f16_1-MLC",
-    "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC",
-};
+typedef struct {
+    const char *label;
+    const char *endpoint;
+    const char *model;
+} studio_server_preset_t;
 
-static const char *const k_studio_webgpu_labels[STUDIO_WEBGPU_MODEL_COUNT] = {
-    "Qwen 0.5B (Fast)",
-    "SmolLM2 360M",
-    "Qwen 1.5B",
-};
+#define STUDIO_SERVER_PRESET_COUNT 3u
 
-static const char *const k_studio_webgpu_short[STUDIO_WEBGPU_MODEL_COUNT] = {
-    "Qwen 0.5B",
-    "SmolLM2",
-    "Qwen 1.5B",
+static const studio_server_preset_t k_studio_server_presets[STUDIO_SERVER_PRESET_COUNT] = {
+    { "Ollama",    "http://localhost:11434/v1/chat/completions", "qwen2.5-coder:7b" },
+    { "llama.cpp", "http://localhost:8080/v1/chat/completions",  "qwen2.5-coder-7b" },
+    { "LM Studio", "http://localhost:1234/v1/chat/completions",  "qwen2.5-coder-7b-instruct" },
 };
 
 typedef struct {
@@ -174,6 +166,7 @@ typedef struct studio_wb {
     ig_node_t        split_pane_b;
     ig_node_t        chat_scroll;
     bool             chat_pinned_bottom;
+    bool             chat_autoscrolling;
     bool             wb_stage_updated;
 
     /* Thread, Walkthrough & Streamer State */
@@ -229,25 +222,16 @@ typedef struct studio_wb {
     char             last_compile_err[1024];
     char             last_audit_err[1024];
 
-    /* Local AI Composer & Clean Model Picker Popover */
+    /* Local AI Composer & Local OpenAI-Compatible Server Popover */
     ig_doc_t         prompt_doc;
     ig_doc_t         endpoint_doc;
     ig_doc_t         model_doc;
     ig_sig_t         model_pop_open;       /* bool */
     ig_node_t        model_pop_anchor;
     ig_sig_t         model_btn_label;      /* str */
-    ig_sig_t         ai_backend_sig;       /* i32: 0 = Local Server, 1 = WebGPU */
-    ig_sig_t         ai_webgpu_model_sig;  /* i32: 0..1 */
-    ig_sig_t         ai_status_sig;        /* str: full-width wrapping status text */
-    ig_sig_t         ai_status_tone;       /* i32 */
-    ig_sig_t         ai_progress_sig;      /* f32 */
-    ig_sig_t         ai_show_progress;     /* bool: drives IG_SHOW (0px when hidden!) */
     ig_sig_t         ai_busy_sig;          /* bool */
     ig_sig_t         ai_send_label_sig;    /* str: "Send" / "Stop" */
-    ig_sig_t         ai_webgpu_ready_sig;  /* bool */
     bool             ai_busy;
-    bool             ai_webgpu_ready;
-    bool             ai_webgpu_loading;
 
     /* Multi-Turn OpenAI Tool-Calling Loop State */
     bool             pending_tool_active;
@@ -518,30 +502,23 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
 
 static inline void studio_sync_model_btn_label(studio_wb_t *st) {
     if (!st || !st->ctx) return;
-    int32_t backend = ig_sig_get_i32(st->ctx, st->ai_backend_sig);
-    char lbl[72];
-    if (backend == 1) {
-        int32_t wm = ig_sig_get_i32(st->ctx, st->ai_webgpu_model_sig);
-        if (wm < 0 || wm >= (int32_t)STUDIO_WEBGPU_MODEL_COUNT) wm = 0;
-        snprintf(lbl, sizeof(lbl), "WebGPU \xC2\xB7 %s", k_studio_webgpu_short[wm]);
-    } else {
-        ig_str_buf_t mb;
-        ig_str_buf_init(&mb, ig_alloc_default());
-        const char *ms = "qwen2.5";
-        if (ig_doc_is_alive(st->ctx, st->model_doc) && ig_doc_get_text(st->ctx, st->model_doc, &mb)) {
-            const char *s = ig_str_buf_cstr(&mb);
-            if (s && s[0]) ms = s;
-        }
-        char short_m[14];
-        size_t mi = 0u;
-        while (ms[mi] && ms[mi] != ':' && ms[mi] != '-' && mi + 1u < sizeof(short_m)) {
-            short_m[mi] = ms[mi];
-            mi++;
-        }
-        short_m[mi] = '\0';
-        snprintf(lbl, sizeof(lbl), "Model: %s", short_m[0] ? short_m : "local");
-        ig_str_buf_free(&mb);
+    ig_str_buf_t mb;
+    ig_str_buf_init(&mb, ig_alloc_default());
+    const char *ms = "qwen2.5";
+    if (ig_doc_is_alive(st->ctx, st->model_doc) && ig_doc_get_text(st->ctx, st->model_doc, &mb)) {
+        const char *s = ig_str_buf_cstr(&mb);
+        if (s && s[0]) ms = s;
     }
+    char short_m[12];
+    size_t mi = 0u;
+    while (ms[mi] && ms[mi] != ':' && ms[mi] != '-' && ms[mi] != '/' && mi + 1u < sizeof(short_m)) {
+        short_m[mi] = ms[mi];
+        mi++;
+    }
+    short_m[mi] = '\0';
+    char lbl[32];
+    snprintf(lbl, sizeof(lbl), "%s", short_m[0] ? short_m : "local");
+    ig_str_buf_free(&mb);
     ig_sig_set_str(st->ctx, st->model_btn_label, lbl);
 }
 
@@ -562,14 +539,26 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
     memset(act, 0, sizeof(*act));
     if (!raw) return;
 
-    const char *fence_start = strstr(raw, "```");
+    const char *trim_raw = raw;
+    while (*trim_raw == ' ' || *trim_raw == '\t' || *trim_raw == '\n' || *trim_raw == '\r') trim_raw++;
+    bool looks_json_tool = (*trim_raw == '{' || *trim_raw == '[') &&
+                           (strstr(trim_raw, "\"name\"") != NULL) &&
+                           (strstr(trim_raw, "\"arguments\"") != NULL || strstr(trim_raw, "\"parameters\"") != NULL);
+
+    const char *fence_start = looks_json_tool ? NULL : strstr(raw, "```");
     const char *code_begin  = NULL;
     const char *code_end    = NULL;
     if (fence_start) {
         const char *nl = strchr(fence_start + 3, '\n');
         if (nl) {
-            code_begin = nl + 1;
-            code_end   = strstr(code_begin, "```");
+            /* Never treat ```json tool-call envelopes as C11 source! */
+            bool is_json_fence = (nl >= fence_start + 7 &&
+                                  (strncmp(fence_start + 3, "json", 4) == 0 ||
+                                   strncmp(fence_start + 3, "JSON", 4) == 0));
+            if (!is_json_fence) {
+                code_begin = nl + 1;
+                code_end   = strstr(code_begin, "```");
+            }
         }
     }
 
@@ -596,12 +585,12 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
                 ig_str_buf_append_cstr(out_prose, after);
             }
         }
-    } else if (strstr(raw, "void on_mount")) {
+    } else if (!looks_json_tool && strstr(raw, "void on_mount")) {
         if (!strstr(raw, "#include")) ig_str_buf_append_cstr(out_code, "#include <igni/short.h>\n\n");
         ig_str_buf_append_cstr(out_code, raw);
         act->has_code = true;
         ig_str_buf_append_cstr(out_prose, "Generated pure C11 UI code and compiled it live into the Workbench stage.");
-    } else {
+    } else if (!looks_json_tool) {
         ig_str_buf_append_cstr(out_prose, raw);
     }
 
