@@ -7,22 +7,38 @@
 
 /* ==================== Section 6: Agentic UI Studio (#/studio) ====================
  *
- * Calm, uncluttered 2-pane Agentic Coding Harness:
- *   - Left (~34% on >= LG): Agentic Chat + 3 Guided Workflows + + New Chat
- *     + Unified SSE-style Token Streamer (120 / 1,000 / 10,000 tok/s + Instant)
- *     + Collapsible inline read-only C11 code viewer (zero permanent code editor!)
- *     + Bidirectional Workbench context pills + Clean Model Picker IG_POPOVER
+ * Calm, Antigravity / Claude Code-grade 2-pane Agentic Coding Harness:
+ *   - Left (~34% on >= LG):
+ *       * ONE slim 1-row top bar: Chat Thread IG_SELECT + '+' New Chat icon + Demo Replay
+ *       * Clean borderless Agent turns with inline clickable tool-step timelines
+ *         (expandable read-only syntax-highlighted C11 IG_CODE_BLOCK, zero permanent editor!)
+ *       * Mode-adaptive footer:
+ *           - Demo threads: ONE contextual CTA (Watch WCAG fix / Bake Option X / Fix N pins)
+ *             + sleek 1-line throughput strip (10 | 100 | 1k | 10k tok/s) + 'Try Local AI ->'
+ *           - Local AI Chat: real prompt composer + Model Picker IG_POPOVER + live SSE/WebGPU
  *   - Right (~66% on >= LG): 100% REAL shared Igni Workbench (`ig_wb_mount`, embedded=true)
  *   - Narrow / Mobile (< LG): Clean 2-tab top switcher (`Agent` | `Workbench · ...`)
  */
 
 /* Forward declarations */
-static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t turn_idx);
-static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t action, uint32_t turn_idx);
+static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t turn_idx, uint32_t step_idx);
+static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t action,
+                                       uint32_t turn_idx, uint32_t step_idx);
 static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool auto_continue);
 static void studio_cancel_step_timer(studio_wb_t *st);
-static void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone);
+static void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone, bool show_pill);
 static void studio_sync_panes_visibility(studio_wb_t *st);
+static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool auto_play, bool preserve_stage);
+static void studio_step_timer_cb(ig_ctx_t *ctx, void *ud);
+static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_override,
+                                           bool include_wb_ctx, bool is_auto_repair);
+
+static void studio_hairline(ig_ctx_t *ctx) {
+    (void)ig_build_box(ctx, &(ig_box_t){
+        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
+        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+    });
+}
 
 /* ==================== Real Shared Workbench Host Callbacks ==================== */
 
@@ -41,7 +57,8 @@ static bool studio_wb_on_reload_req(void *ud) {
     if (!st || !st->ctx) return false;
     const char *src = ig_str_buf_cstr(&st->current_src);
     if (!src || !src[0]) src = k_studio_build_clean;
-    studio_compile_source(st, src, st->turn_count > 0u ? (st->turn_count - 1u) : 0u);
+    uint32_t tidx = st->turn_count > 0u ? (st->turn_count - 1u) : 0u;
+    studio_compile_source(st, src, tidx, STUDIO_MAX_TOOL_STEPS);
     return true;
 }
 
@@ -149,6 +166,8 @@ static void studio_mount_default_guest(studio_wb_t *st) {
     ig_node_t stage = ig_wb_stage_root(st->real_wb);
     if (!ig_node_is_alive(ctx, stage)) return;
 
+    /* Invalidate any in-flight async compile before mounting clean default guest */
+    st->compile_gen++;
     ig_ab_begin_reload(ctx);
     if (app->studio_detach_fn) {
         app->studio_detach_fn(ctx, app, stage);
@@ -204,9 +223,11 @@ static void studio_mount_default_guest(studio_wb_t *st) {
     ig_str_buf_set_cstr(&st->current_src, k_studio_build_clean);
 
     ig_wb_audit_summary_t aud;
-    st->last_compile_ok   = true;
-    st->last_compile_ms   = 0.0;
-    st->last_audit_issues = ig_wb_run_stage_audit(st->real_wb, &aud) ? aud.total_issues : 0u;
+    st->last_compile_ok      = true;
+    st->last_compile_ms      = 0.0;
+    st->last_compile_err[0]  = '\0';
+    st->last_audit_err[0]    = '\0';
+    st->last_audit_issues    = ig_wb_run_stage_audit(st->real_wb, &aud) ? aud.total_issues : 0u;
     st->wb_stage_updated  = false;
     ig_wb_notify_guest_reloaded(st->real_wb, ++st->reload_gen, 0.2, "GPU Telemetry Card", false);
     ig_wb_set_status(st->real_wb, "GPU Telemetry Card \xC2\xB7 0 issues", NULL);
@@ -215,12 +236,34 @@ static void studio_mount_default_guest(studio_wb_t *st) {
 
 /* ==================== Compile + Real Workbench Stage Audit Bridge ==================== */
 
+static void studio_first_diag_line(const char *diag, char *out, size_t cap) {
+    if (!out || cap == 0u) return;
+    out[0] = '\0';
+    if (!diag || !diag[0]) {
+        snprintf(out, cap, "C11 compilation failed");
+        return;
+    }
+    const char *p = diag;
+    while (*p == '\n' || *p == '\r' || *p == ' ') p++;
+    size_t n = 0u;
+    while (p[n] && p[n] != '\n' && p[n] != '\r' && n + 1u < cap) {
+        out[n] = p[n];
+        n++;
+    }
+    out[n] = '\0';
+    if (!out[0]) snprintf(out, cap, "C11 compilation failed");
+}
+
 static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
                                      double compile_ms, uint32_t bin_bytes,
                                      uint32_t lint_warnings, const char *diag, void *ud) {
-    (void)bin_bytes; (void)lint_warnings; (void)ud;
+    (void)bin_bytes; (void)lint_warnings;
     studio_wb_t *st = studio_wb_get(app);
     if (!ctx || !app || !st || !st->real_wb) return;
+
+    /* Monotonic race guard: discard stale async compile results immediately! */
+    uint32_t req_gen = (uint32_t)(uintptr_t)ud;
+    if (req_gen != st->compile_gen) return;
 
     st->last_compile_ok = ok;
     st->last_compile_ms = compile_ms;
@@ -229,22 +272,46 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         snprintf(st->last_compile_err, sizeof(st->last_compile_err), "%s",
                  (diag && diag[0]) ? diag : "C11 compilation failed.");
         ig_wb_set_status(st->real_wb, "Build failed", st->last_compile_err);
-        if (st->compile_turn_idx < st->turn_count) {
-            IG_BATCH(ctx) {
-                ig_sig_set_str(ctx, st->turns[st->compile_turn_idx].tool_badge_sig, "Edit studio.c \xC2\xB7 Build error");
-                ig_sig_set_i32(ctx, st->turns[st->compile_turn_idx].tool_tone_sig, (int32_t)IG_TONE_DANGER);
-            }
+        char short_err[96];
+        studio_first_diag_line(st->last_compile_err, short_err, sizeof(short_err));
+        char step_err[128];
+        snprintf(step_err, sizeof(step_err), "Compile error: %.84s", short_err);
+        if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    STUDIO_STEP_ERROR, step_err, "error");
         }
-        st->compile_pending_audit     = false;
-        st->compile_pending_bp_check  = false;
+        st->compile_pending_audit_xs  = false;
+        st->compile_pending_fix_xs    = false;
         st->compile_pending_ab_open   = false;
         st->compile_pending_drop_pins = false;
         st->compile_pending_pins_fix  = false;
+        st->pending_restore_full_bp   = false;
+
+        /* In Local AI Chat, automatically feed compiler error back for up to 2 self-repair attempts! */
+        int32_t sid = ig_sig_get_i32(ctx, st->session_sig);
+        if (sid == (int32_t)STUDIO_SESS_NEW_CHAT && st->auto_repair_attempts < 2u && !st->ai_busy) {
+            st->auto_repair_attempts++;
+            char rep_step[64];
+            snprintf(rep_step, sizeof(rep_step), "Auto-fixing compile error (%u/2)...",
+                     (unsigned)st->auto_repair_attempts);
+            if (st->compile_turn_idx < st->turn_count) {
+                (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_ACTIVE,
+                                           rep_step, "retry", NULL, NULL, NULL);
+            }
+            char repair_prompt[320];
+            snprintf(repair_prompt, sizeof(repair_prompt),
+                     "Fix this exact C11 compiler error in studio.c and return a complete compiling ```c ... ``` block defining void on_mount(...): %.140s",
+                     short_err);
+            studio_send_ai_prompt_internal(st, repair_prompt, true, true);
+            return;
+        }
+
         studio_sync_context_and_mobile(st);
         return;
     }
 
-    st->last_compile_err[0] = '\0';
+    st->auto_repair_attempts = 0u;
+    st->last_compile_err[0]  = '\0';
     ig_ab_end_reload(ctx);
     ig_wb_notify_guest_reloaded(st->real_wb, ++st->reload_gen, compile_ms, "studio.c", true);
     st->wb_stage_updated = true;
@@ -260,26 +327,66 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         st->last_audit_err[0] = '\0';
     }
 
-    /* Post-compile guided actions driven against the REAL shared Workbench */
-    if (st->compile_pending_bp_check) {
-        st->compile_pending_bp_check = false;
-        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
-        ig_wb_audit_summary_t xs_aud;
-        memset(&xs_aud, 0, sizeof(xs_aud));
-        if (ig_wb_run_stage_audit(st->real_wb, &xs_aud) && xs_aud.total_issues > st->last_audit_issues) {
-            st->last_audit_issues = xs_aud.total_issues;
-        }
-        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
-    }
+    char ms_buf[32];
+    snprintf(ms_buf, sizeof(ms_buf), "%.0f ms", compile_ms);
 
-    if (st->compile_pending_ab_open) {
+    /* Post-compile guided actions driven visibly against the REAL shared Workbench */
+    if (st->compile_pending_audit_xs) {
+        st->compile_pending_audit_xs = false;
+        /* Visibly narrow real Workbench stage to XS (310px) and HOLD it there! */
+        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
+        memset(&aud, 0, sizeof(aud));
+        if (ig_wb_run_stage_audit(st->real_wb, &aud)) {
+            st->last_audit_issues = aud.total_issues;
+        }
+        if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    STUDIO_STEP_DONE, "Compile & hot-reload", ms_buf);
+        }
+        if (st->compile_turn_idx < st->turn_count) {
+            (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
+                                       "Workbench: Breakpoint -> XS", "310px", NULL, NULL, NULL);
+            char aud_lbl[72];
+            if (st->last_audit_issues > 0u) {
+                snprintf(aud_lbl, sizeof(aud_lbl), "igni audit -> %u WCAG %s",
+                         (unsigned)st->last_audit_issues,
+                         st->last_audit_issues == 1u ? "issue" : "issues");
+                (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_WARN,
+                                           aud_lbl, "WCAG 2.2", NULL, NULL, NULL);
+            } else {
+                (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
+                                           "igni audit -> 0 issues", "clean", NULL, NULL, NULL);
+            }
+        }
+    } else if (st->compile_pending_fix_xs) {
+        st->compile_pending_fix_xs = false;
+        /* Keep real Workbench visibly at XS while auditing the fix; Step 2 restores Full! */
+        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
+        memset(&aud, 0, sizeof(aud));
+        if (ig_wb_run_stage_audit(st->real_wb, &aud)) {
+            st->last_audit_issues = aud.total_issues;
+        }
+        if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            char bp_lbl[80];
+            snprintf(bp_lbl, sizeof(bp_lbl), "Re-audit at XS -> %u %s",
+                     (unsigned)st->last_audit_issues,
+                     st->last_audit_issues == 1u ? "issue" : "issues");
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    st->last_audit_issues == 0u ? STUDIO_STEP_DONE : STUDIO_STEP_WARN,
+                                    bp_lbl, ms_buf);
+        }
+    } else if (st->compile_pending_ab_open) {
         st->compile_pending_ab_open = false;
         st->wb_ab_baked = false;
+        /* Open real Workbench A/B Review sidebar on Original baseline first; Step 1/2 visibly switch A -> B! */
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
         (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", 0);
-    }
-
-    if (st->compile_pending_drop_pins) {
+        st->wb_ab_selected = 0;
+        if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    STUDIO_STEP_DONE, "Workbench: Open A/B Review (Original)", ms_buf);
+        }
+    } else if (st->compile_pending_drop_pins) {
         st->compile_pending_drop_pins = false;
         ig_wb_clear_comments(st->real_wb);
         st->pin_id_count = 0u;
@@ -290,51 +397,101 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         if (p1 > 0u) st->pin_ids[st->pin_id_count++] = p1;
         if (p2 > 0u) st->pin_ids[st->pin_id_count++] = p2;
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
-    }
-
-    if (st->compile_pending_pins_fix) {
+        if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    STUDIO_STEP_WARN, "Workbench: 2 review pins anchored (#1, #2)", ms_buf);
+        }
+    } else if (st->compile_pending_pins_fix) {
         st->compile_pending_pins_fix = false;
+        /* Visibly narrow real Workbench to XS to verify wrap, then restore Full after a visible hold! */
         ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_XS);
         (void)ig_wb_run_stage_audit(st->real_wb, &aud);
         st->last_audit_issues = aud.total_issues;
-        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
+
+        uint32_t resolved_n = 0u;
+        uint32_t total = ig_wb_comment_count(st->real_wb);
+        for (uint32_t i = 0u; i < total; i++) {
+            ig_wb_comment_summary_t cs;
+            if (ig_wb_get_comment_summary(st->real_wb, i, &cs) && !cs.resolved) {
+                const char *reply = (resolved_n == 0u)
+                    ? "Added .wrap = true to action row and verified 0 overflow at XS."
+                    : "Added tinted status banner and reactive Deployment Progress bar.";
+                if (ig_wb_resolve_comment(st->real_wb, cs.id, reply)) resolved_n++;
+            }
+        }
+        ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
+
+        if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            char comp_lbl[64];
+            snprintf(comp_lbl, sizeof(comp_lbl), "Compile & audit at XS -> %u %s",
+                     (unsigned)st->last_audit_issues,
+                     st->last_audit_issues == 1u ? "issue" : "issues");
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    st->last_audit_issues == 0u ? STUDIO_STEP_DONE : STUDIO_STEP_WARN,
+                                    comp_lbl, ms_buf);
+            (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
+                                       "Workbench: Breakpoint -> XS", "310px", NULL, NULL, NULL);
+            char res_lbl[72];
+            if (resolved_n == 2u) {
+                snprintf(res_lbl, sizeof(res_lbl), "Workbench: Resolved pins #1, #2");
+            } else if (resolved_n > 0u) {
+                snprintf(res_lbl, sizeof(res_lbl), "Workbench: Resolved %u %s",
+                         (unsigned)resolved_n, resolved_n == 1u ? "pin" : "pins");
+            } else {
+                snprintf(res_lbl, sizeof(res_lbl), "Workbench: Verified pins");
+            }
+            (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
+                                       res_lbl, "0 open", NULL, NULL, NULL);
+        }
+
+        /* Schedule visible timed restore back to Full width */
+        st->pending_restore_full_bp = true;
+        int32_t rate = ig_sig_get_i32(ctx, st->rate_sig);
+        uint64_t hold_ms = (rate == STUDIO_RATE_10)  ? 1100u
+                         : (rate == STUDIO_RATE_100) ? 850u
+                         : (rate == STUDIO_RATE_1K)  ? 260u : 60u;
+        studio_cancel_step_timer(st);
+        st->timer_session_gen = st->session_gen;
+        st->step_timer = ig_timer_after(ctx, hold_ms, studio_step_timer_cb, st);
+    } else if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+        char comp_lbl[64];
+        if (st->last_audit_issues > 0u) {
+            snprintf(comp_lbl, sizeof(comp_lbl), "Compile & hot-reload");
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    STUDIO_STEP_DONE, comp_lbl, ms_buf);
+            char aud_lbl[64];
+            snprintf(aud_lbl, sizeof(aud_lbl), "igni audit -> %u WCAG %s",
+                     (unsigned)st->last_audit_issues,
+                     st->last_audit_issues == 1u ? "issue" : "issues");
+            (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_WARN,
+                                       aud_lbl, "WCAG 2.2", NULL, NULL, NULL);
+        } else {
+            studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
+                                    STUDIO_STEP_DONE, "Compile & hot-reload", ms_buf);
+            (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
+                                       "igni audit -> 0 issues", "clean", NULL, NULL, NULL);
+        }
     }
 
-    st->compile_pending_audit = false;
-
-    /* Update Workbench status bar & active turn tool pill */
     char wb_st[128];
     snprintf(wb_st, sizeof(wb_st), "studio.c \xC2\xB7 %.0f ms \xC2\xB7 %u %s",
              compile_ms, (unsigned)st->last_audit_issues,
              st->last_audit_issues == 1u ? "issue" : "issues");
     ig_wb_set_status(st->real_wb, wb_st, NULL);
 
-    if (st->compile_turn_idx < st->turn_count) {
-        char tb[64];
-        if (st->last_audit_issues > 0u) {
-            snprintf(tb, sizeof(tb), "studio.c \xC2\xB7 %u WCAG %s",
-                     (unsigned)st->last_audit_issues,
-                     st->last_audit_issues == 1u ? "issue" : "issues");
-        } else {
-            snprintf(tb, sizeof(tb), "studio.c \xC2\xB7 %.0f ms \xC2\xB7 0 issues", compile_ms);
-        }
-        IG_BATCH(ctx) {
-            ig_sig_set_str(ctx, st->turns[st->compile_turn_idx].tool_badge_sig, tb);
-            ig_sig_set_i32(ctx, st->turns[st->compile_turn_idx].tool_tone_sig,
-                           (int32_t)(st->last_audit_issues == 0u ? IG_TONE_SUCCESS : IG_TONE_WARNING));
-        }
-    }
-
     studio_sync_context_and_mobile(st);
+    studio_chat_maybe_autoscroll(st);
 }
 
-static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t turn_idx) {
+static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t turn_idx, uint32_t step_idx) {
     if (!st || !st->ctx || !st->app || !st->real_wb || !src || !src[0]) return;
     ig_node_t stage = ig_wb_stage_root(st->real_wb);
     if (!ig_node_is_alive(st->ctx, stage)) return;
 
+    uint32_t req_gen = ++st->compile_gen;
     ig_str_buf_set_cstr(&st->current_src, src);
     st->compile_turn_idx = turn_idx;
+    st->compile_step_idx = step_idx;
     ig_ab_begin_reload(st->ctx);
 
 #ifdef __wasm__
@@ -342,11 +499,11 @@ static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t tur
 #endif
     if (st->app->studio_compile_fn) {
         st->app->studio_compile_fn(st->ctx, st->app, st->app->studio_host_scope, stage,
-                                   src, strlen(src), studio_on_compile_result, st);
+                                   src, strlen(src), studio_on_compile_result, (void *)(uintptr_t)req_gen);
     }
 }
 
-/* ==================== Unified SSE-Style Frame-Paced Token Streamer ==================== */
+/* ==================== Unified SSE-Style Frame-Paced Token Streamer (10 / 100 / 1k / 10k) ==================== */
 
 static void studio_cancel_step_timer(studio_wb_t *st) {
     if (!st || !st->ctx) return;
@@ -356,13 +513,14 @@ static void studio_cancel_step_timer(studio_wb_t *st) {
     }
 }
 
-static void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone) {
+static void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone, bool show_pill) {
     if (!st || !st->ctx) return;
     st->streamer.streaming      = false;
     st->streamer.is_live_sse    = false;
     st->streamer.pending_action = STUDIO_ACT_NONE;
     IG_BATCH(st->ctx) {
         ig_sig_set_bool(st->ctx, st->stream_active_sig, false);
+        ig_sig_set_bool(st->ctx, st->telemetry_visible_sig, show_pill);
         if (status_lbl) {
             ig_sig_set_str(st->ctx, st->telemetry_sig, status_lbl);
             ig_sig_set_i32(st->ctx, st->telemetry_tone_sig, (int32_t)tone);
@@ -375,106 +533,108 @@ static void studio_step_timer_cb(ig_ctx_t *ctx, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || !st->ctx) return;
     st->step_timer = IG_TIMER_NULL;
-    if (!st->guided_auto || st->guided_paused) return;
+    /* Generation guard: discard timers from previous threads */
+    if (st->timer_session_gen != st->session_gen) return;
+
+    if (st->pending_restore_full_bp && st->real_wb) {
+        st->pending_restore_full_bp = false;
+        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
+        if (st->turn_count > 0u && st->turns[st->turn_count - 1u].role == STUDIO_ROLE_AGENT) {
+            (void)studio_turn_add_step(st, st->turn_count - 1u, STUDIO_STEP_DONE,
+                                       "Workbench: Breakpoint -> Full", "clean", NULL, NULL, NULL);
+        }
+        studio_sync_context_and_mobile(st);
+        studio_chat_maybe_autoscroll(st);
+        return;
+    }
+
+    if (!st->guided_auto) return;
     int32_t sid = ig_sig_get_i32(st->ctx, st->session_sig);
     if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) return;
     const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
     if (st->guided_step < sess->step_count) {
         studio_start_guided_step(st, st->guided_step, true);
+    } else {
+        st->guided_auto = false;
+        studio_sync_context_and_mobile(st);
     }
 }
 
 static void studio_schedule_next_guided_step(studio_wb_t *st) {
-    if (!st || !st->ctx || !st->guided_auto || st->guided_paused) return;
+    if (!st || !st->ctx || !st->guided_auto) return;
     int32_t sid = ig_sig_get_i32(st->ctx, st->session_sig);
-    if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) return;
+    if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) {
+        st->guided_auto = false;
+        return;
+    }
     const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
     if (st->guided_step >= sess->step_count) {
         st->guided_auto = false;
-        IG_BATCH(st->ctx) {
-            ig_sig_set_bool(st->ctx, st->playing_sig, false);
-            ig_sig_set_str(st->ctx, st->play_label_sig, "Play");
-        }
+        studio_sync_context_and_mobile(st);
         return;
     }
     int32_t rate = ig_sig_get_i32(st->ctx, st->rate_sig);
-    uint64_t delay_ms = (rate == STUDIO_RATE_120) ? 380u
-                      : (rate == STUDIO_RATE_1K)  ? 150u
-                      : (rate == STUDIO_RATE_10K) ? 60u : 20u;
+    /* Generous visible hold so the user literally sees XS narrow / A/B Original -> Option A -> Option B! */
+    uint64_t delay_ms = (rate == STUDIO_RATE_10)  ? 1200u
+                      : (rate == STUDIO_RATE_100) ? 900u
+                      : (rate == STUDIO_RATE_1K)  ? 260u : 50u;
     studio_cancel_step_timer(st);
+    st->timer_session_gen = st->session_gen;
     st->step_timer = ig_timer_after(st->ctx, delay_ms, studio_step_timer_cb, st);
 }
 
-static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t action, uint32_t turn_idx) {
+static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t action,
+                                       uint32_t turn_idx, uint32_t step_idx) {
     if (!st || !st->ctx || !st->real_wb) return;
     switch (action) {
-        case STUDIO_ACT_COMPILE_AND_AUDIT:
-            st->compile_pending_audit = true;
-            studio_compile_source(st, k_studio_build_buggy, turn_idx);
+        case STUDIO_ACT_COMPILE_AND_AUDIT_XS:
+            st->compile_pending_audit_xs = true;
+            studio_compile_source(st, k_studio_build_buggy, turn_idx, step_idx);
             break;
-        case STUDIO_ACT_COMPILE_FIX_AND_BP_CHECK:
-            st->compile_pending_bp_check = true;
-            studio_compile_source(st, k_studio_build_clean, turn_idx);
+        case STUDIO_ACT_COMPILE_FIX_AT_XS:
+            st->compile_pending_fix_xs = true;
+            studio_compile_source(st, k_studio_build_clean, turn_idx, step_idx);
+            break;
+        case STUDIO_ACT_RESTORE_FULL_BP:
+            ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
+            if (turn_idx < st->turn_count && step_idx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, turn_idx, step_idx, STUDIO_STEP_DONE,
+                                        "Workbench: Breakpoint -> Full", "0 issues");
+            }
+            studio_sync_context_and_mobile(st);
             break;
         case STUDIO_ACT_COMPILE_AB_OPEN_REVIEW:
             st->compile_pending_ab_open = true;
-            studio_compile_source(st, k_studio_ab_live, turn_idx);
+            studio_compile_source(st, k_studio_ab_live, turn_idx, step_idx);
             break;
         case STUDIO_ACT_AB_SELECT_A:
             ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
             (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", 1);
-            if (turn_idx < st->turn_count) {
-                IG_BATCH(st->ctx) {
-                    ig_sig_set_str(st->ctx, st->turns[turn_idx].tool_badge_sig, "A/B Review \xC2\xB7 Option A active");
-                    ig_sig_set_i32(st->ctx, st->turns[turn_idx].tool_tone_sig, (int32_t)IG_TONE_ACCENT);
-                }
+            st->wb_ab_selected = 1;
+            if (turn_idx < st->turn_count && step_idx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, turn_idx, step_idx, STUDIO_STEP_DONE,
+                                        "Workbench: Select Option A", "diff active");
             }
             studio_sync_context_and_mobile(st);
             break;
         case STUDIO_ACT_AB_SELECT_B:
             ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_REVIEW);
             (void)ig_wb_ab_select(st->real_wb, "edge_card_redesign", 2);
-            if (turn_idx < st->turn_count) {
-                IG_BATCH(st->ctx) {
-                    ig_sig_set_str(st->ctx, st->turns[turn_idx].tool_badge_sig, "A/B Review \xC2\xB7 Option B active");
-                    ig_sig_set_i32(st->ctx, st->turns[turn_idx].tool_tone_sig, (int32_t)IG_TONE_SUCCESS);
-                }
+            st->wb_ab_selected = 2;
+            if (turn_idx < st->turn_count && step_idx < STUDIO_MAX_TOOL_STEPS) {
+                studio_turn_update_step(st, turn_idx, step_idx, STUDIO_STEP_DONE,
+                                        "Workbench: Select Option B", "diff active");
             }
             studio_sync_context_and_mobile(st);
             break;
         case STUDIO_ACT_COMPILE_AND_DROP_PINS:
             st->compile_pending_drop_pins = true;
-            studio_compile_source(st, k_studio_pins_before, turn_idx);
+            studio_compile_source(st, k_studio_pins_before, turn_idx, step_idx);
             break;
-        case STUDIO_ACT_COMPILE_PINS_FIX:
+        case STUDIO_ACT_COMPILE_PINS_FIX_XS:
             st->compile_pending_pins_fix = true;
-            studio_compile_source(st, k_studio_pins_after, turn_idx);
+            studio_compile_source(st, k_studio_pins_after, turn_idx, step_idx);
             break;
-        case STUDIO_ACT_RESOLVE_PINS: {
-            for (uint32_t i = 0u; i < st->pin_id_count; i++) {
-                const char *reply = (i == 0u)
-                    ? "Added .wrap = true to action row and verified 0 overflow at XS."
-                    : "Added tinted status banner and reactive Deployment Progress bar.";
-                (void)ig_wb_resolve_comment(st->real_wb, st->pin_ids[i], reply);
-            }
-            /* Also resolve any remaining open pins */
-            uint32_t total = ig_wb_comment_count(st->real_wb);
-            for (uint32_t i = 0u; i < total; i++) {
-                ig_wb_comment_summary_t cs;
-                if (ig_wb_get_comment_summary(st->real_wb, i, &cs) && !cs.resolved) {
-                    (void)ig_wb_resolve_comment(st->real_wb, cs.id, "Resolved and verified with 0 WCAG issues.");
-                }
-            }
-            ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
-            if (turn_idx < st->turn_count) {
-                IG_BATCH(st->ctx) {
-                    ig_sig_set_str(st->ctx, st->turns[turn_idx].tool_badge_sig, "Review Pins \xC2\xB7 All resolved");
-                    ig_sig_set_i32(st->ctx, st->turns[turn_idx].tool_tone_sig, (int32_t)IG_TONE_SUCCESS);
-                }
-            }
-            studio_sync_context_and_mobile(st);
-            break;
-        }
         case STUDIO_ACT_NONE:
         default:
             break;
@@ -484,10 +644,16 @@ static void studio_execute_step_action(studio_wb_t *st, studio_step_action_t act
 static void studio_stream_finish_scripted(studio_wb_t *st, bool schedule_next) {
     if (!st || !st->ctx) return;
     studio_streamer_t *sm = &st->streamer;
-    if (sm->script_src && sm->script_pos < sm->script_len) {
-        size_t rem = sm->script_len - sm->script_pos;
-        ig_str_buf_append(&sm->buf, sm->script_src + sm->script_pos, rem);
-        sm->script_pos = sm->script_len;
+    if (sm->session_gen != st->session_gen) {
+        studio_stop_stream(st, NULL, IG_TONE_DEFAULT, false);
+        return;
+    }
+    const char *src_c = ig_str_buf_cstr(&sm->script_buf);
+    size_t src_len = sm->script_buf.len;
+    if (src_c && sm->script_pos < src_len) {
+        size_t rem = src_len - sm->script_pos;
+        ig_str_buf_append(&sm->buf, src_c + sm->script_pos, rem);
+        sm->script_pos = src_len;
         sm->tokens_emitted += (double)rem / 4.0;
         if (sm->turn_idx < st->turn_count) {
             ig_sig_set_str(st->ctx, st->turns[sm->turn_idx].text_sig, ig_str_buf_cstr(&sm->buf));
@@ -495,25 +661,24 @@ static void studio_stream_finish_scripted(studio_wb_t *st, bool schedule_next) {
     }
 
     int32_t rate = ig_sig_get_i32(st->ctx, st->rate_sig);
+    double tok_s = sm->measured_tok_s > 1.0 ? sm->measured_tok_s : studio_rate_target_tok_s(rate);
+    double fms   = sm->last_frame_ms > 0.05 ? sm->last_frame_ms : 0.4;
     char pill[64];
-    if (rate == STUDIO_RATE_INSTANT) {
-        snprintf(pill, sizeof(pill), "Instant \xC2\xB7 0.2 ms");
-    } else {
-        double tok_s = sm->measured_tok_s > 1.0 ? sm->measured_tok_s : studio_rate_target_tok_s(rate);
-        double fms   = sm->last_frame_ms > 0.05 ? sm->last_frame_ms : 0.4;
-        studio_format_tok_rate(tok_s, fms, false, pill, sizeof(pill));
-    }
+    studio_format_tok_rate(tok_s, fms, false, pill, sizeof(pill));
 
     studio_step_action_t act = sm->pending_action;
     uint32_t tidx            = sm->turn_idx;
-    studio_stop_stream(st, pill, IG_TONE_SUCCESS);
+    uint32_t sidx            = st->compile_step_idx;
+    studio_stop_stream(st, pill, IG_TONE_SUCCESS, true);
     studio_chat_maybe_autoscroll(st);
 
     if (act != STUDIO_ACT_NONE) {
-        studio_execute_step_action(st, act, tidx);
+        studio_execute_step_action(st, act, tidx, sidx);
     }
     if (schedule_next) {
         studio_schedule_next_guided_step(st);
+    } else {
+        studio_sync_context_and_mobile(st);
     }
 }
 
@@ -524,8 +689,11 @@ static void studio_stream_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, 
         return;
     }
     studio_streamer_t *sm = &st->streamer;
+    if (sm->session_gen != st->session_gen) {
+        studio_stop_stream(st, NULL, IG_TONE_DEFAULT, false);
+        return;
+    }
 
-    /* Live SSE mode updates directly from host delta events; frame callback refreshes frame time */
     if (sm->is_live_sse) {
         double elapsed_s = (now_ms - sm->t0_ms) * 0.001;
         if (elapsed_s > 0.05 && sm->tokens_emitted > 0.0) {
@@ -537,12 +705,12 @@ static void studio_stream_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, 
         return;
     }
 
-    int32_t rate = ig_sig_get_i32(ctx, st->rate_sig);
-    if (rate == STUDIO_RATE_INSTANT || ig_theme_reduced_motion(ctx)) {
-        studio_stream_finish_scripted(st, true);
+    if (ig_theme_reduced_motion(ctx)) {
+        studio_stream_finish_scripted(st, st->guided_auto);
         return;
     }
 
+    int32_t rate = ig_sig_get_i32(ctx, st->rate_sig);
     if (dt_sec < 0.001) dt_sec = 0.016;
     if (dt_sec > 0.050) dt_sec = 0.050;
     double target = studio_rate_target_tok_s(rate);
@@ -552,26 +720,28 @@ static void studio_stream_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, 
     if (emit_toks == 0u) return;
     sm->token_accum -= (double)emit_toks;
 
+    const char *src_c = ig_str_buf_cstr(&sm->script_buf);
+    size_t src_len    = sm->script_buf.len;
+
     /* Convert tokens (~4 UTF-8 bytes/token) to clean UTF-8 byte boundary */
     size_t want_bytes = (size_t)emit_toks * 4u;
     size_t next_pos   = sm->script_pos + want_bytes;
-    if (next_pos > sm->script_len) next_pos = sm->script_len;
-    while (next_pos < sm->script_len && ((unsigned char)sm->script_src[next_pos] & 0xC0u) == 0x80u) {
+    if (next_pos > src_len) next_pos = src_len;
+    while (next_pos < src_len && ((unsigned char)src_c[next_pos] & 0xC0u) == 0x80u) {
         next_pos++;
     }
 
     if (next_pos > sm->script_pos) {
         size_t chunk = next_pos - sm->script_pos;
-        ig_str_buf_append(&sm->buf, sm->script_src + sm->script_pos, chunk);
+        ig_str_buf_append(&sm->buf, src_c + sm->script_pos, chunk);
         sm->script_pos = next_pos;
         sm->tokens_emitted += (double)chunk / 4.0;
     }
 
     double wall_ms   = (sm->last_ms > 0.0 && now_ms > sm->last_ms) ? (now_ms - sm->last_ms) : (dt_sec * 1000.0);
     double elapsed_s = (now_ms > sm->t0_ms) ? ((now_ms - sm->t0_ms) * 0.001) : dt_sec;
-    double meas_tok  = (elapsed_s > 0.005) ? (sm->tokens_emitted / elapsed_s) : target;
-    /* Keep early-frame wall-clock estimate smooth without wild spikes */
-    if (elapsed_s < 0.04 && meas_tok > target * 1.35) meas_tok = target * 1.02;
+    double meas_tok  = (elapsed_s > 0.02) ? (sm->tokens_emitted / elapsed_s) : target;
+    if (elapsed_s < 0.08 && meas_tok > target * 1.35) meas_tok = target * 1.02;
     sm->measured_tok_s = meas_tok;
     sm->last_frame_ms  = wall_ms > 0.1 ? (wall_ms < 25.0 ? wall_ms : 16.6) : 0.4;
     sm->last_ms        = now_ms;
@@ -583,50 +753,55 @@ static void studio_stream_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, 
         if (sm->turn_idx < st->turn_count) {
             ig_sig_set_str(ctx, st->turns[sm->turn_idx].text_sig, ig_str_buf_cstr(&sm->buf));
         }
+        ig_sig_set_bool(ctx, st->telemetry_visible_sig, true);
         ig_sig_set_str(ctx, st->telemetry_sig, pill);
         ig_sig_set_i32(ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_ACCENT);
     }
     studio_chat_maybe_autoscroll(st);
 
-    if (sm->script_pos >= sm->script_len) {
-        studio_stream_finish_scripted(st, true);
+    if (sm->script_pos >= src_len) {
+        studio_stream_finish_scripted(st, st->guided_auto);
     }
 }
 
-static void studio_begin_scripted_stream(studio_wb_t *st, uint32_t turn_idx,
+static void studio_begin_scripted_stream(studio_wb_t *st, uint32_t turn_idx, uint32_t status_step_idx,
                                          const char *text, studio_step_action_t action) {
     if (!st || !st->ctx || !text) return;
     studio_streamer_t *sm = &st->streamer;
+    /* Copy into owned script_buf so stack-formatted strings never dangle across frames! */
+    ig_str_buf_set_cstr(&sm->script_buf, text);
     ig_str_buf_set_cstr(&sm->buf, "");
-    sm->streaming      = true;
-    sm->is_live_sse    = false;
-    sm->turn_idx       = turn_idx;
-    sm->script_src     = text;
-    sm->script_len     = strlen(text);
-    sm->script_pos     = 0u;
-    sm->t0_ms          = site_now_ms_f64(st->ctx);
-    sm->last_ms        = sm->t0_ms;
-    sm->token_accum    = 0.0;
-    sm->tokens_emitted = 0.0;
-    sm->last_frame_ms  = 0.4;
-    sm->measured_tok_s = 0.0;
-    sm->pending_action = action;
+    sm->streaming        = true;
+    sm->is_live_sse      = false;
+    sm->turn_idx         = turn_idx;
+    sm->session_gen      = st->session_gen;
+    sm->script_pos       = 0u;
+    sm->t0_ms            = site_now_ms_f64(st->ctx);
+    sm->last_ms          = sm->t0_ms;
+    sm->token_accum      = 0.0;
+    sm->tokens_emitted   = 0.0;
+    sm->last_frame_ms    = 0.4;
+    sm->measured_tok_s   = 0.0;
+    sm->pending_action   = action;
+    st->compile_step_idx = status_step_idx;
 
-    int32_t rate = ig_sig_get_i32(st->ctx, st->rate_sig);
-    if (rate == STUDIO_RATE_INSTANT || ig_theme_reduced_motion(st->ctx)) {
-        studio_stream_finish_scripted(st, true);
+    if (ig_theme_reduced_motion(st->ctx)) {
+        studio_stream_finish_scripted(st, st->guided_auto);
         return;
     }
+    int32_t rate = ig_sig_get_i32(st->ctx, st->rate_sig);
     char init_pill[64];
     studio_format_tok_rate(studio_rate_target_tok_s(rate), 0.4, false, init_pill, sizeof(init_pill));
     IG_BATCH(st->ctx) {
+        ig_sig_set_bool(st->ctx, st->telemetry_visible_sig, true);
         ig_sig_set_str(st->ctx, st->telemetry_sig, init_pill);
         ig_sig_set_i32(st->ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_ACCENT);
         ig_sig_set_bool(st->ctx, st->stream_active_sig, true);
     }
+    studio_sync_context_and_mobile(st);
 }
 
-/* ==================== Guided Session Switching, Playback & Jump ==================== */
+/* ==================== Guided Session Switching & Tool-Step Execution ==================== */
 
 static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool auto_continue) {
     if (!st || !st->ctx) return;
@@ -636,118 +811,139 @@ static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool au
     if (step_idx >= sess->step_count) return;
 
     const studio_guided_step_t *sp = &sess->steps[step_idx];
-    st->guided_step   = step_idx + 1u;
-    st->guided_auto   = auto_continue;
-    st->guided_paused = false;
+    st->guided_step = step_idx + 1u;
+    st->guided_auto = auto_continue;
+    if ((uint32_t)sid == STUDIO_SESS_BUILD_AUDIT) st->build_audit_ran = true;
 
-    IG_BATCH(st->ctx) {
-        ig_sig_set_bool(st->ctx, st->playing_sig, auto_continue);
-        ig_sig_set_str(st->ctx, st->play_label_sig, auto_continue ? "Pause" : "Play");
+    /* Append subsequent steps of the same guided turn cleanly into the active Agent turn */
+    uint32_t tidx;
+    if (step_idx > 0u && st->turn_count > 0u && st->turns[st->turn_count - 1u].role == STUDIO_ROLE_AGENT) {
+        tidx = st->turn_count - 1u;
+    } else {
+        tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
     }
 
-    uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "",
-                                       sp->tool_label, sp->code_title,
-                                       sp->code_src, NULL, (int32_t)step_idx);
-    studio_begin_scripted_stream(st, tidx, sp->prompt_or_reply, sp->action);
+    if (sp->code_src && sp->code_src[0]) {
+        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                   sp->tool_label, NULL, sp->code_title, sp->code_src, NULL);
+    }
+    const char *active_lbl = (sp->action == STUDIO_ACT_COMPILE_AND_AUDIT_XS)   ? "Compiling & narrowing to XS..."
+                           : (sp->action == STUDIO_ACT_COMPILE_FIX_AT_XS)      ? "Patching & re-auditing at XS..."
+                           : (sp->action == STUDIO_ACT_RESTORE_FULL_BP)        ? "Restoring Full breakpoint..."
+                           : (sp->action == STUDIO_ACT_COMPILE_AB_OPEN_REVIEW) ? "Opening Workbench A/B Review..."
+                           : (sp->action == STUDIO_ACT_AB_SELECT_A)            ? "Switching to Option A..."
+                           : (sp->action == STUDIO_ACT_AB_SELECT_B)            ? "Switching to Option B..."
+                           : (sp->action == STUDIO_ACT_COMPILE_AND_DROP_PINS)  ? "Anchoring 2 review pins..."
+                           : "Compiling studio.c...";
+    uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
+                                                active_lbl, "...", NULL, NULL, NULL);
+
+    /* Execute Workbench action immediately so the right Workbench visibly updates while prose streams! */
+    studio_execute_step_action(st, sp->action, tidx, status_sidx);
+    studio_begin_scripted_stream(st, tidx, status_sidx, sp->prompt_or_reply, STUDIO_ACT_NONE);
 }
 
-static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool auto_play) {
+static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool auto_play, bool preserve_stage) {
     if (!st || !st->ctx || !st->real_wb) return;
     if (session_idx >= STUDIO_SESSION_COUNT) session_idx = 0u;
     const studio_session_spec_t *sess = studio_get_session(session_idx);
 
+    /* Bulletproof race cancellation across threads, timers, streams, compiles & AI requests */
+    st->session_gen++;
+    st->compile_gen++;
+    st->ai_req_gen++;
     studio_cancel_step_timer(st);
-    studio_stop_stream(st, "Ready", IG_TONE_DEFAULT);
+    studio_stop_stream(st, "", IG_TONE_DEFAULT, false);
+
+    if (st->ai_busy) {
+        if (st->app && st->app->studio_ai_send_fn) {
+            st->app->studio_ai_send_fn(STUDIO_AI_OP_CANCEL, "", 0u);
+        }
+        st->ai_busy = false;
+        IG_BATCH(st->ctx) {
+            ig_sig_set_bool(st->ctx, st->ai_busy_sig, false);
+            ig_sig_set_str(st->ctx, st->ai_send_label_sig, "Send");
+        }
+    }
+
+    st->compile_pending_audit_xs  = false;
+    st->compile_pending_fix_xs    = false;
+    st->compile_pending_ab_open   = false;
+    st->compile_pending_drop_pins = false;
+    st->compile_pending_pins_fix  = false;
+    st->pending_restore_full_bp   = false;
+    st->auto_repair_attempts      = 0u;
+    st->guided_step               = 0u;
+    st->guided_auto               = auto_play && (session_idx < STUDIO_GUIDED_COUNT);
+    st->build_audit_ran           = auto_play && (session_idx == STUDIO_SESS_BUILD_AUDIT);
+    st->chat_pinned_bottom        = true;
+
     studio_turns_clear(st);
 
-    st->guided_step      = 0u;
-    st->guided_paused    = false;
-    st->guided_auto      = auto_play && (session_idx < STUDIO_GUIDED_COUNT);
-    st->wb_ab_baked      = false;
-    st->wb_ab_picked     = -1;
-    st->wb_ab_selected   = 0;
-    st->wb_stage_updated = false;
-    st->chat_pinned_bottom = true;
+    if (!preserve_stage) {
+        st->wb_ab_baked          = false;
+        st->wb_ab_picked         = -1;
+        st->wb_ab_selected       = 0;
+        st->wb_stage_updated     = false;
+        st->wb_open_pins         = 0u;
+        st->wb_total_pins        = 0u;
+        st->last_compile_ok      = true;
+        st->last_compile_err[0]  = '\0';
+        st->last_audit_err[0]    = '\0';
+        st->last_audit_issues    = 0u;
 
-    /* Reset Workbench chrome cleanly for the chosen workflow */
-    ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
-    ig_wb_clear_comments(st->real_wb);
-    ig_wb_ab_clear_picks(st->real_wb);
-    ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_NONE);
+        ig_node_t stage = ig_wb_stage_root(st->real_wb);
+        if (st->app && st->app->studio_detach_fn && ig_node_is_alive(st->ctx, stage)) {
+            st->app->studio_detach_fn(st->ctx, st->app, stage);
+        }
+        ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
+        ig_wb_clear_comments(st->real_wb);
+        ig_wb_ab_clear_picks(st->real_wb);
+        ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_NONE);
+    }
 
     bool is_guided = (session_idx < STUDIO_GUIDED_COUNT);
+    st->syncing_select = true;
     IG_BATCH(st->ctx) {
         ig_sig_set_i32(st->ctx, st->session_sig, (int32_t)session_idx);
         ig_sig_set_bool(st->ctx, st->is_guided_sig, is_guided);
-        ig_sig_set_bool(st->ctx, st->playing_sig, st->guided_auto);
-        ig_sig_set_str(st->ctx, st->play_label_sig, st->guided_auto ? "Pause" : "Play");
+        ig_sig_set_bool(st->ctx, st->model_pop_open, false);
     }
+    st->syncing_select = false;
 
     if (is_guided) {
-        (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt,
-                                 NULL, NULL, NULL, NULL, -1);
+        (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt);
         if (auto_play) {
             studio_start_guided_step(st, 0u, true);
         } else if (session_idx == STUDIO_SESS_BUILD_AUDIT) {
-            /* Initial calm 0ms state for Build & Audit on route boot:
-             * clean telemetry card live on stage, 0% idle CPU, ready to Play or Step! */
+            /* Calm 0ms boot state for Build & Audit: clean telemetry card live on stage, 0% idle CPU */
             studio_mount_default_guest(st);
-            (void)studio_turn_append(st, STUDIO_ROLE_AGENT,
-                                     "GPU Telemetry Card is mounted live on the Workbench stage (0 WCAG issues). Press Play or Next to watch the agent compile a buggy pass, run the live stage auditor, fix every defect, and verify XS width.",
-                                     "studio.c \xC2\xB7 0 issues", "studio.c",
-                                     k_studio_build_clean, NULL, 0);
-            IG_BATCH(st->ctx) {
-                ig_sig_set_str(st->ctx, st->telemetry_sig, "Ready");
-                ig_sig_set_i32(st->ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_SUCCESS);
-            }
+            uint32_t tidx = studio_turn_append(
+                st, STUDIO_ROLE_AGENT,
+                "GPU Telemetry Card is live on the Workbench stage with semantic tokens and reactive controls. Click below to watch a live WCAG defect audit, semantic-token patch, and XS breakpoint check.");
+            (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                       "Write studio.c", NULL, "studio.c", k_studio_build_clean, NULL);
+            (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                       "Compiled & mounted on Workbench stage", "0 issues", NULL, NULL, NULL);
         }
-    } else {
-        /* + New Chat: keep stage clean and ready for user's own prompts */
+    } else if (!preserve_stage) {
         studio_mount_default_guest(st);
-        IG_BATCH(st->ctx) {
-            ig_sig_set_str(st->ctx, st->telemetry_sig, "Local AI");
-            ig_sig_set_i32(st->ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_DEFAULT);
-        }
     }
     studio_sync_context_and_mobile(st);
 }
 
-static void studio_jump_to_guided_step(studio_wb_t *st, uint32_t target_step) {
-    if (!st || !st->ctx) return;
-    int32_t sid = ig_sig_get_i32(st->ctx, st->session_sig);
-    if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) return;
-    const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
-    if (target_step >= sess->step_count) target_step = sess->step_count - 1u;
-
-    studio_cancel_step_timer(st);
-    studio_stop_stream(st, "Jumped", IG_TONE_SUCCESS);
-    studio_turns_clear(st);
-
-    st->guided_auto   = false;
-    st->guided_paused = false;
-    st->guided_step   = target_step + 1u;
-    IG_BATCH(st->ctx) {
-        ig_sig_set_bool(st->ctx, st->playing_sig, false);
-        ig_sig_set_str(st->ctx, st->play_label_sig, "Play");
-    }
-
-    (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt, NULL, NULL, NULL, NULL, -1);
-    for (uint32_t i = 0u; i <= target_step; i++) {
-        const studio_guided_step_t *sp = &sess->steps[i];
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, sp->prompt_or_reply,
-                                           sp->tool_label, sp->code_title,
-                                           sp->code_src, NULL, (int32_t)i);
-        studio_execute_step_action(st, sp->action, tidx);
-    }
-    studio_chat_maybe_autoscroll(st);
-}
-
-/* ==================== + New Chat Live SSE / WebGPU AI Bridge ==================== */
+/* ==================== Local AI Chat Live SSE / WebGPU Bridge ==================== */
 
 static void studio_send_ai_prompt(studio_wb_t *st, const char *prompt_override, bool include_wb_ctx) {
+    studio_send_ai_prompt_internal(st, prompt_override, include_wb_ctx, false);
+}
+
+static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_override,
+                                           bool include_wb_ctx, bool is_auto_repair) {
     if (!st || !st->ctx || !st->app || !st->app->studio_ai_send_fn) return;
     studio_cancel_step_timer(st);
-    studio_stop_stream(st, "Connecting...", IG_TONE_ACCENT);
+    studio_stop_stream(st, "Connecting...", IG_TONE_ACCENT, true);
+    if (!is_auto_repair) st->auto_repair_attempts = 0u;
 
     ig_str_buf_t prompt_b, ep_b, mdl_b, ctx_b, payload;
     ig_str_buf_init(&prompt_b, ig_alloc_default());
@@ -768,21 +964,24 @@ static void studio_send_ai_prompt(studio_wb_t *st, const char *prompt_override, 
     const char *ps = ig_str_buf_cstr(&prompt_b);
     if (!ps || !ps[0]) ps = k_studio_prompt_chip_texts[0];
 
-    /* Switch cleanly into + New Chat if user typed directly while on a guided session */
     if (ig_sig_get_i32(st->ctx, st->session_sig) != (int32_t)STUDIO_SESS_NEW_CHAT) {
-        studio_turns_clear(st);
-        IG_BATCH(st->ctx) {
-            ig_sig_set_i32(st->ctx, st->session_sig, (int32_t)STUDIO_SESS_NEW_CHAT);
-            ig_sig_set_bool(st->ctx, st->is_guided_sig, false);
-        }
+        studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, true);
     }
 
-    (void)studio_turn_append(st, STUDIO_ROLE_USER, ps, NULL, NULL, NULL, NULL, -1);
-    uint32_t agent_tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "",
-                                             "Streaming response...", "studio.c",
-                                             NULL, NULL, -1);
+    uint32_t agent_tidx;
+    if (is_auto_repair && st->turn_count > 0u && st->turns[st->turn_count - 1u].role == STUDIO_ROLE_AGENT) {
+        agent_tidx = st->turn_count - 1u;
+    } else {
+        (void)studio_turn_append(st, STUDIO_ROLE_USER, ps);
+        agent_tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+    }
+    uint32_t status_sidx = studio_turn_add_step(
+        st, agent_tidx, STUDIO_STEP_ACTIVE,
+        is_auto_repair ? "Streaming C11 self-repair..." : "Streaming from local model...",
+        "SSE", NULL, NULL, NULL);
+    st->compile_turn_idx = agent_tidx;
+    st->compile_step_idx = status_sidx;
 
-    /* Inject live Workbench context (open pins JSON, A/B JSON, compile/audit errors) */
     if (include_wb_ctx && st->real_wb) {
         if (st->last_compile_err[0]) {
             ig_str_buf_append_cstr(&ctx_b, "Compiler error:\n");
@@ -816,23 +1015,25 @@ static void studio_send_ai_prompt(studio_wb_t *st, const char *prompt_override, 
         }
     }
 
-    /* Arm unified streamer in live SSE mode */
     studio_streamer_t *sm = &st->streamer;
     ig_str_buf_set_cstr(&sm->buf, "");
     sm->streaming      = true;
     sm->is_live_sse    = true;
     sm->turn_idx       = agent_tidx;
+    sm->session_gen    = st->session_gen;
     sm->t0_ms          = site_now_ms_f64(st->ctx);
     sm->last_ms        = sm->t0_ms;
     sm->tokens_emitted = 0.0;
     sm->measured_tok_s = 0.0;
     sm->pending_action = STUDIO_ACT_NONE;
 
+    st->ai_active_gen = ++st->ai_req_gen;
     st->ai_busy = true;
     IG_BATCH(st->ctx) {
         ig_sig_set_bool(st->ctx, st->ai_busy_sig, true);
         ig_sig_set_str(st->ctx, st->ai_send_label_sig, "Stop");
         ig_sig_set_bool(st->ctx, st->stream_active_sig, true);
+        ig_sig_set_bool(st->ctx, st->telemetry_visible_sig, true);
         ig_sig_set_str(st->ctx, st->telemetry_sig, "0 tok/s \xC2\xB7 SSE");
         ig_sig_set_i32(st->ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_ACCENT);
     }
@@ -841,7 +1042,7 @@ static void studio_send_ai_prompt(studio_wb_t *st, const char *prompt_override, 
     const char *cur_c = ig_str_buf_cstr(&st->current_src);
     if (backend == 1) {
         int32_t wm = ig_sig_get_i32(st->ctx, st->ai_webgpu_model_sig);
-        if (wm < 0 || wm > 1) wm = 0;
+        if (wm < 0 || wm >= (int32_t)STUDIO_WEBGPU_MODEL_COUNT) wm = 0;
         ig_str_buf_append_cstr(&payload, k_studio_webgpu_models[wm]);
         ig_str_buf_append_cstr(&payload, "\x1f");
         ig_str_buf_append_cstr(&payload, ps);
@@ -880,6 +1081,7 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
     ig_ctx_t *ctx = app->ctx;
 
     if (kind == STUDIO_AI_EV_DELTA) {
+        if (!st->ai_busy || st->ai_active_gen != st->ai_req_gen) return;
         studio_streamer_t *sm = &st->streamer;
         if (text && len > 0u && sm->turn_idx < st->turn_count) {
             ig_str_buf_append(&sm->buf, text, len);
@@ -899,8 +1101,22 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
     }
 
     char short_msg[256];
-    uint32_t sn = len < (sizeof(short_msg) - 1u) ? len : (uint32_t)(sizeof(short_msg) - 1u);
-    if (text && sn > 0u) memcpy(short_msg, text, sn);
+    uint32_t sn = 0u;
+    uint32_t run_len = 0u;
+    for (uint32_t si = 0u; text && si < len && sn + 2u < sizeof(short_msg); si++) {
+        char c = text[si];
+        short_msg[sn++] = c;
+        if (c == ' ' || c == '\n' || c == '\t') {
+            run_len = 0u;
+        } else {
+            run_len++;
+            /* Insert wrap opportunity after '-' or '/' inside long unbroken MLC model IDs / URLs */
+            if (run_len >= 18u && (c == '-' || c == '/' || c == ':') && sn + 2u < sizeof(short_msg)) {
+                short_msg[sn++] = ' ';
+                run_len = 0u;
+            }
+        }
+    }
     short_msg[sn] = '\0';
 
     if (kind == STUDIO_AI_EV_STATUS) {
@@ -908,7 +1124,7 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
         if (frac < 0.0f) frac = 0.0f;
         if (frac > 1.0f) frac = 1.0f;
         IG_BATCH(ctx) {
-            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "Working...");
+            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "Loading WebGPU model...");
             ig_sig_set_i32(ctx, st->ai_status_tone, (int32_t)IG_TONE_ACCENT);
             ig_sig_set_f32(ctx, st->ai_progress_sig, frac);
             ig_sig_set_bool(ctx, st->ai_show_progress, true);
@@ -928,12 +1144,13 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
         }
         studio_sync_model_btn_label(st);
     } else if (kind == STUDIO_AI_EV_CODE) {
+        if (!st->ai_busy || st->ai_active_gen != st->ai_req_gen) return;
         st->ai_busy = false;
         uint32_t tidx = st->streamer.turn_idx;
-        double tok_s  = st->streamer.measured_tok_s > 1.0 ? st->streamer.measured_tok_s : 120.0;
+        double tok_s  = st->streamer.measured_tok_s > 1.0 ? st->streamer.measured_tok_s : 100.0;
         char done_pill[64];
         studio_format_tok_rate(tok_s, 0.4, true, done_pill, sizeof(done_pill));
-        studio_stop_stream(st, done_pill, IG_TONE_SUCCESS);
+        studio_stop_stream(st, done_pill, IG_TONE_SUCCESS, true);
         IG_BATCH(ctx) {
             ig_sig_set_bool(ctx, st->ai_busy_sig, false);
             ig_sig_set_str(ctx, st->ai_send_label_sig, "Send");
@@ -955,8 +1172,14 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
                            (ps && ps[0]) ? ps : "Applied changes to studio.c and compiled live.");
         }
         if (act.has_code) {
-            studio_turn_set_code_owned(st, tidx, "studio.c", ig_str_buf_cstr(&code_b));
-            studio_compile_source(st, ig_str_buf_cstr(&code_b), tidx);
+            (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                       "Write studio.c", NULL, "studio.c", NULL, ig_str_buf_cstr(&code_b));
+            studio_turn_update_step(st, tidx, st->compile_step_idx,
+                                    STUDIO_STEP_ACTIVE, "Compiling studio.c...", "...");
+            studio_compile_source(st, ig_str_buf_cstr(&code_b), tidx, st->compile_step_idx);
+        } else {
+            studio_turn_update_step(st, tidx, st->compile_step_idx,
+                                    STUDIO_STEP_WARN, "No on_mount() C11 block found", "skipped");
         }
         if (st->real_wb) {
             if (act.set_bp)     ig_wb_set_breakpoint(st->real_wb, act.bp);
@@ -976,23 +1199,27 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
         ig_str_buf_free(&code_b);
         studio_sync_context_and_mobile(st);
     } else {
+        /* Error or native offline note — ignore stale chat errors after Stop! */
+        bool was_chat = st->ai_busy && (st->ai_active_gen == st->ai_req_gen);
+        bool was_load = st->ai_webgpu_loading;
+        if (!was_chat && !was_load) return;
         st->ai_busy           = false;
         st->ai_webgpu_loading = false;
         uint32_t tidx = st->streamer.turn_idx;
-        studio_stop_stream(st, "Local AI note", IG_TONE_WARNING);
+        if (was_chat) {
+            studio_stop_stream(st, "Local AI offline", IG_TONE_WARNING, true);
+        }
         IG_BATCH(ctx) {
             ig_sig_set_bool(ctx, st->ai_busy_sig, false);
             ig_sig_set_str(ctx, st->ai_send_label_sig, "Send");
             ig_sig_set_bool(ctx, st->ai_show_progress, false);
-            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "AI request failed.");
+            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "Local AI request failed.");
             ig_sig_set_i32(ctx, st->ai_status_tone, (int32_t)IG_TONE_WARNING);
         }
-        if (tidx < st->turn_count) {
-            IG_BATCH(ctx) {
-                ig_sig_set_str(ctx, st->turns[tidx].text_sig, short_msg[0] ? short_msg : "AI request failed.");
-                ig_sig_set_str(ctx, st->turns[tidx].tool_badge_sig, "Local AI offline");
-                ig_sig_set_i32(ctx, st->turns[tidx].tool_tone_sig, (int32_t)IG_TONE_WARNING);
-            }
+        if (was_chat && tidx < st->turn_count) {
+            studio_turn_update_step(st, tidx, st->compile_step_idx,
+                                    STUDIO_STEP_WARN, "Local AI note", "offline");
+            ig_sig_set_str(ctx, st->turns[tidx].text_sig, short_msg[0] ? short_msg : "Local AI request failed.");
         }
     }
 }
@@ -1001,97 +1228,38 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
 
 typedef struct {
     studio_wb_t *st;
+    uint32_t     turn_idx;
+    uint32_t     step_idx;
+} studio_step_ud_t;
+
+typedef struct {
+    studio_wb_t *st;
     uint32_t     idx;
 } studio_btn_ud_t;
 
-static void studio_on_session_click(ig_ev_t *ev, void *ud) {
-    studio_btn_ud_t *u = (studio_btn_ud_t *)ud;
-    if (!ev || !ev->ctx || !u || !u->st) return;
-    studio_select_session(u->st, u->idx, u->idx < STUDIO_GUIDED_COUNT);
+static void studio_on_thread_select_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
+    (void)ctx;
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st || st->syncing_select) return;
+    if (idx < 0 || idx >= (int32_t)STUDIO_SESSION_COUNT) idx = 0;
+    /* Build & Audit boots cleanly (calm 0ms default); A/B Review & Review Pins run live to their checkpoint! */
+    bool auto_run = (idx == (int32_t)STUDIO_SESS_AB_REVIEW || idx == (int32_t)STUDIO_SESS_REVIEW_PINS);
+    studio_select_session(st, (uint32_t)idx, auto_run, false);
 }
 
-static void studio_on_play_pause_click(ig_ev_t *ev, void *ud) {
+static void studio_on_new_chat_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ev || !ev->ctx || !st) return;
-    int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
-    if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) return;
-    const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
-
-    if (st->streamer.streaming && !st->streamer.is_live_sse) {
-        st->guided_paused = true;
-        st->guided_auto   = false;
-        studio_cancel_step_timer(st);
-        IG_BATCH(ev->ctx) {
-            ig_sig_set_bool(ev->ctx, st->stream_active_sig, false);
-            ig_sig_set_bool(ev->ctx, st->playing_sig, false);
-            ig_sig_set_str(ev->ctx, st->play_label_sig, "Play");
-            ig_sig_set_str(ev->ctx, st->telemetry_sig, "Paused");
-            ig_sig_set_i32(ev->ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_WARNING);
-        }
-        return;
-    }
-
-    if (st->guided_paused && st->streamer.script_src && st->streamer.script_pos < st->streamer.script_len) {
-        st->guided_paused      = false;
-        st->guided_auto        = true;
-        st->streamer.streaming = true;
-        st->streamer.t0_ms     = site_now_ms_f64(ev->ctx);
-        st->streamer.last_ms   = st->streamer.t0_ms;
-        st->streamer.tokens_emitted = 0.0;
-        IG_BATCH(ev->ctx) {
-            ig_sig_set_bool(ev->ctx, st->stream_active_sig, true);
-            ig_sig_set_bool(ev->ctx, st->playing_sig, true);
-            ig_sig_set_str(ev->ctx, st->play_label_sig, "Pause");
-        }
-        return;
-    }
-
-    if (st->guided_step >= sess->step_count) {
-        studio_select_session(st, (uint32_t)sid, true);
-    } else {
-        if (st->guided_step == 0u && (uint32_t)sid == STUDIO_SESS_BUILD_AUDIT && st->turn_count == 2u) {
-            studio_turns_clear(st);
-            (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt, NULL, NULL, NULL, NULL, -1);
-        }
-        studio_start_guided_step(st, st->guided_step, true);
-    }
+    if (!st) return;
+    studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
 }
 
-static void studio_on_next_step_click(ig_ev_t *ev, void *ud) {
+static void studio_on_try_local_ai_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ev || !ev->ctx || !st) return;
-    int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
-    if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) return;
-    const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
-
-    studio_cancel_step_timer(st);
-    st->guided_auto   = false;
-    st->guided_paused = false;
-    IG_BATCH(ev->ctx) {
-        ig_sig_set_bool(ev->ctx, st->playing_sig, false);
-        ig_sig_set_str(ev->ctx, st->play_label_sig, "Play");
-    }
-
-    if (st->streamer.streaming && !st->streamer.is_live_sse) {
-        studio_stream_finish_scripted(st, false);
-        return;
-    }
-    if (st->guided_step >= sess->step_count) {
-        studio_select_session(st, (uint32_t)sid, false);
-        if ((uint32_t)sid == STUDIO_SESS_BUILD_AUDIT) {
-            /* Clear the initial idle intro turn before stepping from step 0 */
-            studio_turns_clear(st);
-            (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt, NULL, NULL, NULL, NULL, -1);
-        }
-        studio_start_guided_step(st, 0u, false);
-    } else {
-        if (st->guided_step == 0u && (uint32_t)sid == STUDIO_SESS_BUILD_AUDIT && st->turn_count == 2u) {
-            /* Replace initial idle intro turn cleanly when stepping into Step 0 */
-            studio_turns_clear(st);
-            (void)studio_turn_append(st, STUDIO_ROLE_USER, sess->user_prompt, NULL, NULL, NULL, NULL, -1);
-        }
-        studio_start_guided_step(st, st->guided_step, false);
-    }
+    if (!st) return;
+    /* Switch cleanly into Local AI Chat while preserving the current live stage! */
+    studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, true);
 }
 
 static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
@@ -1099,101 +1267,138 @@ static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !st) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) sid = 0;
-    studio_select_session(st, (uint32_t)sid, true);
+    studio_select_session(st, (uint32_t)sid, true, false);
 }
 
 static void studio_on_rate_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ctx || !st) return;
-    if (idx == STUDIO_RATE_INSTANT && st->streamer.streaming && !st->streamer.is_live_sse) {
-        studio_stream_finish_scripted(st, st->guided_auto);
+    /* Seamlessly adapt mid-stream pacing and tok/s window to the new speed! */
+    if (st->streamer.streaming && !st->streamer.is_live_sse) {
+        double now = site_now_ms_f64(ctx);
+        st->streamer.t0_ms          = now;
+        st->streamer.last_ms        = now;
+        st->streamer.tokens_emitted = 0.0;
+        st->streamer.token_accum    = 0.0;
+        char pill[64];
+        studio_format_tok_rate(studio_rate_target_tok_s(idx), 0.4, false, pill, sizeof(pill));
+        ig_sig_set_str(ctx, st->telemetry_sig, pill);
     }
 }
 
-static void studio_on_toggle_code_click(ig_ev_t *ev, void *ud) {
-    studio_btn_ud_t *u = (studio_btn_ud_t *)ud;
-    if (!ev || !ev->ctx || !u || !u->st || u->idx >= u->st->turn_count) return;
-    ig_sig_t csig = u->st->turns[u->idx].code_open_sig;
+static void studio_on_toggle_step_code(ig_ev_t *ev, void *ud) {
+    studio_step_ud_t *u = (studio_step_ud_t *)ud;
+    if (!ev || !ev->ctx || !u || !u->st) return;
+    if (u->turn_idx >= u->st->turn_count) return;
+    studio_turn_t *t = &u->st->turns[u->turn_idx];
+    if (u->step_idx >= t->step_count) return;
+    ig_sig_t csig = t->steps[u->step_idx].code_open_sig;
     ig_sig_set_bool(ev->ctx, csig, !ig_sig_get_bool(ev->ctx, csig));
 }
 
-static void studio_on_jump_turn_click(ig_ev_t *ev, void *ud) {
-    studio_btn_ud_t *u = (studio_btn_ud_t *)ud;
-    if (!ev || !ev->ctx || !u || !u->st) return;
-    studio_jump_to_guided_step(u->st, u->idx);
+static void studio_on_step_code_key(ig_ev_t *ev, void *ud) {
+    if (!ev) return;
+    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
+        studio_on_toggle_step_code(ev, ud);
+        ev->prevent_default = true;
+    }
 }
 
-static void studio_on_ctx_pill_click(ig_ev_t *ev, void *ud) {
+static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st || !st->real_wb) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     bool is_new_chat = (sid == (int32_t)STUDIO_SESS_NEW_CHAT);
+
+    if (st->ctx_kind == STUDIO_CTX_WATCH_AUDIT) {
+        /* Run the full Build & Audit buggy -> audit -> patch -> XS check live! */
+        studio_select_session(st, STUDIO_SESS_BUILD_AUDIT, true, false);
+        return;
+    }
 
     if (st->ctx_kind == STUDIO_CTX_PINS) {
         if (is_new_chat) {
             studio_send_ai_prompt(st, "Address all open Workbench review pins cleanly in studio.c and resolve them.", true);
             return;
         }
-        /* Guided bidirectional pin loop: read visitor's real pin text, compile clean fix & resolve! */
-        char pin_note[192] = "Addressing your open Workbench review pin on the stage.";
-        uint32_t total = ig_wb_comment_count(st->real_wb);
-        for (uint32_t i = 0u; i < total; i++) {
-            ig_wb_comment_summary_t cs;
-            if (ig_wb_get_comment_summary(st->real_wb, i, &cs) && !cs.resolved) {
-                snprintf(pin_note, sizeof(pin_note),
-                         "Read your pin on \"%.28s\": \"%.56s\". Applying a clean responsive C11 update and resolving the pin in Workbench.",
-                         cs.target_label[0] ? cs.target_label : "stage",
-                         cs.text[0] ? cs.text : "Update requested");
-                break;
-            }
-        }
-        const char *target_src = (sid == (int32_t)STUDIO_SESS_REVIEW_PINS) ? k_studio_pins_after : k_studio_build_clean;
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "",
-                                           "Edit studio.c + Resolve Pins", "studio.c",
-                                           target_src, NULL, -1);
-        studio_compile_source(st, target_src, tidx);
-        for (uint32_t i = 0u; i < total; i++) {
-            ig_wb_comment_summary_t cs;
-            if (ig_wb_get_comment_summary(st->real_wb, i, &cs) && !cs.resolved) {
-                (void)ig_wb_resolve_comment(st->real_wb, cs.id, "Updated studio.c and verified 0 WCAG issues.");
-            }
-        }
-        ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
-        studio_begin_scripted_stream(st, tidx, pin_note, STUDIO_ACT_NONE);
-        studio_sync_context_and_mobile(st);
-    } else if (st->ctx_kind == STUDIO_CTX_AB_BAKE) {
+        uint32_t open_n = ig_wb_comment_open_count(st->real_wb);
+        char user_msg[96];
+        snprintf(user_msg, sizeof(user_msg), "Fix %u open review %s and verify XS width.",
+                 (unsigned)open_n, open_n == 1u ? "pin" : "pins");
+        char reply_msg[224];
+        snprintf(reply_msg, sizeof(reply_msg),
+                 "Patched studio.c for all %u open review %s with responsive wrapping and live status progress, verified 0 WCAG issues at XS, and resolved every pin in the Workbench.",
+                 (unsigned)open_n, open_n == 1u ? "pin" : "pins");
+
+        const char *target_src = (sid == (int32_t)STUDIO_SESS_REVIEW_PINS)
+                               ? k_studio_pins_after : k_studio_build_clean;
+        (void)studio_turn_append(st, STUDIO_ROLE_USER, user_msg);
+        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                   "Patch studio.c", NULL, "studio.c", target_src, NULL);
+        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
+                                                    "Compiling & resolving pins...", "...", NULL, NULL, NULL);
+        st->compile_pending_pins_fix = true;
+        studio_compile_source(st, target_src, tidx, status_sidx);
+        studio_begin_scripted_stream(st, tidx, status_sidx, reply_msg, STUDIO_ACT_NONE);
+        return;
+    }
+
+    if (st->ctx_kind == STUDIO_CTX_AB_BAKE) {
         if (is_new_chat) {
-            studio_send_ai_prompt(st, "Bake the picked Workbench A/B Review winner into clean production C11 without ig_ab_register.", true);
+            studio_send_ai_prompt(st, "Bake the selected Workbench A/B Review winner into clean production C11 without ig_ab_register.", true);
             return;
         }
         int32_t win_opt = (st->wb_ab_picked >= 0) ? st->wb_ab_picked : st->wb_ab_selected;
-        const char *wname = (win_opt == 1) ? "Option A (Metrics)"
-                          : (win_opt == 2 ? "Option B (Rollout)" : "Original");
+        const char *short_name = (win_opt == 1) ? "Option A" : (win_opt == 2 ? "Option B" : "Original");
+        const char *full_name  = (win_opt == 1) ? "Option A (Metrics)"
+                               : (win_opt == 2 ? "Option B (Rollout)" : "Original");
         const char *baked = studio_ab_baked_code(win_opt);
-        char msg[224];
-        snprintf(msg, sizeof(msg),
-                 "Baked %s into clean production C11 (temporary ig_ab_register hooks stripped) and hot-reloaded the Workbench stage.",
-                 wname);
+
+        char user_msg[96];
+        snprintf(user_msg, sizeof(user_msg), "Bake %s into clean production C11.", short_name);
+        char step_lbl[64];
+        snprintf(step_lbl, sizeof(step_lbl), "Bake studio.c (%s)", short_name);
+        char reply_msg[224];
+        snprintf(reply_msg, sizeof(reply_msg),
+                 "Baked %s into clean production C11 with temporary ig_ab_register() hooks stripped and hot-reloaded the Workbench stage.",
+                 full_name);
+
         st->wb_ab_baked = true;
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_NONE);
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "",
-                                           "Bake Winner -> studio.c", "studio.c",
-                                           baked, NULL, -1);
-        studio_compile_source(st, baked, tidx);
-        studio_begin_scripted_stream(st, tidx, msg, STUDIO_ACT_NONE);
-        studio_sync_context_and_mobile(st);
-    } else if (st->ctx_kind == STUDIO_CTX_AUTOFIX) {
+
+        (void)studio_turn_append(st, STUDIO_ROLE_USER, user_msg);
+        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                   step_lbl, NULL, "studio.c", baked, NULL);
+        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
+                                                    "Compiling clean C11...", "...", NULL, NULL, NULL);
+        studio_compile_source(st, baked, tidx, status_sidx);
+        studio_begin_scripted_stream(st, tidx, status_sidx, reply_msg, STUDIO_ACT_NONE);
+        return;
+    }
+
+    if (st->ctx_kind == STUDIO_CTX_AUTOFIX) {
         if (is_new_chat) {
             studio_send_ai_prompt(st, "Fix all compiler and WCAG stage audit issues while preserving functionality.", true);
             return;
         }
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "",
-                                           "Auto-Fix -> studio.c", "studio.c",
-                                           k_studio_build_clean, NULL, -1);
-        studio_compile_source(st, k_studio_build_clean, tidx);
-        studio_begin_scripted_stream(st, tidx,
-                                     "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues.",
-                                     STUDIO_ACT_NONE);
+        (void)studio_turn_append(st, STUDIO_ROLE_USER, "Fix all WCAG stage audit issues.");
+        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+        (void)studio_turn_add_step(st, tidx, STUDIO_STEP_DONE,
+                                   "Patch studio.c", NULL, "studio.c", k_studio_build_clean, NULL);
+        uint32_t status_sidx = studio_turn_add_step(st, tidx, STUDIO_STEP_ACTIVE,
+                                                    "Re-auditing & checking XS...", "...", NULL, NULL, NULL);
+        st->compile_pending_fix_xs = true;
+        studio_compile_source(st, k_studio_build_clean, tidx, status_sidx);
+        st->pending_restore_full_bp = true;
+        studio_cancel_step_timer(st);
+        st->timer_session_gen = st->session_gen;
+        st->step_timer = ig_timer_after(ev->ctx, 850u, studio_step_timer_cb, st);
+        studio_begin_scripted_stream(
+            st, tidx, status_sidx,
+            "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues across XS and Full widths.",
+            STUDIO_ACT_NONE);
     }
 }
 
@@ -1201,11 +1406,18 @@ static void studio_on_send_click(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st) return;
     if (st->ai_busy) {
+        st->ai_req_gen++;
+        st->auto_repair_attempts = 2u; /* do not auto-retry after explicit Stop */
         if (st->app && st->app->studio_ai_send_fn) {
             st->app->studio_ai_send_fn(STUDIO_AI_OP_CANCEL, "", 0u);
         }
         st->ai_busy = false;
-        studio_stop_stream(st, "Stopped", IG_TONE_WARNING);
+        uint32_t tidx = st->streamer.turn_idx;
+        if (tidx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            studio_turn_update_step(st, tidx, st->compile_step_idx,
+                                    STUDIO_STEP_WARN, "Stopped by user", "cancelled");
+        }
+        studio_stop_stream(st, "Stopped", IG_TONE_WARNING, true);
         IG_BATCH(ev->ctx) {
             ig_sig_set_bool(ev->ctx, st->ai_busy_sig, false);
             ig_sig_set_str(ev->ctx, st->ai_send_label_sig, "Send");
@@ -1252,7 +1464,7 @@ static void studio_on_webgpu_load_click(ig_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !st || !st->app || !st->app->studio_ai_send_fn) return;
     if (st->ai_webgpu_loading) return;
     int32_t wm = ig_sig_get_i32(ev->ctx, st->ai_webgpu_model_sig);
-    if (wm < 0 || wm > 1) wm = 0;
+    if (wm < 0 || wm >= (int32_t)STUDIO_WEBGPU_MODEL_COUNT) wm = 0;
     st->ai_webgpu_loading = true;
     IG_BATCH(ev->ctx) {
         ig_sig_set_str(ev->ctx, st->ai_status_sig, "Initializing WebGPU model on demand...");
@@ -1285,8 +1497,10 @@ static void studio_on_key_capture(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st) return;
     if ((ev->mods & IG_MOD_CTRL) != 0u && ev->key == IG_KEY_ENTER) {
-        studio_send_ai_prompt(st, NULL, true);
-        ev->prevent_default = true;
+        if (!ig_sig_get_bool(ev->ctx, st->is_guided_sig)) {
+            studio_send_ai_prompt(st, NULL, true);
+            ev->prevent_default = true;
+        }
     }
 }
 
@@ -1345,15 +1559,52 @@ static void studio_bp_watch_effect(ig_ctx_t *ctx, void *ud) {
 
 /* ==================== Left Pane Mount Helpers ==================== */
 
-static void studio_mount_turn_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_btn_ud_t *u = (studio_btn_ud_t *)ud;
-    if (!u || !u->st || u->idx >= u->st->turn_count) return;
-    const studio_turn_t *t = &u->st->turns[u->idx];
-    const char *src = studio_turn_code_str(t);
+static void studio_mount_step_icon(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_step_ud_t *u = (studio_step_ud_t *)ud;
+    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
+    const studio_turn_t *t = &u->st->turns[u->turn_idx];
+    if (u->step_idx >= t->step_count) return;
+    int32_t s = ig_sig_get_i32(ctx, t->steps[u->step_idx].status_sig);
+    ig_icon_t ic = IG_ICON_ZAP;
+    ig_color_tok_t fg = IG_TOK_ACCENT_FG;
+    if (s == (int32_t)STUDIO_STEP_DONE) {
+        ic = IG_ICON_CHECK;
+        fg = IG_TOK_SUCCESS_FG;
+    } else if (s == (int32_t)STUDIO_STEP_WARN) {
+        ic = IG_ICON_WARNING;
+        fg = IG_TOK_WARNING_FG;
+    } else if (s == (int32_t)STUDIO_STEP_ERROR) {
+        ic = IG_ICON_ERROR;
+        fg = IG_TOK_DANGER_FG;
+    }
+    IG_MOUNT(ctx, parent) {
+        IG_ICON(ic, &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = fg });
+    }
+}
+
+static void studio_mount_step_chevron(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_step_ud_t *u = (studio_step_ud_t *)ud;
+    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
+    const studio_turn_t *t = &u->st->turns[u->turn_idx];
+    if (u->step_idx >= t->step_count) return;
+    bool open = ig_sig_get_bool(ctx, t->steps[u->step_idx].code_open_sig);
+    IG_MOUNT(ctx, parent) {
+        IG_ICON(open ? IG_ICON_CHEVRON_DOWN : IG_ICON_CHEVRON_RIGHT,
+                &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG });
+    }
+}
+
+static void studio_mount_step_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_step_ud_t *u = (studio_step_ud_t *)ud;
+    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
+    const studio_turn_t *t = &u->st->turns[u->turn_idx];
+    if (u->step_idx >= t->step_count) return;
+    const studio_tool_step_t *sp = &t->steps[u->step_idx];
+    const char *src = studio_step_code_str(sp);
     if (!src || !src[0]) return;
     IG_MOUNT(ctx, parent) {
         ig_build_code_block_spec(ctx, &(ig_code_block_t){
-            .title           = t->code_title[0] ? t->code_title : "studio.c",
+            .title           = sp->code_title[0] ? sp->code_title : "studio.c",
             .code            = src,
             .lang            = IG_LANG_C11,
             .a11y_label      = "Read-only generated C11 source",
@@ -1370,14 +1621,9 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     IG_MOUNT(ctx, parent) {
         if (st->turn_count == 0u && sid == (int32_t)STUDIO_SESS_NEW_CHAT) {
-            /* Clean empty state for + New Chat */
-            IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                            .w = ig_pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.70f,
-                            .elev = IG_ELEV_1, .inner_rim = 0.145f },
-            }) {
-                IG_TEXT("Start a local agent session", &(ig_text_t){
+            /* Calm borderless empty state for Local AI Chat */
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.25f, 0.45f), .w = ig_pct(100.0f) }) {
+                IG_TEXT("Start a local AI chat", &(ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                 });
                 IG_TEXT("Ask a local Ollama/llama.cpp server or opt-in WebGPU model to generate, audit, or refine pure C11 UI live inside the Workbench stage. Zero network calls happen until you send.", &(ig_text_t){
@@ -1402,81 +1648,118 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         for (uint32_t i = 0u; i < st->turn_count; i++) {
             const studio_turn_t *t = &st->turns[i];
             if (t->role == STUDIO_ROLE_USER) {
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f),
-                                .pad = ig_pad_xy_rem(0.80f, 0.60f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.65f },
-                }) {
-                    IG_TEXT("YOU", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                    });
-                    IG_TEXT_BIND(t->text_sig, &(ig_text_t){
-                        .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
+                /* Unmistakably right-aligned compact user bubble (zero loud 'YOU' header!) */
+                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_END }) {
+                    IG_BOX(&(ig_box_t){
+                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.55f),
+                                    .max_w = ig_pct(86.0f) },
+                        .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.75f },
+                    }) {
+                        IG_TEXT_BIND(t->text_sig, &(ig_text_t){
+                            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                        });
+                    }
                 }
             } else {
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
-                                .pad = ig_pad_xy_rem(0.80f, 0.65f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.145f },
-                }) {
-                    IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                        .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER }) {
-                            IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){
-                                .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG,
-                            });
-                            IG_TEXT("AGENT", &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                            });
-                        }
-                        if (t->guided_step_idx >= 0) {
-                            studio_btn_ud_t *ju = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*ju));
-                            if (ju) { ju->st = st; ju->idx = (uint32_t)t->guided_step_idx; }
-                            char jal[48];
-                            snprintf(jal, sizeof(jal), "Jump to step %d", (int)t->guided_step_idx + 1);
-                            IG_BUTTON(&(ig_btn_t){
-                                .label = "Jump", .a11y_label = jal,
-                                .variant = IG_BTN_GHOST,
-                                .on_click = studio_on_jump_turn_click, .ud = ju,
-                            });
-                        }
+                /* Left-aligned open borderless Agent prose + indented Workbench Tool-Call rows */
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.08f, 0.12f),
+                                    .w = ig_pct(100.0f) }) {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER }) {
+                        IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){
+                            .size_rem = 0.78f, .fg_tok = IG_TOK_ACCENT_FG,
+                        });
+                        IG_TEXT("Agent", &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                        });
                     }
 
+                    /* Open borderless prose directly on chat surface */
                     IG_TEXT_BIND(t->text_sig, &(ig_text_t){
                         .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                     });
 
-                    if (t->has_tool) {
-                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .wrap = true }) {
-                            IG_BADGE(&(ig_badge_t){
-                                .label_sig = t->tool_badge_sig,
-                                .tone_sig  = t->tool_tone_sig,
-                            });
-                            if (t->has_code) {
-                                studio_btn_ud_t *cu = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*cu));
-                                if (cu) { cu->st = st; cu->idx = i; }
-                                char cal[64];
-                                snprintf(cal, sizeof(cal), "Toggle C11 source for step %u", (unsigned)i);
-                                ig_node_t tb = IG_BUTTON(&(ig_btn_t){
-                                    .label = "View C11", .a11y_label = cal,
-                                    .icon = IG_ICON_CODE, .variant = IG_BTN_SURFACE,
-                                    .on_click = studio_on_toggle_code_click, .ud = cu,
-                                });
-                                site_btn_borderless(ctx, tb);
+                    /* Compact indented Workbench Tool-Call rows underneath */
+                    if (t->step_count > 0u) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.20f),
+                                        .pad = ig_pad_trbl_rem(0.08f, 0.0f, 0.0f, 0.65f),
+                                        .w = ig_pct(100.0f) },
+                        }) {
+                            for (uint32_t si = 0u; si < t->step_count; si++) {
+                                const studio_tool_step_t *sp = &t->steps[si];
+                                studio_step_ud_t *su = (studio_step_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*su));
+                                if (su) { su->st = st; su->turn_idx = i; su->step_idx = si; }
+
+                                if (sp->has_code) {
+                                    /* Clickable expandable code tool-step row (>= 24px even at 12px font!) */
+                                    char a11y[96];
+                                    const char *lbl_now = ig_sig_get_str(ctx, sp->label_sig);
+                                    snprintf(a11y, sizeof(a11y), "Toggle C11 code for %s",
+                                             (lbl_now && lbl_now[0]) ? lbl_now : "studio.c");
+                                    ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+                                        .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN,
+                                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
+                                                    .pad = ig_pad_xy_rem(0.50f, 0.28f),
+                                                    .w = ig_pct(100.0f), .min_h = ig_rem(2.05f) },
+                                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.42f },
+                                        .role   = IG_A11Y_ROLE_BUTTON,
+                                        .a11y_label = a11y,
+                                    });
+                                    if (!ig_node_is_null(row)) {
+                                        ig_style_t rsty = *ig_node_get_style(ctx, row);
+                                        rsty.cursor = IG_CURSOR_POINTER;
+                                        ig_node_set_style(ctx, row, &rsty);
+                                        ig_a11y_set_states(ctx, row, IG_A11Y_STATE_FOCUSABLE, true);
+                                        ig_node_on(ctx, row, IG_EV_CLICK,    false, studio_on_toggle_step_code, su);
+                                        ig_node_on(ctx, row, IG_EV_KEY_DOWN, false, studio_on_step_code_key,    su);
+                                        IG_INTO(row) {
+                                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .wrap = true }) {
+                                                (void)IG_REACTIVE_SLOT(sp->code_open_sig, studio_mount_step_chevron, su);
+                                                IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
+                                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                                                    .monospace = true, .wrap = true,
+                                                });
+                                            }
+                                            IG_TEXT("Code", &(ig_text_t){
+                                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                                            });
+                                        }
+                                    }
+                                    (void)IG_SHOW(sp->code_open_sig, studio_mount_step_code, NULL, su);
+                                } else {
+                                    /* Crisp 1-line Workbench tool status row */
+                                    IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                                        .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
+                                                        .pad = ig_pad_xy_rem(0.35f, 0.14f) }) {
+                                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.38f), .align_y = IG_CENTER, .wrap = true }) {
+                                            (void)IG_REACTIVE_SLOT(sp->status_sig, studio_mount_step_icon, su);
+                                            IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
+                                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                                            });
+                                        }
+                                        IG_TEXT_BIND(sp->metric_sig, &(ig_text_t){
+                                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
+                                        });
+                                    }
+                                }
                             }
                         }
-                    }
-
-                    if (t->has_code) {
-                        studio_btn_ud_t *cu = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*cu));
-                        if (cu) { cu->st = st; cu->idx = i; }
-                        (void)IG_SHOW(t->code_open_sig, studio_mount_turn_code, NULL, cu);
                     }
                 }
             }
         }
+    }
+}
+
+static void studio_mount_webgpu_progress(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        IG_PROGRESS_BAR(&(ig_progress_t){
+            .label = "Model download & shader compile",
+            .value = st->ai_progress_sig,
+            .tone  = IG_TONE_ACCENT,
+        });
     }
 }
 
@@ -1510,34 +1793,50 @@ static void studio_mount_model_popover_body(ig_ctx_t *ctx, ig_node_t parent, voi
                 });
             }
         } else {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.45f), .w = ig_pct(100.0f) }) {
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("In-Browser WebGPU Model (opt-in)", &(ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                 });
-                IG_SEGMENTED(&(ig_segmented_t){
-                    .labels = k_studio_webgpu_labels, .count = 2u,
-                    .active = st->ai_webgpu_model_sig,
-                    .a11y_label = "WebGPU model choice",
-                    .on_change = studio_on_webgpu_model_change, .ud = st,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){
-                        .label = "Load WebGPU Model", .icon = IG_ICON_ZAP,
-                        .variant = IG_BTN_SOLID,
-                        .on_click = studio_on_webgpu_load_click, .ud = st,
+                {
+                    ig_node_t msel = IG_SELECT(&(ig_select_t){
+                        .options   = k_studio_webgpu_labels,
+                        .count     = STUDIO_WEBGPU_MODEL_COUNT,
+                        .selected  = st->ai_webgpu_model_sig,
+                        .w         = ig_pct(100.0f),
+                        .on_change = studio_on_webgpu_model_change,
+                        .ud        = st,
                     });
-                    IG_BADGE(&(ig_badge_t){
-                        .label_sig = st->ai_status_sig, .tone_sig = st->ai_status_tone,
-                    });
+                    if (!ig_node_is_null(msel)) {
+                        ig_a11y_set_label(ctx, msel, "WebGPU model choice");
+                    }
                 }
+                ig_node_t load_btn = IG_BUTTON(&(ig_btn_t){
+                    .label = "Load WebGPU Model", .icon = IG_ICON_ZAP,
+                    .variant = IG_BTN_SOLID,
+                    .on_click = studio_on_webgpu_load_click, .ud = st,
+                });
+                if (!ig_node_is_null(load_btn)) {
+                    ig_layout_in_t lbi = *ig_node_get_layout(ctx, load_btn);
+                    lbi.width = ig_pct(100.0f);
+                    ig_node_set_layout(ctx, load_btn, &lbi);
+                }
+                /* IG_SHOW guarantees 0px height when hidden and clean in-flow layout when loading! */
+                {
+                    ig_node_t ps = IG_SHOW(st->ai_show_progress, studio_mount_webgpu_progress, NULL, st);
+                    if (!ig_node_is_null(ps)) {
+                        ig_layout_in_t pli = *ig_node_get_layout(ctx, ps);
+                        pli.width = ig_pct(100.0f);
+                        ig_node_set_layout(ctx, ps, &pli);
+                    }
+                }
+                /* Full-width wrapping status well — NEVER a non-wrapping IG_BADGE! */
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f) },
-                    .style  = { .visible_sig = st->ai_show_progress },
+                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.55f, 0.42f),
+                                .w = ig_pct(100.0f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.42f },
                 }) {
-                    IG_PROGRESS_BAR(&(ig_progress_t){
-                        .label = "Model download & shader compile",
-                        .value = st->ai_progress_sig,
-                        .tone  = IG_TONE_ACCENT,
+                    IG_TEXT_BIND(st->ai_status_sig, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                     });
                 }
                 IG_TEXT("0 bytes fetched until you click Load. Weights stay cached locally in your browser.", &(ig_text_t){
@@ -1548,26 +1847,212 @@ static void studio_mount_model_popover_body(ig_ctx_t *ctx, ig_node_t parent, voi
     }
 }
 
-static void studio_mount_session_pills(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+static void studio_mount_replay_btn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
-    int32_t active = ig_sig_get_i32(ctx, st->session_sig);
     IG_MOUNT(ctx, parent) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.24f), .wrap = true, .w = ig_pct(100.0f) }) {
-            for (uint32_t i = 0u; i < STUDIO_SESSION_COUNT; i++) {
-                studio_btn_ud_t *u = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*u));
-                if (u) { u->st = st; u->idx = i; }
-                bool is_cur = (active == (int32_t)i);
-                ig_node_t b = IG_BUTTON(&(ig_btn_t){
-                    .label    = g_studio_sessions[i].label,
-                    .variant  = is_cur ? IG_BTN_SOLID : IG_BTN_SURFACE,
-                    .on_click = studio_on_session_click, .ud = u,
+        IG_ICON_BUTTON(&(ig_icon_btn_t){
+            .icon       = IG_ICON_PLAY,
+            .a11y_label = "Replay demo",
+            .tooltip    = "Replay demo",
+            .variant    = IG_BTN_GHOST,
+            .on_click   = studio_on_replay_click,
+            .ud         = st,
+        });
+    }
+}
+
+static void studio_mount_telemetry_pill(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        IG_BADGE(&(ig_badge_t){
+            .label_sig = st->telemetry_sig,
+            .tone_sig  = st->telemetry_tone_sig,
+        });
+    }
+}
+
+static void studio_mount_demo_ctx_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        ig_node_t btn = IG_BUTTON(&(ig_btn_t){
+            .label_sig  = st->ctx_btn_label_sig,
+            .a11y_label = "Run contextual Workbench action",
+            .icon       = IG_ICON_ARROW_RIGHT,
+            .variant    = IG_BTN_SOLID,
+            .on_click   = studio_on_ctx_action_click, .ud = st,
+        });
+        if (!ig_node_is_null(btn)) {
+            ig_layout_in_t li = *ig_node_get_layout(ctx, btn);
+            li.width = ig_pct(100.0f);
+            ig_node_set_layout(ctx, btn, &li);
+        }
+    }
+}
+
+static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true },
+        }) {
+            /* ONE contextual action button (Watch WCAG fix / Bake Option A / Fix 2 open pins) */
+            {
+                ig_node_t cb = IG_SHOW(st->ctx_visible_sig, studio_mount_demo_ctx_bar, NULL, st);
+                if (!ig_node_is_null(cb)) {
+                    ig_layout_in_t li = *ig_node_get_layout(ctx, cb);
+                    li.width       = ig_pct(100.0f);
+                    li.flex_shrink = 0.0f;
+                    ig_node_set_layout(ctx, cb, &li);
+                }
+            }
+            studio_hairline(ctx);
+            /* Sleek single-line Demo Footer: Speed (10 | 100 | 1k | 10k) + live tok/s pill + Try Local AI -> */
+            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.32f) }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .wrap = true }) {
+                    IG_SEGMENTED(&(ig_segmented_t){
+                        .labels     = k_studio_rate_labels,
+                        .count      = 4u,
+                        .active     = st->rate_sig,
+                        .a11y_label = "Streaming token throughput",
+                        .on_change  = studio_on_rate_change,
+                        .ud         = st,
+                    });
+                    (void)IG_SHOW(st->telemetry_visible_sig, studio_mount_telemetry_pill, NULL, st);
+                }
+                ig_node_t try_btn = IG_BUTTON(&(ig_btn_t){
+                    .label      = "Local AI",
+                    .a11y_label = "Switch to Local AI Chat",
+                    .icon       = IG_ICON_ARROW_RIGHT,
+                    .variant    = IG_BTN_GHOST,
+                    .on_click   = studio_on_try_local_ai_click,
+                    .ud         = st,
                 });
-                if (!ig_node_is_null(b)) {
-                    if (!is_cur) site_btn_borderless(ctx, b);
-                    ig_layout_in_t li = *ig_node_get_layout(ctx, b);
-                    li.pad = ig_pad_xy_rem(0.50f, 0.28f);
-                    ig_node_set_layout(ctx, b, &li);
+                if (!ig_node_is_null(try_btn)) {
+                    ig_layout_in_t tli = *ig_node_get_layout(ctx, try_btn);
+                    tli.pad = ig_pad_xy_rem(0.40f, 0.28f);
+                    ig_node_set_layout(ctx, try_btn, &tli);
+                }
+            }
+        }
+    }
+}
+
+static void studio_mount_local_ctx_pill(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                        .wrap = true, .gap = ig_rem(0.35f),
+                        .pad = ig_pad_xy_rem(0.55f, 0.32f), .w = ig_pct(100.0f), .no_shrink = true },
+            .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.50f },
+        }) {
+            IG_BADGE(&(ig_badge_t){
+                .label_sig = st->ctx_label_sig,
+                .tone_sig  = st->ctx_tone_sig,
+            });
+            IG_BUTTON(&(ig_btn_t){
+                .label_sig  = st->ctx_btn_label_sig,
+                .a11y_label = "Send Workbench context to Local AI",
+                .icon       = IG_ICON_ARROW_RIGHT,
+                .variant    = IG_BTN_SOLID,
+                .on_click   = studio_on_ctx_action_click, .ud = st,
+            });
+        }
+    }
+}
+
+static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    static const char *const k_backend_labels[2] = { "Local Server", "WebGPU" };
+
+    IG_MOUNT(ctx, parent) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true },
+        }) {
+            /* Live Workbench Pin / A-B / Error Context Pill when present */
+            {
+                ig_node_t cp = IG_SHOW(st->ctx_visible_sig, studio_mount_local_ctx_pill, NULL, st);
+                if (!ig_node_is_null(cp)) {
+                    ig_layout_in_t cli = *ig_node_get_layout(ctx, cp);
+                    cli.width       = ig_pct(100.0f);
+                    cli.flex_shrink = 0.0f;
+                    ig_node_set_layout(ctx, cp, &cli);
+                }
+            }
+
+            /* Real Local AI Prompt Composer */
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
+                            .pad = ig_pad_rem(0.52f), .w = ig_pct(100.0f), .no_shrink = true },
+                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f,
+                            .inner_rim = 0.12f },
+            }) {
+                IG_TEXTAREA(&(ig_textarea_t){
+                    .doc             = st->prompt_doc,
+                    .placeholder     = "Ask local AI to build or refine C11 UI...",
+                    .a11y_label      = "Agent prompt composer",
+                    .min_rows        = 2u,
+                    .max_rows        = 4u,
+                    .submit_on_enter = true,
+                    .on_submit       = studio_on_prompt_submit,
+                    .ud              = st,
+                });
+                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
+                    st->model_pop_anchor = IG_BUTTON(&(ig_btn_t){
+                        .label_sig  = st->model_btn_label,
+                        .a11y_label = "Configure local AI model",
+                        .icon       = IG_ICON_SLIDERS,
+                        .variant    = IG_BTN_GHOST,
+                        .on_click   = studio_on_model_btn_click, .ud = st,
+                    });
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .wrap = true }) {
+                        (void)IG_SHOW(st->telemetry_visible_sig, studio_mount_telemetry_pill, NULL, st);
+                        IG_BUTTON(&(ig_btn_t){
+                            .label_sig  = st->ai_send_label_sig,
+                            .a11y_label = "Send prompt to local AI",
+                            .icon       = IG_ICON_ARROW_RIGHT,
+                            .variant    = IG_BTN_SOLID,
+                            .on_click   = studio_on_send_click, .ud = st,
+                        });
+                    }
+                }
+            }
+
+            /* Clean Model Picker Popover (owned in the same scope as its anchor!) */
+            IG_POPOVER(&(ig_popover_t){
+                .open       = st->model_pop_open,
+                .anchor     = st->model_pop_anchor,
+                .side       = IG_SIDE_TOP,
+                .max_w      = ig_rem(24.0f),
+                .a11y_label = "Local AI model settings",
+            }) {
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
+                                .w = ig_rem(22.0f), .max_w = ig_pct(100.0f) },
+                }) {
+                    IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                        .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
+                        IG_TEXT("Model & Runtime", &(ig_text_t){
+                            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                        });
+                        IG_BADGE(&(ig_badge_t){ .text = "100% Local", .tone = IG_TONE_SUCCESS });
+                    }
+                    IG_SEGMENTED(&(ig_segmented_t){
+                        .labels     = k_backend_labels,
+                        .count      = 2u,
+                        .active     = st->ai_backend_sig,
+                        .a11y_label = "AI runtime backend",
+                        .on_change  = studio_on_backend_change, .ud = st,
+                    });
+                    IG_REACTIVE_SLOT(st->ai_backend_sig, studio_mount_model_popover_body, st);
                 }
             }
         }
@@ -1613,75 +2098,6 @@ static void studio_mount_mobile_tabs(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
     }
 }
 
-static void studio_mount_guided_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (!st) return;
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .wrap = true, .gap = ig_rem(0.32f),
-                        .pad = ig_pad_xy_rem(0.55f, 0.36f), .w = ig_pct(100.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.55f },
-        }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_BUTTON(&(ig_btn_t){
-                    .label_sig = st->play_label_sig,
-                    .a11y_label = "Play or pause guided walkthrough",
-                    .icon = IG_ICON_PLAY, .variant = IG_BTN_SOLID,
-                    .on_click = studio_on_play_pause_click, .ud = st,
-                });
-                ig_node_t nb = IG_BUTTON(&(ig_btn_t){
-                    .label = "Next", .a11y_label = "Advance guided walkthrough one step",
-                    .variant = IG_BTN_SURFACE,
-                    .on_click = studio_on_next_step_click, .ud = st,
-                });
-                site_btn_borderless(ctx, nb);
-                IG_BUTTON(&(ig_btn_t){
-                    .label = "Replay", .a11y_label = "Replay guided session",
-                    .variant = IG_BTN_GHOST,
-                    .on_click = studio_on_replay_click, .ud = st,
-                });
-            }
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_SEGMENTED(&(ig_segmented_t){
-                    .labels = k_studio_rate_labels, .count = 4u,
-                    .active = st->rate_sig,
-                    .a11y_label = "Streaming token throughput",
-                    .on_change = studio_on_rate_change, .ud = st,
-                });
-                IG_BADGE(&(ig_badge_t){
-                    .label_sig = st->telemetry_sig,
-                    .tone_sig  = st->telemetry_tone_sig,
-                });
-            }
-        }
-    }
-}
-
-static void studio_mount_ctx_pill(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (!st) return;
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .wrap = true, .gap = ig_rem(0.35f),
-                        .pad = ig_pad_xy_rem(0.60f, 0.36f), .w = ig_pct(100.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.55f },
-        }) {
-            IG_BADGE(&(ig_badge_t){
-                .label_sig = st->ctx_label_sig,
-                .tone_sig  = st->ctx_tone_sig,
-            });
-            IG_BUTTON(&(ig_btn_t){
-                .label_sig  = st->ctx_btn_label_sig,
-                .a11y_label = "Send Workbench context to Agent",
-                .icon = IG_ICON_ARROW_RIGHT, .variant = IG_BTN_SOLID,
-                .on_click = studio_on_ctx_pill_click, .ud = st,
-            });
-        }
-    }
-}
-
 /* ==================== Scope Cleanup (0 Leaks / 0 UAF on Route Leave) ==================== */
 
 static void studio_unmount_cleanup(void *ud) {
@@ -1689,6 +2105,10 @@ static void studio_unmount_cleanup(void *ud) {
     if (!st) return;
     ig_ctx_t   *ctx = st->ctx;
     site_app_t *app = st->app;
+
+    st->session_gen++;
+    st->compile_gen++;
+    st->ai_req_gen++;
 
     if (ctx) {
         studio_cancel_step_timer(st);
@@ -1710,10 +2130,10 @@ static void studio_unmount_cleanup(void *ud) {
         }
     }
 
-    for (uint32_t i = 0u; i < st->turn_count; i++) {
-        free(st->turns[i].code_owned);
-        st->turns[i].code_owned = NULL;
+    for (uint32_t i = 0u; i < STUDIO_MAX_TURNS; i++) {
+        studio_turn_free_owned(&st->turns[i]);
     }
+    ig_str_buf_free(&st->streamer.script_buf);
     ig_str_buf_free(&st->streamer.buf);
     ig_str_buf_free(&st->current_src);
 
@@ -1742,47 +2162,47 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     st->chat_pinned_bottom = true;
     st->wb_ab_picked       = -1;
     st->last_compile_ok    = true;
-    ig_str_buf_init(&st->streamer.buf, ig_alloc_default());
-    ig_str_buf_init(&st->current_src,  ig_alloc_default());
+    ig_str_buf_init(&st->streamer.script_buf, ig_alloc_default());
+    ig_str_buf_init(&st->streamer.buf,        ig_alloc_default());
+    ig_str_buf_init(&st->current_src,         ig_alloc_default());
 
     app->studio_wb         = st;
     app->studio_host_scope = ig_scope_current(ctx);
 
     /* Scope-owned reactive signals */
-    st->compact_sig         = ig_sig_bool(ctx, studio_is_compact_width(ctx, app, parent));
-    st->mobile_tab_sig      = ig_sig_i32(ctx, 0);
-    st->mobile_wb_label_sig = ig_sig_str(ctx, "Workbench");
-    st->split_ratio_sig     = ig_sig_f32(ctx, 0.34f);
+    st->compact_sig           = ig_sig_bool(ctx, studio_is_compact_width(ctx, app, parent));
+    st->mobile_tab_sig        = ig_sig_i32(ctx, 0);
+    st->mobile_wb_label_sig   = ig_sig_str(ctx, "Workbench");
+    st->split_ratio_sig       = ig_sig_f32(ctx, 0.34f);
 
-    st->session_sig         = ig_sig_i32(ctx, (int32_t)STUDIO_SESS_BUILD_AUDIT);
-    st->is_guided_sig       = ig_sig_bool(ctx, true);
-    st->playing_sig         = ig_sig_bool(ctx, false);
-    st->play_label_sig      = ig_sig_str(ctx, "Play");
-    st->rate_sig            = ig_sig_i32(ctx, (int32_t)STUDIO_RATE_120);
-    st->stream_active_sig   = ig_sig_bool(ctx, false);
-    st->telemetry_sig       = ig_sig_str(ctx, "Ready");
-    st->telemetry_tone_sig  = ig_sig_i32(ctx, (int32_t)IG_TONE_SUCCESS);
-    st->turns_rev_sig       = ig_sig_i32(ctx, 0);
+    st->session_sig           = ig_sig_i32(ctx, (int32_t)STUDIO_SESS_BUILD_AUDIT);
+    st->is_guided_sig         = ig_sig_bool(ctx, true);
+    st->rate_sig              = ig_sig_i32(ctx, (int32_t)STUDIO_RATE_100);
+    st->stream_active_sig     = ig_sig_bool(ctx, false);
+    st->telemetry_visible_sig = ig_sig_bool(ctx, false);
+    st->telemetry_sig         = ig_sig_str(ctx, "");
+    st->telemetry_tone_sig    = ig_sig_i32(ctx, (int32_t)IG_TONE_ACCENT);
+    st->turns_rev_sig         = ig_sig_i32(ctx, 0);
 
-    st->ctx_visible_sig     = ig_sig_bool(ctx, false);
-    st->ctx_label_sig       = ig_sig_str(ctx, "");
-    st->ctx_btn_label_sig   = ig_sig_str(ctx, "Send to Agent");
-    st->ctx_tone_sig        = ig_sig_i32(ctx, (int32_t)IG_TONE_ACCENT);
+    st->ctx_visible_sig       = ig_sig_bool(ctx, false);
+    st->ctx_label_sig         = ig_sig_str(ctx, "");
+    st->ctx_btn_label_sig     = ig_sig_str(ctx, "Watch live WCAG fix & XS check");
+    st->ctx_tone_sig          = ig_sig_i32(ctx, (int32_t)IG_TONE_ACCENT);
 
-    st->prompt_doc          = ig_doc_create(ctx, "");
-    st->endpoint_doc        = ig_doc_create(ctx, "http://localhost:11434/v1/chat/completions");
-    st->model_doc           = ig_doc_create(ctx, "qwen2.5-coder:7b");
-    st->model_pop_open      = ig_sig_bool(ctx, false);
-    st->model_btn_label     = ig_sig_str(ctx, "Model: qwen2.5");
-    st->ai_backend_sig      = ig_sig_i32(ctx, 0);
-    st->ai_webgpu_model_sig = ig_sig_i32(ctx, 0);
-    st->ai_status_sig       = ig_sig_str(ctx, "0 bytes fetched");
-    st->ai_status_tone      = ig_sig_i32(ctx, (int32_t)IG_TONE_DEFAULT);
-    st->ai_progress_sig     = ig_sig_f32(ctx, 0.0f);
-    st->ai_show_progress    = ig_sig_bool(ctx, false);
-    st->ai_busy_sig         = ig_sig_bool(ctx, false);
-    st->ai_send_label_sig   = ig_sig_str(ctx, "Send");
-    st->ai_webgpu_ready_sig = ig_sig_bool(ctx, false);
+    st->prompt_doc            = ig_doc_create(ctx, "");
+    st->endpoint_doc          = ig_doc_create(ctx, "http://localhost:11434/v1/chat/completions");
+    st->model_doc             = ig_doc_create(ctx, "qwen2.5-coder:7b");
+    st->model_pop_open        = ig_sig_bool(ctx, false);
+    st->model_btn_label       = ig_sig_str(ctx, "Model: qwen2.5");
+    st->ai_backend_sig        = ig_sig_i32(ctx, 0);
+    st->ai_webgpu_model_sig   = ig_sig_i32(ctx, 0);
+    st->ai_status_sig         = ig_sig_str(ctx, "0 bytes fetched");
+    st->ai_status_tone        = ig_sig_i32(ctx, (int32_t)IG_TONE_DEFAULT);
+    st->ai_progress_sig       = ig_sig_f32(ctx, 0.0f);
+    st->ai_show_progress      = ig_sig_bool(ctx, false);
+    st->ai_busy_sig           = ig_sig_bool(ctx, false);
+    st->ai_send_label_sig     = ig_sig_str(ctx, "Send");
+    st->ai_webgpu_ready_sig   = ig_sig_bool(ctx, false);
 
     if (app->studio_ai_reg_fn) {
         app->studio_ai_reg_fn(studio_on_ai_host_event, app);
@@ -1791,8 +2211,6 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     /* Unified frame-paced SSE streamer subscription (0% idle CPU when stream_active_sig == false) */
     st->frame_sub = ig_on_frame(ctx, st->stream_active_sig, studio_stream_on_frame, st);
-
-    static const char *const k_backend_labels[2] = { "Local Server", "WebGPU" };
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
@@ -1831,62 +2249,58 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             st->split_handle = sp.handle;
             st->split_pane_b = sp.pane_b;
 
-            /* ── LEFT PANE: Agentic Harness Chat ──────────────────────────── */
+            /* ── LEFT PANE: Calm Agentic Harness Chat ─────────────────────── */
             IG_INTO(sp.pane_a) {
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                                .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.55f),
+                                .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.50f),
                                 .scroll_y = true, .auto_gutter = true },
                     .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.75f,
                                 .elev = IG_ELEV_1, .inner_rim = 0.145f },
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Agentic Harness Chat",
                 }) {
-                    /* Compact Header + Session Switcher */
+                    /* ONE Slim 1-Row Top Bar (~36-40px): Thread Dropdown + '+' New Chat + Replay */
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
-                                    .w = ig_pct(100.0f), .no_shrink = true },
+                        .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .align_y = IG_CENTER,
+                                    .gap = ig_rem(0.28f), .no_shrink = true },
                     }) {
-                        IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                            .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
-                                IG_ICON(IG_ICON_TERMINAL, &(ig_icon_spec_t){
-                                    .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG,
-                                });
-                                ig_node_t h1 = IG_TEXT("Agentic Studio", &(ig_text_t){
-                                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                                });
-                                ig_a11y_set_role(ctx, h1, IG_A11Y_ROLE_HEADING);
-                                ig_a11y_set_heading_level(ctx, h1, 1u);
-                            }
-                            IG_TEXT("Pure C11 \xC2\xB7 Workbench", &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_rem(5.0f) },
+                        }) {
+                            ig_node_t sel = IG_SELECT(&(ig_select_t){
+                                .options   = k_studio_thread_labels,
+                                .count     = STUDIO_SESSION_COUNT,
+                                .selected  = st->session_sig,
+                                .w         = ig_pct(100.0f),
+                                .on_change = studio_on_thread_select_change,
+                                .ud        = st,
                             });
+                            if (!ig_node_is_null(sel)) {
+                                ig_a11y_set_label(ctx, sel, "Chat thread");
+                                ig_layout_in_t sli = *ig_node_get_layout(ctx, sel);
+                                sli.pad   = ig_pad_xy_rem(0.60f, 0.28f);
+                                sli.min_h = ig_rem(2.10f);
+                                ig_node_set_layout(ctx, sel, &sli);
+                            }
                         }
-                        ig_node_t sp_slot = IG_REACTIVE_SLOT(st->session_sig, studio_mount_session_pills, st);
-                        if (!ig_node_is_null(sp_slot)) {
-                            ig_layout_in_t sli = *ig_node_get_layout(ctx, sp_slot);
-                            sli.width       = ig_pct(100.0f);
-                            sli.flex_shrink = 0.0f;
-                            ig_node_set_layout(ctx, sp_slot, &sli);
-                        }
+                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                            .icon       = IG_ICON_PLUS,
+                            .a11y_label = "New local AI chat",
+                            .tooltip    = "New Chat",
+                            .variant    = IG_BTN_GHOST,
+                            .on_click   = studio_on_new_chat_click,
+                            .ud         = st,
+                        });
+                        (void)IG_SHOW(st->is_guided_sig, studio_mount_replay_btn, NULL, st);
                     }
 
-                    /* Compact Guided Playback + Throughput Bar (120 / 1k / 10k / Instant) */
-                    {
-                        ig_node_t gb_slot = IG_SHOW(st->is_guided_sig, studio_mount_guided_bar, NULL, st);
-                        if (!ig_node_is_null(gb_slot)) {
-                            ig_layout_in_t gli = *ig_node_get_layout(ctx, gb_slot);
-                            gli.width       = ig_pct(100.0f);
-                            gli.flex_shrink = 0.0f;
-                            ig_node_set_layout(ctx, gb_slot, &gli);
-                        }
-                    }
+                    studio_hairline(ctx);
 
-                    /* Scrollable Chat Thread (auto-scrolls only while pinned to bottom) */
+                    /* Scrollable Borderless Chat Thread (starts ~65px from top of Studio pane!) */
                     st->chat_scroll = ig_build_box(ctx, &(ig_box_t){
                         .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f),
                                     .h = ig_grow(1.0f), .min_h = ig_rem(4.0f),
-                                    .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.10f, 0.15f),
+                                    .gap = ig_rem(0.75f), .pad = ig_pad_xy_rem(0.05f, 0.15f),
                                     .scroll_y = true, .auto_gutter = true },
                         .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Agent conversation transcript",
                     });
@@ -1897,85 +2311,23 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             if (!ig_node_is_null(tr_slot)) {
                                 ig_layout_in_t tli = *ig_node_get_layout(ctx, tr_slot);
                                 tli.width       = ig_pct(100.0f);
-                                tli.gap_y       = ig_rem(0.65f);
+                                tli.gap_y       = ig_rem(0.75f);
                                 tli.flex_shrink = 0.0f;
                                 ig_node_set_layout(ctx, tr_slot, &tli);
                             }
                         }
                     }
 
-                    /* Bidirectional Workbench Context Pill (Pins / A/B Winner / Auto-Fix) */
+                    /* Mode-Adaptive Footer: Demo Action + Speed Strip vs Local AI Composer */
                     {
-                        ig_node_t cp_slot = IG_SHOW(st->ctx_visible_sig, studio_mount_ctx_pill, NULL, st);
-                        if (!ig_node_is_null(cp_slot)) {
-                            ig_layout_in_t cli = *ig_node_get_layout(ctx, cp_slot);
-                            cli.width       = ig_pct(100.0f);
-                            cli.flex_shrink = 0.0f;
-                            ig_node_set_layout(ctx, cp_slot, &cli);
-                        }
-                    }
-
-                    /* Calm Chat Composer + Clean Model Picker Popover */
-                    IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
-                                    .pad = ig_pad_rem(0.55f), .w = ig_pct(100.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.65f,
-                                    .inner_rim = 0.12f },
-                    }) {
-                        IG_TEXTAREA(&(ig_textarea_t){
-                            .doc             = st->prompt_doc,
-                            .placeholder     = "Ask the agent to build, audit, or refine C11 UI...",
-                            .a11y_label      = "Agent prompt composer",
-                            .min_rows        = 2u,
-                            .max_rows        = 4u,
-                            .submit_on_enter = true,
-                            .on_submit       = studio_on_prompt_submit,
-                            .ud              = st,
-                        });
-                        IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                            .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                            st->model_pop_anchor = IG_BUTTON(&(ig_btn_t){
-                                .label_sig  = st->model_btn_label,
-                                .a11y_label = "Configure local AI model",
-                                .icon       = IG_ICON_SLIDERS,
-                                .variant    = IG_BTN_GHOST,
-                                .on_click   = studio_on_model_btn_click, .ud = st,
-                            });
-                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
-                                IG_BUTTON(&(ig_btn_t){
-                                    .label_sig  = st->ai_send_label_sig,
-                                    .a11y_label = "Send prompt to local AI",
-                                    .icon       = IG_ICON_ARROW_RIGHT,
-                                    .variant    = IG_BTN_SOLID,
-                                    .on_click   = studio_on_send_click, .ud = st,
-                                });
-                            }
-                        }
-                    }
-
-                    /* Clean Model Picker Popover (zero permanent config forms!) */
-                    IG_POPOVER(&(ig_popover_t){
-                        .open       = st->model_pop_open,
-                        .anchor     = st->model_pop_anchor,
-                        .side       = IG_SIDE_TOP,
-                        .max_w      = ig_rem(21.0f),
-                        .a11y_label = "Local AI model settings",
-                    }) {
-                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
-                            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                                .align_y = IG_CENTER, .gap = ig_rem(0.35f) }) {
-                                IG_TEXT("Model & Runtime", &(ig_text_t){
-                                    .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
-                                });
-                                IG_BADGE(&(ig_badge_t){ .text = "100% Local", .tone = IG_TONE_SUCCESS });
-                            }
-                            IG_SEGMENTED(&(ig_segmented_t){
-                                .labels = k_backend_labels, .count = 2u,
-                                .active = st->ai_backend_sig,
-                                .a11y_label = "AI runtime backend",
-                                .on_change = studio_on_backend_change, .ud = st,
-                            });
-                            IG_REACTIVE_SLOT(st->ai_backend_sig, studio_mount_model_popover_body, st);
+                        ig_node_t ftr = IG_SHOW(st->is_guided_sig,
+                                                studio_mount_demo_footer,
+                                                studio_mount_local_ai_composer, st);
+                        if (!ig_node_is_null(ftr)) {
+                            ig_layout_in_t fli = *ig_node_get_layout(ctx, ftr);
+                            fli.width       = ig_pct(100.0f);
+                            fli.flex_shrink = 0.0f;
+                            ig_node_set_layout(ctx, ftr, &fli);
                         }
                     }
                 }
@@ -2031,7 +2383,7 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_sync_panes_visibility(st);
 
     /* Boot calmly on Build & Audit with live 0ms default telemetry card (0% idle CPU) */
-    studio_select_session(st, STUDIO_SESS_BUILD_AUDIT, false);
+    studio_select_session(st, STUDIO_SESS_BUILD_AUDIT, false, false);
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_VIEW_STUDIO_H */

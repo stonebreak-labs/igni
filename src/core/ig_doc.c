@@ -2953,7 +2953,7 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
     rt->last_fs_code    = fpx;
     rt->last_dpi        = dpi;
     rt->last_view_w     = raw_view_w;
-    rt->last_view_h     = slo->rect.h;
+    rt->last_view_h     = ctx->nodes.layout_out[sidx].rect.h;
     rt->last_first_vrow = first_vrow;
     rt->last_vis_count  = vis_count;
 

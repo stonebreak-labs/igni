@@ -8,8 +8,10 @@
 
 /* ==================== Agentic UI Studio — Unified Token Streamer & Harness State ==================== */
 
-#define STUDIO_MAX_TURNS      16u
-#define STUDIO_PROMPT_CHIPS    4u
+#define STUDIO_MAX_TURNS           16u
+#define STUDIO_MAX_TOOL_STEPS       8u
+#define STUDIO_PROMPT_CHIPS         4u
+#define STUDIO_WEBGPU_MODEL_COUNT   3u
 
 typedef enum {
     STUDIO_AI_OP_SERVER      = 1u,
@@ -32,21 +34,29 @@ typedef enum {
 } studio_turn_role_t;
 
 typedef enum {
-    STUDIO_RATE_120     = 0,
-    STUDIO_RATE_1K      = 1,
-    STUDIO_RATE_10K     = 2,
-    STUDIO_RATE_INSTANT = 3
+    STUDIO_STEP_ACTIVE = 0,
+    STUDIO_STEP_DONE   = 1,
+    STUDIO_STEP_WARN   = 2,
+    STUDIO_STEP_ERROR  = 3
+} studio_step_status_t;
+
+typedef enum {
+    STUDIO_RATE_10  = 0,
+    STUDIO_RATE_100 = 1,
+    STUDIO_RATE_1K  = 2,
+    STUDIO_RATE_10K = 3
 } studio_rate_preset_t;
 
 typedef enum {
-    STUDIO_CTX_NONE     = 0,
-    STUDIO_CTX_PINS     = 1,
-    STUDIO_CTX_AB_BAKE  = 2,
-    STUDIO_CTX_AUTOFIX  = 3
+    STUDIO_CTX_NONE        = 0,
+    STUDIO_CTX_WATCH_AUDIT = 1,
+    STUDIO_CTX_PINS        = 2,
+    STUDIO_CTX_AB_BAKE     = 3,
+    STUDIO_CTX_AUTOFIX     = 4
 } studio_ctx_kind_t;
 
 static const char *const k_studio_rate_labels[4] = {
-    "120", "1k", "10k", "Instant"
+    "10", "100", "1k", "10k"
 };
 
 static const char *const k_studio_prompt_chip_labels[STUDIO_PROMPT_CHIPS] = {
@@ -63,37 +73,48 @@ static const char *const k_studio_prompt_chip_texts[STUDIO_PROMPT_CHIPS] = {
     "Build a compact deploy checklist card with 3 checkboxes, a live completion progress bar, and a Ship Release button.",
 };
 
-static const char *const k_studio_webgpu_models[2] = {
+static const char *const k_studio_webgpu_models[STUDIO_WEBGPU_MODEL_COUNT] = {
+    "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC",
+    "SmolLM2-360M-Instruct-q4f16_1-MLC",
     "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC",
-    "SmolLM2-1.7B-Instruct-q4f16_1-MLC",
 };
 
-static const char *const k_studio_webgpu_labels[2] = {
-    "Qwen2.5-Coder 1.5B",
-    "SmolLM2 1.7B",
+static const char *const k_studio_webgpu_labels[STUDIO_WEBGPU_MODEL_COUNT] = {
+    "Qwen 0.5B (Fast)",
+    "SmolLM2 360M",
+    "Qwen 1.5B",
 };
+
+static const char *const k_studio_webgpu_short[STUDIO_WEBGPU_MODEL_COUNT] = {
+    "Qwen 0.5B",
+    "SmolLM2",
+    "Qwen 1.5B",
+};
+
+typedef struct {
+    ig_sig_t    status_sig;    /* i32: studio_step_status_t */
+    ig_sig_t    label_sig;     /* str: concise 1-line tool action */
+    ig_sig_t    metric_sig;    /* str: optional right-side metric */
+    ig_sig_t    code_open_sig; /* bool: expand/collapse inline IG_CODE_BLOCK */
+    bool        has_code;
+    char        code_title[48];
+    const char *code_static;
+    char       *code_owned;
+} studio_tool_step_t;
 
 typedef struct {
     studio_turn_role_t role;
     ig_sig_t           text_sig;
-    ig_sig_t           tool_badge_sig;
-    ig_sig_t           tool_tone_sig;
-    ig_sig_t           code_open_sig;
-    bool               has_tool;
-    bool               has_code;
-    char               tool_label[64];
-    char               code_title[48];
-    const char        *code_static;
-    char              *code_owned;
-    int32_t            guided_step_idx; /* >= 0 for guided checkpoint jumps, -1 otherwise */
+    studio_tool_step_t steps[STUDIO_MAX_TOOL_STEPS];
+    uint32_t           step_count;
 } studio_turn_t;
 
 typedef struct {
     bool                 streaming;
     bool                 is_live_sse;
     uint32_t             turn_idx;
-    const char          *script_src;
-    size_t               script_len;
+    uint32_t             session_gen;
+    ig_str_buf_t         script_buf;
     size_t               script_pos;
     ig_str_buf_t         buf;
     double               t0_ms;
@@ -115,6 +136,13 @@ typedef struct studio_wb {
     uint32_t         pin_ids[4];
     uint32_t         pin_id_count;
 
+    /* Monotonic race guards across rapid session switches & async compiles */
+    uint32_t         session_gen;
+    uint32_t         compile_gen;
+    uint32_t         ai_req_gen;
+    uint32_t         ai_active_gen;
+    uint32_t         timer_session_gen;
+
     /* Layout & Responsive 2-Pane / Mobile 2-Tab State */
     ig_sig_t         compact_sig;          /* bool: true when < LG */
     ig_sig_t         mobile_tab_sig;       /* i32: 0 = Agent, 1 = Workbench */
@@ -129,41 +157,44 @@ typedef struct studio_wb {
     bool             chat_pinned_bottom;
     bool             wb_stage_updated;
 
-    /* Session & Guided Playback State */
+    /* Thread, Walkthrough & Streamer State */
     ig_sig_t         session_sig;          /* i32: 0..3 */
     ig_sig_t         is_guided_sig;        /* bool: session < 3 */
-    ig_sig_t         playing_sig;          /* bool */
-    ig_sig_t         play_label_sig;       /* str: "Play" / "Pause" */
-    ig_sig_t         rate_sig;             /* i32: studio_rate_preset_t */
+    ig_sig_t         rate_sig;             /* i32: studio_rate_preset_t (default 100 tok/s) */
     ig_sig_t         stream_active_sig;    /* bool: drives ig_on_frame -> 0% idle CPU */
+    ig_sig_t         telemetry_visible_sig;/* bool: true during/after streaming */
     ig_sig_t         telemetry_sig;        /* str: e.g. "10,120 tok/s · 0.4 ms" */
     ig_sig_t         telemetry_tone_sig;   /* i32: ig_tone_t */
     ig_timer_t       step_timer;
     ig_frame_sub_t   frame_sub;
     uint32_t         guided_step;
-    bool             guided_paused;
     bool             guided_auto;
+    bool             build_audit_ran;
+    bool             syncing_select;
 
-    /* Chat Turns */
+    /* Chat Turns + Inline Tool-Step Timelines */
     studio_turn_t    turns[STUDIO_MAX_TURNS];
     uint32_t         turn_count;
-    ig_sig_t         turns_rev_sig;        /* i32: mounts newly appended turns only */
+    ig_sig_t         turns_rev_sig;        /* i32: mounts newly appended turns / steps */
     studio_streamer_t streamer;
 
     /* Current Compiled C11 Source (for Reload & AI context; zero permanent editor!) */
     ig_str_buf_t     current_src;
-    bool             compile_pending_audit;
-    bool             compile_pending_bp_check;
+    bool             compile_pending_audit_xs;
+    bool             compile_pending_fix_xs;
     bool             compile_pending_ab_open;
     bool             compile_pending_drop_pins;
     bool             compile_pending_pins_fix;
+    bool             pending_restore_full_bp;
     uint32_t         compile_turn_idx;
+    uint32_t         compile_step_idx;
+    uint32_t         auto_repair_attempts;
 
-    /* Bidirectional Workbench Context Pill */
+    /* Unified Contextual Action Bar / Bidirectional Workbench Context Pill */
     studio_ctx_kind_t ctx_kind;
     ig_sig_t         ctx_visible_sig;      /* bool */
-    ig_sig_t         ctx_label_sig;        /* str */
-    ig_sig_t         ctx_btn_label_sig;    /* str */
+    ig_sig_t         ctx_label_sig;        /* str: status pill (used in Local AI mode) */
+    ig_sig_t         ctx_btn_label_sig;    /* str: crisp action CTA */
     ig_sig_t         ctx_tone_sig;         /* i32 */
     uint32_t         wb_open_pins;
     uint32_t         wb_total_pins;
@@ -176,7 +207,7 @@ typedef struct studio_wb {
     char             last_compile_err[1024];
     char             last_audit_err[1024];
 
-    /* Composer & Clean Model Picker Popover */
+    /* Local AI Composer & Clean Model Picker Popover */
     ig_doc_t         prompt_doc;
     ig_doc_t         endpoint_doc;
     ig_doc_t         model_doc;
@@ -185,10 +216,10 @@ typedef struct studio_wb {
     ig_sig_t         model_btn_label;      /* str */
     ig_sig_t         ai_backend_sig;       /* i32: 0 = Local Server, 1 = WebGPU */
     ig_sig_t         ai_webgpu_model_sig;  /* i32: 0..1 */
-    ig_sig_t         ai_status_sig;        /* str */
+    ig_sig_t         ai_status_sig;        /* str: full-width wrapping status text */
     ig_sig_t         ai_status_tone;       /* i32 */
     ig_sig_t         ai_progress_sig;      /* f32 */
-    ig_sig_t         ai_show_progress;     /* bool */
+    ig_sig_t         ai_show_progress;     /* bool: drives IG_SHOW (0px when hidden!) */
     ig_sig_t         ai_busy_sig;          /* bool */
     ig_sig_t         ai_send_label_sig;    /* str: "Send" / "Stop" */
     ig_sig_t         ai_webgpu_ready_sig;  /* bool */
@@ -203,11 +234,11 @@ static inline studio_wb_t *studio_wb_get(const site_app_t *app) {
 
 static inline double studio_rate_target_tok_s(int32_t preset) {
     switch (preset) {
-        case STUDIO_RATE_120:     return 120.0;
-        case STUDIO_RATE_1K:      return 1000.0;
-        case STUDIO_RATE_10K:     return 10000.0;
-        case STUDIO_RATE_INSTANT: return 1e9;
-        default:                  return 120.0;
+        case STUDIO_RATE_10:  return 10.0;
+        case STUDIO_RATE_100: return 100.0;
+        case STUDIO_RATE_1K:  return 1000.0;
+        case STUDIO_RATE_10K: return 10000.0;
+        default:              return 100.0;
     }
 }
 
@@ -218,25 +249,35 @@ static inline void studio_format_tok_rate(double tok_s, double frame_ms, bool is
     uint32_t t = (uint32_t)(tok_s + 0.5);
     if (t >= 1000u) {
         if (is_sse) {
-            snprintf(out, cap, "%u,%03u tok/s \xC2\xB7 SSE", (unsigned)(t / 1000u), (unsigned)(t % 1000u));
+            snprintf(out, cap, "%u,%03u tok/s", (unsigned)(t / 1000u), (unsigned)(t % 1000u));
         } else {
-            snprintf(out, cap, "%u,%03u tok/s \xC2\xB7 %.1f ms",
+            snprintf(out, cap, "%u,%03u tok/s \xC2\xB7 %.0fms",
                      (unsigned)(t / 1000u), (unsigned)(t % 1000u), frame_ms);
         }
     } else {
         if (is_sse) {
-            snprintf(out, cap, "%u tok/s \xC2\xB7 SSE", (unsigned)t);
+            snprintf(out, cap, "%u tok/s", (unsigned)t);
         } else {
-            snprintf(out, cap, "%u tok/s \xC2\xB7 %.1f ms", (unsigned)t, frame_ms);
+            snprintf(out, cap, "%u tok/s \xC2\xB7 %.0fms", (unsigned)t, frame_ms);
         }
     }
+}
+
+static inline void studio_turn_free_owned(studio_turn_t *t) {
+    if (!t) return;
+    for (uint32_t s = 0u; s < STUDIO_MAX_TOOL_STEPS; s++) {
+        free(t->steps[s].code_owned);
+        t->steps[s].code_owned  = NULL;
+        t->steps[s].code_static = NULL;
+        t->steps[s].has_code    = false;
+    }
+    t->step_count = 0u;
 }
 
 static inline void studio_turns_clear(studio_wb_t *st) {
     if (!st) return;
     for (uint32_t i = 0u; i < st->turn_count; i++) {
-        free(st->turns[i].code_owned);
-        st->turns[i].code_owned = NULL;
+        studio_turn_free_owned(&st->turns[i]);
     }
     st->turn_count = 0u;
     if (st->ctx && !ig_sig_is_null(st->turns_rev_sig)) {
@@ -245,101 +286,97 @@ static inline void studio_turns_clear(studio_wb_t *st) {
 }
 
 static inline uint32_t studio_turn_append(studio_wb_t *st, studio_turn_role_t role,
-                                          const char *initial_text,
-                                          const char *tool_label,
-                                          const char *code_title,
-                                          const char *code_static,
-                                          const char *code_copy,
-                                          int32_t guided_step_idx) {
+                                          const char *initial_text) {
     if (!st || !st->ctx) return 0u;
     if (st->turn_count >= STUDIO_MAX_TURNS) {
-        /* Drop oldest turn cleanly while keeping signals alive */
-        free(st->turns[0].code_owned);
-        ig_sig_t reuse_txt   = st->turns[0].text_sig;
-        ig_sig_t reuse_tbg   = st->turns[0].tool_badge_sig;
-        ig_sig_t reuse_ttn   = st->turns[0].tool_tone_sig;
-        ig_sig_t reuse_copen = st->turns[0].code_open_sig;
+        studio_turn_t recycled = st->turns[0];
+        studio_turn_free_owned(&recycled);
         memmove(&st->turns[0], &st->turns[1], (STUDIO_MAX_TURNS - 1u) * sizeof(st->turns[0]));
         st->turn_count = STUDIO_MAX_TURNS - 1u;
-        memset(&st->turns[st->turn_count], 0, sizeof(st->turns[0]));
-        st->turns[st->turn_count].text_sig       = reuse_txt;
-        st->turns[st->turn_count].tool_badge_sig = reuse_tbg;
-        st->turns[st->turn_count].tool_tone_sig  = reuse_ttn;
-        st->turns[st->turn_count].code_open_sig  = reuse_copen;
+        st->turns[st->turn_count] = recycled;
+        if (st->streamer.turn_idx > 0u) st->streamer.turn_idx--;
+        if (st->compile_turn_idx  > 0u) st->compile_turn_idx--;
     }
     uint32_t idx = st->turn_count++;
     studio_turn_t *t = &st->turns[idx];
-    ig_sig_t prev_txt   = t->text_sig;
-    ig_sig_t prev_tbg   = t->tool_badge_sig;
-    ig_sig_t prev_ttn   = t->tool_tone_sig;
-    ig_sig_t prev_copen = t->code_open_sig;
-    free(t->code_owned);
-    memset(t, 0, sizeof(*t));
-    t->role            = role;
-    t->guided_step_idx = guided_step_idx;
-    t->text_sig        = !ig_sig_is_null(prev_txt)   ? prev_txt   : ig_sig_str(st->ctx, "");
-    t->tool_badge_sig  = !ig_sig_is_null(prev_tbg)   ? prev_tbg   : ig_sig_str(st->ctx, "");
-    t->tool_tone_sig   = !ig_sig_is_null(prev_ttn)   ? prev_ttn   : ig_sig_i32(st->ctx, (int32_t)IG_TONE_DEFAULT);
-    t->code_open_sig   = !ig_sig_is_null(prev_copen) ? prev_copen : ig_sig_bool(st->ctx, false);
-
-    if (tool_label && tool_label[0]) {
-        t->has_tool = true;
-        snprintf(t->tool_label, sizeof(t->tool_label), "%s", tool_label);
+    studio_turn_free_owned(t);
+    t->role = role;
+    if (ig_sig_is_null(t->text_sig)) {
+        t->text_sig = ig_sig_str(st->ctx, "");
     }
-    if (code_title && code_title[0]) {
-        snprintf(t->code_title, sizeof(t->code_title), "%s", code_title);
-    } else {
-        snprintf(t->code_title, sizeof(t->code_title), "studio.c");
-    }
-    if (code_static && code_static[0]) {
-        t->has_code    = true;
-        t->code_static = code_static;
-    } else if (code_copy && code_copy[0]) {
-        size_t clen = strlen(code_copy);
-        t->code_owned = (char *)malloc(clen + 1u);
-        if (t->code_owned) {
-            memcpy(t->code_owned, code_copy, clen + 1u);
-            t->has_code = true;
-        }
-    }
-
     IG_BATCH(st->ctx) {
         ig_sig_set_str(st->ctx, t->text_sig, initial_text ? initial_text : "");
-        ig_sig_set_str(st->ctx, t->tool_badge_sig, t->has_tool ? t->tool_label : "");
-        ig_sig_set_i32(st->ctx, t->tool_tone_sig, (int32_t)IG_TONE_ACCENT);
-        ig_sig_set_bool(st->ctx, t->code_open_sig, false);
         ig_sig_set_i32(st->ctx, st->turns_rev_sig, ig_sig_get_i32(st->ctx, st->turns_rev_sig) + 1);
     }
     return idx;
 }
 
-static inline void studio_turn_set_code_owned(studio_wb_t *st, uint32_t idx,
-                                              const char *title, const char *code) {
-    if (!st || !st->ctx || idx >= st->turn_count || !code || !code[0]) return;
-    studio_turn_t *t = &st->turns[idx];
-    free(t->code_owned);
-    t->code_owned  = NULL;
-    t->code_static = NULL;
-    size_t clen = strlen(code);
-    t->code_owned = (char *)malloc(clen + 1u);
-    if (!t->code_owned) return;
-    memcpy(t->code_owned, code, clen + 1u);
-    t->has_code = true;
-    t->has_tool = true;
-    snprintf(t->code_title, sizeof(t->code_title), "%s", (title && title[0]) ? title : "studio.c");
-    if (!t->tool_label[0]) snprintf(t->tool_label, sizeof(t->tool_label), "Edit studio.c");
+static inline uint32_t studio_turn_add_step(studio_wb_t *st, uint32_t turn_idx,
+                                            studio_step_status_t status,
+                                            const char *label,
+                                            const char *metric,
+                                            const char *code_title,
+                                            const char *code_static,
+                                            const char *code_copy) {
+    if (!st || !st->ctx || turn_idx >= st->turn_count) return STUDIO_MAX_TOOL_STEPS;
+    studio_turn_t *t = &st->turns[turn_idx];
+    if (t->step_count >= STUDIO_MAX_TOOL_STEPS) return t->step_count - 1u;
+    uint32_t sidx = t->step_count++;
+    studio_tool_step_t *sp = &t->steps[sidx];
+    free(sp->code_owned);
+    sp->code_owned  = NULL;
+    sp->code_static = NULL;
+    sp->has_code    = false;
+
+    if (ig_sig_is_null(sp->status_sig))    sp->status_sig    = ig_sig_i32(st->ctx, (int32_t)status);
+    if (ig_sig_is_null(sp->label_sig))     sp->label_sig     = ig_sig_str(st->ctx, "");
+    if (ig_sig_is_null(sp->metric_sig))    sp->metric_sig    = ig_sig_str(st->ctx, "");
+    if (ig_sig_is_null(sp->code_open_sig)) sp->code_open_sig = ig_sig_bool(st->ctx, false);
+
+    snprintf(sp->code_title, sizeof(sp->code_title), "%s",
+             (code_title && code_title[0]) ? code_title : "studio.c");
+    if (code_static && code_static[0]) {
+        sp->has_code    = true;
+        sp->code_static = code_static;
+    } else if (code_copy && code_copy[0]) {
+        size_t clen = strlen(code_copy);
+        sp->code_owned = (char *)malloc(clen + 1u);
+        if (sp->code_owned) {
+            memcpy(sp->code_owned, code_copy, clen + 1u);
+            sp->has_code = true;
+        }
+    }
+
     IG_BATCH(st->ctx) {
-        ig_sig_set_str(st->ctx, t->tool_badge_sig, t->tool_label);
+        ig_sig_set_i32(st->ctx, sp->status_sig, (int32_t)status);
+        ig_sig_set_str(st->ctx, sp->label_sig, label ? label : "");
+        ig_sig_set_str(st->ctx, sp->metric_sig, metric ? metric : "");
+        ig_sig_set_bool(st->ctx, sp->code_open_sig, false);
         ig_sig_set_i32(st->ctx, st->turns_rev_sig, ig_sig_get_i32(st->ctx, st->turns_rev_sig) + 1);
+    }
+    return sidx;
+}
+
+static inline void studio_turn_update_step(studio_wb_t *st, uint32_t turn_idx, uint32_t step_idx,
+                                           studio_step_status_t status,
+                                           const char *label, const char *metric) {
+    if (!st || !st->ctx || turn_idx >= st->turn_count) return;
+    studio_turn_t *t = &st->turns[turn_idx];
+    if (step_idx >= t->step_count) return;
+    studio_tool_step_t *sp = &t->steps[step_idx];
+    IG_BATCH(st->ctx) {
+        ig_sig_set_i32(st->ctx, sp->status_sig, (int32_t)status);
+        if (label)  ig_sig_set_str(st->ctx, sp->label_sig, label);
+        if (metric) ig_sig_set_str(st->ctx, sp->metric_sig, metric);
     }
 }
 
-static inline const char *studio_turn_code_str(const studio_turn_t *t) {
-    if (!t || !t->has_code) return NULL;
-    return t->code_owned ? t->code_owned : t->code_static;
+static inline const char *studio_step_code_str(const studio_tool_step_t *sp) {
+    if (!sp || !sp->has_code) return NULL;
+    return sp->code_owned ? sp->code_owned : sp->code_static;
 }
 
-/* ==================== Mobile Tab & Bidirectional Context Pill Sync ==================== */
+/* ==================== Mobile Tab & Unified Contextual Action Sync ==================== */
 
 static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
     if (!st || !st->ctx) return;
@@ -357,17 +394,24 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
         snprintf(m_lbl, sizeof(m_lbl), "Workbench");
     }
 
-    /* 2. Bidirectional context pill above chat composer */
+    /* 2. ONE clear contextual action bar above footer/composer (zero competing controls!) */
+    int32_t sid = ig_sig_get_i32(st->ctx, st->session_sig);
+    bool is_demo = (sid >= 0 && sid < (int32_t)STUDIO_GUIDED_COUNT);
+    bool demo_busy = is_demo && (st->streamer.streaming || st->guided_auto || !ig_timer_is_null(st->step_timer));
+
     studio_ctx_kind_t kind = STUDIO_CTX_NONE;
     char pill[96] = "";
-    const char *btn_lbl = "Send to Agent";
+    char btn_lbl[64] = "";
     ig_tone_t tone = IG_TONE_ACCENT;
 
-    if (st->wb_open_pins > 0u) {
+    if (demo_busy) {
+        kind = STUDIO_CTX_NONE;
+    } else if (st->wb_open_pins > 0u) {
         kind = STUDIO_CTX_PINS;
         snprintf(pill, sizeof(pill), "%u open %s",
                  (unsigned)st->wb_open_pins, st->wb_open_pins == 1u ? "pin" : "pins");
-        btn_lbl = "Send to Agent";
+        snprintf(btn_lbl, sizeof(btn_lbl), "Fix %u open %s",
+                 (unsigned)st->wb_open_pins, st->wb_open_pins == 1u ? "pin" : "pins");
         tone = IG_TONE_WARNING;
     } else if (st->real_wb && ig_ab_count(st->ctx) > 0u && !st->wb_ab_baked) {
         kind = STUDIO_CTX_AB_BAKE;
@@ -377,22 +421,28 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
             snprintf(pill, sizeof(pill), "Picked %s", oname);
             tone = IG_TONE_SUCCESS;
         } else {
-            snprintf(pill, sizeof(pill), "A/B: %s", oname);
+            snprintf(pill, sizeof(pill), "Comparing %s", oname);
             tone = IG_TONE_ACCENT;
         }
-        btn_lbl = "Bake Winner";
+        snprintf(btn_lbl, sizeof(btn_lbl), "Bake %s into C11", oname);
     } else if (!st->last_compile_ok || st->last_audit_issues > 0u) {
         kind = STUDIO_CTX_AUTOFIX;
         if (!st->last_compile_ok) {
             snprintf(pill, sizeof(pill), "Build error");
+            snprintf(btn_lbl, sizeof(btn_lbl), "Fix build error");
             tone = IG_TONE_DANGER;
         } else {
             snprintf(pill, sizeof(pill), "%u WCAG %s",
                      (unsigned)st->last_audit_issues,
                      st->last_audit_issues == 1u ? "issue" : "issues");
+            snprintf(btn_lbl, sizeof(btn_lbl), "Auto-fix WCAG issues");
             tone = IG_TONE_WARNING;
         }
-        btn_lbl = "Auto-Fix";
+    } else if (sid == (int32_t)STUDIO_SESS_BUILD_AUDIT && !st->build_audit_ran) {
+        kind = STUDIO_CTX_WATCH_AUDIT;
+        snprintf(pill, sizeof(pill), "Live walkthrough");
+        snprintf(btn_lbl, sizeof(btn_lbl), "Watch live WCAG fix & XS check");
+        tone = IG_TONE_ACCENT;
     }
 
     st->ctx_kind = kind;
@@ -411,9 +461,8 @@ static inline void studio_sync_model_btn_label(studio_wb_t *st) {
     char lbl[72];
     if (backend == 1) {
         int32_t wm = ig_sig_get_i32(st->ctx, st->ai_webgpu_model_sig);
-        if (wm < 0 || wm > 1) wm = 0;
-        snprintf(lbl, sizeof(lbl), "WebGPU \xC2\xB7 %s",
-                 wm == 0 ? "Qwen 1.5B" : "SmolLM2");
+        if (wm < 0 || wm >= (int32_t)STUDIO_WEBGPU_MODEL_COUNT) wm = 0;
+        snprintf(lbl, sizeof(lbl), "WebGPU \xC2\xB7 %s", k_studio_webgpu_short[wm]);
     } else {
         ig_str_buf_t mb;
         ig_str_buf_init(&mb, ig_alloc_default());
@@ -422,7 +471,6 @@ static inline void studio_sync_model_btn_label(studio_wb_t *st) {
             const char *s = ig_str_buf_cstr(&mb);
             if (s && s[0]) ms = s;
         }
-        /* Truncate long unbroken model tags cleanly for narrow mobile widths at 20px font */
         char short_m[14];
         size_t mi = 0u;
         while (ms[mi] && ms[mi] != ':' && ms[mi] != '-' && mi + 1u < sizeof(short_m)) {
@@ -436,7 +484,7 @@ static inline void studio_sync_model_btn_label(studio_wb_t *st) {
     ig_sig_set_str(st->ctx, st->model_btn_label, lbl);
 }
 
-/* ==================== + New Chat Response Tool-Action Parser ==================== */
+/* ==================== Local AI Chat Response Tool-Action Parser ==================== */
 
 typedef struct {
     bool       has_code;
@@ -453,7 +501,6 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
     memset(act, 0, sizeof(*act));
     if (!raw) return;
 
-    /* 1. Extract optional fenced C11 code block */
     const char *fence_start = strstr(raw, "```");
     const char *code_begin  = NULL;
     const char *code_end    = NULL;
@@ -465,25 +512,28 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
         }
     }
 
-    if (code_begin && code_end && code_end > code_begin) {
-        size_t clen = (size_t)(code_end - code_begin);
+    if (code_begin && (!code_end || code_end > code_begin)) {
+        const char *end_ptr = code_end ? code_end : (code_begin + strlen(code_begin));
+        size_t clen = (size_t)(end_ptr - code_begin);
         while (clen > 0u && (code_begin[clen - 1u] == '\n' || code_begin[clen - 1u] == '\r')) clen--;
         if (clen > 0u) {
-            if (!strstr(code_begin, "#include") || (size_t)(strstr(code_begin, "#include") - code_begin) >= clen) {
+            const char *inc = strstr(code_begin, "#include");
+            if (!inc || (size_t)(inc - code_begin) >= clen) {
                 ig_str_buf_append_cstr(out_code, "#include <igni/short.h>\n\n");
             }
             ig_str_buf_append(out_code, code_begin, clen);
             act->has_code = (strstr(ig_str_buf_cstr(out_code), "on_mount") != NULL);
         }
-        /* Keep concise prose outside the fence */
         size_t pre = (size_t)(fence_start - raw);
         while (pre > 0u && (raw[pre - 1u] == '\n' || raw[pre - 1u] == ' ')) pre--;
         if (pre > 0u) ig_str_buf_append(out_prose, raw, pre);
-        const char *after = code_end + 3;
-        while (*after == '\n' || *after == '\r' || *after == ' ') after++;
-        if (*after) {
-            if (out_prose->len > 0u) ig_str_buf_append_cstr(out_prose, "\n\n");
-            ig_str_buf_append_cstr(out_prose, after);
+        if (code_end) {
+            const char *after = code_end + 3;
+            while (*after == '\n' || *after == '\r' || *after == ' ') after++;
+            if (*after) {
+                if (out_prose->len > 0u) ig_str_buf_append_cstr(out_prose, "\n\n");
+                ig_str_buf_append_cstr(out_prose, after);
+            }
         }
     } else if (strstr(raw, "void on_mount")) {
         if (!strstr(raw, "#include")) ig_str_buf_append_cstr(out_code, "#include <igni/short.h>\n\n");
@@ -494,7 +544,6 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
         ig_str_buf_append_cstr(out_prose, raw);
     }
 
-    /* 2. Parse optional Workbench tool directives */
     if (site_str_icontains(raw, "set_breakpoint=xs") || site_str_icontains(raw, "\"breakpoint\":\"xs\"")) {
         act->set_bp = true; act->bp = IG_WB_BP_XS;
     } else if (site_str_icontains(raw, "set_breakpoint=sm") || site_str_icontains(raw, "\"breakpoint\":\"sm\"")) {
