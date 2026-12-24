@@ -25,6 +25,8 @@
 #include "ig_datagrid.c"
 #include "ig_resource.c"
 #include "ig_widgets_v4.c"
+#include "ig_agent.c"
+#include "ig_agent_ui.c"
 #include "ig_find.c"
 #include "ig_shader_playground.c"
 #include "ig_router.c"

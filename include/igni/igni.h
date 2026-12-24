@@ -26,6 +26,7 @@
 #include "core/ig_datagrid.h"
 #include "core/ig_resource.h"
 #include "core/ig_widgets_v4.h"
+#include "core/ig_agent.h"
 #include "core/ig_find.h"
 #include "core/ig_router.h"
 #include "core/ig_trace.h"

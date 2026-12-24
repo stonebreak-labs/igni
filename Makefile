@@ -59,6 +59,10 @@ TEST_W4_BIN          := $(BIN_DIR)/test_widgets_v4
 TEST_W4_CLANG        := $(BIN_DIR)/test_widgets_v4_clang
 TEST_W4_MUSL         := $(BIN_DIR)/test_widgets_v4_musl
 TEST_W4_ASAN         := $(BIN_DIR)/test_widgets_v4_asan
+TEST_AGENT_BIN       := $(BIN_DIR)/test_agent
+TEST_AGENT_CLANG     := $(BIN_DIR)/test_agent_clang
+TEST_AGENT_MUSL      := $(BIN_DIR)/test_agent_musl
+TEST_AGENT_ASAN      := $(BIN_DIR)/test_agent_asan
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -88,13 +92,14 @@ CORE_HEADERS := \
 	include/igni/core/ig_datagrid.h \
 	include/igni/core/ig_resource.h \
 	include/igni/core/ig_widgets_v4.h \
+	include/igni/core/ig_agent.h \
 	include/igni/core/ig_find.h \
 	include/igni/core/ig_router.h \
 	include/igni/core/ig_trace.h \
 	include/igni/core/ig_app.h \
 	include/igni/core/ig_workbench.h
 
-CORE_INTERNAL := src/core/ig_internal.h
+CORE_INTERNAL := src/core/ig_internal.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
 
 CORE_SRCS := \
@@ -119,6 +124,8 @@ CORE_SRCS := \
 	src/core/ig_datagrid.c \
 	src/core/ig_resource.c \
 	src/core/ig_widgets_v4.c \
+	src/core/ig_agent.c \
+	src/core/ig_agent_ui.c \
 	src/core/ig_find.c \
 	src/core/ig_shader_playground.c \
 	src/core/ig_router.c \
@@ -146,7 +153,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-workbench-shared \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-workbench-shared \
         test-m4 test-m10 test-build-transforms test-igni-check test-igni-index test-text-stress pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -215,7 +222,13 @@ $(WASM_DIR)/wasm_temporal.o: src/backends/wasm/ig_wasm_temporal.c src/core/ig_te
 $(WASM_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
+$(WASM_DIR)/wasm_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/wasm_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_agent.o $(WASM_DIR)/wasm_agent_ui.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
@@ -232,6 +245,8 @@ WASM_SDK_PIC_OBJS   := \
 	$(WASM_SDK_DIR)/chunk_resource.o \
 	$(WASM_SDK_DIR)/chunk_temporal.o \
 	$(WASM_SDK_DIR)/chunk_widgets_v4.o \
+	$(WASM_SDK_DIR)/chunk_agent.o \
+	$(WASM_SDK_DIR)/chunk_agent_ui.o \
 	$(WASM_SDK_DIR)/chunk_shader_transpile.o \
 	$(WASM_SDK_DIR)/chunk_shader_playground.o \
 	$(WASM_SDK_DIR)/chunk_workbench_ui.o
@@ -258,7 +273,13 @@ $(WASM_SDK_DIR)/wasm_temporal.o: src/backends/wasm/ig_wasm_temporal.c src/core/i
 $(WASM_SDK_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/wasm_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/wasm_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o $(WASM_SDK_DIR)/wasm_agent.o $(WASM_SDK_DIR)/wasm_agent_ui.o $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_SDK_DIR)/chunk_datagrid.o: src/core/ig_datagrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
@@ -271,6 +292,12 @@ $(WASM_SDK_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_SDK_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_SDK_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_SDK_DIR)
@@ -1179,6 +1206,25 @@ test-widgets-v4: $(TEST_W4_BIN) $(TEST_W4_CLANG) $(TEST_W4_MUSL) $(TEST_W4_ASAN)
 	./$(TEST_W4_MUSL)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_W4_ASAN)
 
+# ── Pure-C11 AI & Agent Engine + UI Components Suite (gcc, clang, musl, ASan) ─
+$(TEST_AGENT_BIN): tests/test_agent.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_AGENT_CLANG): tests/test_agent.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_AGENT_MUSL): tests/test_agent.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_AGENT_ASAN): tests/test_agent.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-agent: $(TEST_AGENT_BIN) $(TEST_AGENT_CLANG) $(TEST_AGENT_MUSL) $(TEST_AGENT_ASAN)
+	./$(TEST_AGENT_BIN)
+	./$(TEST_AGENT_CLANG)
+	./$(TEST_AGENT_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_AGENT_ASAN)
+
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
 WASM_HELLO_OUT := site/igni_hello.wasm
 WASM_M2_OUT    := site/igni_m2.wasm
@@ -1236,6 +1282,8 @@ WASM_PIC_OBJS      := \
 	$(WASM_DIR)/chunk_resource.o \
 	$(WASM_DIR)/chunk_temporal.o \
 	$(WASM_DIR)/chunk_widgets_v4.o \
+	$(WASM_DIR)/chunk_agent.o \
+	$(WASM_DIR)/chunk_agent_ui.o \
 	$(WASM_DIR)/chunk_shader_transpile.o \
 	$(WASM_DIR)/chunk_shader_playground.o \
 	$(WASM_DIR)/chunk_workbench_ui.o
@@ -1301,6 +1349,12 @@ $(WASM_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTE
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/chunk_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/chunk_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_PIC_LIB): $(WASM_PIC_OBJS) | $(WASM_DIR)
@@ -1452,7 +1506,7 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -1464,6 +1518,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_BP_BIN)
 	./$(TEST_DG_BIN)
 	./$(TEST_W4_BIN)
+	./$(TEST_AGENT_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1486,7 +1541,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-m4 test-m10 check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-m4 test-m10 check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -1499,6 +1554,7 @@ clean-core:
 		$(TEST_BP_BIN) $(TEST_BP_CLANG) $(TEST_BP_MUSL) $(TEST_BP_ASAN) \
 		$(TEST_DG_BIN) $(TEST_DG_CLANG) $(TEST_DG_MUSL) $(TEST_DG_ASAN) \
 		$(TEST_W4_BIN) $(TEST_W4_CLANG) $(TEST_W4_MUSL) $(TEST_W4_ASAN) \
+		$(TEST_AGENT_BIN) $(TEST_AGENT_CLANG) $(TEST_AGENT_MUSL) $(TEST_AGENT_ASAN) \
 		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:

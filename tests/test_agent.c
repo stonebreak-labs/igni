@@ -1,0 +1,738 @@
+/*
+ * Pure-C11 AI & Agent Engine + Design-System Components Verification Suite:
+ * - Byte-granular SSE / NDJSON / single-JSON streaming parser (1-byte & arbitrary chunk splits)
+ * - Native delta.tool_calls streaming assembly across chunks
+ * - Universal inline tool-call extraction (<tool_call>, ```json```, bare JSON, arrays, loose newlines)
+ * - Mid-stream envelope suppression (0 raw JSON / 0 fenced C leaks during streaming AND after EOF)
+ * - Multi-step sync & async tool loops, placeholder step pop, cancel, stale req_token,
+ *   HTTP error rollback, and mid-flight ig_scope_dispose (0 leaks / 0 UAF under ASan+UBSan+LSan)
+ * - IG_CHAT_THREAD, IG_TOOL_STEP, IG_CHAT_COMPOSER + short macros + pin-to-bottom scroll +
+ *   ig_audit_window across XS (310x620), MD (760x620), XL (1280x760) in Dark & Light (0 defects!)
+ */
+
+#include <igni/igni.h>
+#include <igni/short.h>
+
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg) \
+    do { \
+        if (cond) { \
+            g_pass++; \
+        } else { \
+            g_fail++; \
+            fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); \
+        } \
+    } while (0)
+
+typedef struct {
+    uint32_t     send_count;
+    uint32_t     cancel_count;
+    uint32_t     done_count;
+    uint32_t     err_count;
+    uint64_t     last_req_token;
+    uint64_t     last_cancel_token;
+    char         last_endpoint[128];
+    char         last_model[64];
+    ig_str_buf_t last_body;
+    ig_str_buf_t last_done_text;
+    ig_str_buf_t last_err;
+
+    uint32_t     tool_exec_count;
+    char         tool_names[8][64];
+    char         tool_ids[8][64];
+    char         tool_args[8][512];
+    bool         defer_first_tool;
+    char         deferred_call_id[64];
+} mock_transport_t;
+
+static void mock_init(mock_transport_t *m) {
+    memset(m, 0, sizeof(*m));
+    ig_str_buf_init(&m->last_body, ig_alloc_default());
+    ig_str_buf_init(&m->last_done_text, ig_alloc_default());
+    ig_str_buf_init(&m->last_err, ig_alloc_default());
+}
+
+static void mock_free(mock_transport_t *m) {
+    ig_str_buf_free(&m->last_body);
+    ig_str_buf_free(&m->last_done_text);
+    ig_str_buf_free(&m->last_err);
+}
+
+static void mock_send_req(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token,
+                          const char *endpoint, const char *model,
+                          const char *body_json, size_t body_len, void *ud) {
+    (void)ctx; (void)agent;
+    mock_transport_t *m = (mock_transport_t *)ud;
+    m->send_count++;
+    m->last_req_token = req_token;
+    snprintf(m->last_endpoint, sizeof(m->last_endpoint), "%s", endpoint ? endpoint : "");
+    snprintf(m->last_model, sizeof(m->last_model), "%s", model ? model : "");
+    ig_str_buf_set(&m->last_body, body_json ? body_json : "", body_len);
+}
+
+static void mock_cancel_req(ig_ctx_t *ctx, ig_agent_t *agent, uint64_t req_token, void *ud) {
+    (void)ctx; (void)agent;
+    mock_transport_t *m = (mock_transport_t *)ud;
+    m->cancel_count++;
+    m->last_cancel_token = req_token;
+}
+
+static void mock_turn_done(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t turn_idx,
+                           const char *final_text, void *ud) {
+    (void)ctx; (void)agent; (void)turn_idx;
+    mock_transport_t *m = (mock_transport_t *)ud;
+    m->done_count++;
+    ig_str_buf_set_cstr(&m->last_done_text, final_text ? final_text : "");
+}
+
+static void mock_error(ig_ctx_t *ctx, ig_agent_t *agent, const char *err_msg, void *ud) {
+    (void)ctx; (void)agent;
+    mock_transport_t *m = (mock_transport_t *)ud;
+    m->err_count++;
+    ig_str_buf_set_cstr(&m->last_err, err_msg ? err_msg : "");
+}
+
+static void record_tool(mock_transport_t *m, const char *name, const char *call_id, const char *args) {
+    if (m->tool_exec_count < 8u) {
+        uint32_t i = m->tool_exec_count;
+        snprintf(m->tool_names[i], sizeof(m->tool_names[i]), "%s", name ? name : "");
+        snprintf(m->tool_ids[i], sizeof(m->tool_ids[i]), "%s", call_id ? call_id : "");
+        snprintf(m->tool_args[i], sizeof(m->tool_args[i]), "%s", args ? args : "");
+    }
+    m->tool_exec_count++;
+}
+
+static void tool_write_code(ig_ctx_t *ctx, ig_agent_t *agent, const char *call_id,
+                            const char *args_json, void *ud) {
+    mock_transport_t *m = (mock_transport_t *)ud;
+    record_tool(m, "write_studio_code", call_id, args_json);
+    if (m->defer_first_tool && m->tool_exec_count == 1u) {
+        snprintf(m->deferred_call_id, sizeof(m->deferred_call_id), "%s", call_id);
+        return; /* async completion later */
+    }
+    ig_agent_tool_finish(ctx, agent, call_id, "{\"ok\":true,\"compiled\":true}");
+}
+
+static void tool_resolve_pin(ig_ctx_t *ctx, ig_agent_t *agent, const char *call_id,
+                             const char *args_json, void *ud) {
+    mock_transport_t *m = (mock_transport_t *)ud;
+    record_tool(m, "workbench_resolve_pin", call_id, args_json);
+    ig_agent_tool_finish(ctx, agent, call_id, "{\"ok\":true,\"resolved\":true}");
+}
+
+static void feed_by_stride(ig_ctx_t *ctx, ig_agent_t *ag, uint64_t tok,
+                           const char *data, size_t stride) {
+    size_t len = strlen(data);
+    for (size_t off = 0u; off < len; off += stride) {
+        size_t n = (off + stride <= len) ? stride : (len - off);
+        ig_agent_feed_sse(ctx, ag, tok, data + off, n);
+    }
+}
+
+/* ==================== A. SSE 1-Byte Splits, NDJSON & Single-JSON ==================== */
+
+static void test_sse_chunk_splits_and_formats(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .system_prompt  = "You are a concise C11 assistant.",
+        .endpoint       = "http://localhost:11434/v1/chat/completions",
+        .model          = "qwen2.5-coder:7b",
+        .send_request   = mock_send_req,
+        .cancel_request = mock_cancel_req,
+        .on_turn_done   = mock_turn_done,
+        .on_error       = mock_error,
+        .ud             = &m,
+    });
+    CHECK(ag != NULL, "agent created");
+
+    /* 1. Standard SSE fed 1 byte at a time (with comments, CRLF, \u0021 escape, [DONE]) */
+    CHECK(ig_agent_send(ctx, ag, "Say hello", NULL), "send #1 succeeds");
+    CHECK(ig_sig_get_bool(ctx, ig_agent_busy_sig(ag)), "agent busy after send");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "\"stream\":true") != NULL, "request sets stream:true");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "qwen2.5-coder:7b") != NULL, "request includes model");
+
+    const char *sse_payload =
+        ": keepalive comment\r\n"
+        "event: message\r\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Hello \"}}]}\r\n\r\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Igni\\u0021\"}}]}\r\n\r\n"
+        "data: [DONE]\r\n\r\n";
+    feed_by_stride(ctx, ag, m.last_req_token, sse_payload, 1u);
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    CHECK(!ig_sig_get_bool(ctx, ig_agent_busy_sig(ag)), "idle after EOF");
+    CHECK(m.done_count == 1u, "on_turn_done called once");
+    CHECK(strcmp(ig_str_buf_cstr(&m.last_done_text), "Hello Igni!") == 0,
+          "1-byte SSE stream decoded Hello Igni!");
+
+    /* 2. NDJSON fed in odd 7-byte chunks */
+    CHECK(ig_agent_send(ctx, ag, "NDJSON test", NULL), "send #2 succeeds");
+    const char *ndjson =
+        "{\"message\":{\"content\":\"Part 1 \"}}\n"
+        "{\"response\":\"and Part 2\"}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, ndjson, 7u);
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(strcmp(ig_str_buf_cstr(&m.last_done_text), "Part 1 and Part 2") == 0,
+          "NDJSON 7-byte chunks decoded cleanly");
+
+    /* 3. Pretty-printed multi-line single JSON body (no SSE prefix, no trailing newline) */
+    CHECK(ig_agent_send(ctx, ag, "Single JSON test", NULL), "send #3 succeeds");
+    const char *pretty_json =
+        "{\n"
+        "  \"choices\": [\n"
+        "    {\n"
+        "      \"message\": {\n"
+        "        \"content\": \"Single body reply.\"\n"
+        "      }\n"
+        "    }\n"
+        "  ]\n"
+        "}";
+    feed_by_stride(ctx, ag, m.last_req_token, pretty_json, 13u);
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(strcmp(ig_str_buf_cstr(&m.last_done_text), "Single body reply.") == 0,
+          "pretty-printed single JSON decoded on EOF");
+
+    /* 4. JSON helper verification */
+    ig_str_buf_t esc;
+    ig_str_buf_init(&esc, ig_alloc_default());
+    CHECK(ig_agent_json_append_escaped(&esc, "line1\n\"quoted\"\t\\end"), "json_append_escaped succeeds");
+    CHECK(strcmp(ig_str_buf_cstr(&esc), "\"line1\\n\\\"quoted\\\"\\t\\\\end\"") == 0,
+          "json_append_escaped exact RFC 8259 output");
+
+    ig_str_buf_t val;
+    ig_str_buf_init(&val, ig_alloc_default());
+    const char *sample_obj = "{\"code\":\"void on_mount() {\\n  return;\\n}\",\"pin_id\":42,\"neg\":-7}";
+    CHECK(ig_agent_json_get_str(sample_obj, "code", &val), "json_get_str finds code");
+    CHECK(strcmp(ig_str_buf_cstr(&val), "void on_mount() {\n  return;\n}") == 0,
+          "json_get_str unescapes newlines");
+    int32_t pid = 0, neg = 0;
+    CHECK(ig_agent_json_get_i32(sample_obj, "pin_id", &pid) && pid == 42, "json_get_i32 parses 42");
+    CHECK(ig_agent_json_get_i32(sample_obj, "neg", &neg) && neg == -7, "json_get_i32 parses -7");
+    ig_str_buf_free(&esc);
+    ig_str_buf_free(&val);
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== B. Native delta.tool_calls Assembly ==================== */
+
+static void test_native_tool_calls_streaming(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    ig_agent_tool_t tools[2] = {
+        { .name = "write_studio_code", .description = "Write C11 code",
+          .params_json = "{\"type\":\"object\",\"properties\":{\"code\":{\"type\":\"string\"}}}",
+          .execute = tool_write_code, .ud = &m },
+        { .name = "workbench_resolve_pin", .description = "Resolve pin",
+          .params_json = "{\"type\":\"object\",\"properties\":{\"pin_id\":{\"type\":\"integer\"}}}",
+          .execute = tool_resolve_pin, .ud = &m },
+    };
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .endpoint = "http://localhost:11434/v1/chat/completions",
+        .model = "qwen2.5-coder:7b",
+        .tools = tools, .tool_count = 2u,
+        .send_request = mock_send_req, .on_turn_done = mock_turn_done, .ud = &m,
+    });
+
+    CHECK(ig_agent_send(ctx, ag, "Patch and resolve pin 3", NULL), "send native tool test");
+    const char *step0_sse =
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"id\":\"call_pin\",\"function\":{\"name\":\"workbench_resolve_\",\"arguments\":\"{\\\"pin_id\\\":\"}}]}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_code\",\"function\":{\"name\":\"write_studio_code\",\"arguments\":\"{\\\"code\\\":\\\"\"}}]}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"int x=1;\\\"}\"}}]}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":1,\"function\":{\"name\":\"pin\",\"arguments\":\"3}\"}}]}}]}\n"
+        "data: [DONE]\n";
+    feed_by_stride(ctx, ag, m.last_req_token, step0_sse, 5u);
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* Both tools must execute in ascending index order (0 then 1), triggering step 1 request */
+    CHECK(m.tool_exec_count == 2u, "both native delta.tool_calls executed");
+    CHECK(strcmp(m.tool_names[0], "write_studio_code") == 0, "index 0 executed first");
+    CHECK(strcmp(m.tool_names[1], "workbench_resolve_pin") == 0, "index 1 executed second");
+
+    ig_str_buf_t code_v;
+    ig_str_buf_init(&code_v, ig_alloc_default());
+    int32_t pin_v = 0;
+    CHECK(ig_agent_json_get_str(m.tool_args[0], "code", &code_v) &&
+          strcmp(ig_str_buf_cstr(&code_v), "int x=1;") == 0, "chunked code args assembled");
+    CHECK(ig_agent_json_get_i32(m.tool_args[1], "pin_id", &pin_v) && pin_v == 3,
+          "chunked pin_id args assembled");
+    ig_str_buf_free(&code_v);
+
+    CHECK(m.send_count == 2u, "step 1 LLM request triggered after sync tools");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "\"role\":\"tool\"") != NULL,
+          "step 1 body contains role:tool");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "call_code") != NULL &&
+          strstr(ig_str_buf_cstr(&m.last_body), "call_pin") != NULL,
+          "step 1 body contains both tool_call_ids");
+
+    const char *step1_sse = "data: {\"choices\":[{\"delta\":{\"content\":\"Patched and resolved pin 3.\"}}]}\ndata: [DONE]\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, step1_sse, strlen(step1_sse));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.done_count == 1u, "turn done after step 1");
+    CHECK(strcmp(ig_str_buf_cstr(&m.last_done_text), "Patched and resolved pin 3.") == 0,
+          "final prose captured");
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== C. Universal Inline Tool-Call Extraction ==================== */
+
+static void test_inline_tool_calls_extraction(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    ig_agent_tool_t tools[2] = {
+        { .name = "write_studio_code", .description = "Write code", .execute = tool_write_code, .ud = &m },
+        { .name = "workbench_resolve_pin", .description = "Resolve pin", .execute = tool_resolve_pin, .ud = &m },
+    };
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .endpoint = "http://localhost:11434/v1/chat/completions",
+        .model = "qwen2.5-coder:7b",
+        .tools = tools, .tool_count = 2u,
+        .send_request = mock_send_req, .on_turn_done = mock_turn_done, .ud = &m,
+    });
+
+    /* 1. <tool_call>...</tool_call> with literal unescaped newline inside JSON string */
+    ig_agent_send(ctx, ag, "Use tag", NULL);
+    const char *tag_json =
+        "{\"choices\":[{\"message\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"write_studio_code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"line1\\nline2\\\"}}</tool_call>\"}}]}";
+    /* Note: literal newline inside JSON string via raw string test below */
+    (void)tag_json;
+    const char *loose_tag_sse =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"write_studio_code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"a\\nb\\\"}}</tool_call>\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, loose_tag_sse, strlen(loose_tag_sse));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "write_studio_code") == 0,
+          "<tool_call> extracted with literal newline inside string");
+    ig_str_buf_t cv;
+    ig_str_buf_init(&cv, ig_alloc_default());
+    CHECK(ig_agent_json_get_str(m.tool_args[0], "code", &cv) &&
+          strcmp(ig_str_buf_cstr(&cv), "a\nb") == 0, "literal newline normalized into valid JSON string");
+    ig_str_buf_free(&cv);
+    const char *done1 = "data: {\"choices\":[{\"delta\":{\"content\":\"Done.\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, done1, strlen(done1));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* 2. Fenced ```json array with 2 calls including {"function":{"name":...,"parameters":...}} */
+    m.tool_exec_count = 0u;
+    ig_agent_send(ctx, ag, "Use fenced json array", NULL);
+    const char *fenced_sse =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"```json\\n[{\\\"name\\\":\\\"write_studio_code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"ok\\\"}},{\\\"function\\\":{\\\"name\\\":\\\"workbench_resolve_pin\\\",\\\"parameters\\\":{\\\"pin_id\\\":9}}}]\\n```\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, fenced_sse, strlen(fenced_sse));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 2u, "fenced ```json array extracted both tool calls");
+    int32_t p9 = 0;
+    CHECK(ig_agent_json_get_i32(m.tool_args[1], "pin_id", &p9) && p9 == 9,
+          "parameters alias parsed pin_id=9");
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, done1, strlen(done1));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* 3. Unregistered JSON object in normal prose MUST NOT trigger tool execution */
+    m.tool_exec_count = 0u;
+    ig_agent_send(ctx, ag, "Show config", NULL);
+    const char *prose_obj =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Example: {\\\"name\\\":\\\"Stonebreak\\\",\\\"version\\\":1}\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, prose_obj, strlen(prose_obj));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 0u, "unknown JSON object not treated as tool call");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_done_text), "Stonebreak") != NULL,
+          "non-tool prose preserved intact");
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== D. Mid-Turn Suppression (ZERO JSON / Fenced C Leaks!) ==================== */
+
+static void test_mid_turn_suppression_no_leak(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    ig_agent_tool_t tools[1] = {
+        { .name = "write_studio_code", .description = "Write code", .execute = tool_write_code, .ud = &m },
+    };
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .endpoint = "http://localhost:11434/v1/chat/completions",
+        .model = "qwen2.5-coder:7b",
+        .tools = tools, .tool_count = 1u,
+        .send_request = mock_send_req, .on_turn_done = mock_turn_done, .ud = &m,
+    });
+
+    ig_agent_send(ctx, ag, "Update card", NULL);
+    uint32_t asst_turn = ig_agent_turn_count(ag) - 1u;
+
+    /* Feed mid-turn prose + bare JSON tool call + redundant ```c block ONE BYTE AT A TIME! */
+    const char *hostile_stream =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Updating the card layout now.\\n\\n\"}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"{\\\"name\\\":\\\"write_studio_code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"void on_mount(void){}\\\"}}\\n\\n\"}}]}\n"
+        "data: {\"choices\":[{\"delta\":{\"content\":\"```c\\nvoid on_mount(void) { /* duplicate */ }\\n```\"}}]}\n"
+        "data: [DONE]\n";
+
+    bool leaked_json = false;
+    bool leaked_fence = false;
+    size_t hlen = strlen(hostile_stream);
+    for (size_t i = 0u; i < hlen; i++) {
+        ig_agent_feed_sse(ctx, ag, m.last_req_token, hostile_stream + i, 1u);
+        ig_agent_turn_info_t ti;
+        if (ig_agent_turn_info(ag, asst_turn, &ti) && ti.text) {
+            if (strstr(ti.text, "{") != NULL || strstr(ti.text, "\"name\"") != NULL ||
+                strstr(ti.text, "write_studio_code") != NULL) {
+                leaked_json = true;
+            }
+            if (strstr(ti.text, "```") != NULL || strstr(ti.text, "duplicate") != NULL) {
+                leaked_fence = true;
+            }
+        }
+    }
+    CHECK(!leaked_json, "ZERO raw JSON leaked into turn.text at any byte boundary during streaming");
+    CHECK(!leaked_fence, "ZERO fenced C block leaked into turn.text during streaming");
+
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u, "bare inline JSON tool call extracted on EOF");
+
+    ig_agent_turn_info_t post_eof;
+    CHECK(ig_agent_turn_info(ag, asst_turn, &post_eof), "turn info valid after EOF");
+    CHECK(strcmp(post_eof.text, "Updating the card layout now.") == 0,
+          "turn.text after EOF has ONLY clean prose (0 JSON, 0 fenced C)");
+
+    /* Complete step 1 with prose + another redundant ```c block -> also stripped! */
+    const char *step1 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Layout updated cleanly.\\n\\n```c\\nint unused;\\n```\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, step1, 1u);
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(ig_agent_turn_info(ag, asst_turn, &post_eof), "turn info valid after final step");
+    CHECK(strstr(post_eof.text, "```") == NULL && strstr(post_eof.text, "unused") == NULL,
+          "redundant ```c block stripped on post-tool step too");
+    CHECK(strcmp(post_eof.text, "Updating the card layout now.\n\nLayout updated cleanly.") == 0,
+          "multi-step cleaned prose joined cleanly");
+
+    /* Verify normal prose with braces "{ x, y }" is NOT suppressed */
+    ig_agent_send(ctx, ag, "Explain coords", NULL);
+    const char *braces_prose =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Use { x, y } coordinates.\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, braces_prose, 1u);
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(strcmp(ig_str_buf_cstr(&m.last_done_text), "Use { x, y } coordinates.") == 0,
+          "normal prose braces { x, y } preserved");
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== E. Sync/Async Loop, Pop Step, Cancel, Rollback & Scope Dispose ==================== */
+
+static void test_lifecycle_async_cancel_rollback_dispose(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+    m.defer_first_tool = true;
+
+    ig_agent_tool_t tools[2] = {
+        { .name = "write_studio_code", .description = "Write code", .execute = tool_write_code, .ud = &m },
+        { .name = "workbench_resolve_pin", .description = "Resolve pin", .execute = tool_resolve_pin, .ud = &m },
+    };
+
+    ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, sc);
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .system_prompt  = "System",
+        .endpoint       = "http://localhost:11434/v1/chat/completions",
+        .model          = "qwen2.5-coder:7b",
+        .tools          = tools, .tool_count = 2u,
+        .send_request   = mock_send_req,
+        .cancel_request = mock_cancel_req,
+        .on_turn_done   = mock_turn_done,
+        .on_error       = mock_error,
+        .ud             = &m,
+    });
+    ig_scope_pop(ctx);
+
+    /* 1. Multi-tool async (write_studio_code) -> sync (workbench_resolve_pin) -> final prose */
+    ig_agent_send(ctx, ag, "Fix pin 1", NULL);
+    uint32_t tidx = ig_agent_turn_count(ag) - 1u;
+
+    /* Add placeholder step, then real step, then pop placeholder -> chronological order preserved */
+    uint32_t placeholder_s = ig_agent_add_step(ctx, ag, tidx, IG_AGENT_STEP_ACTIVE, "Streaming...", "", NULL, NULL);
+    uint32_t real_s1       = ig_agent_add_step(ctx, ag, tidx, IG_AGENT_STEP_DONE, "write_studio_code", "12ms", "studio.c", "int a;");
+    CHECK(placeholder_s == 0u && real_s1 == 1u, "steps appended");
+    CHECK(ig_agent_pop_step(ctx, ag, tidx, 0u), "placeholder step popped cleanly");
+    ig_agent_step_info_t s0;
+    CHECK(ig_agent_step_info(ag, tidx, 0u, &s0) &&
+          strcmp(ig_sig_get_str(ctx, s0.label_sig), "write_studio_code") == 0,
+          "chronological step order preserved after pop");
+
+    const char *two_tools =
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c1\",\"function\":{\"name\":\"write_studio_code\",\"arguments\":\"{\\\"code\\\":\\\"ok\\\"}\"}},{\"index\":1,\"id\":\"c2\",\"function\":{\"name\":\"workbench_resolve_pin\",\"arguments\":\"{\\\"pin_id\\\":1}\"}}]}}]}\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, two_tools, strlen(two_tools));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    CHECK(m.tool_exec_count == 1u, "paused on async tool #1 before dispatching tool #2");
+    CHECK(strcmp(m.deferred_call_id, "c1") == 0, "async call_id c1 captured");
+
+    /* Complete async tool #1 -> automatically runs sync tool #2 -> triggers step 1 LLM request! */
+    ig_agent_tool_finish(ctx, ag, "c1", "{\"ok\":true,\"wasm_bytes\":1024}");
+    CHECK(m.tool_exec_count == 2u, "tool #2 dispatched synchronously after async tool #1 finished");
+    CHECK(m.send_count == 2u, "next LLM step fired after both tools completed");
+
+    /* Stale req_token from step 0 MUST be ignored */
+    uint64_t cur_tok = m.last_req_token;
+    ig_agent_feed_sse(ctx, ag, cur_tok - 1u, "data: {\"choices\":[{\"delta\":{\"content\":\"STALE\"}}]}\n", 54u);
+    ig_agent_feed_eof(ctx, ag, cur_tok - 1u);
+    CHECK(ig_sig_get_bool(ctx, ig_agent_busy_sig(ag)), "stale EOF ignored, still busy");
+
+    const char *final_step = "data: {\"choices\":[{\"delta\":{\"content\":\"Pin 1 resolved.\"}}]}\n";
+    ig_agent_feed_sse(ctx, ag, cur_tok, final_step, strlen(final_step));
+    ig_agent_feed_eof(ctx, ag, cur_tok);
+    CHECK(!ig_sig_get_bool(ctx, ig_agent_busy_sig(ag)), "idle after final step");
+    CHECK(strcmp(ig_str_buf_cstr(&m.last_done_text), "Pin 1 resolved.") == 0, "final prose exact");
+
+    /* 2. Error rollback on step 0: unanswered user prompt must NOT stay in wire messages */
+    ig_agent_send(ctx, ag, "BAD_REQUEST_PROMPT", NULL);
+    uint64_t err_tok = m.last_req_token;
+    ig_agent_feed_error(ctx, ag, err_tok, "HTTP 503 Unavailable");
+    CHECK(m.err_count == 1u && !ig_sig_get_bool(ctx, ig_agent_busy_sig(ag)), "error handled cleanly");
+    CHECK(strcmp(ig_sig_get_str(ctx, ig_agent_status_sig(ag)), "HTTP 503 Unavailable") == 0, "error status set");
+
+    ig_agent_send(ctx, ag, "CLEAN_RETRY_PROMPT", NULL);
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "BAD_REQUEST_PROMPT") == NULL,
+          "step-0 error rolled back unanswered user message");
+    CHECK(strstr(ig_str_buf_cstr(&m.last_body), "CLEAN_RETRY_PROMPT") != NULL,
+          "retry message sent cleanly");
+
+    /* 3. Cancel mid-stream */
+    uint64_t can_tok = m.last_req_token;
+    ig_agent_cancel(ctx, ag);
+    CHECK(m.cancel_count == 1u && m.last_cancel_token == can_tok, "cancel callback invoked with token");
+    CHECK(!ig_sig_get_bool(ctx, ig_agent_busy_sig(ag)), "idle after cancel");
+    ig_agent_feed_sse(ctx, ag, can_tok, "data: {\"choices\":[{\"delta\":{\"content\":\"IGNORED\"}}]}\n", 56u);
+    ig_agent_feed_eof(ctx, ag, can_tok);
+    CHECK(m.done_count == 1u, "cancelled token chunks & EOF ignored");
+
+    /* 4. Mid-flight ig_scope_dispose -> cancels request and frees all memory (0 leaks / 0 UAF under ASan!) */
+    ig_agent_send(ctx, ag, "In-flight before dispose", NULL);
+    uint64_t disp_tok = m.last_req_token;
+    ig_scope_dispose(ctx, sc);
+    CHECK(m.cancel_count == 2u && m.last_cancel_token == disp_tok,
+          "scope disposal mid-flight invoked cancel_request cleanly");
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== F. UI Components, Pin-to-Bottom Scroll & WCAG Audit Matrix ==================== */
+
+static uint32_t run_audit(const ig_ctx_t *ctx, ig_win_t win, const char *tag) {
+    ig_audit_report_t rep;
+    ig_audit_report_init(&rep, ig_alloc_default());
+    (void)ig_audit_window(ctx, win, &rep);
+    if (rep.count > 0u) {
+        fprintf(stderr, "AUDIT [%s]: %u issue(s)\n", tag, (unsigned)rep.count);
+        for (uint32_t i = 0u; i < rep.count; i++) {
+            fprintf(stderr, "  - %s (measured=%.2f req=%.2f): %s\n",
+                    ig_audit_code_name(rep.issues[i].code),
+                    (double)rep.issues[i].measured,
+                    (double)rep.issues[i].required,
+                    rep.issues[i].detail);
+        }
+    }
+    uint32_t cnt = rep.count;
+    ig_audit_report_free(&rep);
+    return cnt;
+}
+
+typedef struct {
+    ig_agent_t *agent;
+    uint32_t    chip_clicks;
+    uint32_t    send_clicks;
+    char        last_sent[128];
+} ui_test_ud_t;
+
+static void on_ui_chip(ig_ctx_t *ctx, uint32_t idx, const char *label, void *ud) {
+    (void)ctx; (void)idx; (void)label;
+    ((ui_test_ud_t *)ud)->chip_clicks++;
+}
+
+static void on_ui_send(ig_ctx_t *ctx, const char *text, void *ud) {
+    (void)ctx;
+    ui_test_ud_t *u = (ui_test_ud_t *)ud;
+    u->send_clicks++;
+    snprintf(u->last_sent, sizeof(u->last_sent), "%s", text ? text : "");
+}
+
+static void mount_test_banner(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER }) {
+            IG_BADGE(&(ig_badge_t){ .text = "1 open pin", .tone = IG_TONE_WARNING });
+        }
+    }
+}
+
+static void mount_test_left_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_BADGE(&(ig_badge_t){ .text = "qwen2.5", .tone = IG_TONE_MUTED });
+    }
+}
+
+static void test_ui_components_and_wcag_audit_matrix(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "Agent UI Test", 760.0f, 620.0f, 1.0f);
+
+    static const char *const k_chips[2] = { "Audit layout", "Add dark toggle" };
+    ui_test_ud_t u = { 0 };
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .model = "qwen2.5-coder:7b",
+    });
+    u.agent = ag;
+
+    ig_doc_t prompt_doc = ig_doc_create_in_scope(ctx, "Build a compact metrics card");
+    ig_node_t thread_node = IG_NODE_NULL;
+
+    MOUNT_WIN(ctx, win) {
+        BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .pad = pad_rem(0.75f), .gap = rem(0.60f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {
+            thread_node = CHAT_THREAD(
+                .agent       = ag,
+                .empty_title = "Start an agent session",
+                .empty_desc  = "Ask the local agent to inspect, edit, and audit your C11 interface.",
+                .chips       = k_chips,
+                .chip_count  = 2u,
+                .on_chip_click = on_ui_chip,
+                .ud          = &u,
+            );
+            CHAT_COMPOSER(
+                .agent             = ag,
+                .doc               = prompt_doc,
+                .mount_banner_slot = mount_test_banner,
+                .mount_left_slot   = mount_test_left_slot,
+                .on_send           = on_ui_send,
+                .ud                = &u,
+            );
+        }
+    }
+
+    CHECK(!ig_node_is_null(thread_node), "IG_CHAT_THREAD mounted");
+
+    /* 1. Audit empty state across XS, MD, XL in Dark & Light */
+    const float widths[3]  = { 310.0f, 760.0f, 1280.0f };
+    const float heights[3] = { 620.0f, 620.0f, 760.0f };
+    const char *bp_names[3] = { "XS", "MD", "XL" };
+
+    for (int theme_i = 0; theme_i < 2; theme_i++) {
+        ig_theme_apply_preset(ctx, theme_i == 0 ? IG_PRESET_STONEBREAK_DARK : IG_PRESET_STONEBREAK_LIGHT);
+        ig_theme_commit_pending(ctx);
+        for (int vi = 0; vi < 3; vi++) {
+            ig_win_resize(ctx, win, widths[vi], heights[vi], 1.0f);
+            ig_layout_solve(ctx, win);
+            char tag[64];
+            snprintf(tag, sizeof(tag), "empty-%s-%s", bp_names[vi], theme_i == 0 ? "dark" : "light");
+            CHECK(run_audit(ctx, win, tag) == 0u, tag);
+        }
+    }
+
+    /* 2. Populate multi-turn conversation with streaming prose + tool steps + expanded code drawer */
+    uint32_t u0 = ig_agent_append_turn(ctx, ag, IG_AGENT_USER,
+                                       "Fix the narrow XS wrapping issue and add a live telemetry card.");
+    (void)u0;
+    uint32_t a0 = ig_agent_append_turn(ctx, ag, IG_AGENT_ASSISTANT,
+                                       "I updated the metrics card to wrap cleanly down to 310px and verified 0 WCAG issues.");
+    uint32_t s0 = ig_agent_add_step(ctx, ag, a0, IG_AGENT_STEP_DONE,
+                                    "write_studio_code", "18ms", "studio.c",
+                                    "void on_mount(ig_ctx_t *ctx) {\n    /* responsive card */\n}");
+    uint32_t s1 = ig_agent_add_step(ctx, ag, a0, IG_AGENT_STEP_DONE,
+                                    "igni audit --explore", "0 issues", NULL, NULL);
+    (void)s1;
+    ig_agent_set_step_code(ctx, ag, a0, s0,
+                           "void on_mount(ig_ctx_t *ctx) {\n    /* responsive card */\n}", true);
+
+    /* Add enough turns to overflow scroll container and test pin-to-bottom behavior */
+    for (int k = 0; k < 6; k++) {
+        ig_agent_append_turn(ctx, ag, IG_AGENT_USER, "Follow-up prompt to test vertical thread scrolling cleanly.");
+        ig_agent_append_turn(ctx, ag, IG_AGENT_ASSISTANT,
+                             "Longer streaming response text verifying that zero-flicker post-layout pin-to-bottom tracks content growth accurately.");
+    }
+
+    ig_win_resize(ctx, win, 760.0f, 620.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    const ig_layout_out_t *ro = ig_node_get_rect_out(ctx, thread_node);
+    CHECK(ro != NULL && ro->content_h > ro->rect.h, "chat thread overflows vertically");
+    float max_y = ro->content_h - ro->rect.h;
+    CHECK(fabsf(ro->scroll_y - max_y) <= 1.5f, "pin-to-bottom snapped to bottom on layout");
+
+    /* Simulate user scrolling UP -> unpins cleanly */
+    ig_rect_t tr = ig_node_rect(ctx, thread_node);
+    ig_input_wheel(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, 0.0f, -120.0f, 100u);
+    ig_layout_solve(ctx, win);
+    ro = ig_node_get_rect_out(ctx, thread_node);
+    float scrolled_up_y = ro->scroll_y;
+    CHECK(scrolled_up_y < max_y - 10.0f, "wheel up scrolled thread upward");
+
+    /* Stream more text into last turn -> MUST NOT yank user back to bottom while unpinned! */
+    uint32_t last_t = ig_agent_turn_count(ag) - 1u;
+    ig_agent_set_turn_text(ctx, ag, last_t,
+                           "Streaming more lines...\nLine 2\nLine 3\nLine 4\nLine 5\nLine 6\nLine 7");
+    ig_layout_solve(ctx, win);
+    ro = ig_node_get_rect_out(ctx, thread_node);
+    CHECK(fabsf(ro->scroll_y - scrolled_up_y) <= 1.5f, "unpinned scroll stays where user scrolled");
+
+    /* Appending a new USER turn re-pins automatically */
+    ig_agent_append_turn(ctx, ag, IG_AGENT_USER, "Re-pin test message");
+    ig_layout_solve(ctx, win);
+    ro = ig_node_get_rect_out(ctx, thread_node);
+    float new_max_y = ro->content_h - ro->rect.h;
+    CHECK(fabsf(ro->scroll_y - new_max_y) <= 1.5f, "new user message re-pins thread to bottom");
+
+    /* 3. Full WCAG & layout audit of populated thread + expanded code drawer + composer across XS/MD/XL Dark & Light */
+    for (int theme_i = 0; theme_i < 2; theme_i++) {
+        ig_theme_apply_preset(ctx, theme_i == 0 ? IG_PRESET_STONEBREAK_DARK : IG_PRESET_STONEBREAK_LIGHT);
+        ig_theme_commit_pending(ctx);
+        for (int vi = 0; vi < 3; vi++) {
+            ig_win_resize(ctx, win, widths[vi], heights[vi], 1.0f);
+            ig_layout_solve(ctx, win);
+            char tag[64];
+            snprintf(tag, sizeof(tag), "populated-%s-%s", bp_names[vi], theme_i == 0 ? "dark" : "light");
+            CHECK(run_audit(ctx, win, tag) == 0u, tag);
+        }
+    }
+
+    /* 4. Live streaming code drawer audit in Light & Dark */
+    ig_agent_set_step_streaming(ctx, ag, a0, s0, true);
+    ig_win_resize(ctx, win, 310.0f, 620.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    CHECK(run_audit(ctx, win, "live-code-XS-light") == 0u, "live streaming code drawer passes XS light audit");
+    ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_DARK);
+    ig_theme_commit_pending(ctx);
+    ig_layout_solve(ctx, win);
+    CHECK(run_audit(ctx, win, "live-code-XS-dark") == 0u, "live streaming code drawer passes XS dark audit");
+
+    ig_ctx_destroy(ctx);
+}
+
+int main(void) {
+    test_sse_chunk_splits_and_formats();
+    test_native_tool_calls_streaming();
+    test_inline_tool_calls_extraction();
+    test_mid_turn_suppression_no_leak();
+    test_lifecycle_async_cancel_rollback_dispose();
+    test_ui_components_and_wcag_audit_matrix();
+
+    printf("test_agent: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}
