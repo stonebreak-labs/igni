@@ -1122,6 +1122,23 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   });
   const blurPL = device.createPipelineLayout({ bindGroupLayouts: [blurBGL] });
 
+  const sdfBGL0 = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+      { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "read-only-storage" } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+    ],
+  });
+  const sdfBGL1 = device.createBindGroupLayout({
+    entries: [
+      { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+    ],
+  });
+  const sdfPL = device.createPipelineLayout({ bindGroupLayouts: [sdfBGL0, sdfBGL1] });
+
   let sdfPipe = null;
   let vecPipe = null;
   let drsBlitPipe = null;
@@ -1130,7 +1147,7 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
   function buildScenePipelines(samples) {
     sceneSampleCount = samples;
     sdfPipe = device.createRenderPipeline({
-      layout: "auto",
+      layout: sdfPL,
       vertex: { module: sdfMod, entryPoint: "vs_main" },
       fragment: { module: sdfMod, entryPoint: "fs_main", targets: [{ format: sceneFormat, blend: premulBlend }] },
       primitive: { topology: "triangle-list" },
@@ -1194,6 +1211,8 @@ async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, gpuTierO
     entries: [
       { binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
       { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
+      { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
     ],
   });
   const shaderPL = device.createPipelineLayout({ bindGroupLayouts: [shaderBGL] });
@@ -1320,6 +1339,112 @@ struct IgShaderOut {
   const atlasView = atlasTex.createView();
   const sampler = device.createSampler({ magFilter: "linear", minFilter: "linear" });
 
+  // 1x1 white fallback texture + cached image samplers + GPU mipmap blit pipelines
+  const whiteTex = device.createTexture({
+    size: [1, 1, 1],
+    format: "rgba8unorm",
+    usage: GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST,
+  });
+  device.queue.writeTexture({ texture: whiteTex }, new Uint8Array([255, 255, 255, 255]), { bytesPerRow: 4, rowsPerImage: 1 }, [1, 1, 1]);
+  const whiteView = whiteTex.createView();
+  const whiteImgBG = device.createBindGroup({
+    layout: sdfBGL1,
+    entries: [
+      { binding: 0, resource: whiteView },
+      { binding: 1, resource: sampler },
+    ],
+  });
+
+  const imgSamplers = [
+    device.createSampler({ magFilter: "linear",  minFilter: "linear",  mipmapFilter: "linear",  addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" }),
+    device.createSampler({ magFilter: "linear",  minFilter: "linear",  mipmapFilter: "linear",  addressModeU: "repeat",        addressModeV: "repeat" }),
+    device.createSampler({ magFilter: "nearest", minFilter: "nearest", mipmapFilter: "nearest", addressModeU: "clamp-to-edge", addressModeV: "clamp-to-edge" }),
+    device.createSampler({ magFilter: "nearest", minFilter: "nearest", mipmapFilter: "nearest", addressModeU: "repeat",        addressModeV: "repeat" }),
+  ];
+  function pickImgSampler(flags) {
+    const isNear = (flags & 4) !== 0;
+    const isRep  = (flags & 16) !== 0;
+    return imgSamplers[(isNear ? 2 : 0) + (isRep ? 1 : 0)];
+  }
+
+  const mipMod = device.createShaderModule({
+    code: `
+struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
+@vertex fn vs_mip(@builtin(vertex_index) vi: u32) -> MipOut {
+  var p = array<vec2<f32>, 3>(vec2<f32>(-1.0, -1.0), vec2<f32>(3.0, -1.0), vec2<f32>(-1.0, 3.0));
+  var u = array<vec2<f32>, 3>(vec2<f32>(0.0, 1.0), vec2<f32>(2.0, 1.0), vec2<f32>(0.0, -1.0));
+  var o: MipOut; o.pos = vec4<f32>(p[vi], 0.0, 1.0); o.uv = u[vi]; return o;
+}
+@group(0) @binding(0) var mip_src: texture_2d<f32>;
+@group(0) @binding(1) var mip_smp: sampler;
+@fragment fn fs_mip(in: MipOut) -> @location(0) vec4<f32> {
+  return textureSample(mip_src, mip_smp, in.uv);
+}
+`,
+  });
+  const mipPipeSrgb = device.createRenderPipeline({
+    layout: "auto",
+    vertex: { module: mipMod, entryPoint: "vs_mip" },
+    fragment: { module: mipMod, entryPoint: "fs_mip", targets: [{ format: "rgba8unorm-srgb" }] },
+    primitive: { topology: "triangle-list" },
+  });
+  const mipPipeUnorm = device.createRenderPipeline({
+    layout: "auto",
+    vertex: { module: mipMod, entryPoint: "vs_mip" },
+    fragment: { module: mipMod, entryPoint: "fs_mip", targets: [{ format: "rgba8unorm" }] },
+    primitive: { topology: "triangle-list" },
+  });
+  const webgpuImages = new Map();
+  let imgGenCounter = 1;
+
+  function generateWebGPUMips(tex, format, mipLevels) {
+    if (mipLevels <= 1) return;
+    const pipe = (format === "rgba8unorm-srgb") ? mipPipeSrgb : mipPipeUnorm;
+    const bgl = pipe.getBindGroupLayout(0);
+    const enc = device.createCommandEncoder();
+    for (let lvl = 1; lvl < mipLevels; lvl++) {
+      const srcView = tex.createView({ baseMipLevel: lvl - 1, mipLevelCount: 1 });
+      const dstView = tex.createView({ baseMipLevel: lvl, mipLevelCount: 1 });
+      const bg = device.createBindGroup({
+        layout: bgl,
+        entries: [{ binding: 0, resource: srcView }, { binding: 1, resource: sampler }],
+      });
+      const mp = enc.beginRenderPass({
+        colorAttachments: [{ view: dstView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
+      });
+      mp.setPipeline(pipe);
+      mp.setBindGroup(0, bg);
+      mp.draw(3, 1, 0, 0);
+      mp.end();
+    }
+    device.queue.submit([enc.finish()]);
+  }
+
+  function createOrReplaceWebGPUImage(id, w, h, flags, uploadFn) {
+    const prev = webgpuImages.get(id);
+    if (prev) {
+      try { prev.tex.destroy(); } catch {}
+      webgpuImages.delete(id);
+    }
+    const cw = Math.max(1, Math.min(maxTexDim, w | 0));
+    const ch = Math.max(1, Math.min(maxTexDim, h | 0));
+    const wantMip = (flags & 1) !== 0 && (cw > 1 || ch > 1);
+    const mipLevels = wantMip ? Math.min(16, Math.floor(Math.log2(Math.max(cw, ch))) + 1) : 1;
+    const fmt = (flags & 64) !== 0 ? "rgba8unorm" : "rgba8unorm-srgb";
+    const usage = GPUTextureUsage.TEXTURE_BINDING | GPUTextureUsage.COPY_DST | GPUTextureUsage.RENDER_ATTACHMENT;
+    const tex = device.createTexture({ size: [cw, ch, 1], mipLevelCount: mipLevels, format: fmt, usage });
+    uploadFn(tex, cw, ch);
+    if (mipLevels > 1) generateWebGPUMips(tex, fmt, mipLevels);
+    const view = tex.createView();
+    const imgSamp = pickImgSampler(flags);
+    const imgBG = device.createBindGroup({
+      layout: sdfBGL1,
+      entries: [{ binding: 0, resource: view }, { binding: 1, resource: imgSamp }],
+    });
+    webgpuImages.set(id, { tex, view, w: cw, h: ch, fmt, mipLevels, flags, imgSamp, imgBG, gen: ++imgGenCounter });
+    shaderBGCache.clear();
+  }
+
   const maxTexDim = Math.min(8192, (device.limits && device.limits.maxTextureDimension2D) || 8192);
   const RT_QUANT = 256;
   let allocW = 0, allocH = 0, allocHW = 0, allocHH = 0, allocQW = 0, allocQH = 0;
@@ -1342,15 +1467,20 @@ struct IgShaderOut {
     return bg;
   }
 
-  function getShaderBG(uboSlot, pcSlot) {
-    const key = (uboSlot << 8) | pcSlot;
+  function getShaderBG(uboSlot, pcSlot, imgId = 0) {
+    const imgEntry = imgId ? webgpuImages.get(imgId) : null;
+    const imgTag = imgEntry ? imgEntry.gen : 0;
+    const key = `${uboSlot}:${pcSlot}:${imgTag}`;
     let bg = shaderBGCache.get(key);
     if (!bg) {
+      if (shaderBGCache.size > 512) shaderBGCache.clear();
       bg = device.createBindGroup({
         layout: shaderBGL,
         entries: [
           { binding: 0, resource: { buffer: shaderUboPool, offset: uboSlot * 512, size: 512 } },
           { binding: 1, resource: { buffer: shaderPcPool,  offset: pcSlot * 256,  size: 48  } },
+          { binding: 2, resource: imgEntry ? imgEntry.view : whiteView },
+          { binding: 3, resource: imgEntry ? imgEntry.imgSamp : sampler },
         ],
       });
       shaderBGCache.set(key, bg);
@@ -1409,7 +1539,7 @@ struct IgShaderOut {
     quarterView   = quarterTex.createView();
     drsView       = drsTex.createView();
     sdfBG = device.createBindGroup({
-      layout: sdfPipe.getBindGroupLayout(0),
+      layout: sdfBGL0,
       entries: [
         { binding: 0, resource: { buffer: sdfUniBuf } },
         { binding: 1, resource: { buffer: quadBuf } },
@@ -1455,6 +1585,44 @@ struct IgShaderOut {
     },
     isGpuBusy() {
       return !deviceLost && inFlight >= 2;
+    },
+    createImageRgba8(id, pixels, w, h, flags) {
+      if (deviceLost) return;
+      const copy = new Uint8Array(pixels);
+      createOrReplaceWebGPUImage(id, w, h, flags, (tex, cw, ch) => {
+        device.queue.writeTexture({ texture: tex, mipLevel: 0 }, copy, { bytesPerRow: cw * 4, rowsPerImage: ch }, [cw, ch, 1]);
+      });
+    },
+    updateImageRgba8(id, pixels, w, h) {
+      if (deviceLost) return;
+      const cur = webgpuImages.get(id);
+      const copy = new Uint8Array(pixels);
+      if (cur && cur.w === w && cur.h === h) {
+        device.queue.writeTexture({ texture: cur.tex, mipLevel: 0 }, copy, { bytesPerRow: w * 4, rowsPerImage: h }, [w, h, 1]);
+        if (cur.mipLevels > 1) generateWebGPUMips(cur.tex, cur.fmt, cur.mipLevels);
+      } else {
+        createOrReplaceWebGPUImage(id, w, h, cur ? cur.flags : 0, (tex, cw, ch) => {
+          device.queue.writeTexture({ texture: tex, mipLevel: 0 }, copy, { bytesPerRow: cw * 4, rowsPerImage: ch }, [cw, ch, 1]);
+        });
+      }
+    },
+    createImageExternal(id, source, w, h, flags) {
+      if (deviceLost || !source) return;
+      createOrReplaceWebGPUImage(id, w, h, flags, (tex, cw, ch) => {
+        try {
+          device.queue.copyExternalImageToTexture({ source }, { texture: tex }, [cw, ch]);
+        } catch (err) {
+          console.error("WebGPU copyExternalImageToTexture failed:", err);
+        }
+      });
+    },
+    destroyImage(id) {
+      const cur = webgpuImages.get(id);
+      if (cur) {
+        try { cur.tex.destroy(); } catch {}
+        webgpuImages.delete(id);
+        shaderBGCache.clear();
+      }
     },
     render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx, allowShrink = false) {
       if (deviceLost || w < 1 || h < 1) return;
@@ -1585,7 +1753,15 @@ struct IgShaderOut {
         if (kind === 0 && count > 0 && first + count <= safeQuads) {
           pass.setPipeline(sdfPipe);
           pass.setBindGroup(0, sdfBG);
+          pass.setBindGroup(1, whiteImgBG);
           pass.draw(6, count, 0, first);
+          drewSinceBlur = true;
+        } else if (kind === 4 && first < safeQuads) {
+          const imgEnt = webgpuImages.get(count);
+          pass.setPipeline(sdfPipe);
+          pass.setBindGroup(0, sdfBG);
+          pass.setBindGroup(1, imgEnt ? imgEnt.imgBG : whiteImgBG);
+          pass.draw(6, 1, 0, first);
           drewSinceBlur = true;
         } else if (kind === 1 && count > 0 && first + count <= safeIdx && vecSlot < 512) {
           const curSlot = vecSlot++;
@@ -1621,6 +1797,7 @@ struct IgShaderOut {
           const sp = getShaderPipe(count, shaderCtx, isDrs);
           if (sp) {
             const curShSlot = shaderSlot++;
+            const shImgId = opView.getUint32(base + 32, true);
             const pcBuf = new Float32Array(12);
             const rawOp = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
             pcBuf[0] = rawOp[0]; pcBuf[1] = rawOp[1]; pcBuf[2] = rawOp[2]; pcBuf[3] = rawOp[3];
@@ -1637,7 +1814,7 @@ struct IgShaderOut {
               dp.setViewport(0, 0, drsW, drsH, 0, 1);
               dp.setScissorRect(0, 0, drsW, drsH);
               dp.setPipeline(sp);
-              dp.setBindGroup(0, getShaderBG(first, curShSlot));
+              dp.setBindGroup(0, getShaderBG(first, curShSlot, shImgId));
               dp.draw(6, 1, 0, 0);
               dp.end();
 
@@ -1649,7 +1826,7 @@ struct IgShaderOut {
               pass.draw(3, 1, 0, 0);
             } else {
               pass.setPipeline(sp);
-              pass.setBindGroup(0, getShaderBG(first, curShSlot));
+              pass.setBindGroup(0, getShaderBG(first, curShSlot, shImgId));
               pass.draw(6, 1, 0, 0);
             }
             drewSinceBlur = true;
@@ -1755,14 +1932,15 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
   const RT_QUANT = 256;
   let sdfProg = null, vecProg = null, blurProg = null;
   let emptyVao = null, vecVao = null, vecVbo = null, vecIbo = null;
-  let quadTex = null, atlasTex = null;
+  let quadTex = null, atlasTex = null, whiteTex = null;
+  const glImages = new Map();
   const quadTexData = new Float32Array(1024 * 256 * 4);
   let allocW = 0, allocH = 0;
   let sceneRT = null, halfRT = null, quarterRT = null, drsRT = null;
   let sceneMsaaFbo = null, sceneMsaaRb = null;
   let msaaSamples = 0;
   let msaaProbed = false;
-  let uSdfVp, uSdfBm, uSdfBq, uSdfQt, uSdfAt, uSdfBl, uSdfLn;
+  let uSdfVp, uSdfBm, uSdfBq, uSdfQt, uSdfAt, uSdfBl, uSdfIm, uSdfLn;
   let uVecVp, uVecXm, uVecXt, uVecCl, uVecLn;
   let uBlSrc, uBlTs, uBlUm, uBlOff, uBlMod, uBlLn;
   const glShaderProgs = new Map();
@@ -1811,6 +1989,15 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, ATLAS_W, ATLAS_H, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(ATLAS_W * ATLAS_H * 4));
 
+    whiteTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, whiteTex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
+    glImages.clear();
+
     allocW = 0; allocH = 0;
     sceneRT = null; halfRT = null; quarterRT = null; drsRT = null;
     sceneMsaaFbo = null; sceneMsaaRb = null;
@@ -1836,6 +2023,7 @@ async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, gpuTierO
     uSdfQt = gl.getUniformLocation(sdfProg, "u_quad_tex");
     uSdfAt = gl.getUniformLocation(sdfProg, "u_atlas");
     uSdfBl = gl.getUniformLocation(sdfProg, "u_blur");
+    uSdfIm = gl.getUniformLocation(sdfProg, "u_image");
     uSdfLn = gl.getUniformLocation(sdfProg, "u_linear_rt");
 
     uVecVp = gl.getUniformLocation(vecProg, "u_vp_scale_op");
@@ -2020,6 +2208,7 @@ void main() {
         uXm:  gl.getUniformLocation(prog, "u_xform_mat"),
         uXt:  gl.getUniformLocation(prog, "u_xform_t"),
         uLn:  gl.getUniformLocation(prog, "u_linear_rt"),
+        uImg: gl.getUniformLocation(prog, "u_image"),
       };
       glShaderProgs.set(shaderId, entry);
       return entry;
@@ -2103,6 +2292,70 @@ void main() {
         gl.deleteSync(pendingSyncs.shift());
       }
     },
+    createImageRgba8(id, pixels, w, h, flags) {
+      if (gl.isContextLost() || !resourcesReady) return;
+      const prev = glImages.get(id);
+      if (prev) { gl.deleteTexture(prev.tex); glImages.delete(id); }
+      const tex = gl.createTexture();
+      const wantMip = (flags & 1) !== 0 && (w > 1 || h > 1);
+      const isNear  = (flags & 4) !== 0;
+      const isRep   = (flags & 16) !== 0;
+      const wrap    = isRep ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, isNear ? gl.NEAREST : gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, wantMip
+        ? (isNear ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR)
+        : (isNear ? gl.NEAREST : gl.LINEAR));
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels));
+      if (wantMip) gl.generateMipmap(gl.TEXTURE_2D);
+      glImages.set(id, { tex, w, h, flags, wantMip });
+    },
+    updateImageRgba8(id, pixels, w, h) {
+      if (gl.isContextLost() || !resourcesReady) return;
+      const cur = glImages.get(id);
+      if (cur && cur.w === w && cur.h === h) {
+        gl.bindTexture(gl.TEXTURE_2D, cur.tex);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels));
+        if (cur.wantMip) gl.generateMipmap(gl.TEXTURE_2D);
+      } else {
+        this.createImageRgba8(id, pixels, w, h, cur ? cur.flags : 0);
+      }
+    },
+    createImageExternal(id, source, w, h, flags) {
+      if (gl.isContextLost() || !resourcesReady || !source) return;
+      const prev = glImages.get(id);
+      if (prev) { gl.deleteTexture(prev.tex); glImages.delete(id); }
+      const tex = gl.createTexture();
+      const wantMip = (flags & 1) !== 0 && (w > 1 || h > 1);
+      const isNear  = (flags & 4) !== 0;
+      const isRep   = (flags & 16) !== 0;
+      const wrap    = isRep ? gl.REPEAT : gl.CLAMP_TO_EDGE;
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, wrap);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, isNear ? gl.NEAREST : gl.LINEAR);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, wantMip
+        ? (isNear ? gl.NEAREST_MIPMAP_NEAREST : gl.LINEAR_MIPMAP_LINEAR)
+        : (isNear ? gl.NEAREST : gl.LINEAR));
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, source);
+        if (wantMip) gl.generateMipmap(gl.TEXTURE_2D);
+      } catch (err) {
+        console.error("WebGL2 external image upload failed:", err);
+      }
+      glImages.set(id, { tex, w, h, flags, wantMip });
+    },
+    destroyImage(id) {
+      const cur = glImages.get(id);
+      if (cur) {
+        if (!gl.isContextLost()) gl.deleteTexture(cur.tex);
+        glImages.delete(id);
+      }
+    },
     render(atlas, w, h, scale, timeSec, clearRgba, mem, quadPtr, quadCount, vtxPtr, vtxCount, idxPtr, idxCount, opsPtr, opsCount, shaderCtx, allowShrink = false) {
       if (gl.isContextLost() || !resourcesReady || w < 1 || h < 1) return;
       const drawW = Math.max(1, Math.min(maxTexDim, w));
@@ -2166,15 +2419,35 @@ void main() {
           gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, quadTex);
           gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
           gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, halfRT.tex);
+          gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, whiteTex);
           gl.uniform2f(uSdfVp, drawW, drawH);
           gl.uniform2f(uSdfBm, halfUvX, halfUvY);
           gl.uniform1i(uSdfBq, first);
           gl.uniform1i(uSdfQt, 0);
           gl.uniform1i(uSdfAt, 1);
           gl.uniform1i(uSdfBl, 2);
+          gl.uniform1i(uSdfIm, 3);
           gl.uniform1i(uSdfLn, linearRt);
           gl.bindVertexArray(emptyVao);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+          glDrewSinceBlur = true;
+        } else if (kind === 4 && first < safeQuads) {
+          const imgEnt = glImages.get(count);
+          gl.useProgram(sdfProg);
+          gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, quadTex);
+          gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, atlasTex);
+          gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, halfRT.tex);
+          gl.activeTexture(gl.TEXTURE3); gl.bindTexture(gl.TEXTURE_2D, imgEnt ? imgEnt.tex : whiteTex);
+          gl.uniform2f(uSdfVp, drawW, drawH);
+          gl.uniform2f(uSdfBm, halfUvX, halfUvY);
+          gl.uniform1i(uSdfBq, first);
+          gl.uniform1i(uSdfQt, 0);
+          gl.uniform1i(uSdfAt, 1);
+          gl.uniform1i(uSdfBl, 2);
+          gl.uniform1i(uSdfIm, 3);
+          gl.uniform1i(uSdfLn, linearRt);
+          gl.bindVertexArray(emptyVao);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
           glDrewSinceBlur = true;
         } else if (kind === 1 && count > 0) {
           const pc = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
@@ -2209,6 +2482,8 @@ void main() {
           const sp = getGlShaderProg(count, shaderCtx);
           if (sp) {
             const pc = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
+            const shImgId = opView.getUint32(base + 32, true);
+            const shImgEnt = shImgId ? glImages.get(shImgId) : null;
             const ubo = new Float32Array(mem.buffer, shaderCtx.uboPtr + first * 512, 128);
             const isDrs = blurPx > 0.5 && drsRT;
             if (isDrs) {
@@ -2229,6 +2504,11 @@ void main() {
               if (sp.uXm  !== null) gl.uniform4f(sp.uXm, pc[8], pc[9], pc[10], pc[11]);
               if (sp.uXt  !== null) gl.uniform4f(sp.uXt, pc[12], pc[13], pc[14], pc[15]);
               if (sp.uLn  !== null) gl.uniform1i(sp.uLn, linearRt);
+              if (sp.uImg !== null) {
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, shImgEnt ? shImgEnt.tex : whiteTex);
+                gl.uniform1i(sp.uImg, 0);
+              }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);
 
@@ -2254,6 +2534,11 @@ void main() {
               if (sp.uXm  !== null) gl.uniform4f(sp.uXm, pc[8], pc[9], pc[10], pc[11]);
               if (sp.uXt  !== null) gl.uniform4f(sp.uXt, pc[12], pc[13], pc[14], pc[15]);
               if (sp.uLn  !== null) gl.uniform1i(sp.uLn, linearRt);
+              if (sp.uImg !== null) {
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, shImgEnt ? shImgEnt.tex : whiteTex);
+                gl.uniform1i(sp.uImg, 0);
+              }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);
             }
@@ -2290,6 +2575,22 @@ export async function mountIgni(canvas, opts = {}) {
   const gpuTierOverride = parseGpuTierParam();
   const dec           = new TextDecoder();
   const enc           = new TextEncoder();
+  const externalImages = new Map();
+  let nextExternalImgId = 1;
+  function registerExternalImage(source, autoClose = false) {
+    if (!source) return 0;
+    const id = nextExternalImgId++;
+    externalImages.set(id, { source, autoClose: Boolean(autoClose) });
+    return id;
+  }
+  function unregisterExternalImage(id) {
+    const rec = externalImages.get(id >>> 0);
+    if (!rec) return;
+    if (rec.autoClose && rec.source && typeof rec.source.close === "function") {
+      try { rec.source.close(); } catch {}
+    }
+    externalImages.delete(id >>> 0);
+  }
 
   canvas.style.touchAction = "none";
 
@@ -3026,6 +3327,86 @@ export async function mountIgni(canvas, opts = {}) {
         if (!Number.isFinite(zoom)) return;
         if (Math.abs(zoom - 1.0) < 0.005) storageDel("igni:zoom");
         else storageSet("igni:zoom", zoom.toFixed(2));
+      },
+      ig_wasm_js_image_create: (id, ptr, w, h, flags) => {
+        if (!renderer || !renderer.createImageRgba8 || !ptr || w <= 0 || h <= 0) return;
+        const px = new Uint8Array(mem.buffer, ptr >>> 0, (w >>> 0) * (h >>> 0) * 4);
+        renderer.createImageRgba8(id >>> 0, px, w >>> 0, h >>> 0, flags >>> 0);
+      },
+      ig_wasm_js_image_update: (id, ptr, w, h) => {
+        if (!renderer || !renderer.updateImageRgba8 || !ptr || w <= 0 || h <= 0) return;
+        const px = new Uint8Array(mem.buffer, ptr >>> 0, (w >>> 0) * (h >>> 0) * 4);
+        renderer.updateImageRgba8(id >>> 0, px, w >>> 0, h >>> 0);
+      },
+      ig_wasm_js_image_external: (id, webHandleId, w, h, flags) => {
+        if (!renderer || !renderer.createImageExternal) return;
+        const rec = externalImages.get(webHandleId >>> 0);
+        if (!rec || !rec.source) return;
+        renderer.createImageExternal(id >>> 0, rec.source, w >>> 0, h >>> 0, flags >>> 0);
+        if (rec.autoClose && typeof rec.source.close === "function") {
+          try { rec.source.close(); } catch {}
+          externalImages.delete(webHandleId >>> 0);
+        }
+      },
+      ig_wasm_js_image_destroy: (id) => {
+        if (renderer && renderer.destroyImage) renderer.destroyImage(id >>> 0);
+      },
+      ig_wasm_js_image_load_url: (reqId, urlPtr, urlLen, flags) => {
+        (void 0, flags);
+        const url = (urlPtr && urlLen > 0) ? dec.decode(new Uint8Array(mem.buffer, urlPtr >>> 0, urlLen >>> 0)) : "";
+        if (!url || typeof createImageBitmap !== "function") {
+          Promise.resolve().then(() => {
+            if (wasm && wasm.ig_wasm_on_image_loaded) {
+              wasm.ig_wasm_on_image_loaded(reqId >>> 0, 0, 0, 0, 0);
+              scheduleFn();
+            }
+          });
+          return;
+        }
+        fetch(url, { credentials: "same-origin" })
+          .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.blob(); })
+          .then((blob) => createImageBitmap(blob))
+          .then((bmp) => {
+            const handleId = registerExternalImage(bmp, true);
+            if (wasm && wasm.ig_wasm_on_image_loaded) {
+              wasm.ig_wasm_on_image_loaded(reqId >>> 0, handleId >>> 0, bmp.width >>> 0, bmp.height >>> 0, 1);
+              scheduleFn();
+            }
+          })
+          .catch(() => {
+            if (wasm && wasm.ig_wasm_on_image_loaded) {
+              wasm.ig_wasm_on_image_loaded(reqId >>> 0, 0, 0, 0, 0);
+              scheduleFn();
+            }
+          });
+      },
+      ig_wasm_js_image_load_mem: (reqId, bytesPtr, bytesLen, flags) => {
+        (void 0, flags);
+        if (!bytesPtr || bytesLen <= 0 || typeof createImageBitmap !== "function") {
+          Promise.resolve().then(() => {
+            if (wasm && wasm.ig_wasm_on_image_loaded) {
+              wasm.ig_wasm_on_image_loaded(reqId >>> 0, 0, 0, 0, 0);
+              scheduleFn();
+            }
+          });
+          return;
+        }
+        const copy = new Uint8Array(mem.buffer, bytesPtr >>> 0, bytesLen >>> 0).slice();
+        const blob = new Blob([copy]);
+        createImageBitmap(blob)
+          .then((bmp) => {
+            const handleId = registerExternalImage(bmp, true);
+            if (wasm && wasm.ig_wasm_on_image_loaded) {
+              wasm.ig_wasm_on_image_loaded(reqId >>> 0, handleId >>> 0, bmp.width >>> 0, bmp.height >>> 0, 1);
+              scheduleFn();
+            }
+          })
+          .catch(() => {
+            if (wasm && wasm.ig_wasm_on_image_loaded) {
+              wasm.ig_wasm_on_image_loaded(reqId >>> 0, 0, 0, 0, 0);
+              scheduleFn();
+            }
+          });
       },
     },
   };
@@ -3914,6 +4295,8 @@ export async function mountIgni(canvas, opts = {}) {
     renderer: renderer.name,
     version: appVersion,
     wasm,
+    registerExternalImage,
+    unregisterExternalImage,
     frameCount,
     gpuBusyDeferrals,
     gpuTier: currentGpuTier,

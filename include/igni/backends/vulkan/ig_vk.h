@@ -6,6 +6,7 @@
 #endif
 
 #include "../../core/ig_types.h"
+#include "../../core/ig_image.h"
 #include "../../core/ig_render_plan.h"
 #include "ig_text_atlas.h"
 
@@ -64,17 +65,41 @@ typedef struct {
     VkPipeline pipeline_1x;
 } ig_vk_shader_entry_t;
 
+typedef struct {
+    bool            alive;
+    bool            external;
+    bool            owns_image;
+    bool            owns_view;
+    bool            owns_mem;
+    bool            tex_is_linear; /* true = sampler returns linear light (SRGB or DATA_LINEAR) */
+    uint32_t        image_id;
+    uint32_t        width;
+    uint32_t        height;
+    uint32_t        mip_levels;
+    uint32_t        flags;
+    int32_t         owned_fd;
+    VkFormat        format;
+    VkImage         img;
+    VkDeviceMemory  mem;
+    VkImageView     view;
+    VkSampler       sampler;
+    VkDescriptorSet img_ds;
+    VkDescriptorSet shader_ds[IG_VK_FRAMES_IN_FLIGHT];
+} ig_vk_image_t;
+
 typedef enum {
     IG_VK_OP_QUADS = 0,
     IG_VK_OP_VECTOR,
     IG_VK_OP_BLUR,
-    IG_VK_OP_SHADER
+    IG_VK_OP_SHADER,
+    IG_VK_OP_IMAGE
 } ig_vk_op_kind_t;
 
 typedef struct {
     ig_vk_op_kind_t   kind;
     uint32_t           first;
     uint32_t           count;
+    uint32_t           image_id;
     float              blur_px;
     float              blur_rect[4];
     uint32_t           drs_w;
@@ -171,7 +196,9 @@ typedef struct ig_vk {
     VkRenderPass          rp_present_off;
 
     VkDescriptorPool      desc_pool;
+    VkDescriptorPool      img_desc_pool;
     VkDescriptorSetLayout sdf_dsl;
+    VkDescriptorSetLayout img_dsl;
     VkDescriptorSetLayout blur_dsl;
     VkDescriptorSetLayout shader_dsl;
     VkPipelineLayout      sdf_pl;
@@ -219,11 +246,29 @@ typedef struct ig_vk {
     VkDeviceMemory        atlas_mem;
     VkImageView           atlas_view;
     VkSampler             linear_sampler;
+    VkSampler             img_samplers[6]; /* 0:lin/cl, 1:lin/rep, 2:near/cl, 3:near/rep, 4:mip-lin/cl, 5:mip-lin/rep */
     VkBuffer              atlas_stage_buf;
     VkDeviceMemory        atlas_stage_mem;
     uint8_t              *atlas_stage_map;
     bool                  atlas_inited;
     ig_text_atlas_t     *text_atlas;
+
+    /* 1x1 white fallback texture + dedicated upload command buffer + GPU image table */
+    VkImage               white_img;
+    VkDeviceMemory        white_mem;
+    VkImageView           white_view;
+    VkDescriptorSet       white_img_ds;
+    VkCommandBuffer       upload_cmd;
+    VkFence               upload_fence;
+    ig_vk_image_t       *images;
+    uint32_t              image_count;
+    uint32_t              image_cap;
+
+    /* Guarded zero-copy external memory capabilities (safe on lavapipe/software GPUs) */
+    bool                  has_ext_mem_fd;
+    bool                  has_ext_mem_dmabuf;
+    bool                  has_drm_modifier;
+    PFN_vkGetMemoryFdPropertiesKHR pfn_get_mem_fd_props;
 } ig_vk_t;
 
 /* Initialize Vulkan device with automatic iGPU-only ICD narrowing (0 MiB idle dGPU VRAM) */
@@ -246,6 +291,14 @@ bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t phys_w, uint32_t ph
 void ig_vk_surf_destroy(ig_vk_t *v, ig_vk_surf_t *s);
 
 void ig_vk_set_text_atlas(ig_vk_t *v, ig_text_atlas_t *atlas);
+
+/* Direct-to-Metal GPU Image & Zero-Copy External Surface API */
+bool ig_vk_image_create_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
+                               uint32_t w, uint32_t h, uint32_t flags);
+bool ig_vk_image_update_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
+                               uint32_t w, uint32_t h);
+bool ig_vk_image_create_external(ig_vk_t *v, ig_image_t img, const ig_external_image_desc_t *desc);
+void ig_vk_image_destroy(ig_vk_t *v, ig_image_t img);
 
 /* Render an ig_render_plan_t onto `surf` (live swapchain OR headless offscreen PNG/RGBA8) */
 bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *surf, const ig_render_plan_t *plan,

@@ -45,6 +45,14 @@ extern uint32_t ig_wasm_js_chunk_request(const char *chunk_ptr, uint32_t chunk_l
                                          const char *entry_ptr, uint32_t entry_len);
 extern void     ig_studio_compile_run(const char *src_ptr, uint32_t src_len);
 
+extern void     ig_wasm_js_image_create(uint32_t img_id, const uint8_t *pixels,
+                                        uint32_t w, uint32_t h, uint32_t flags);
+extern void     ig_wasm_js_image_update(uint32_t img_id, const uint8_t *pixels,
+                                        uint32_t w, uint32_t h);
+extern void     ig_wasm_js_image_external(uint32_t img_id, uint32_t web_handle_id,
+                                          uint32_t w, uint32_t h, uint32_t flags);
+extern void     ig_wasm_js_image_destroy(uint32_t img_id);
+
 /* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
 
 #define WASM_MAX_QUADS       16384u
@@ -303,6 +311,45 @@ static void wasm_push_quad(const wasm_gpu_quad_t *q) {
         op->kind  = 0u;
         op->first = qi;
         op->count = 1u;
+    }
+}
+
+static void wasm_push_image_quad(const wasm_gpu_quad_t *q, uint32_t img_id) {
+    if (g_quad_count >= WASM_MAX_QUADS || g_op_count >= WASM_MAX_OPS) return;
+    uint32_t qi = g_quad_count++;
+    g_quads[qi] = *q;
+    memcpy(g_quads[qi].extra0, g_cur_clip_radii, sizeof(g_cur_clip_radii));
+    wasm_draw_op_t *op = &g_ops[g_op_count++];
+    memset(op, 0, sizeof(*op));
+    op->kind  = 4u; /* IMAGE */
+    op->first = qi;
+    op->count = img_id;
+}
+
+static void wasm_sync_image_cb(const ig_image_sync_rec_t *rec, void *ud) {
+    (void)ud;
+    if (!rec) return;
+    switch (rec->op) {
+        case IG_IMAGE_SYNC_CREATE_RGBA8:
+            if (rec->pixels) {
+                ig_wasm_js_image_create(rec->img, rec->pixels, rec->w, rec->h, rec->flags);
+            }
+            break;
+        case IG_IMAGE_SYNC_UPDATE_RGBA8:
+            if (rec->pixels) {
+                ig_wasm_js_image_update(rec->img, rec->pixels, rec->w, rec->h);
+            }
+            break;
+        case IG_IMAGE_SYNC_CREATE_EXT:
+            if (rec->ext.kind == IG_EXT_IMAGE_WEB_HANDLE && rec->ext.web_handle_id != 0u) {
+                ig_wasm_js_image_external(rec->img, rec->ext.web_handle_id, rec->w, rec->h, rec->flags);
+            }
+            break;
+        case IG_IMAGE_SYNC_DESTROY:
+            ig_wasm_js_image_destroy(rec->img);
+            break;
+        default:
+            break;
     }
 }
 
@@ -1544,6 +1591,10 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     so->first   = slot;
                     so->count   = c->shader_id;
                     so->blur_px = use_drs ? 1.0f : 0.0f; /* 1.0 signals offscreen 1x DRS pass */
+                    if (ig_ctx_has_images(g_ctx) && c->asset_id != 0u) {
+                        uint32_t sh_img = c->asset_id;
+                        memcpy(&so->clip_rect[0], &sh_img, sizeof(uint32_t));
+                    }
                     so->vp_scale_op[0] = drs_w;      so->vp_scale_op[1] = drs_h;
                     so->vp_scale_op[2] = scale * sr; so->vp_scale_op[3] = is_dark ? 1.0f : 0.0f;
                     so->xform_mat[0] = mat.a; so->xform_mat[1] = mat.b;
@@ -1556,6 +1607,69 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                                           c->rect.w * scale, c->rect.h * scale, &shx0, &shy0, &shx1, &shy1);
                         wasm_blur_dirty_add(bd, fmaxf(clip[0], shx0), fmaxf(clip[1], shy0),
                                             fminf(clip[2], shx1), fminf(clip[3], shy1), 0u);
+                    }
+                }
+                break;
+            }
+            case IG_CMD_IMAGE: {
+                if (ig_ctx_has_images(g_ctx) && c->asset_id != 0u &&
+                    c->rect.w > 0.01f && c->rect.h > 0.01f) {
+                    wasm_gpu_quad_t q;
+                    memset(&q, 0, sizeof(q));
+                    bool is_axis = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
+                                    fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
+                    if (is_axis) {
+                        float rx0 = roundf(c->rect.x * scale);
+                        float ry0 = roundf(c->rect.y * scale);
+                        float rx1 = roundf((c->rect.x + c->rect.w) * scale);
+                        float ry1 = roundf((c->rect.y + c->rect.h) * scale);
+                        q.rect[0] = rx0; q.rect[1] = ry0;
+                        q.rect[2] = fmaxf(1.0f, rx1 - rx0);
+                        q.rect[3] = fmaxf(1.0f, ry1 - ry0);
+                    } else {
+                        q.rect[0] = c->rect.x * scale; q.rect[1] = c->rect.y * scale;
+                        q.rect[2] = c->rect.w * scale; q.rect[3] = c->rect.h * scale;
+                    }
+                    q.uv[0] = c->img_uv[0]; q.uv[1] = c->img_uv[1];
+                    q.uv[2] = c->img_uv[2]; q.uv[3] = c->img_uv[3];
+                    bool has_tint = (c->color.r > 0.0f || c->color.g > 0.0f || c->color.b > 0.0f || c->color.a > 0.0f);
+                    q.fill_rgba[0] = has_tint ? c->color.r : 1.0f;
+                    q.fill_rgba[1] = has_tint ? c->color.g : 1.0f;
+                    q.fill_rgba[2] = has_tint ? c->color.b : 1.0f;
+                    q.fill_rgba[3] = has_tint ? c->color.a : 1.0f;
+                    q.border_rgba[0] = fminf(q.uv[0], q.uv[2]);
+                    q.border_rgba[1] = fminf(q.uv[1], q.uv[3]);
+                    q.border_rgba[2] = fmaxf(q.uv[0], q.uv[2]);
+                    q.border_rgba[3] = fmaxf(q.uv[1], q.uv[3]);
+                    memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
+                    q.radii[0] = c->radius.tl * scale; q.radii[1] = c->radius.tr * scale;
+                    q.radii[2] = c->radius.br * scale; q.radii[3] = c->radius.bl * scale;
+                    uint32_t mips = 1u;
+                    if ((c->img_flags & IG_IMAGE_MIPMAP) != 0u && (c->img_tex_w > 1u || c->img_tex_h > 1u)) {
+                        uint32_t md = c->img_tex_w > c->img_tex_h ? c->img_tex_w : c->img_tex_h;
+                        while (md > 1u && mips < 16u) { md >>= 1u; mips++; }
+                    }
+                    uint32_t img_flg = ((c->img_flags & IG_IMAGE_DATA_LINEAR) ? 1u : 0u)
+                                     | ((c->img_flags & IG_IMAGE_PREMUL) ? 2u : 0u)
+                                     | ((mips > 1u) ? 4u : 0u)
+                                     | (c->img_dimmed ? 8u : 0u);
+                    q.params[0] = 4.0f;
+                    q.params[1] = c->blur_px * scale;
+                    q.params[2] = c->img_saturation;
+                    q.params[3] = (float)img_flg;
+                    q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b;
+                    q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
+                    q.xform_t[0]   = mat.tx; q.xform_t[1] = mat.ty;
+                    q.xform_t[2]   = op * c->opacity;
+                    q.xform_t[3]   = (mips > 1u) ? (float)(mips - 1u) : 0.0f;
+                    q.extra1[0]    = (float)c->img_tex_w;
+                    q.extra1[1]    = (float)c->img_tex_h;
+                    wasm_push_image_quad(&q, c->asset_id);
+                    if (bd && bd->has_blur) {
+                        float ix0, iy0, ix1, iy1;
+                        wasm_mat2d_bounds(mat, q.rect[0], q.rect[1], q.rect[2], q.rect[3], &ix0, &iy0, &ix1, &iy1);
+                        wasm_blur_dirty_add(bd, fmaxf(clip[0], ix0), fmaxf(clip[1], iy0),
+                                            fminf(clip[2], ix1), fminf(clip[3], iy1), 0u);
                     }
                 }
                 break;
@@ -2127,6 +2241,12 @@ int ig_wasm_step_frame(double now_ms) {
         ig_ctx_tick_frames(g_ctx, now_ms);
     }
     bool tick_more = g_app_desc.on_tick ? g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud) : false;
+
+    if (ig_ctx_has_images(g_ctx)) {
+        if (ig_image_drain_pending(g_ctx, wasm_sync_image_cb, NULL) > 0u) {
+            g_force_redraw = true;
+        }
+    }
 
     ig_frame_begin(g_ctx);
     bool any_layout = false;

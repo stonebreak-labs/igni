@@ -46,7 +46,12 @@ TEST_M1_MUSL   := $(BIN_DIR)/test_m1_core_musl
 TEST_M1_ASAN   := $(BIN_DIR)/test_m1_core_asan
 TEST_WASM_ALLOC_BIN  := $(BIN_DIR)/test_wasm_alloc
 TEST_WASM_ALLOC_ASAN := $(BIN_DIR)/test_wasm_alloc_asan
-BENCH_M1_BIN   := $(BIN_DIR)/bench_m1_core
+TEST_IMAGES_BIN      := $(BIN_DIR)/test_images
+TEST_IMAGES_CLANG    := $(BIN_DIR)/test_images_clang
+TEST_IMAGES_MUSL     := $(BIN_DIR)/test_images_musl
+TEST_IMAGES_ASAN     := $(BIN_DIR)/test_images_asan
+TEST_IMAGES_VK_BIN   := $(BIN_DIR)/test_images_vk
+BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
 	include/igni/igni.h \
@@ -62,6 +67,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_async.h \
 	include/igni/core/ig_a11y.h \
 	include/igni/core/ig_vector.h \
+	include/igni/core/ig_image.h \
 	include/igni/core/ig_render_plan.h \
 	include/igni/core/ig_backend.h \
 	include/igni/core/ig_builder.h \
@@ -88,6 +94,7 @@ CORE_SRCS := \
 	src/core/ig_async.c \
 	src/core/ig_a11y.c \
 	src/core/ig_vector.c \
+	src/core/ig_image.c \
 	src/core/ig_render_plan.c \
 	src/core/ig_builder.c \
 	src/core/ig_doc.c \
@@ -119,7 +126,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find \
+        m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-images \
         test-m4 test-m10 pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -180,7 +187,7 @@ $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wa
 
 # Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs
 # (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode)
-WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o
+WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o $(WASM_SDK_DIR)/wasm_image_load.o
 
 wasm-sdk-objs: $(WASM_SDK_OBJS)
 
@@ -191,6 +198,9 @@ $(WASM_SDK_DIR)/wasm_core_unity.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_
 	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
 
 $(WASM_SDK_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
+
+$(WASM_SDK_DIR)/wasm_image_load.o: src/backends/ig_image_load.c include/igni/backends/ig_image_load.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
 
 $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o tests/wasm_core_smoke.c | $(WASM_DIR) $(BUILD_DIR)
@@ -241,11 +251,20 @@ check-m1: $(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) $(TEST
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_WASM_ALLOC_ASAN)
 
 # ── M2: Native Wayland + Vulkan Full Post-FX & Vector Backend ─────────────────
+# Optional image decoder libs (JPEG / WebP) detected dynamically via pkg-config;
+# libpng16 is already in WL_PKGS and always enabled for native builds.
+IMG_LOAD_OPT_CFLAGS := \
+	$(if $(shell $(PKG_CONF) --exists libjpeg 2>/dev/null && echo 1),-DIG_IMAGE_HAS_JPEG $(shell $(PKG_CONF) --cflags libjpeg 2>/dev/null),) \
+	$(if $(shell $(PKG_CONF) --exists libwebp 2>/dev/null && echo 1),-DIG_IMAGE_HAS_WEBP $(shell $(PKG_CONF) --cflags libwebp 2>/dev/null),)
+IMG_LOAD_OPT_LIBS := \
+	$(if $(shell $(PKG_CONF) --exists libjpeg 2>/dev/null && echo 1),$(shell $(PKG_CONF) --libs libjpeg 2>/dev/null),) \
+	$(if $(shell $(PKG_CONF) --exists libwebp 2>/dev/null && echo 1),$(shell $(PKG_CONF) --libs libwebp 2>/dev/null),)
+
 WL_PKGS        := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig libpng
 WL_PKGS_NO_PNG := wayland-client xkbcommon vulkan freetype2 harfbuzz fontconfig
 WL_PROTO_DIR   := $(shell $(PKG_CONF) --variable=pkgdatadir wayland-protocols 2>/dev/null)
 WL_CFLAGS      := $(shell $(PKG_CONF) --cflags $(WL_PKGS) 2>/dev/null)
-WL_LIBS        := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) -lm
+WL_LIBS        := $(shell $(PKG_CONF) --libs $(WL_PKGS) 2>/dev/null) $(IMG_LOAD_OPT_LIBS) -lm
 WL_NO_PNG_CFLAGS := $(shell $(PKG_CONF) --cflags $(WL_PKGS_NO_PNG) 2>/dev/null)
 WL_NO_PNG_LIBS   := $(shell $(PKG_CONF) --libs $(WL_PKGS_NO_PNG) 2>/dev/null) -lm
 PNG_CFLAGS     := $(shell $(PKG_CONF) --cflags libpng 2>/dev/null)
@@ -340,11 +359,14 @@ $(CORE_OBJ_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulka
 $(CORE_OBJ_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
+$(CORE_OBJ_DIR)/ig_image_load.o: src/backends/ig_image_load.c include/igni/backends/ig_image_load.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+	$(CC) $(NATIVE_CFLAGS) $(IMG_LOAD_OPT_CFLAGS) -c $< -o $@
+
 NATIVE_LIB          := $(BUILD_DIR)/libigni_native.a
 FULL_LIB            := $(BUILD_DIR)/libigni.a
 PC_FILE             := $(BUILD_DIR)/igni.pc
 PC_UNINSTALLED_FILE := $(BUILD_DIR)/igni-uninstalled.pc
-NATIVE_OBJS         := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(PROTO_OBJS)
+NATIVE_OBJS         := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(CORE_OBJ_DIR)/ig_image_load.o $(PROTO_OBJS)
 
 $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS)
@@ -363,7 +385,7 @@ $(PC_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 		'Description: Pure ISO C11 Data-Oriented Retained UI Framework (Stonebreak Labs)' \
 		'Version: $(VERSION)' \
 		'Requires: $(WL_PKGS)' \
-		'Libs: -L$${libdir} -ligni -lm -ldl' \
+		'Libs: -L$${libdir} -ligni -lm -ldl $(IMG_LOAD_OPT_LIBS)' \
 		'Cflags: -I$${includedir}' > $@
 
 $(PC_UNINSTALLED_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
@@ -377,7 +399,7 @@ $(PC_UNINSTALLED_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 		'Description: Pure ISO C11 Data-Oriented Retained UI Framework (Stonebreak Labs, uninstalled)' \
 		'Version: $(VERSION)' \
 		'Requires: $(WL_PKGS)' \
-		'Libs: -L$${libdir} -ligni -lm -ldl' \
+		'Libs: -L$${libdir} -ligni -lm -ldl $(IMG_LOAD_OPT_LIBS)' \
 		'Cflags: -I$${includedir}' > $@
 
 pkgconfig: $(PC_FILE) $(PC_UNINSTALLED_FILE)
@@ -788,10 +810,10 @@ $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) | $(RE
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_HELLO_MAX_BYTES := 358400
-REL_SITE_MAX_BYTES  := 1136640
+REL_SITE_MAX_BYTES  := 1146880
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 REL_HELLO_MAX_BYTES := 555008
-REL_SITE_MAX_BYTES  := 1333248
+REL_SITE_MAX_BYTES  := 1343488
 endif
 
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
@@ -905,6 +927,29 @@ test-find: $(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASA
 	./$(TEST_FIND_MUSL)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_FIND_ASAN)
 
+# ── Phase 1A: GPU Image Pipeline & External Surfaces Suite ──────────────────
+$(TEST_IMAGES_BIN): tests/test_images.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_IMAGES_CLANG): tests/test_images.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_IMAGES_MUSL): tests/test_images.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_IMAGES_ASAN): tests/test_images.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+$(TEST_IMAGES_VK_BIN): tests/test_images.c $(FULL_LIB) $(CORE_HEADERS) include/igni/backends/ig_image_load.h | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) -DIG_TEST_IMAGES_VK $< $(FULL_LIB) -o $@ $(WL_LIBS) -ldl
+
+test-images: $(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN)
+	./$(TEST_IMAGES_BIN)
+	./$(TEST_IMAGES_CLANG)
+	./$(TEST_IMAGES_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_IMAGES_ASAN)
+	./$(TEST_IMAGES_VK_BIN)
+
 # ── Freestanding wasm32 Showcases (WebGPU WGSL + WebGL2 GLSL ES 3.00) ────────
 WASM_HELLO_OUT := site/igni_hello.wasm
 WASM_M2_OUT    := site/igni_m2.wasm
@@ -1011,6 +1056,7 @@ ig_app_run|\
 ig_ab_.*|\
 ig_ctx_has_router|ig_ctx_router_dispatch_.*|\
 ig_ctx_has_find_win|ig_ctx_find_is_open|\
+ig_ctx_has_images|ig_image_drain_pending|ig_image_create_external|ig_image_is_external|\
 ig_router_handle_external|ig_router_on_chunk_ready|ig_router_on_chunk_error|\
 ig_a11y_dump_json|ig_a11y_dump_locators_json|ig_a11y_dump_scroll_info_json|\
 ig_a11y_find_by_label|ig_a11y_find_by_label_exact|ig_a11y_find_focusable_by_label|\
@@ -1097,6 +1143,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 		$(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2
 	@install -m 644 include/igni/igni.h include/igni/short.h $(DESTDIR)$(PREFIX)/include/igni/
 	@install -m 644 include/igni/core/*.h $(DESTDIR)$(PREFIX)/include/igni/core/
+	@install -m 644 include/igni/backends/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/
 	@install -m 644 include/igni/backends/vulkan/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/vulkan/
 	@install -m 644 include/igni/backends/wayland/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wayland/
 	@install -m 644 include/igni/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wasm/
@@ -1112,7 +1159,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 site/igni_host.js $(DESTDIR)$(PREFIX)/share/igni/wasm/
 	@install -m 644 shaders/webgpu/*.wgsl $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu/
 	@install -m 644 shaders/webgl2/*.vert shaders/webgl2/*.frag $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2/
-	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o; do \
+	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o wasm_image_load.o; do \
 		if [ -f "$(WASM_SDK_DIR)/$$obj" ]; then \
 			install -m 644 "$(WASM_SDK_DIR)/$$obj" "$(DESTDIR)$(PREFIX)/share/igni/wasm/"; \
 		fi; \
@@ -1133,12 +1180,13 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_IMAGES_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
 	./$(TEST_M3_BIN)
 	./$(TEST_FIND_BIN)
+	./$(TEST_IMAGES_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1161,13 +1209,14 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-m4 test-m10 check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-images test-m4 test-m10 check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
 		$(TEST_M1_BIN) $(TEST_M1_CLANG) $(TEST_M1_MUSL) $(TEST_M1_ASAN) \
 		$(TEST_M3_BIN) $(TEST_M3_CLANG) $(TEST_M3_MUSL) $(TEST_M3_ASAN) \
-		$(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASAN)
+		$(TEST_FIND_BIN) $(TEST_FIND_CLANG) $(TEST_FIND_MUSL) $(TEST_FIND_ASAN) \
+		$(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

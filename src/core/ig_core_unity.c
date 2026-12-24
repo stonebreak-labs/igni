@@ -14,6 +14,7 @@
 #include "ig_async.c"
 #include "ig_a11y.c"
 #include "ig_vector.c"
+#include "ig_image.c"
 #include "ig_render_plan.c"
 #include "ig_builder.c"
 #include "ig_doc.c"

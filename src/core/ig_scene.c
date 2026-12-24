@@ -555,6 +555,9 @@ void ig_ctx_destroy(ig_ctx_t *ctx) {
 
     ig_doc_shutdown_ctx(ctx);
     ig_shader_shutdown_ctx(ctx);
+    if (g_ig_image_hooks_registered && ctx->image_shutdown) {
+        ctx->image_shutdown(ctx);
+    }
     ig_layout_shutdown_ctx(ctx);
     if (ctx->history_inited) {
         ig_history_free(ctx, &ctx->history);
@@ -2894,4 +2897,12 @@ bool ig_ctx_has_find_win(const ig_ctx_t *ctx, ig_win_t win) {
 bool ig_ctx_find_is_open(const ig_ctx_t *ctx, ig_win_t win) {
     if (!g_ig_find_hooks_registered || !ctx || !ctx->find_is_open_win) return false;
     return ctx->find_is_open_win(ctx, win);
+}
+
+/* ==================== Zero-Cost Backend->Image Query ==================== */
+
+uint32_t g_ig_image_hooks_registered = 0u;
+
+bool ig_ctx_has_images(const ig_ctx_t *ctx) {
+    return g_ig_image_hooks_registered != 0u && ctx != NULL && ctx->image_reg != NULL;
 }

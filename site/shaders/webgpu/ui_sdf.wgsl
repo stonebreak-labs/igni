@@ -32,6 +32,8 @@ struct UiQuad {
 @group(0) @binding(2) var u_atlas : texture_2d<f32>;
 @group(0) @binding(3) var u_blur  : texture_2d<f32>;
 @group(0) @binding(4) var u_samp  : sampler;
+@group(1) @binding(0) var u_image    : texture_2d<f32>;
+@group(1) @binding(1) var u_img_samp : sampler;
 
 struct VsOut {
     @builtin(position) clip_pos : vec4<f32>,
@@ -83,7 +85,7 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     out.clip_pos  = vec4<f32>(ndc, 0.0, 1.0);
     out.v_local   = local_pos;
     out.v_size    = base_wh;
-    let uv_t      = select(c, local_pos / max(base_wh, vec2<f32>(1.0, 1.0)), kind == 1 && is_xformed);
+    let uv_t      = select(c, local_pos / max(base_wh, vec2<f32>(1.0, 1.0)), kind == 4 || (kind == 1 && is_xformed));
     out.v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
     out.v_frag_px = screen_px;
     out.v_idx     = iid;
@@ -182,6 +184,7 @@ fn evalGradient(q : UiQuad, t : f32) -> vec4<f32> {
 fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     let q = quads[in.v_idx];
     let atlas_s = textureSample(u_atlas, u_samp, in.v_uv);
+    let img_sharp = textureSample(u_image, u_img_samp, in.v_uv);
     let bmax = max(u_pc.blur_uv_max, vec2<f32>(1e-4, 1e-4));
     let blur_uv = clamp(in.v_frag_px / max(u_pc.viewport, vec2<f32>(1.0, 1.0)), vec2<f32>(0.0), vec2<f32>(1.0)) * bmax;
     let blur_s = textureSample(u_blur, u_samp, blur_uv);
@@ -320,6 +323,66 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         c = c + lip_tint * (crisp_lip * lip_dir * lip_gain);
 
         return vec4<f32>(max(c, vec3<f32>(0.0)) * a, a);
+    }
+
+    if (kind == 4) {
+        let blur_px = q.params.y;
+        let sat     = q.params.z;
+        let img_flg = i32(q.params.w + 0.5);
+        let tex_lin = (img_flg & 1) != 0;
+        let is_pm   = (img_flg & 2) != 0;
+        let dimmed  = (img_flg & 8) != 0;
+
+        var tex_c = img_sharp;
+        if (blur_px > 0.5) {
+            let uv_lo = q.border_rgba.xy;
+            let uv_hi = q.border_rgba.zw;
+            let uv_span = max(uv_hi - uv_lo, vec2<f32>(1e-4, 1e-4));
+            let r_uv = (blur_px / max(in.v_size, vec2<f32>(1.0, 1.0))) * uv_span;
+            let max_lod = max(q.xform_t.w, 0.0);
+            let lod = clamp(log2(max(blur_px * 0.45, 1.0)), 0.0, max_lod);
+            let c_uv = clamp(in.v_uv, uv_lo, uv_hi);
+
+            var acc = textureSampleLevel(u_image, u_img_samp, c_uv, lod) * 0.20;
+            let d1 = r_uv * 0.35355339;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>(-d1.x, -d1.y), uv_lo, uv_hi), lod) * 0.10;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( d1.x, -d1.y), uv_lo, uv_hi), lod) * 0.10;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>(-d1.x,  d1.y), uv_lo, uv_hi), lod) * 0.10;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( d1.x,  d1.y), uv_lo, uv_hi), lod) * 0.10;
+
+            let d2 = r_uv * 0.70710678;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>(-r_uv.x,  0.0   ), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( r_uv.x,  0.0   ), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( 0.0,    -r_uv.y), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( 0.0,     r_uv.y), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>(-d2.x,   -d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( d2.x,   -d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>(-d2.x,    d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            acc = acc + textureSampleLevel(u_image, u_img_samp, clamp(c_uv + vec2<f32>( d2.x,    d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            tex_c = acc;
+        }
+
+        let img_a = clamp(tex_c.a, 0.0, 1.0);
+        var rgb = tex_c.rgb;
+        if (is_pm && img_a > 1e-4) {
+            rgb = rgb / img_a;
+        }
+        /* WebGPU sRGB images use rgba8unorm-srgb (hardware-decoded to linear); DATA_LINEAR uses rgba8unorm */
+        var rgb_lin = max(rgb, vec3<f32>(0.0));
+        _ = tex_lin;
+
+        if (abs(sat - 1.0) > 0.001) {
+            let luma = dot(rgb_lin, vec3<f32>(0.2126, 0.7152, 0.0722));
+            rgb_lin = max(mix(vec3<f32>(luma), rgb_lin, sat), vec3<f32>(0.0));
+        }
+
+        rgb_lin = rgb_lin * srgbToLin(clamp(q.fill_rgba.rgb, vec3<f32>(0.0), vec3<f32>(1.0)));
+        if (dimmed) {
+            rgb_lin = rgb_lin * 0.78;
+        }
+        let out_a = img_a * clamp(q.fill_rgba.a, 0.0, 1.0) * outer_cov * opacity;
+        if (out_a <= 0.001) { discard; }
+        return vec4<f32>(rgb_lin * out_a, out_a);
     }
 
     let bg_kind = i32(q.params.z + 0.5);

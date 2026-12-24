@@ -779,14 +779,26 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 }
             }
         }
-    } else if (cn && n->kind[idx] == IG_NODE_IMAGE && cn->image_id != 0u && self_vis) {
+    } else if (g_ig_image_hooks_registered && cn && n->kind[idx] == IG_NODE_IMAGE && cn->image_id != 0u &&
+               self_vis && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         ig_render_cmd_t *imc = ig_plan_push_cmd(plan, IG_CMD_IMAGE, h);
         if (imc) {
-            imc->rect      = lo->rect;
-            imc->radius    = ig_node_radii(ctx, idx);
-            imc->asset_id  = cn->image_id;
-            imc->color     = cn->image_tint;
-            imc->image_fit = cn->image_fit;
+            imc->rect           = eff_rect;
+            imc->radius         = eff_rad;
+            imc->opacity        = push_layer ? 1.0f : st->opacity;
+            imc->asset_id       = cn->image_id;
+            imc->color          = cn->image_tint;
+            imc->image_fit      = cn->image_fit;
+            imc->img_uv[0]      = 0.0f;
+            imc->img_uv[1]      = 0.0f;
+            imc->img_uv[2]      = 1.0f;
+            imc->img_uv[3]      = 1.0f;
+            imc->blur_px        = cn->image_blur_px;
+            imc->img_saturation = cn->image_has_sat ? cn->image_saturation : 1.0f;
+            imc->img_dimmed     = cn->image_dimmed;
+            if (ctx->image_fill_cmd) {
+                ctx->image_fill_cmd(ctx, imc, eff_rect, cn);
+            }
         }
     } else if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u &&
                (child_xform || ig_rects_overlap_pad(lo->rect, lo->clip_rect, cn->vec_stroke_w + 4.0f))) {
@@ -848,6 +860,9 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             shc->radius              = eff_rad;
             shc->opacity             = push_layer ? 1.0f : st->opacity;
             shc->shader_id           = cn->shader.raw;
+            if (g_ig_image_hooks_registered) {
+                shc->asset_id        = cn->image_id; /* optional bound ig_image_t for u_image */
+            }
             shc->shader_param_offset = ig_plan_copy_shader_params(plan, cn->shader_params, cn->shader_param_count);
             shc->shader_param_count  = cn->shader_param_count;
             shc->shader_time_sec     = cn->shader_has_time ? cn->shader_time_sec : (float)ctx->frame_subs.time_sec;

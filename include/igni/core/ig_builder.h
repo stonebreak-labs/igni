@@ -199,6 +199,9 @@ typedef struct {
     float           radius_rem;
     ig_image_fit_t  fit;
     bool            dimmed;
+    float           blur_px;        /* 0 = sharp; >0 = GPU blurred image backdrop radius in logical px */
+    float           saturation;     /* 0 = neutral (1.0) unless has_saturation == true */
+    bool            has_saturation; /* set true to apply saturation == 0.0 (grayscale) */
 } ig_image_spec_t;
 
 /* Builder stack state (instance-owned inside ig_ctx_t — zero static globals!) */
