@@ -89,6 +89,7 @@
 #define MODAL(...)          IG_MODAL(IG_SH_SPEC(ig_modal_t, __VA_ARGS__))
 #define DRAWER(...)         IG_DRAWER(IG_SH_SPEC(ig_drawer_t, __VA_ARGS__))
 #define POPOVER(...)        IG_POPOVER(IG_SH_SPEC(ig_popover_t, __VA_ARGS__))
+#define FORM_FIELD(...)     IG_FORM_FIELD(IG_SH_SPEC(ig_form_field_t, __VA_ARGS__))
 
 /* ==================== Core Leaf & Component Builders ==================== */
 #define TEXT(...)           IG_SH_2ARG(IG_TEXT, ig_text_t, __VA_ARGS__)
@@ -147,6 +148,13 @@
 #define TREE(...)           IG_TREE(IG_SH_SPEC(ig_tree_t, __VA_ARGS__))
 #define DND_LIST(...)       IG_DND_LIST(IG_SH_SPEC(ig_dnd_list_t, __VA_ARGS__))
 #define ROUTER(...)         IG_ROUTER(IG_SH_SPEC(ig_router_t, __VA_ARGS__))
+#define COMBOBOX(...)       IG_COMBOBOX(IG_SH_SPEC(ig_combobox_t, __VA_ARGS__))
+#define NUMBER_INPUT(...)   IG_NUMBER_INPUT(IG_SH_SPEC(ig_number_input_t, __VA_ARGS__))
+#define DATE_PICKER(...)    IG_DATE_PICKER(IG_SH_SPEC(ig_date_picker_t, __VA_ARGS__))
+#define MENU_BAR(...)       IG_MENU_BAR(IG_SH_SPEC(ig_menubar_t, __VA_ARGS__))
+#define COLOR_PICKER(...)   IG_COLOR_PICKER(IG_SH_SPEC(ig_color_picker_t, __VA_ARGS__))
+#define AVATAR(...)         IG_AVATAR(IG_SH_SPEC(ig_avatar_t, __VA_ARGS__))
+#define CHART(...)          IG_CHART(IG_SH_SPEC(ig_chart_t, __VA_ARGS__))
 
 /* ==================== Reactive Control Flow & Signals ==================== */
 #define SHOW(...)           IG_SHOW(__VA_ARGS__)

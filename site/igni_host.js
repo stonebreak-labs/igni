@@ -2921,6 +2921,8 @@ export async function mountIgni(canvas, opts = {}) {
         env.ig_wasm_expf    = Math.exp;
         env.ig_wasm_powf    = Math.pow;
         env.ig_wasm_js_now_ms = () => performance.now();
+        env.ig_wasm_js_wall_clock_ms = () => Date.now();
+        env.ig_wasm_js_tz_offset_min = () => -new Date().getTimezoneOffset();
 
         const gotFunc = {};
         const gotMem  = {};
@@ -3129,6 +3131,8 @@ export async function mountIgni(canvas, opts = {}) {
       ig_wasm_expf:   Math.exp,
       ig_wasm_powf:   Math.pow,
       ig_wasm_js_now_ms: () => performance.now(),
+      ig_wasm_js_wall_clock_ms: () => Date.now(),
+      ig_wasm_js_tz_offset_min: () => -new Date().getTimezoneOffset(),
       ig_wasm_js_clipboard_set: (ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
         clipWriteSeq++;

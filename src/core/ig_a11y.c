@@ -424,6 +424,30 @@ static bool ig_role_is_form_control(ig_a11y_role_t role) {
     }
 }
 
+static bool ig_str_has_non_ws(const char *s);
+
+static bool ig_audit_has_labeled_group_ancestor(const ig_ctx_t *ctx, uint32_t idx) {
+    uint32_t cur = ctx->nodes.parent[idx];
+    uint32_t guard = 0u;
+    while (cur != IG_INVALID_IDX && cur < ctx->nodes.cap && ctx->nodes.alive[cur] && guard++ < 64u) {
+        if (ig_node_a11y_role(ctx, cur) == IG_A11Y_ROLE_GROUP) {
+            const ig_node_a11y_t *ga = ig_node_a11y_ro(ctx, cur);
+            if (ga && ig_str_has_non_ws(ga->label)) return true;
+        }
+        cur = ctx->nodes.parent[cur];
+    }
+    return false;
+}
+
+static bool ig_audit_is_generic_form_label(const char *s) {
+    if (!s || !s[0]) return true;
+    return strcmp(s, "Text input") == 0 ||
+           strcmp(s, "Select option") == 0 ||
+           strcmp(s, "Combobox") == 0 ||
+           strcmp(s, "Number input") == 0 ||
+           strcmp(s, "Date") == 0;
+}
+
 static bool ig_str_has_non_ws(const char *s) {
     if (!s) return false;
     for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
@@ -1070,11 +1094,25 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
         bool is_form = ig_role_is_form_control(a11y_role);
         bool has_prog_label = (ay && ig_str_has_non_ws(ay->label));
-        bool has_label = is_form ? has_prog_label : (has_prog_label || ig_subtree_has_text(ctx, idx));
+        bool has_group_label = is_form && ig_audit_has_labeled_group_ancestor(ctx, idx);
+        bool has_label = is_form ? (has_prog_label || has_group_label)
+                                 : (has_prog_label || ig_subtree_has_text(ctx, idx));
         if (!has_label) {
             ig_audit_push(rep, IG_AUDIT_A11Y_LABEL_EMPTY, h, 0.0f, 1.0f,
                            is_form ? "Form control missing programmatic a11y_label (WCAG 3.3.2 / 4.1.2)"
                                    : "Interactive control missing accessible label");
+        } else if (is_form &&
+                   (a11y_role == IG_A11Y_ROLE_TEXTBOX ||
+                    a11y_role == IG_A11Y_ROLE_COMBOBOX) &&
+                   !has_group_label &&
+                   ig_audit_is_generic_form_label(ay ? ay->label : NULL)) {
+            ig_audit_push(rep, IG_AUDIT_FORM_LABEL_UNBOUND, h, 0.0f, 1.0f,
+                          "Form input uses generic fallback label; wrap in IG_FORM_FIELD or set explicit a11y_label");
+        }
+        if (is_form && (a11y_st & IG_A11Y_STATE_INVALID) != 0u &&
+            !(ay && ig_str_has_non_ws(ay->desc))) {
+            ig_audit_push(rep, IG_AUDIT_FORM_LABEL_UNBOUND, h, 0.0f, 1.0f,
+                          "Invalid form control missing accessible error description (WCAG 3.3.1)");
         }
         if (visible_box) {
             /* Focus-ring contrast >= 3.0:1 against resolved background (WCAG 2.4.13) */
@@ -1096,7 +1134,8 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                  * (border_w == 0) over a distinct tonal container with visible >=4.5:1 text/placeholder
                  * and a >=3.0:1 focus indicator satisfies 1.4.11 without requiring a 4-sided wireframe outline. */
                 bool borderless_recessed_tb =
-                    (a11y_role == IG_A11Y_ROLE_TEXTBOX || a11y_role == IG_A11Y_ROLE_COMBOBOX) &&
+                    (a11y_role == IG_A11Y_ROLE_TEXTBOX ||
+                     a11y_role == IG_A11Y_ROLE_COMBOBOX) &&
                     (st->border_w < 0.5f || st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE) &&
                     (st->bg_kind == (uint8_t)IG_BG_SOLID) &&
                     ig_subtree_has_text(ctx, idx) &&
@@ -1550,6 +1589,7 @@ const char *ig_audit_code_name(ig_audit_code_t code) {
         case IG_AUDIT_SURFACE_UNSEPARATED: return "SURFACE_UNSEPARATED";
         case IG_AUDIT_CARD_CRAFT:          return "CARD_CRAFT";
         case IG_AUDIT_THEME_LADDER:        return "THEME_LADDER";
+        case IG_AUDIT_FORM_LABEL_UNBOUND:  return "FORM_LABEL_UNBOUND";
         default:                            return "UNKNOWN";
     }
 }

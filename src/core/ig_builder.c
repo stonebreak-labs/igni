@@ -895,6 +895,54 @@ ig_node_t ig_build_icon(ig_ctx_t *ctx, ig_icon_t icon, const ig_icon_spec_t *spe
     return node;
 }
 
+typedef struct {
+    ig_node_t      node;
+    ig_sig_t       image_sig;
+    ig_rgba_t      tint;
+    ig_image_fit_t fit;
+    bool           dimmed;
+    float          blur_px;
+    float          saturation;
+    bool           has_saturation;
+    float          aspect_ratio;
+    float          last_solved_w;
+} ig_img_rt_t;
+
+static void ig_img_apply_fx(ig_ctx_t *ctx, ig_node_t node, const ig_img_rt_t *rt) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_mut_if(ctx, idx);
+    if (!c) return;
+    c->image_blur_px = rt->blur_px > 0.0f ? rt->blur_px : 0.0f;
+    if (rt->has_saturation || rt->saturation > 0.0f) {
+        c->image_saturation = ig_clampf(rt->saturation, 0.0f, 3.0f);
+        c->image_has_sat    = true;
+    }
+}
+
+static void ig_img_sync_sig(ig_ctx_t *ctx, void *ud) {
+    ig_img_rt_t *rt = (ig_img_rt_t *)ud;
+    if (!rt || !ig_node_is_alive(ctx, rt->node)) return;
+    uint32_t id = (uint32_t)ig_sig_get_i32(ctx, rt->image_sig);
+    ig_node_set_image(ctx, rt->node, id, rt->tint, rt->fit, rt->dimmed);
+    ig_img_apply_fx(ctx, rt->node, rt);
+}
+
+static void ig_img_aspect_on_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    ig_img_rt_t *rt = (ig_img_rt_t *)ud;
+    if (!rt || rt->aspect_ratio <= 0.001f || rect.w <= 1.0f) return;
+    if (fabsf(rect.w - rt->last_solved_w) < 0.5f) return;
+    rt->last_solved_w = rect.w;
+    float want_h = rect.w / rt->aspect_ratio;
+    if (fabsf(rect.h - want_h) > 0.5f) {
+        uint32_t idx = 0u;
+        if (ig_node_resolve(ctx, node, &idx)) {
+            ig_lh_set_h(&ctx->nodes.layout_hot[idx], ig_px(want_h));
+            ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT);
+        }
+    }
+}
+
 ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec) {
     ig_node_t node = ig_attach_new(ctx, IG_NODE_IMAGE);
     if (ig_node_is_null(node)) return node;
@@ -902,13 +950,33 @@ ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *
         ig_layout_in_t li = ig_layout_in_default();
         li.width  = spec->w;
         li.height = spec->h;
+        bool need_dyn_aspect = false;
+        if (spec->aspect_ratio > 0.001f) {
+            if (li.width.unit != IG_LEN_AUTO && li.height.unit == IG_LEN_AUTO) {
+                if (li.width.unit == IG_LEN_REM || li.width.unit == IG_LEN_PX) {
+                    li.height.unit = li.width.unit;
+                    li.height.val  = li.width.val / spec->aspect_ratio;
+                } else {
+                    need_dyn_aspect = true;
+                }
+            } else if (li.height.unit != IG_LEN_AUTO && li.width.unit == IG_LEN_AUTO) {
+                if (li.height.unit == IG_LEN_REM || li.height.unit == IG_LEN_PX) {
+                    li.width.unit = li.height.unit;
+                    li.width.val  = li.height.val * spec->aspect_ratio;
+                }
+            }
+        }
         ig_node_set_layout(ctx, node, &li);
         if (spec->radius_rem > 0.0f) {
             ig_style_t st = ig_style_default();
             st.radius = ig_radii_all(spec->radius_rem * ctx->tokens.rem_px);
             ig_node_set_style(ctx, node, &st);
         }
-        ig_node_set_image(ctx, node, img_id, spec->tint, spec->fit, spec->dimmed);
+        uint32_t init_id = img_id;
+        if (init_id == 0u && !ig_sig_is_null(spec->image_sig)) {
+            init_id = (uint32_t)ig_sig_get_i32(ctx, spec->image_sig);
+        }
+        ig_node_set_image(ctx, node, init_id, spec->tint, spec->fit, spec->dimmed);
         if (spec->blur_px > 0.0f || spec->has_saturation || spec->saturation > 0.0f) {
             uint32_t idx = 0u;
             if (ig_node_resolve(ctx, node, &idx)) {
@@ -922,7 +990,27 @@ ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *
                 }
             }
         }
-        if (spec->a11y_label) ig_a11y_set_label(ctx, node, spec->a11y_label);
+        const char *lbl = (spec->alt && spec->alt[0]) ? spec->alt : spec->a11y_label;
+        if (lbl && lbl[0]) {
+            ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_IMAGE);
+            ig_a11y_set_label(ctx, node, lbl);
+        }
+        if (!ig_sig_is_null(spec->image_sig) || need_dyn_aspect) {
+            ig_img_rt_t *rt = (ig_img_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_img_rt_t));
+            if (rt) {
+                rt->node           = node;
+                rt->image_sig      = spec->image_sig;
+                rt->tint           = spec->tint;
+                rt->fit            = spec->fit;
+                rt->dimmed         = spec->dimmed;
+                rt->blur_px        = spec->blur_px;
+                rt->saturation     = spec->saturation;
+                rt->has_saturation = spec->has_saturation;
+                rt->aspect_ratio   = spec->aspect_ratio;
+                if (!ig_sig_is_null(spec->image_sig)) ig_effect_create(ctx, ig_img_sync_sig, rt);
+                if (need_dyn_aspect) ig_node_on_layout(ctx, node, ig_img_aspect_on_layout, rt);
+            }
+        }
     } else {
         ig_node_set_image(ctx, node, img_id, ig_rgba(1, 1, 1, 1), IG_FIT_CONTAIN, false);
     }
