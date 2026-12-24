@@ -4414,10 +4414,17 @@ static void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h) {
                         });
                     }
                 }
-                IG_BADGE(&(ig_badge_t){
-                    .text = wb->sh_diag_summary[0] ? wb->sh_diag_summary : "Ready",
-                    .tone = wb->sh_diag_ok ? IG_TONE_SUCCESS : IG_TONE_DANGER,
-                });
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.50f, 0.25f), .w = ig_pct(100.0f) },
+                    .style  = { .bg_tok = wb->sh_diag_ok ? IG_TOK_SURFACE_TINTED : IG_TOK_DANGER_BG,
+                                .radius_rem = 0.40f },
+                }) {
+                    IG_TEXT(wb->sh_diag_summary[0] ? wb->sh_diag_summary : "Ready", &(ig_text_t){
+                        .role   = IG_TYPE_SMALL,
+                        .fg_tok = wb->sh_diag_ok ? IG_TOK_FG_PRIMARY : IG_TOK_DANGER_ON,
+                        .wrap   = true,
+                    });
+                }
                 for (uint32_t di = 0u; di < wb->sh_diag_count; di++) {
                     IG_TEXT(wb->sh_diag_lines[di], &(ig_text_t){
                         .role = IG_TYPE_CODE_SM,
@@ -5333,7 +5340,7 @@ static void wb_scope_cleanup(void *ud) {
 
     if (wb->ctx) {
         ig_ctx_set_pointer_intercept(wb->ctx, NULL, NULL);
-        if (wb->inspector) {
+        if (wb->inspector && ig_ctx_inspector(wb->ctx) == wb->inspector) {
             ig_inspector_set_ignore_root(wb->inspector, IG_NODE_NULL);
         }
         if (ig_node_is_alive(wb->ctx, wb->stage_node)) {
