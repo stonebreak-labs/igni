@@ -46,7 +46,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                         .pad = ig_pad_xy_rem(0.95f, 0.65f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
         }) {
-            IG_TEXT("IGNI CLI \xC2\xB7 UNIFIED TERMINAL LOOP", &(ig_text_t){
+            IG_TEXT("IGNI CLI", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
             });
             IG_TEXT(IG_BENCH_IGNI_MUSL_STR " static musl \xC2\xB7 " IG_BENCH_TOOL_COUNT_STR " subcommands \xC2\xB7 doc/schema " IG_BENCH_DOC_MS_STR,

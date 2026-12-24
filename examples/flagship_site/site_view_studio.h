@@ -437,7 +437,7 @@ static void studio_init_signals(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent
 
     st->session_sig           = ig_sig_i32(ctx, (int32_t)STUDIO_SESS_BUILD_AUDIT);
     st->is_guided_sig         = ig_sig_bool(ctx, true);
-    st->rate_sig              = ig_sig_i32(ctx, (int32_t)STUDIO_RATE_10);
+    st->rate_sig              = ig_sig_i32(ctx, (int32_t)STUDIO_RATE_100);
     st->stream_active_sig     = ig_sig_bool(ctx, false);
     st->telemetry_visible_sig = ig_sig_bool(ctx, false);
     st->telemetry_sig         = ig_sig_str(ctx, "");

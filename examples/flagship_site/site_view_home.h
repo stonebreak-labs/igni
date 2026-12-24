@@ -395,33 +395,25 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
                 }
             }
 
-            /* Core Workflow Highlights (Rich IG_PROSE Chips + Accent Metrics) */
+            /* Core Workflow Highlights (Rich IG_PROSE Chips) */
             IG_GRID(&(ig_grid_t){
                 .cols = "repeat(auto-fit, minmax(15.5rem, 1fr))",
                 .gap  = ig_rem(0.65f),
             }) {
                 static const struct {
-                    const char    *title;
-                    const char    *metric;
-                    ig_color_tok_t metric_tok;
-                    const char    *body;
+                    const char *title;
+                    const char *body;
                 } k_cli_loops[3] = {
                     {
                         "Instant Indexing",
-                        "< 15 ms",
-                        IG_TOK_ACCENT_FG,
                         "`igni index` maps source files, routes, shaders, and visible UI labels straight from disk with no daemon or cache, so humans and agents jump straight to the right code.",
                     },
                     {
                         "Fast Builds & Live Studio",
-                        "< 2 ms reload",
-                        IG_TOK_WARNING_FG,
                         "`igni build` compiles native apps and freestanding WebAssembly in under a second, while `igni workbench` hot-reloads views in place with live breakpoints, review pins, and A/B diffs.",
                     },
                     {
                         "One-Command Verification",
-                        "0.0000% drift",
-                        IG_TOK_SUCCESS_FG,
                         "`igni check` runs build, lint, text-stress tests, and multi-route WCAG audits in one command, returning structured JSON and a single labeled contact sheet.",
                     },
                 };
@@ -433,18 +425,9 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
                                     .border_w = 0.0f, .radius_rem = 0.50f,
                                     .elev = IG_ELEV_1, .inner_rim = 0.14f },
                     }) {
-                        IG_ROW(&(ig_row_t){
-                            .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                            .gap = ig_rem(0.35f), .wrap = true, .w = ig_pct(100.0f),
-                        }) {
-                            IG_TEXT(k_cli_loops[li].title, &(ig_text_t){
-                                .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                            });
-                            IG_TEXT(k_cli_loops[li].metric, &(ig_text_t){
-                                .role = IG_TYPE_CODE_SM, .fg_tok = k_cli_loops[li].metric_tok,
-                                .monospace = true, .wrap = true,
-                            });
-                        }
+                        IG_TEXT(k_cli_loops[li].title, &(ig_text_t){
+                            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                        });
                         IG_PROSE(&(ig_prose_t){
                             .text   = k_cli_loops[li].body,
                             .role   = IG_TYPE_SMALL,
