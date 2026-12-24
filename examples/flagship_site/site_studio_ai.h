@@ -169,6 +169,8 @@ typedef struct studio_wb {
     ig_frame_sub_t   frame_sub;
     uint32_t         guided_step;
     bool             guided_auto;
+    bool             guided_wait_compile;
+    bool             compile_in_flight;
     bool             build_audit_ran;
     bool             syncing_select;
 
@@ -182,6 +184,7 @@ typedef struct studio_wb {
     ig_str_buf_t     current_src;
     bool             compile_pending_audit_xs;
     bool             compile_pending_fix_xs;
+    bool             compile_pending_restore_full;
     bool             compile_pending_ab_open;
     bool             compile_pending_drop_pins;
     bool             compile_pending_pins_fix;
@@ -405,14 +408,14 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
     /* 2. ONE clear contextual action bar above footer/composer (zero competing controls!) */
     int32_t sid = ig_sig_get_i32(st->ctx, st->session_sig);
     bool is_demo = (sid >= 0 && sid < (int32_t)STUDIO_GUIDED_COUNT);
-    bool demo_busy = is_demo && (st->streamer.streaming || st->guided_auto || !ig_timer_is_null(st->step_timer));
+    bool demo_busy = is_demo && (st->streamer.streaming || st->guided_auto || st->compile_in_flight || !ig_timer_is_null(st->step_timer));
 
     studio_ctx_kind_t kind = STUDIO_CTX_NONE;
     char pill[96] = "";
     char btn_lbl[64] = "";
     ig_tone_t tone = IG_TONE_ACCENT;
 
-    if (demo_busy || (is_demo && st->turn_count == 0u)) {
+    if (st->compile_in_flight || demo_busy || (is_demo && st->turn_count == 0u)) {
         kind = STUDIO_CTX_NONE;
     } else if (st->wb_open_pins > 0u) {
         kind = STUDIO_CTX_PINS;
