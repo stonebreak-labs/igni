@@ -602,13 +602,13 @@ static void bld_scan_ext(const char *dir, const char *ext, bool skip_tests, bld_
     }
 }
 
-static int64_t bld_max_hdr_mtime(const char *dir) {
+static int64_t bld_max_ext_mtime(const char *dir, const char *ext) {
     int64_t best = -1;
     DIR *dp = opendir(dir);
     if (!dp) return best;
     struct dirent *de;
     while ((de = readdir(dp)) != NULL) {
-        if (de->d_name[0] == '.' || !bld_has_ext(de->d_name, ".h")) continue;
+        if (de->d_name[0] == '.' || !bld_has_ext(de->d_name, ext)) continue;
         char full[BLD_PATH_CAP];
         int n = snprintf(full, sizeof(full), "%s/%s", dir, de->d_name);
         if (n > 0 && (size_t)n < sizeof(full)) {
@@ -618,6 +618,51 @@ static int64_t bld_max_hdr_mtime(const char *dir) {
     }
     closedir(dp);
     return best;
+}
+
+static int64_t bld_max_hdr_mtime(const char *dir) {
+    return bld_max_ext_mtime(dir, ".h");
+}
+
+static bool bld_check_inrepo_wasm_sdk_fresh(const bld_sdk_t *sdk, const char *wasm_obj_dir,
+                                            char *err_buf, size_t err_cap) {
+    if (!sdk || !sdk->root[0] || !wasm_obj_dir || !wasm_obj_dir[0]) return true;
+    char core_src_dir[BLD_PATH_CAP], wasm_src_dir[BLD_PATH_CAP];
+    snprintf(core_src_dir, sizeof(core_src_dir), "%.900s/src/core", sdk->root);
+    snprintf(wasm_src_dir, sizeof(wasm_src_dir), "%.900s/src/backends/wasm", sdk->root);
+    if (!bld_dir_exists(core_src_dir) || !bld_dir_exists(wasm_src_dir)) return true;
+
+    char core_inc_dir[BLD_PATH_CAP], wasm_inc_dir[BLD_PATH_CAP];
+    snprintf(core_inc_dir, sizeof(core_inc_dir), "%.900s/include/igni/core", sdk->root);
+    snprintf(wasm_inc_dir, sizeof(wasm_inc_dir), "%.900s/include/igni/backends/wasm", sdk->root);
+
+    int64_t hdr_newest = bld_max_ext_mtime(core_inc_dir, ".h");
+    int64_t core_newest = hdr_newest;
+    int64_t m = bld_max_ext_mtime(core_src_dir, ".c");
+    if (m > core_newest) core_newest = m;
+    char core_base_c[BLD_PATH_CAP], ig_wasm_c[BLD_PATH_CAP];
+    snprintf(core_base_c, sizeof(core_base_c), "%.900s/wasm_core_base.c", wasm_src_dir);
+    snprintf(ig_wasm_c,   sizeof(ig_wasm_c),   "%.900s/ig_wasm.c",        wasm_src_dir);
+    m = bld_mtime_ns(core_base_c);
+    if (m > core_newest) core_newest = m;
+
+    int64_t be_newest = hdr_newest;
+    m = bld_max_ext_mtime(wasm_inc_dir, ".h");
+    if (m > be_newest) be_newest = m;
+    m = bld_mtime_ns(ig_wasm_c);
+    if (m > be_newest) be_newest = m;
+
+    char core_obj[BLD_PATH_CAP], be_obj[BLD_PATH_CAP];
+    snprintf(core_obj, sizeof(core_obj), "%.900s/wasm_core_unity.o", wasm_obj_dir);
+    snprintf(be_obj,   sizeof(be_obj),   "%.900s/wasm_backend.o",    wasm_obj_dir);
+    int64_t core_m = bld_mtime_ns(core_obj);
+    int64_t be_m   = bld_mtime_ns(be_obj);
+    if ((core_newest > 0 && core_m < core_newest) || (be_newest > 0 && be_m < be_newest)) {
+        snprintf(err_buf, err_cap,
+                 "in-repo WASM SDK objects are stale — run 'make wasm-sdk-objs' (or 'make wasm-sdk') first");
+        return false;
+    }
+    return true;
 }
 
 static bool bld_dir_headers_contain(const char *dir, const char *needle) {
@@ -979,7 +1024,10 @@ static void bld_symlist_load_file(const char *path, bld_symlist_t *syms) {
         if (p < end && *p == '#') { while (p < end && *p != '\n') p++; continue; }
         const char *s = p;
         while (p < end && !isspace((unsigned char)*p)) p++;
-        if (p > s) (void)bld_symlist_add(syms, s, (size_t)(p - s));
+        size_t n = (size_t)(p - s);
+        if (n > 20u && memcmp(s, "--export-if-defined=", 20u) == 0) { s += 20u; n -= 20u; }
+        else if (n > 9u && memcmp(s, "--export=", 9u) == 0)         { s += 9u;  n -= 9u;  }
+        if (n > 0u) (void)bld_symlist_add(syms, s, n);
     }
     free(buf);
 }
@@ -1236,6 +1284,10 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
             snprintf(res->error, sizeof(res->error),
                      "WASM SDK objects not found under '%.350s' (run `make wasm-sdk-objs` or `make wasm` in Igni)",
                      sdk.root);
+            res->elapsed_ms = bld_now_ms() - t0;
+            return 1;
+        }
+        if (!bld_check_inrepo_wasm_sdk_fresh(&sdk, wasm_obj_dir, res->error, sizeof(res->error))) {
             res->elapsed_ms = bld_now_ms() - t0;
             return 1;
         }

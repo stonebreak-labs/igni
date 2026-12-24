@@ -804,6 +804,61 @@ static void test_cli_build_adversarial(void) {
     CHECK(rc_nocc != 0 && strstr(out, "\"ok\":false") && strstr(out, "not found on PATH"),
           "igni build reports clean error when CC is missing");
 
+    /* 4. In-repo stale WASM SDK objects fail cleanly with actionable error */
+    {
+        char sdir[] = "/tmp/igni-stale-sdk-XXXXXX";
+        if (mkdtemp(sdir) != NULL) {
+            char p[384];
+            snprintf(p, sizeof(p), "%s/include", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/include/igni", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/include/igni/core", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/core", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/backends", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/backends/wasm", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/backends/wasm/wasm_libc", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/build", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/build/wasm", sdir); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/build/wasm/sdk", sdir); (void)mkdir(p, 0755);
+
+            const char *touch_files[] = {
+                "include/igni/igni.h",
+                "include/igni/core/ig_types.h",
+                "src/core/ig_types.c",
+                "src/backends/wasm/ig_wasm.c",
+                "src/backends/wasm/wasm_libc/stdint.h",
+                "build/wasm/sdk/wasm_core_unity.o",
+                "build/wasm/sdk/wasm_backend.o",
+            };
+            for (size_t i = 0u; i < sizeof(touch_files) / sizeof(touch_files[0]); i++) {
+                snprintf(p, sizeof(p), "%s/%s", sdir, touch_files[i]);
+                FILE *tf = fopen(p, "wb");
+                if (tf) { fputs("/* stub */\n", tf); fclose(tf); }
+            }
+            /* Make core header newer than SDK objects */
+            struct timespec ts_old[2], ts_new[2];
+            clock_gettime(CLOCK_REALTIME, &ts_old[0]);
+            ts_old[0].tv_sec -= 60;
+            ts_old[1] = ts_old[0];
+            clock_gettime(CLOCK_REALTIME, &ts_new[0]);
+            ts_new[0].tv_sec += 10;
+            ts_new[1] = ts_new[0];
+            snprintf(p, sizeof(p), "%s/build/wasm/sdk/wasm_core_unity.o", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_old, 0);
+            snprintf(p, sizeof(p), "%s/build/wasm/sdk/wasm_backend.o", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_old, 0);
+            snprintf(p, sizeof(p), "%s/include/igni/core/ig_types.h", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_new, 0);
+
+            char *av_stale[] = { "./bin/igni", "build", dir, "--wasm", "--sdk", sdir, "--json", NULL };
+            int rc_stale = run_cmd_capture(av_stale, out, sizeof(out));
+            CHECK(rc_stale != 0 && strstr(out, "\"ok\":false") != NULL &&
+                  strstr(out, "in-repo WASM SDK objects are stale") != NULL,
+                  "igni build --wasm rejects stale in-repo WASM SDK objects with actionable error");
+            rm_rf_tmp(sdir);
+        }
+    }
+
     /* Cleanup temp dir */
     char *av_rm[] = { "rm", "-rf", dir, NULL };
     (void)run_cmd_capture(av_rm, NULL, 0u);

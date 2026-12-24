@@ -1291,8 +1291,9 @@ $(WASM_PIC_LIB): $(WASM_PIC_OBJS) | $(WASM_DIR)
 
 $(WASM_SITE_OUT): $(IGNI_CLI_BIN) $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                   $(WASM_DIR)/libigni_wasm_os.a $(WASM_PIC_LIB) \
-                  $(SITE_SRCS) $(wildcard examples/flagship_site/chunks/*.c) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) | $(WASM_DIR)
-	./$(IGNI_CLI_BIN) build examples/flagship_site --wasm --release --out $@ --sdk .
+                  $(SITE_SRCS) $(wildcard examples/flagship_site/chunks/*.c) examples/flagship_site/studio_guest_exports.rsp \
+                  $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) | $(WASM_DIR)
+	./$(IGNI_CLI_BIN) build examples/flagship_site --wasm --release --out $@ --sdk . --exports examples/flagship_site/studio_guest_exports.rsp
 	@touch $@
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────

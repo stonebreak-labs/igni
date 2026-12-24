@@ -614,29 +614,33 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "igni-cli",
         .section      = "Quality & Tooling",
         .title        = "The igni CLI, Workbench & Agent Workflow",
-        .subtitle     = "All " IG_BENCH_TOOL_COUNT_STR " developer, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static C binary.",
+        .subtitle     = "All 15 pure-C11 indexing, build, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static binary.",
         .badge        = "Ch. 14",
-        .lead         = "Start UI work inside `igni workbench --live`. Saving pure C11 hot-reloads compiled `.so` views in under 2 ms while preserving your current route, alongside Breakpoints, Zoom, Dark/Light toggles, the Element Inspector (`Ctrl+Shift+I`), inline review pins (`Ctrl+Shift+C`), and side-by-side A/B Review (`Ctrl+Shift+A`).",
-        .body_a       = "Every subcommand emits `--json` with zero Python, Node, or headless browser install, so humans reviewing in Workbench and coding agents automating checks over `igni ctl` share the same live window and mechanical gates.",
-        .heading_b    = "End-to-End Command Sequence",
-        .body_b       = "Go from live Workbench edits to single-source shaders and automated multi-DPI checks.",
+        .lead         = "One zero-dependency C11 executable ships all 15 commands: `index`, `init`, `build`, `run`, `workbench`, `lint`, `verify`, `audit`, `check`, `ctl`, `shader`, `doc`, `schema`, `doctor`, and `learn`. Start by indexing your target subdir in ~15 ms with `igni index` (zero cache, zero daemon), iterate live inside `igni workbench --live` (< 2 ms `.so` hot-reload), and gate every edit with 1-command `igni check`.",
+        .body_a       = "`igni build` runs sub-second `-O0` single-TU unity builds plus zero-config `chunks/*.c` lazy WASM splitting with a pure-C11 WASM import parser that auto-exports symbols. Every subcommand emits `--json` with zero Python, Node, or browser install, so humans in Workbench and coding agents share the exact same live window and mechanical gates.",
+        .heading_b    = "End-to-End 15-Command Loop",
+        .body_b       = "Index in milliseconds, build native or WASM, edit live in Workbench, and close the loop with `igni check`.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
-            "# 1. Live Workbench (hot-reload, breakpoints, zoom, Inspector, pins & A/B)\n"
-            "igni workbench --module build/flagship_site_mod.so --live \\\n"
-            "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" \\\n"
-            "  --ctl-sock /tmp/app.sock &\n"
+            "# 1. Live codebase & UI indexer (~15 ms, zero cache/daemon — scope to a subdir!)\n"
+            "igni index examples/flagship_site --json\n"
+            "igni index outline examples/flagship_site/site_view_studio.h --json\n"
+            "igni index find \"Start Demo\" examples/flagship_site --json\n"
             "\n"
-            "# 2. Single-source GPU shaders (GLSL 450 -> SPIR-V + WGSL + WebGL2 header)\n"
-            "igni shader check --json shaders/my_fx.frag\n"
-            "igni shader compile shaders/my_fx.frag --out build/shaders/my_fx.h --prefix my_fx\n"
+            "# 2. Sub-second -O0 unity builds & zero-config chunks/*.c lazy WASM\n"
+            "igni build examples/flagship_site --mod --out build/flagship_site_mod.so --sdk .\n"
+            "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --sdk .\n"
             "\n"
-            "# 3. Zero-browser static, multi-DPI, interactive & drift gates\n"
-            "igni lint --json examples/hello_app/main.c\n"
-            "igni verify --json --bin ./bin/igni-site --view \"default:\" \\\n"
-            "  --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
-            "igni audit --bin ./bin/igni-site --explore --json\n"
-            "igni doctor --check-drift --json",
+            "# 3. Live Workbench (hot-reload, breakpoints, zoom, Inspector, pins & A/B)\n"
+            "igni workbench examples/flagship_site --live\n"
+            "\n"
+            "# 4. Single-source GPU shaders (GLSL 450 -> SPIR-V + WGSL + WebGL2 header)\n"
+            "igni shader check --json examples/flagship_site/shaders/*.frag\n"
+            "\n"
+            "# 5. One-command gate: build -> lint -> verify --stress-text -> audit --explore -> contact_sheet.png\n"
+            "igni lint --strict-hygiene --json examples/flagship_site/site_view_studio.h\n"
+            "igni check ./bin/igni-site --routes \"#/studio,#/docs/igni-cli\" \\\n"
+            "  --screenshots-dir /tmp/chk --json",
         .demo_title   = "Try It Live: igni Workflow Explorer",
         .demo_caption = "Pick a stage to inspect ready-to-copy commands and live measured timings.",
     },
@@ -1405,50 +1409,72 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     {
         .chapter_num   = "14",
         .sidebar_label = "14. igni CLI & Agents",
-        .shell_cmd     = "igni workbench --module build/flagship_site_mod.so --live",
-        .shell_desc    = "Launch the live hot-reload Workbench studio against a compiled .so view module.",
-        .steps_heading = "Four Jobs, One Tool",
-        .step_count    = 4u,
+        .shell_cmd     = "igni check ./bin/igni-site --routes \"#/studio,#/docs/igni-cli\" --screenshots-dir /tmp/chk --json",
+        .shell_desc    = "Run build, lint, --stress-text verify, --explore audit, and emit one contact_sheet.png.",
+        .steps_heading = "15 Commands & Agent Harness Pro Tips",
+        .step_count    = 6u,
         .steps = {
             {
-                .num        = "01",
-                .title      = "Live Workbench & Side-by-Side A/B Review",
-                .body       = "Export an `ig_workbench_module_t` entry with `IG_WORKBENCH_EXPORT` and compile `-shared -fPIC`. Register ephemeral variants via `ig_ab_register()` to compare copy or layouts with live scene-tree diffs, then bake the winner and drop the hook.",
+                .num       = "01",
+                .title     = "Live Codebase & UI Indexer (`igni index`)",
+                .body      = "`igni index` scans C11 functions, structs, routes, and UI labels in ~15 ms with zero cache and zero daemon. Pro tip: always scope `igni index` to a `<subdir>` (~3k tokens) or call `find` / `outline` (~700–2k tokens) instead of dumping a full monorepo root.",
+                .shell_cmd = "igni index outline examples/flagship_site/site_view_studio.h --json",
+            },
+            {
+                .num       = "02",
+                .title     = "Sub-Second Builds & Auto WASM Chunks (`igni build`, `run`)",
+                .body      = "`igni build` compiles `-O0` single-TU unity apps in under a second, auto-discovers `chunks/*.c` lazy WASM modules, and parses chunk import sections in pure C11 to auto-export symbols. Pro tip: never mix `make` and `igni` for apps — use `make` for the SDK only and `igni` for all apps.",
+                .shell_cmd = "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --sdk .",
+            },
+            {
+                .num        = "03",
+                .title      = "Live Workbench, Shaders & Side-by-Side A/B (`workbench`, `shader`)",
+                .body       = "Launch `igni workbench <app_dir> --live` for sub-second `.so` hot-reloads, Inspector (`Ctrl+Shift+I`), inline pins (`Ctrl+Shift+C`), and A/B Review (`Ctrl+Shift+A` via `ig_ab_register()`). Author one GLSL 450 `.frag` file and run `igni shader check` / `compile` for SPIR-V, WGSL, and WebGL2.",
                 .code_title = "my_view_mod.c",
                 .code       =
-                    "/* Compile: cc -std=c11 -shared -fPIC my_view_mod.c -o build/my_view_mod.so */\n"
+                    "/* Build & run live: igni workbench my_app --live */\n"
                     "static const ig_workbench_module_t k_mod = {\n"
                     "    .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
                     "    .state_size  = sizeof(my_state_t),\n"
                     "    .title       = \"My Live View\",\n"
                     "    .on_mount    = mount_my_view,\n"
                     "};\n"
-                    "\n"
                     "IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) {\n"
                     "    return &k_mod;\n"
                     "}",
             },
             {
-                .num       = "02",
-                .title     = "Single-Source GPU Shaders (`igni shader`)",
-                .body      = "Author one Vulkan GLSL 450 `.frag` file instead of maintaining three backend ports. `igni shader check` reports portable ABI errors with line and column numbers, and `igni shader compile` emits SPIR-V, minified WGSL, and WebGL2 packed into one C11 header.",
-                .shell_cmd = "igni shader check --json examples/flagship_site/shaders/*.frag",
-            },
-            {
-                .num       = "03",
-                .title     = "Zero-Browser Verification (`lint`, `verify`, `audit`)",
-                .body      = "Gate every edit without booting a browser: `igni lint` (" IG_BENCH_LINT_MS_STR ") checks design-system and core-isolation rules, `igni verify` (" IG_BENCH_VERIFY_FAST_S_STR ") sweeps viewports, fractional DPI (`1.0`, `1.25`, `1.5`), fonts, and themes (plus `--wasm` browser parity), and `igni audit --explore` exercises clicks, `Tab`, and Dark<->Light roundtrips.",
-                .shell_cmd = "igni verify --json --bin ./bin/igni-site --view \"default:\" --viewports 310x620,760x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light",
-            },
-            {
                 .num       = "04",
-                .title     = "Live Automation (`ctl`) & Offline Reference (`doc`, `schema`, `doctor`)",
-                .body      = "Drive live or headless windows over Unix sockets with `igni ctl` (clicks, drags, `touch-swipe`, review pins, `assert-audit`). Query any symbol offline via `igni doc` (~" IG_BENCH_DOC_MS_STR ") or `igni schema` (~" IG_BENCH_SCHEMA_MS_STR "), and guard doc, header, and web-shell invariants with `igni doctor --check-drift`.",
-                .shell_cmd = "igni ctl run --bin ./bin/igni-site --size 390x844 --cmd 'touch-swipe 195 620 195 220 10 16; wait 250; assert-audit'",
+                .title     = "One-Command Check & Hostile Stress Text (`check`, `verify`, `audit`)",
+                .body      = "`igni check` chains `build -> lint -> verify --stress-text -> audit --explore -> contact_sheet.png`. Pro tips: never write ad-hoc bash or `ctl` screenshot loops — run `igni check --screenshots-dir` and inspect the single `contact_sheet.png`; always pass `--stress-text` so unbroken URLs and uncapped overlays fail locally in ~140 ms.",
+                .shell_cmd = "igni verify --bin ./bin/igni-site --stress-text --dpi 1.0,1.25,1.5 --json",
+            },
+            {
+                .num       = "05",
+                .title     = "Strict Modular Hygiene & Offline Reference (`lint`, `doc`, `schema`, `doctor`)",
+                .body      = "Pass `igni lint --strict-hygiene` to enforce `<= 1000`-line modules and `<= 220`-line mount functions across `#include`d headers while keeping fast single-TU `-O0` unity builds. Pair with `igni ctl` for live automation, `igni doc` / `schema` (< 3 ms offline lookup), `igni doctor --check-drift`, and `igni learn`.",
+                .shell_cmd = "igni lint --strict-hygiene --json examples/flagship_site/site_view_studio.h",
+            },
+            {
+                .num        = "06",
+                .title      = "Agent Harness Pro Tips & `PreToolUse` Hook",
+                .body       = "Wire a lightweight `PreToolUse` hook in your coding agent harness so agents automatically prefer `igni index`, `igni build`, and `igni check` over blind `grep`, mixed `make` app builds, or ad-hoc screenshot loops.",
+                .code_title = "hooks/igni_pretool.sh",
+                .code       =
+                    "#!/bin/sh\n"
+                    "# Nudge coding agents onto Igni's pure-C11 index/build/check tools\n"
+                    "case \"$TOOL_CMD\" in\n"
+                    "  *\"grep -rn\"*|*\"rg \"*)\n"
+                    "    echo \"TIP: Use 'igni index find <q> <subdir> --json' or 'igni index outline <file> --json'.\" ;;\n"
+                    "  *\"make \"*flagship*|*\"make \"*hello*)\n"
+                    "    echo \"TIP: 'make' is SDK-only; build apps with 'igni build <dir> [--mod|--wasm]'.\" ;;\n"
+                    "  *\"igni ctl\"*screenshot*)\n"
+                    "    echo \"TIP: Avoid screenshot loops; run 'igni check --screenshots-dir /tmp/chk --json'.\" ;;\n"
+                    "esac",
             },
         },
-        .gotcha_title = "Static checks alone never prove interactive polish",
-        .gotcha_body  = "A layout can pass static audits while dropping clicks, clipping at `1.25x` DPI, or breaking touch momentum. Pair `igni verify --dpi` with `igni audit --explore` and targeted `igni ctl run` pointer and `touch-swipe` checks before shipping.",
+        .gotcha_title = "Agent Harness Pitfalls to Avoid",
+        .gotcha_body  = "Never dump a whole monorepo root with `igni index` (scope to `<subdir>` or `find`/`outline`), never mix `make` and `igni` for apps, never script `ctl` screenshot loops (read `contact_sheet.png` from `igni check`), always enable `--stress-text`, and enforce `igni lint --strict-hygiene` on split unity headers.",
     },
 
     /* 14: async-data */
