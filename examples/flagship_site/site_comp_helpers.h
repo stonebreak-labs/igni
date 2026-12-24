@@ -361,7 +361,8 @@ static void cw_dv_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
             }) {
                 ig_node_t lt = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
                 ig_layout_in_t ltli = *ig_node_get_layout(ctx, lt);
-                ltli.flex_shrink = 0.0f;
+                ltli.flex_shrink = 1.0f;
+                ltli.min_w       = ig_px(0.0f);
                 ig_node_set_layout(ctx, lt, &ltli);
                 IG_BADGE(&(ig_badge_t){ .text = k_t[k], .tone = tone });
             }

@@ -1099,8 +1099,9 @@ static void test_cli_build_wasm_auto_chunks(void) {
         snprintf(rel_other_o, sizeof(rel_other_o), "%s/build/igni_cache/demoapp/wasm_rel/chunk_other.o", app_dir);
         snprintf(rel_other_d, sizeof(rel_other_d), "%s/build/igni_cache/demoapp/wasm_rel/chunk_other.d", app_dir);
         CHECK(file_exists(dev_other_o) && file_exists(dev_other_d) &&
-              file_exists(rel_other_o) && file_exists(rel_other_d),
-              "chunk_other.{o,d} exist in both wasm_dev and wasm_rel caches before removal");
+              file_exists(rel_other_o) && file_exists(rel_other_d) &&
+              file_exists(w_other),
+              "chunk_other.{o,d} and chunks/demoapp_other.wasm exist before removal");
         CHECK(unlink(ch_other) == 0, "removed chunks/chunk_other.c");
 
         char *av_p[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--sdk", ".", "--json", NULL };
@@ -1108,10 +1109,11 @@ static void test_cli_build_wasm_auto_chunks(void) {
         CHECK(rc == 0 && strstr(out, "\"ok\":true"),
               "igni build --wasm succeeds after removing chunks/chunk_other.c");
         CHECK(!file_exists(dev_other_o) && !file_exists(dev_other_d) &&
-              !file_exists(rel_other_o) && !file_exists(rel_other_d),
-              "orphaned chunk_other.{o,d} pruned across wasm_dev and wasm_rel caches");
-        CHECK(file_exists(dev_demo_o) && file_exists(dev_demo_d),
-              "active chunk_demo.{o,d} preserved in wasm_dev cache");
+              !file_exists(rel_other_o) && !file_exists(rel_other_d) &&
+              !file_exists(w_other),
+              "orphaned chunk_other.{o,d} and chunks/demoapp_other.wasm pruned cleanly");
+        CHECK(file_exists(dev_demo_o) && file_exists(dev_demo_d) && file_exists(w_demo),
+              "active chunk_demo.{o,d} and chunks/demoapp_demo.wasm preserved");
     }
 
     /* 6. Single-module app (no chunks/) also auto-discovers <app>/wasm_exports.rsp with zero flags */

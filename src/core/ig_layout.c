@@ -766,7 +766,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
         const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
         ig_vec2_t ts = ig_measure_node_text(ctx, idx, inner_avail_w);
         if (cn && cn->overflow == IG_TEXT_ELLIPSIS && !cn->wrap &&
-            inner_avail_w > 0.0f && ts.x > inner_avail_w) {
+            avail_w >= 0.0f && ts.x > inner_avail_w) {
             ts.x = inner_avail_w;
         }
         out_w = ts.x + pad_x;

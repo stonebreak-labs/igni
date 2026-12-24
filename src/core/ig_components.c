@@ -1077,13 +1077,13 @@ static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
             }
             ig_node_set_text_style(ctx, rt->lbls[i], IG_TYPE_SMALL,
                                     sel ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
-                                    ig_rgba(0, 0, 0, 0), false);
+                                    ig_rgba(0, 0, 0, 0), true);
         } else {
             /* Stonebreak Hairline-Underline Tabs: clean transparent tab + 2px cyan indicator */
             ig_node_set_bg_tok(ctx, rt->btns[i], IG_TOK_NONE);
             ig_node_set_text_style(ctx, rt->lbls[i], IG_TYPE_SMALL,
                                     sel ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
-                                    ig_rgba(0, 0, 0, 0), false);
+                                    ig_rgba(0, 0, 0, 0), true);
             if (rt->bars && ig_node_is_alive(ctx, rt->bars[i])) {
                 ig_node_set_opacity(ctx, rt->bars[i], sel ? 1.0f : 0.0f);
             }
@@ -1172,6 +1172,7 @@ static ig_node_t build_tabs_impl(ig_ctx_t *ctx, const char *const *labels, uint3
         if (segmented) {
             b = ig_build_box(ctx, &(ig_box_t){
                 .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                            .max_w = ig_pct(100.0f),
                             .pad = ig_pad_xy_rem(0.80f, 0.32f), .min_w = ig_rem(2.35f), .min_h = ig_rem(2.15f) },
                 .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 9.0f },
@@ -1182,13 +1183,14 @@ static ig_node_t build_tabs_impl(ig_ctx_t *ctx, const char *const *labels, uint3
             ig_a11y_set_states(ctx, b, IG_A11Y_STATE_FOCUSABLE, true);
             ig_builder_push(ctx, b);
             t = ig_build_text(ctx, lbl, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .non_selectable = true
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true
             });
             ig_builder_pop(ctx);
         } else {
             /* Hairline-underline tab: transparent hoverable column with 2px cyan active bar */
             b = ig_build_box(ctx, &(ig_box_t){
                 .layout = { .dir = IG_DIR_COL, .align_x = IG_STRETCH, .align_y = IG_END,
+                            .max_w = ig_pct(100.0f),
                             .min_w = ig_rem(2.35f), .min_h = ig_rem(2.25f) },
                 .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.28f },
@@ -1204,7 +1206,7 @@ static ig_node_t build_tabs_impl(ig_ctx_t *ctx, const char *const *labels, uint3
             });
             ig_builder_push(ctx, lrow);
             t = ig_build_text(ctx, lbl, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .non_selectable = true
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true
             });
             ig_builder_pop(ctx);
             ig_node_t ind = ig_build_box(ctx, &(ig_box_t){
@@ -8511,6 +8513,7 @@ static void ta_ensure_slots(ig_ctx_t *ctx, ig_ta_rt_t *rt, uint32_t want) {
         ig_node_set_text_style(ctx, sl->txt_node, rt->monospace ? IG_TYPE_CODE : IG_TYPE_BODY,
                                 IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text_selectable(ctx, sl->txt_node, false);
+        ig_node_set_text_fixed_box(ctx, sl->txt_node, true);
         ig_node_set_pointer_events(ctx, sl->txt_node, IG_PE_NONE);
     }
     if (pushed) ig_scope_pop(ctx);

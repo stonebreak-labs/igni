@@ -888,7 +888,7 @@ ifeq ($(HAS_CLANG_LLD),1)
 REL_CC         := $(CLANG)
 REL_LTO        := -flto
 REL_XCFLAGS    := -mllvm -enable-machine-outliner
-REL_XLDFLAGS   := -fuse-ld=lld -Wl,--icf=safe -Wl,-mllvm,-enable-machine-outliner
+REL_XLDFLAGS   := -fuse-ld=lld -Wl,-O2 -Wl,--lto-O3 -Wl,--icf=safe -Wl,-mllvm,-enable-machine-outliner
 else
 REL_CC         := $(CC)
 REL_LTO        := -flto=auto
@@ -950,13 +950,11 @@ $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(RE
 
 REL_SITE_DYNSYM := $(REL_DIR)/site_dynsym.list
 
-$(REL_SITE_DYNSYM): $(WASM_SITE_OUT) | $(REL_DIR)
-	@{ \
-		echo '{'; \
-		sed -n 's/^--export-if-defined=\(ig_[a-zA-Z0-9_]*\)$$/  \1;/p' $(BUILD_DIR)/igni_cache/igni_site/wasm_rel/auto_exports.rsp \
-			| grep -vE '  (ig_ab_(active_idx|begin_reload|clear_picks|count|enable|end_reload|is_enabled|item_info|node_visual_hash|pick_option|preview_set_now|set_active_idx|set_option|version_signal)|ig_inspector_(enabled_signal|is_enabled|pin|pinned|set_enabled|set_ignore_root)|ig_ctx_(inspector|backend|set_pointer_intercept)|ig_shader_(count|get_info|set_source_path|set_status|set_frame_time_us|render_scale|set_render_scale)|ig_frame_(begin|end)|ig_a11y_role_name|ig_focus_is_text_input);'; \
-		echo '};'; \
-	} > $@.tmp && mv $@.tmp $@
+$(REL_SITE_DYNSYM): examples/flagship_site/wasm_exports.rsp | $(REL_DIR)
+	@sed -n 's/^--export-if-defined=\(ig_[a-zA-Z0-9_]*\)$$/  \1;/p' $< > $@.syms && \
+		test -s $@.syms && \
+		{ echo '{'; cat $@.syms; echo '};'; } > $@.tmp && \
+		mv $@.tmp $@ && rm -f $@.syms
 
 $(REL_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_CORE_FLAGS) -fvisibility=hidden -DIG_NO_CTL -c $< -o $@

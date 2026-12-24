@@ -215,6 +215,7 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
             .dir     = IG_DIR_ROW,
             .align_x = IG_SPACE_BETWEEN,
             .align_y = IG_CENTER,
+            .wrap    = true,
             .w       = ig_pct(100.0f),
             .min_w   = ig_px(0.0f),
             .min_h   = ig_rem(has_code ? 2.05f : 1.75f),
@@ -245,6 +246,11 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
             .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.35f),
                         .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .clip_overflow = true },
         });
+        if (!ig_node_is_null(left)) {
+            ig_layout_in_t lli = *ig_node_get_layout(ctx, left);
+            lli.flex_basis = ig_pct(54.0f);
+            ig_node_set_layout(ctx, left, &lli);
+        }
         ig_builder_push(ctx, left);
         if (has_code) {
             (void)ig_reactive_slot(ctx, left, rt->expanded_sig, ag_step_mount_chevron, rt);

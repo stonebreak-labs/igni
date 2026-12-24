@@ -264,7 +264,7 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                                 ig_node_set_text_spans(ctx, bt, &bsp, 1u);
                             }
                         }
-                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER }) {
+                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .wrap = true }) {
                             char open_a11y[128];
                             char copy_a11y[128];
                             snprintf(open_a11y, sizeof(open_a11y), "Open %s", k_manifesto_refs[r].title);

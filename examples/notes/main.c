@@ -412,8 +412,11 @@ static void mount_active_editor(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     note_item_t *it = &s->items[idx];
 
     IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .fill = true, .w = ig_pct(100.0f),
-                              .h = ig_pct(100.0f) }) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f), .fill = true,
+                        .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                        .scroll_y = true, .auto_gutter = true },
+        }) {
             IG_TEXTFIELD(&(ig_textfield_t){
                 .doc         = it->title_doc,
                 .placeholder = "Note title...",

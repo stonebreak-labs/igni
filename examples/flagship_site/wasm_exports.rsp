@@ -79,6 +79,7 @@
 --export-if-defined=ig_build_badge
 --export-if-defined=ig_build_button
 --export-if-defined=ig_build_button_plain_
+--export-if-defined=ig_build_icon_button
 --export-if-defined=ig_build_icon_button_plain_
 --export-if-defined=ig_build_slider
 --export-if-defined=ig_build_slider_v
@@ -99,6 +100,7 @@
 --export-if-defined=ig_build_code_block
 --export-if-defined=ig_build_code_block_spec
 --export-if-defined=ig_build_shell_cmd
+--export-if-defined=ig_build_table
 --export-if-defined=ig_build_table_plain_
 --export-if-defined=ig_build_modal
 --export-if-defined=ig_build_drawer
@@ -114,8 +116,10 @@
 --export-if-defined=ig_node_is_alive
 --export-if-defined=ig_node_get_layout
 --export-if-defined=ig_node_set_layout
+--export-if-defined=ig_layout_in_default
 --export-if-defined=ig_node_get_style
 --export-if-defined=ig_node_set_style
+--export-if-defined=ig_style_default
 --export-if-defined=ig_node_set_bg_color
 --export-if-defined=ig_node_set_fg_color
 --export-if-defined=ig_node_set_bg_tok
@@ -150,8 +154,10 @@
 --export-if-defined=ig_ctx_tokens
 --export-if-defined=ig_theme_toggle
 --export-if-defined=ig_theme_signal
+--export-if-defined=ig_rgba_over
 --export-if-defined=ig_wcag_contrast
 --export-if-defined=ig_toast_push
+--export-if-defined=ig_win_root
 --export-if-defined=ig_win_toasts
 --export-if-defined=ig_timer_after
 --export-if-defined=ig_timer_every

@@ -1198,17 +1198,41 @@ static void bld_prune_orphan_chunks_in_dir(const char *dir, const bld_paths_t *c
     closedir(dp);
 }
 
-static void bld_prune_orphan_chunks(const char *cache_parent, const bld_paths_t *chunk_srcs) {
+static void bld_prune_orphan_chunks(const char *cache_parent, const char *chunks_out_dir,
+                                    const char *app_stem, const bld_paths_t *chunk_srcs) {
     DIR *dp = opendir(cache_parent);
-    if (!dp) return;
-    struct dirent *de;
-    while ((de = readdir(dp)) != NULL) {
-        if (strncmp(de->d_name, "wasm_", 5u) != 0) continue;
-        char sub[BLD_PATH_CAP];
-        snprintf(sub, sizeof(sub), "%.900s/%.110s", cache_parent, de->d_name);
-        if (bld_dir_exists(sub)) bld_prune_orphan_chunks_in_dir(sub, chunk_srcs);
+    if (dp) {
+        struct dirent *de;
+        while ((de = readdir(dp)) != NULL) {
+            if (strncmp(de->d_name, "wasm_", 5u) != 0) continue;
+            char sub[BLD_PATH_CAP];
+            snprintf(sub, sizeof(sub), "%.900s/%.110s", cache_parent, de->d_name);
+            if (bld_dir_exists(sub)) bld_prune_orphan_chunks_in_dir(sub, chunk_srcs);
+        }
+        closedir(dp);
     }
-    closedir(dp);
+
+    if (chunks_out_dir && chunks_out_dir[0] && app_stem && app_stem[0] && bld_dir_exists(chunks_out_dir)) {
+        char pfx[160];
+        snprintf(pfx, sizeof(pfx), "%.140s_", app_stem);
+        size_t plen = strlen(pfx);
+        DIR *odp = opendir(chunks_out_dir);
+        if (odp) {
+            struct dirent *de;
+            while ((de = readdir(odp)) != NULL) {
+                const char *fn = de->d_name;
+                if (strncmp(fn, pfx, plen) != 0) continue;
+                size_t flen = strlen(fn);
+                if (flen <= plen + 5u || strcmp(fn + flen - 5u, ".wasm") != 0) continue;
+                if (!bld_chunk_name_active(chunk_srcs, fn + plen, flen - plen - 5u)) {
+                    char full[BLD_PATH_CAP];
+                    snprintf(full, sizeof(full), "%.900s/%.110s", chunks_out_dir, fn);
+                    (void)unlink(full);
+                }
+            }
+            closedir(odp);
+        }
+    }
 }
 
 /* ==================== WASM Asset Staging Helper ==================== */
@@ -1513,18 +1537,18 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
             snprintf(chunks_src_dir, sizeof(chunks_src_dir), "%.900s/chunks", proj_dir);
             if (bld_dir_exists(chunks_src_dir)) bld_scan_ext(chunks_src_dir, ".c", true, &chunk_srcs);
         }
+        char chunks_out_dir[BLD_PATH_CAP];
+        snprintf(chunks_out_dir, sizeof(chunks_out_dir), "%.900s/chunks", res->out_dir);
         {
             char cache_parent[BLD_PATH_CAP];
             bld_dirname(cache_dir, cache_parent, sizeof(cache_parent));
-            bld_prune_orphan_chunks(cache_parent, &chunk_srcs);
+            bld_prune_orphan_chunks(cache_parent, chunks_out_dir, app_stem, &chunk_srcs);
         }
 
         bld_paths_t chunk_wasms;
         chunk_wasms.count = 0u;
         bool has_chunks = (chunk_srcs.count > 0u);
         if (has_chunks) {
-            char chunks_out_dir[BLD_PATH_CAP];
-            snprintf(chunks_out_dir, sizeof(chunks_out_dir), "%.900s/chunks", res->out_dir);
             if (!bld_mkdir_p(chunks_out_dir)) {
                 snprintf(res->error, sizeof(res->error), "failed to create %.400s", chunks_out_dir);
                 res->elapsed_ms = bld_now_ms() - t0;

@@ -350,7 +350,7 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
                         .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.50f),
-                        .clip_overflow = true },
+                        .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.75f,
                         .elev = IG_ELEV_1, .inner_rim = 0.145f },
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Guided Workbench Demo",
