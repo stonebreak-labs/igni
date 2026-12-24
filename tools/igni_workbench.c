@@ -50,6 +50,9 @@ typedef struct {
     wb_watch_entry_t              watches[WB_MAX_WATCHES];
     uint32_t                      watch_count;
     char                          build_cmd[512];
+    char                          auto_build_path[512];
+    char                          self_exe[512];
+    bool                          auto_built_so;
     char                          ctl_sock[256];
     char                          comments_file[512];
     char                          ab_file[512];
@@ -314,11 +317,23 @@ static void wb_update_status(wb_cli_t *cli) {
 }
 
 static bool wb_run_build_cmd(wb_cli_t *cli) {
-    if (!cli->build_cmd[0]) return true;
+    if (!cli->build_cmd[0] && !cli->auto_build_path[0]) return true;
     char cmd_copy[512];
-    snprintf(cmd_copy, sizeof(cmd_copy), "%s", cli->build_cmd);
     char *argv[32];
-    if (split_cmd_words(cmd_copy, argv, 32) == 0) return true;
+    if (cli->build_cmd[0]) {
+        snprintf(cmd_copy, sizeof(cmd_copy), "%s", cli->build_cmd);
+        if (split_cmd_words(cmd_copy, argv, 32) == 0) return true;
+    } else {
+        int k = 0;
+        argv[k++] = cli->self_exe[0] ? cli->self_exe : (char *)"igni";
+        argv[k++] = (char *)"build";
+        argv[k++] = cli->auto_build_path;
+        argv[k++] = (char *)"--mod";
+        argv[k++] = (char *)"--out";
+        argv[k++] = cli->so_path;
+        argv[k++] = (char *)"--force";
+        argv[k]   = NULL;
+    }
 
     int pfd[2];
     if (pipe(pfd) != 0) return false;
@@ -358,7 +373,7 @@ static bool wb_run_build_cmd(wb_cli_t *cli) {
             if (out[i] == '\r') out[i] = ' ';
         }
         snprintf(cli->build_err, sizeof(cli->build_err), "Compile failed (rc=%d): %.440s",
-                 rc, out[0] ? out : cli->build_cmd);
+                 rc, out[0] ? out : (cli->build_cmd[0] ? cli->build_cmd : cli->auto_build_path));
         wb_update_status(cli);
         return false;
     }
@@ -602,7 +617,7 @@ static void wb_ops_navigate_route(const char *route, void *ud) {
 static bool wb_ops_reload_request(void *ud) {
     wb_cli_t *cli = (wb_cli_t *)ud;
     if (!cli) return false;
-    if (cli->build_cmd[0] && !wb_run_build_cmd(cli)) return false;
+    if ((cli->build_cmd[0] || cli->auto_build_path[0]) && !wb_run_build_cmd(cli)) return false;
     return wb_reload_active(cli, true);
 }
 
@@ -701,8 +716,9 @@ static bool wb_ops_load_shader_source(const ig_shader_info_t *info, ig_str_buf_t
 static bool wb_name_is_c_or_h(const char *name) {
     if (!name || !name[0] || name[0] == '.') return false;
     size_t n = strlen(name);
-    if (n < 3u) return false;
-    return (name[n - 2u] == '.' && (name[n - 1u] == 'c' || name[n - 1u] == 'h'));
+    if (n >= 3u && name[n - 2u] == '.' && (name[n - 1u] == 'c' || name[n - 1u] == 'h')) return true;
+    if (n >= 6u && strcmp(name + n - 5u, ".frag") == 0) return true;
+    return false;
 }
 
 static void wb_add_watch_entry(wb_cli_t *cli, const char *path, bool is_so, bool is_shader) {
@@ -874,6 +890,12 @@ static void wb_on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     }
 
     wb_init_inotify(cli);
+    if (cli->auto_build_path[0]) {
+        struct stat st;
+        if (cli->auto_built_so || stat(cli->so_path, &st) != 0) {
+            (void)wb_run_build_cmd(cli);
+        }
+    }
     (void)wb_reload_active(cli, false);
     ig_wb_sync_from_host(cli->wb);
 }
@@ -963,7 +985,7 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
 
     if (strcmp(line, "reload") == 0) {
         bool ok = true;
-        if (cli->build_cmd[0]) ok = wb_run_build_cmd(cli);
+        if (cli->build_cmd[0] || cli->auto_build_path[0]) ok = wb_run_build_cmd(cli);
         if (ok) ok = wb_reload_active(cli, true);
         if (ctx && !ig_win_is_null(cli->win)) {
             ig_frame_begin(ctx);
@@ -995,6 +1017,38 @@ static bool wb_on_ctl_cmd(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, v
 
 /* ==================== CLI Entry Point ==================== */
 
+static bool wb_is_app_target(const char *path, bool *is_dir_out) {
+    if (is_dir_out) *is_dir_out = false;
+    if (!path || !path[0]) return false;
+    struct stat st;
+    if (stat(path, &st) != 0) return false;
+    if (S_ISDIR(st.st_mode)) {
+        if (is_dir_out) *is_dir_out = true;
+        return true;
+    }
+    size_t n = strlen(path);
+    return S_ISREG(st.st_mode) && n > 2u && strcmp(path + n - 2u, ".c") == 0;
+}
+
+static bool wb_flag_takes_value(const char *arg) {
+    static const char *const k_val_flags[] = {
+        "--size", "--font-size", "--dpi", "--route", "--dump-png", "--screenshot",
+        "--trace-json", "--theme", "--frames", "--export-png", "--click", "--hover",
+        "--scroll", "--type", "--key", "--wait-ms", "--scale"
+    };
+    for (size_t i = 0u; i < sizeof(k_val_flags) / sizeof(k_val_flags[0]); i++) {
+        if (strcmp(arg, k_val_flags[i]) == 0) return true;
+    }
+    return false;
+}
+
+static bool wb_has_watch(const wb_cli_t *cli, const char *path) {
+    for (uint32_t i = 0u; i < cli->watch_count; i++) {
+        if (strcmp(cli->watches[i].path, path) == 0) return true;
+    }
+    return false;
+}
+
 int igni_cmd_workbench(int argc, char **argv) {
     wb_cli_t cli;
     memset(&cli, 0, sizeof(cli));
@@ -1003,13 +1057,17 @@ int igni_cmd_workbench(int argc, char **argv) {
     cli.sig_pipe[1] = -1;
     snprintf(cli.comments_file, sizeof(cli.comments_file), ".igni-comments.json");
     snprintf(cli.ab_file, sizeof(cli.ab_file), ".igni-ab.json");
+    {
+        ssize_t n = readlink("/proc/self/exe", cli.self_exe, sizeof(cli.self_exe) - 1u);
+        if (n > 0) cli.self_exe[n] = '\0';
+        else if (argc > 0 && argv[0]) snprintf(cli.self_exe, sizeof(cli.self_exe), "%s", argv[0]);
+    }
 
     char *extra_argv[128];
     int eff_argc = 0;
     bool live_shorthand = false;
-    for (int i = 0; i < argc && eff_argc < 124; i++) {
-        extra_argv[eff_argc++] = argv[i];
-    }
+    char auto_app_path[512] = "";
+    if (argc > 0) extra_argv[eff_argc++] = argv[0];
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--module") == 0 && i + 1 < argc) {
@@ -1026,6 +1084,10 @@ int igni_cmd_workbench(int argc, char **argv) {
             snprintf(cli.build_cmd, sizeof(cli.build_cmd), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--ctl-sock") == 0 && i + 1 < argc) {
             snprintf(cli.ctl_sock, sizeof(cli.ctl_sock), "%s", argv[++i]);
+            if (eff_argc + 2 < 124) {
+                extra_argv[eff_argc++] = "--ctl-sock";
+                extra_argv[eff_argc++] = cli.ctl_sock;
+            }
         } else if (strcmp(argv[i], "--comments-file") == 0 && i + 1 < argc) {
             snprintf(cli.comments_file, sizeof(cli.comments_file), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--ab-file") == 0 && i + 1 < argc) {
@@ -1033,9 +1095,11 @@ int igni_cmd_workbench(int argc, char **argv) {
         } else if (strcmp(argv[i], "--live") == 0) {
             live_shorthand = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni workbench (--module <path.so> | --shader <path.frag>) [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
+            printf("Usage: igni workbench (<app_dir> | --module <path.so> | --shader <path.frag>) [--watch <file_or_dir> ... --build-cmd \"<cmd>\"]\n"
                    "       [--comments-file PATH] [--ab-file PATH] [--ctl-sock PATH | --live] [--headless]\n"
                    "       [--size WxH] [--font-size N] [--dark|--light]\n"
+                   "\nZero-Config Live Dev:\n"
+                   "  igni workbench <app_dir> --live   Auto-builds `-O0` .so via `igni build --mod` and hot-reloads on save\n"
                    "\nShortcuts:\n"
                    "  Ctrl+R         Rebuild & hot-reload .so or shader file in-place\n"
                    "  Ctrl+Enter     Compile & run edited GLSL 450 inside --shader playground\n"
@@ -1046,7 +1110,7 @@ int igni_cmd_workbench(int argc, char **argv) {
                    "  Alt+[ / Alt+]  Previous / Next A/B review item\n"
                    "\nLive collaboration commands over --ctl-sock (via `igni ctl`):\n"
                    "  workbench-status                  Report loaded .so/shader, watch count, idle timers, reload count & errors\n"
-                   "  reload                            Rebuild (if --build-cmd set) and hot-reload .so or shader in-place\n"
+                   "  reload                            Rebuild (if --build-cmd or <app_dir> set) and hot-reload .so or shader in-place\n"
                    "  route [hash]                      Read or navigate route inside hot-reloaded module\n"
                    "  comments [--open]                 List visual review comments & target element metadata as JSON\n"
                    "  comment-add <x> <y> <text...>     Drop a numbered review pin at (x, y) on the hosted element\n"
@@ -1060,10 +1124,55 @@ int igni_cmd_workbench(int argc, char **argv) {
                    "  ab-clear                          Clear all saved A/B review picks\n"
                    "  + all standard `igni ctl` discovery, input, visual & assertion commands\n");
             return 0;
+        } else if (argv[i][0] != '-' && !auto_app_path[0] && wb_is_app_target(argv[i], NULL)) {
+            snprintf(auto_app_path, sizeof(auto_app_path), "%s", argv[i]);
+        } else {
+            if (eff_argc < 124) extra_argv[eff_argc++] = argv[i];
+            if (wb_flag_takes_value(argv[i]) && i + 1 < argc) {
+                if (eff_argc < 124) extra_argv[eff_argc++] = argv[++i];
+                else i++;
+            }
         }
     }
+
+    /* Auto-detect <app_dir> from --watch <dir> when --build-cmd is omitted */
+    if (!auto_app_path[0] && !cli.shader_path[0] && cli.watch_count > 0u) {
+        bool w_is_dir = false;
+        if (wb_is_app_target(cli.watches[0].path, &w_is_dir) && (!cli.so_path[0] || (w_is_dir && !cli.build_cmd[0]))) {
+            snprintf(auto_app_path, sizeof(auto_app_path), "%s", cli.watches[0].path);
+        }
+    }
+    if (auto_app_path[0] && !cli.shader_path[0]) {
+        if (!cli.so_path[0]) {
+            if (!wb_ensure_stage_dir(&cli)) {
+                fprintf(stderr, "igni workbench: failed to create staging directory\n");
+                return 1;
+            }
+            snprintf(cli.so_path, sizeof(cli.so_path), "%.220s/auto_mod.so", cli.stage_dir);
+            cli.auto_built_so = true;
+        }
+        if (!cli.build_cmd[0]) {
+            snprintf(cli.auto_build_path, sizeof(cli.auto_build_path), "%s", auto_app_path);
+        }
+        if (!wb_has_watch(&cli, auto_app_path)) {
+            wb_add_watch_entry(&cli, auto_app_path, false, false);
+        }
+        bool is_dir = false;
+        if (wb_is_app_target(auto_app_path, &is_dir) && is_dir) {
+            static const char *const k_sub[2] = { "src", "shaders" };
+            for (int s = 0; s < 2; s++) {
+                char sub[512];
+                snprintf(sub, sizeof(sub), "%.490s/%s", auto_app_path, k_sub[s]);
+                struct stat st;
+                if (stat(sub, &st) == 0 && S_ISDIR(st.st_mode) && !wb_has_watch(&cli, sub)) {
+                    wb_add_watch_entry(&cli, sub, false, false);
+                }
+            }
+        }
+    }
+
     if (!cli.so_path[0] && !cli.shader_path[0]) {
-        fprintf(stderr, "igni workbench: --module <path.so> or --shader <path.frag> is required\n");
+        fprintf(stderr, "igni workbench: <app_dir>, --module <path.so>, or --shader <path.frag> is required\n");
         return 2;
     }
     if (cli.so_path[0] && cli.shader_path[0]) {
@@ -1084,6 +1193,9 @@ int igni_cmd_workbench(int argc, char **argv) {
         if (cli.shader_path[0]) {
             fprintf(stderr, "[igni workbench] live ctl socket: %s (shader: %s)\n",
                     cli.ctl_sock, cli.shader_path);
+        } else if (cli.auto_build_path[0]) {
+            fprintf(stderr, "[igni workbench] live ctl socket: %s (app: %s -> %s)\n",
+                    cli.ctl_sock, cli.auto_build_path, cli.so_path);
         } else {
             fprintf(stderr, "[igni workbench] live ctl socket: %s (module: %s)\n",
                     cli.ctl_sock, cli.so_path);
@@ -1125,6 +1237,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     if (cli.inotify_fd >= 0) close(cli.inotify_fd);
     if (cli.dl_handle) dlclose(cli.dl_handle);
     if (cli.loaded_copy[0]) unlink(cli.loaded_copy);
+    if (cli.auto_built_so && cli.so_path[0]) unlink(cli.so_path);
     if (cli.stage_dir[0]) (void)rmdir(cli.stage_dir);
     ig_wb_destroy(cli.wb);
     free(cli.mod_state);

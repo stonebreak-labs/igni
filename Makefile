@@ -220,7 +220,17 @@ $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wa
 
 # Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs
 # (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode)
-WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o $(WASM_SDK_DIR)/libigni_wasm_os.a $(WASM_SDK_DIR)/wasm_image_load.o
+WASM_SDK_PIC_CFLAGS := $(WASM_SDK_CFLAGS) -fPIC -fvisibility=hidden
+WASM_SDK_PIC_OBJS   := \
+	$(WASM_SDK_DIR)/chunk_datagrid.o \
+	$(WASM_SDK_DIR)/chunk_resource.o \
+	$(WASM_SDK_DIR)/chunk_temporal.o \
+	$(WASM_SDK_DIR)/chunk_widgets_v4.o \
+	$(WASM_SDK_DIR)/chunk_shader_transpile.o \
+	$(WASM_SDK_DIR)/chunk_shader_playground.o \
+	$(WASM_SDK_DIR)/chunk_workbench_ui.o
+WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o \
+                 $(WASM_SDK_DIR)/libigni_wasm_os.a $(WASM_SDK_DIR)/libigni_wasm_pic.a $(WASM_SDK_DIR)/wasm_image_load.o
 
 wasm-sdk-objs: $(WASM_SDK_OBJS)
 
@@ -240,6 +250,30 @@ $(WASM_SDK_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CO
 	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o | $(WASM_SDK_DIR)
+	rm -f $@ && ar rcs $@ $^
+
+$(WASM_SDK_DIR)/chunk_datagrid.o: src/core/ig_datagrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_resource.o: src/core/ig_resource.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_shader_playground.o: src/core/ig_shader_playground.c $(CORE_HEADERS) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_workbench_ui.o: src/workbench/ig_workbench_ui.c include/igni/workbench/ig_workbench.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
+
+$(WASM_SDK_DIR)/libigni_wasm_pic.a: $(WASM_SDK_PIC_OBJS) | $(WASM_SDK_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_SDK_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
@@ -721,6 +755,7 @@ $(SHADER_TOOL_BIN): tools/igni_shader.c src/core/ig_shader_transpile.c include/i
 
 SITE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.h \
+	$(SHADER_OUT)/nocturne_hero.h \
 	$(SHADER_OUT)/stonebreak_bg.h \
 	$(SHADER_OUT)/stage_dots.h \
 	$(SHADER_OUT)/scale_blackhole.h \
@@ -811,11 +846,11 @@ $(SYSMON_APP_BIN): examples/sysmon/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 $(NOTES_APP_BIN): examples/notes/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
-$(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) | $(BUILD_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igni/core $< -o $@
+$(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) $(IGNI_BIN) | $(BUILD_DIR)
+	./$(IGNI_BIN) build examples/workbench_demo --mod --out $@ --sdk . --force
 
-$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) $(WORKBENCH_HDR) $(IGNI_OBJ_DIR)/ig_workbench_ui.o | $(BUILD_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -fPIC -shared -Iinclude -Iinclude/igni/core -I$(BUILD_DIR) $< $(IGNI_OBJ_DIR)/ig_workbench_ui.o -o $@ -lm -ldl
+$(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) $(WORKBENCH_HDR) $(IGNI_OBJ_DIR)/ig_workbench_ui.o $(IGNI_BIN) | $(BUILD_DIR)
+	./$(IGNI_BIN) build examples/flagship_site --mod --out $@ --sdk . --force
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -872,8 +907,6 @@ REL_SITE_BIN   := $(REL_BIN_DIR)/igni-site
 REL_NOTES_BIN  := $(REL_BIN_DIR)/igni-notes
 REL_SYSMON_BIN := $(REL_BIN_DIR)/igni-sysmon
 
-WASM_SITE_EXPORTS := $(WASM_DIR)/site_exports.rsp
-
 $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
 
@@ -903,10 +936,10 @@ $(REL_HELLO_BIN): examples/hello_app/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(RE
 
 REL_SITE_DYNSYM := $(REL_DIR)/site_dynsym.list
 
-$(REL_SITE_DYNSYM): $(WASM_SITE_EXPORTS) | $(REL_DIR)
+$(REL_SITE_DYNSYM): $(WASM_SITE_OUT) | $(REL_DIR)
 	@{ \
 		echo '{'; \
-		sed -n 's/^--export=\(ig_[a-zA-Z0-9_]*\)$$/  \1;/p' $(WASM_SITE_EXPORTS) \
+		sed -n 's/^--export-if-defined=\(ig_[a-zA-Z0-9_]*\)$$/  \1;/p' $(BUILD_DIR)/igni_cache/igni_site/wasm_rel/auto_exports.rsp \
 			| grep -vE '  (ig_ab_(active_idx|begin_reload|clear_picks|count|enable|end_reload|is_enabled|item_info|node_visual_hash|pick_option|preview_set_now|set_active_idx|set_option|version_signal)|ig_inspector_(enabled_signal|is_enabled|pin|pinned|set_enabled|set_ignore_root)|ig_ctx_(inspector|backend|set_pointer_intercept)|ig_shader_(count|get_info|set_source_path|set_status|set_frame_time_us|render_scale|set_render_scale)|ig_frame_(begin|end)|ig_a11y_role_name|ig_focus_is_text_input);'; \
 		echo '};'; \
 	} > $@.tmp && mv $@.tmp $@
@@ -1204,35 +1237,35 @@ $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 
 studio-sdk: $(STUDIO_SDK_JSON)
 
-WASM_SITE_CHUNK_NAMES := manifesto components shader_pg examples docs benchmarks studio
-WASM_SITE_CHUNKS      := $(addprefix site/chunks/igni_site_,$(addsuffix .wasm,$(WASM_SITE_CHUNK_NAMES)))
-WASM_CHUNK_CFLAGS     := --target=wasm32 -std=c11 -Oz -flto -fPIC -fvisibility=hidden \
-                         -ffunction-sections -fdata-sections -fmerge-all-constants \
-                         -nostdlib -fno-builtin -ffreestanding \
-                         -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
-                         -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core -I$(BUILD_DIR)
-WASM_CHUNK_LDFLAGS    := --experimental-pic --shared --no-entry --allow-undefined \
-                         --gc-sections --strip-all --compress-relocations --merge-data-segments -O2 --lto-O2
+IGNI_CLI_BIN       := $(if $(wildcard $(IGNI_BIN)),$(IGNI_BIN),$(if $(wildcard $(MUSL_IGNI_BIN)),$(MUSL_IGNI_BIN),$(IGNI_BIN)))
+WASM_CHUNK_CFLAGS  := --target=wasm32 -std=c11 -Oz -flto -fPIC -fvisibility=hidden \
+                      -ffunction-sections -fdata-sections -fmerge-all-constants \
+                      -nostdlib -fno-builtin -ffreestanding \
+                      -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
+                      -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core -I$(BUILD_DIR)
+WASM_PIC_OBJS      := \
+	$(WASM_DIR)/chunk_datagrid.o \
+	$(WASM_DIR)/chunk_resource.o \
+	$(WASM_DIR)/chunk_temporal.o \
+	$(WASM_DIR)/chunk_widgets_v4.o \
+	$(WASM_DIR)/chunk_shader_transpile.o \
+	$(WASM_DIR)/chunk_shader_playground.o \
+	$(WASM_DIR)/chunk_workbench_ui.o
+WASM_PIC_LIB       := $(WASM_DIR)/libigni_wasm_pic.a
 
-wasm-site: $(WASM_SITE_OUT) $(WASM_SITE_CHUNKS) $(STUDIO_SDK_JSON)
+wasm-site: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
 	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
 	@if [ -x ./$(IGNI_BIN) ]; then ./$(IGNI_BIN) doctor --check-wasm-chunks; \
 	elif [ -x ./$(MUSL_IGNI_BIN) ]; then ./$(MUSL_IGNI_BIN) doctor --check-wasm-chunks; fi
-	@ls -lh $(WASM_SITE_OUT) $(WASM_SITE_CHUNKS) $(STUDIO_SDK_JSON) site/studio/cc.wasm
+	@ls -lh $(WASM_SITE_OUT) site/chunks/igni_site_*.wasm $(STUDIO_SDK_JSON) site/studio/cc.wasm
 
 wasm: core-wasm wasm-hello wasm-m2 wasm-m3 wasm-site
 
-$(WASM_HELLO_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+$(WASM_HELLO_OUT): $(IGNI_CLI_BIN) $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                    $(WASM_DIR)/libigni_wasm_os.a examples/hello_app/main.c | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -c examples/hello_app/main.c -o $(WASM_DIR)/wasm_hello.o
-	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
-		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
-		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
-		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_hello.o $(WASM_DIR)/libigni_wasm_os.a -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+	./$(IGNI_CLI_BIN) build examples/hello_app --wasm --release --out $@ --sdk . --force
 
 $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                 $(WASM_DIR)/libigni_wasm_os.a examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
@@ -1252,94 +1285,6 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o $(WASM_DIR)/libigni_wasm_os.a -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
-
-# Explicit export list for site/igni_site.wasm: enables --gc-sections dead-code stripping
-# while preserving 100% of public Studio SDK C11 APIs + freestanding libc (host ig_wasm_*
-# entry points are already exported via __attribute__((export_name(...))) in ig_wasm.c).
-WASM_STUDIO_LIBC_EXPORTS := \
-	abs atoi calloc free getenv malloc memchr memcmp memcpy memmove memset \
-	qsort realloc roundf snprintf strchr strcmp strlen strncmp strstr strtoul vsnprintf
-WASM_EMPTY :=
-WASM_SPACE := $(WASM_EMPTY) $(WASM_EMPTY)
-WASM_SITE_EXCLUDE_REGEX := $(subst $(WASM_SPACE),,^(\
-ig_app_run|\
-ig_ctx_has_router|ig_ctx_router_dispatch_.*|\
-ig_ctx_has_find_win|ig_ctx_find_is_open|ig_find_.*|ig_win_find_peek|\
-ig_ctx_has_images|ig_image_update_rgba8|ig_image_create_external|ig_image_flags|ig_image_version|ig_image_is_external|ig_image_compute_fit|ig_image_drain_pending|ig_focus_caret_rect|\
-ig_router_handle_external|ig_router_on_chunk_ready|ig_router_on_chunk_error|ig_router_can_back|ig_router_can_forward|ig_router_can_back_sig|ig_router_can_forward_sig|ig_router_scroll_to_anchor|\
-ig_a11y_dump_json|ig_a11y_dump_locators_json|ig_a11y_dump_scroll_info_json|\
-ig_a11y_find_by_label|ig_a11y_find_by_label_exact|ig_a11y_find_focusable_by_label|\
-ig_a11y_pending_changes|ig_a11y_drain_changes|\
-ig_a11y_check_focus_obscured|ig_a11y_find_landmark|ig_a11y_perform_action|\
-ig_inspector_dump_json|ig_inspector_create|ig_inspector_hovered|\
-ig_hints_close|ig_hints_count|ig_hints_create|ig_hints_is_open|ig_hints_key_for_index|ig_hints_open|\
-ig_palette_create|ig_palette_match_count|ig_palette_set_query|\
-ig_ctx_host_owns_nav_shortcuts|ig_ctx_set_host_owns_nav_shortcuts|ig_ctx_set_shortcut_flags|ig_ctx_set_tab_yield_at_boundary|ig_ctx_shortcut_flags|ig_ctx_tab_yield_at_boundary|\
-ig_input_context_menu|ig_input_key_consumed|ig_input_set_mods|ig_event_dispatch|\
-ig_w_nav_menu|ig_vec_mesh_.*|ig_icon_tessellate|ig_gpu_tier_name|ig_cursor_name|\
-ig_affine_apply_rect|ig_affine_invert_rect|ig_focus_trap_current|ig_focus_step_ex|ig_focus_skip_to_main|ig_focus_is_keyboard_mode|\
-ig_trace_write_json|ig_trace_kind_name|ig_trace_set_enabled|ig_trace_is_enabled|\
-ig_trace_clear|ig_trace_count|ig_trace_total|ig_trace_get|\
-ig_render_plan_init|ig_render_plan_free|ig_render_plan_compile|\
-ig_ctx_create|ig_ctx_create_with_alloc|ig_ctx_destroy|ig_ctx_set_backend|\
-ig_win_create|ig_win_create_popup|ig_win_destroy|\
-ig_input_pointer_move|ig_input_pointer_leave|ig_input_pointer_button|ig_input_wheel|ig_input_wheel_ex|ig_input_key|ig_input_ime_preedit|ig_input_text|ig_input_pointer_down|ig_input_pointer_up|ig_input_nav|ig_input_touch_.*|ig_input_file_drop|\
-ig_os_.*|ig_prefs_.*|ig_uri_list_.*|\
-ig_date_.*|ig_time_.*|ig_datetime_.*|ig_instant_.*|ig_temporal_.*|\
-ig_build_form_field.*|ig_build_combobox|ig_build_number_input|ig_build_date_picker|\
-ig_build_menu_bar|ig_build_color_picker|ig_build_avatar|ig_build_chart|ig_color_.*|\
-ig_win_set_decoration|ig_win_get_decoration|ig_win_begin_.*|ig_win_minimize|ig_win_set_maximized|ig_win_toggle_maximize|ig_win_set_fullscreen|ig_win_request_close|ig_win_is_maximized|ig_win_is_fullscreen|ig_win_has_ssd|ig_win_sync_os_state|\
-ig_async_set_hooks|ig_async_drain|ig_timers_tick|ig_timers_next_wake_ms|ig_anim_tick|\
-ig_ctx_has_active_frame_cbs|ig_ctx_report_frame_ms|ig_ctx_tick_frames|ig_ctx_set_gpu_tier|\
-ig_layout_set_measurer|ig_layout_set_measurer_w|\
-ig_shader_dynamic_scale_can_step_down|ig_shader_get_version|ig_ctx_has_shaders|\
-ig_shader_transpile_.*|ig_shader_register_glsl|ig_build_shader_playground.*|\
-ig_win_resize|\
-ig_theme_commit_pending|ig_theme_set_loader|ig_theme_load_with|ig_theme_init_defaults|ig_theme_high_contrast|ig_theme_set_high_contrast|\
-ig_doc_set_preedit|ig_doc_clear_preedit|ig_doc_commit_preedit|ig_doc_preedit|ig_doc_move_.*|ig_doc_backspace|ig_doc_delete_forward|ig_doc_select_word_at|ig_doc_select_line_at|ig_a11y_get_href|ig_ctx_get_selected_text|ig_ctx_has_text_selection|ig_image_info|ig_image_destroy|\
-ig_doc_anchor|ig_doc_can_redo|ig_doc_can_undo|ig_doc_copy|ig_doc_copy_range|ig_doc_cut|ig_doc_delete|ig_doc_get_selection|ig_doc_has_selection|ig_doc_insert|ig_doc_insert_at_cursor|ig_doc_line_copy|ig_doc_line_range|ig_doc_loc_to_pos|ig_doc_paste|ig_doc_select_all|\
-ig_palette_add_cmd|ig_palette_clear_cmds|ig_palette_close|ig_palette_is_open|\
-ig_context_menu_create|ig_context_menu_close|ig_context_menu_is_open|\
-ig_tooltip_mgr_create|ig_tooltip_mgr_set_delay_ms|ig_toast_mgr_create|ig_toast_active_count|\
-ig_virtual_list_create|ig_virtual_list_last_visible|ig_virtual_list_sync|\
-ig_router|ig_router_anchor|ig_router_back|ig_router_forward|ig_router_param|ig_router_path|ig_router_path_signal|ig_router_prefetch|ig_router_set_title|ig_build_router|\
-ig_ctx_history|ig_ctx_history_back|ig_ctx_history_can_back_sig|ig_ctx_history_can_forward_sig|ig_ctx_history_forward|ig_ctx_history_push|ig_history_count|\
-ig_syntax_highlight_line_by_name|ig_syntax_register_lang|\
-ig_tokens_build|ig_tok_font_px|ig_url_is_safe|ig_url_is_safe_href|ig_wcag_luma|\
-ig_win_find|ig_win_hints|ig_win_menu|ig_win_palette|ig_win_tooltips|ig_win_dpi_scale|ig_win_is_alive|\
-ig_theme_reload|ig_theme_init_preset|ig_theme_preset_name|ig_theme_set_base_font|ig_theme_set_corner_radius|ig_theme_set_reduced_motion|\
-ig_node_bp_width_px|ig_node_child_count|ig_node_dirty_mask|ig_node_effective_cursor|ig_node_get_doc|ig_node_get_selected_text|ig_node_get_text_selection|ig_node_insert_before|ig_node_is_text_truncated|ig_node_is_visible|ig_node_prev_sibling|ig_node_remove|ig_node_scope|ig_node_set_text_n|ig_node_set_text_n_paint_only|ig_node_set_text_selectable|ig_node_set_text_selection|ig_node_set_user_id|ig_node_user_id|ig_node_window|\
-ig_focus_next|ig_focus_prev|ig_focus_trap_push|ig_focus_trap_pop|ig_hovered_node|ig_is_dragging|ig_effective_cursor|ig_nodes_reserve|ig_reactive_flush|ig_untrack_call|ig_layout_pass_count|ig_layout_stats_reset|ig_timer_active_count|ig_timer_is_alive|ig_anim_active_count|ig_anim_cancel|ig_anim_is_active|ig_async_pending_count|ig_effect_is_alive|ig_gpu_tier_signal|ig_clipboard_get|ig_shader_canvas_set_image|ig_build_icon_button|ig_scroll_by|ig_scroll_by_smooth|ig_scroll_into_view|ig_len_resolve|ig_clamp_rem_px|ig_icon_build_path|ig_calm_motion|ig_set_calm_motion|ig_hash_bytes|ig_str_buf_clear|ig_str_buf_reserve|ig_str_buf_set|ig_str_vfmt|\
-ig_find_primary_scroll_y|ig_find_primary_scroll_rec|\
-ig_win_tooltips_peek|ig_tooltip_is_visible|ig_tooltip_active_text|ig_tooltip_active_rect|ig_tooltip_active_target|\
-ig_build_button_dispatch_|ig_build_icon_button_dispatch_|ig_build_table_dispatch_|\
-ig_build_table|ig_table_set_cell_sig|\
-ig_build_data_grid|ig_data_grid_.*|\
-ig_resource_.*|ig_build_skeleton|ig_build_spinner|ig_build_alert|ig_build_empty_state|\
-ig_memo_fmt_.*|ig_fmt_sig|ig_doc_create_in_scope|ig_bind_icon|\
-ig_vec_tessellate_fill|ig_vec_tessellate_stroke\
-)$$)
-
-$(WASM_SITE_EXPORTS): $(CORE_HEADERS) Makefile | $(WASM_DIR)
-	@{ \
-		grep -hE '^[a-zA-Z_][a-zA-Z0-9_ *]*ig_[a-zA-Z0-9_]+[[:space:]]*\(' $(CORE_HEADERS) \
-			| grep -vE '^[[:space:]]*(static|#|typedef|/\*|\*)' \
-			| grep -oE 'ig_[a-zA-Z0-9_]+[[:space:]]*\(' \
-			| sed 's/[[:space:]]*($$//' \
-			| grep -vE '$(WASM_SITE_EXCLUDE_REGEX)'; \
-		for fn in $(WASM_STUDIO_LIBC_EXPORTS) ig_node_layout_ext_ensure ig_strdup_alloc ig_focus_enter_keyboard_mode; do echo "$$fn"; done; \
-	} | sort -u | sed 's/^/--export=/' > $@.tmp && mv $@.tmp $@
-
-$(WASM_SITE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                  $(WASM_DIR)/libigni_wasm_os.a $(WASM_SITE_EXPORTS) $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	$(CLANG) $(WASM_CORE_CFLAGS) -I$(BUILD_DIR) -c examples/flagship_site/main.c -o $(WASM_DIR)/wasm_site.o
-	$(WASM_LD) --no-entry --gc-sections @$(WASM_SITE_EXPORTS) --export=__stack_pointer --export-table --growable-table --allow-undefined \
-		--strip-all --compress-relocations --merge-data-segments -O2 --lto-O2 \
-		-z stack-size=1048576 --initial-memory=33554432 --max-memory=67108864 \
-		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
-		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_site.o $(WASM_DIR)/libigni_wasm_os.a -o $@
 	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_DIR)/ig_workbench_ui.o: src/workbench/ig_workbench_ui.c $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
@@ -1369,64 +1314,14 @@ $(WASM_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTE
 $(WASM_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
 
-site/chunks/igni_site_components.wasm: examples/flagship_site/chunks/chunk_components.c \
-                                       $(WASM_DIR)/chunk_datagrid.o $(WASM_DIR)/chunk_resource.o \
-                                       $(WASM_DIR)/chunk_temporal.o $(WASM_DIR)/chunk_widgets_v4.o \
-                                       $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	@mkdir -p site/chunks
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_components.o
-	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_components.o \
-		$(WASM_DIR)/chunk_datagrid.o $(WASM_DIR)/chunk_resource.o \
-		$(WASM_DIR)/chunk_temporal.o $(WASM_DIR)/chunk_widgets_v4.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+$(WASM_PIC_LIB): $(WASM_PIC_OBJS) | $(WASM_DIR)
+	rm -f $@ && ar rcs $@ $^
 
-site/chunks/igni_site_shader_pg.wasm: examples/flagship_site/chunks/chunk_shader_pg.c \
-                                      $(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o \
-                                      $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	@mkdir -p site/chunks
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_shader_pg.o
-	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_shader_pg.o \
-		$(WASM_DIR)/chunk_shader_transpile.o $(WASM_DIR)/chunk_shader_playground.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
-
-site/chunks/igni_site_docs.wasm: examples/flagship_site/chunks/chunk_docs.c \
-                                 $(WASM_DIR)/chunk_resource.o $(WASM_DIR)/chunk_temporal.o \
-                                 $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	@mkdir -p site/chunks
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_docs.o
-	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_docs.o \
-		$(WASM_DIR)/chunk_resource.o $(WASM_DIR)/chunk_temporal.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
-
-site/chunks/igni_site_examples.wasm: examples/flagship_site/chunks/chunk_examples.c \
-                                     $(WASM_DIR)/chunk_widgets_v4.o \
-                                     $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	@mkdir -p site/chunks
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_examples.o
-	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_examples.o \
-		$(WASM_DIR)/chunk_widgets_v4.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
-
-site/chunks/igni_site_studio.wasm: examples/flagship_site/chunks/chunk_studio.c \
-                                   $(WASM_DIR)/chunk_workbench_ui.o $(WASM_DIR)/chunk_shader_transpile.o \
-                                   $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) $(WORKBENCH_HDR) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	@mkdir -p site/chunks
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_studio.o
-	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_studio.o \
-		$(WASM_DIR)/chunk_workbench_ui.o $(WASM_DIR)/chunk_shader_transpile.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
-
-site/chunks/igni_site_%.wasm: examples/flagship_site/chunks/chunk_%.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) | $(WASM_DIR)
-	@test -n "$(WASM_LD)" || { echo "ERROR: wasm-ld / rust-lld not found"; exit 1; }
-	@mkdir -p site/chunks
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $(WASM_DIR)/chunk_$*.o
-	$(WASM_LD) $(WASM_CHUNK_LDFLAGS) $(WASM_DIR)/chunk_$*.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+$(WASM_SITE_OUT): $(IGNI_CLI_BIN) $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+                  $(WASM_DIR)/libigni_wasm_os.a $(WASM_PIC_LIB) \
+                  $(SITE_SRCS) $(wildcard examples/flagship_site/chunks/*.c) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) | $(WASM_DIR)
+	./$(IGNI_CLI_BIN) build examples/flagship_site --wasm --release --out $@ --sdk .
+	@touch $@
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
 install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
@@ -1462,7 +1357,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 site/igni_host.js $(DESTDIR)$(PREFIX)/share/igni/wasm/
 	@install -m 644 shaders/webgpu/*.wgsl $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgpu/
 	@install -m 644 shaders/webgl2/*.vert shaders/webgl2/*.frag $(DESTDIR)$(PREFIX)/share/igni/wasm/shaders/webgl2/
-	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o libigni_wasm_os.a wasm_image_load.o; do \
+	@for obj in wasm_libc.o wasm_core_unity.o wasm_backend.o libigni_wasm_os.a libigni_wasm_pic.a wasm_image_load.o; do \
 		if [ -f "$(WASM_SDK_DIR)/$$obj" ]; then \
 			install -m 644 "$(WASM_SDK_DIR)/$$obj" "$(DESTDIR)$(PREFIX)/share/igni/wasm/"; \
 		fi; \
