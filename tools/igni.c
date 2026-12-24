@@ -57,8 +57,18 @@ _Static_assert(sizeof(k_cmds) / sizeof(k_cmds[0]) == IG_BENCH_TOOL_COUNT,
 
 static const size_t k_cmd_count = sizeof(k_cmds) / sizeof(k_cmds[0]);
 
+int igni_cmd_check(int argc, char **argv);
+
+static const igni_cmd_entry_t k_check_cmd = {
+    "check",
+    "check <app-dir-or-bin> [--routes <list>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--contact-sheet <path.png>] [--release] [--sdk <dir>] [--json]",
+    "One-command gate: build + lint + verify + audit --explore + contact sheet",
+    igni_cmd_check
+};
+
 static const igni_cmd_entry_t *find_cmd(const char *name) {
     if (!name || !name[0]) return NULL;
+    if (strcmp(name, k_check_cmd.name) == 0) return &k_check_cmd;
     for (size_t i = 0u; i < k_cmd_count; i++) {
         if (strcmp(k_cmds[i].name, name) == 0) return &k_cmds[i];
     }
@@ -80,6 +90,7 @@ static void print_help(void) {
     for (size_t i = 0u; i < k_cmd_count; i++) {
         printf("  %-11s %s\n", k_cmds[i].name, k_cmds[i].summary);
     }
+    printf("  %-11s %s\n", k_check_cmd.name, k_check_cmd.summary);
     printf("\nRun `igni help <command>` or `igni <command> --help` for detailed flags.\n");
 }
 

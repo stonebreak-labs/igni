@@ -19,19 +19,19 @@
  * Usage:
  *   igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]
  *              [--size 1280x760] [--font-size N] [--reduced-motion]
- *              [--explore] [--jobs N] [--json]
+ *              [--explore] [--capture-overlays] [--contact-sheet <path.png>]
+ *              [--jobs N] [--json]
  *              [--screenshots-dir <dir>] [--explore-screenshots <dir>]
  */
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "ig_minipng.h"
 
 #include <ctype.h>
 #include <errno.h>
 #include <fcntl.h>
-#ifdef IG_MINIPNG
-#include "ig_minipng.h"
-#else
+#ifndef IG_MINIPNG
 #include <png.h>
 #endif
 #include <poll.h>
@@ -50,11 +50,13 @@
 #include <time.h>
 #include <unistd.h>
 
-#define MAX_ROUTES       32
-#define MAX_DEFECTS      128
-#define MAX_REPRO_STEPS  8
-#define MAX_WORKERS      32
-#define MAX_EXTRA_ARGS   16
+#define MAX_ROUTES          32
+#define MAX_DEFECTS         128
+#define MAX_REPRO_STEPS     8
+#define MAX_WORKERS         32
+#define MAX_EXTRA_ARGS      16
+#define MAX_ROUTE_OVERLAYS  12
+#define MAX_GLOBAL_OVERLAYS 12
 
 typedef struct {
     uint32_t w, h;
@@ -101,40 +103,58 @@ typedef struct {
     int      issue_count;
     char     first_code[64];
     uint32_t first_node;
+    bool     has_metrics;
+    double   first_measured;
+    double   first_required;
     char     first_detail[200];
 } audit_snap_t;
 
 typedef struct {
-    char route[128];
-    char wcag_sc[32];
-    char rule[64];
-    char control[128];
-    char repro_steps[MAX_REPRO_STEPS][128];
-    int  repro_count;
-    char message[256];
-    char screenshot[320];
+    char   route[128];
+    char   wcag_sc[32];
+    char   rule[64];
+    char   control[128];
+    char   path[256];
+    bool   has_metrics;
+    double measured;
+    double required;
+    char   repro_steps[MAX_REPRO_STEPS][128];
+    int    repro_count;
+    char   message[256];
+    char   screenshot[320];
 } explore_defect_t;
 
 typedef struct {
-    char             route[128];
-    bool             ok;
-    bool             audit_ok;
-    int              issue_count;
-    bool             roundtrip_ok;
-    double           roundtrip_pct;
-    uint64_t         roundtrip_diff_pixels;
-    int              roundtrip_max_delta;
-    double           dark_light_pct;
-    bool             flicker_ok;
-    int              flicker_frames;
-    bool             explore_mode;
-    int              tab_visited;
-    int              controls_tested;
-    int              overlays_tested;
-    int              defect_count;
-    explore_defect_t defects[MAX_DEFECTS];
-    char             error[256];
-    char             audit_snippet[512];
+    char route[128];
+    char label[96];
+    char path[320];
+    bool ok;
+} overlay_capture_t;
+
+typedef struct {
+    char              route[128];
+    bool              ok;
+    bool              audit_ok;
+    int               issue_count;
+    bool              roundtrip_ok;
+    double            roundtrip_pct;
+    uint64_t          roundtrip_diff_pixels;
+    int               roundtrip_max_delta;
+    double            dark_light_pct;
+    bool              flicker_ok;
+    int               flicker_frames;
+    bool              explore_mode;
+    int               tab_visited;
+    int               controls_tested;
+    int               overlays_tested;
+    int               defect_count;
+    explore_defect_t  defects[MAX_DEFECTS];
+    char              dark_screenshot[320];
+    char              light_screenshot[320];
+    int               overlay_capture_count;
+    overlay_capture_t overlays[MAX_ROUTE_OVERLAYS];
+    char              error[256];
+    char              audit_snippet[512];
 } route_result_t;
 
 /* ==================== JSON & Utility Helpers ==================== */
@@ -498,6 +518,16 @@ static int extract_span_int(const char *start, const char *end, const char *key,
     return atoi(v);
 }
 
+static bool extract_span_double(const char *start, const char *end, const char *key, double *out) {
+    const char *v = json_find_key_in_span(start, end, key);
+    if (!v) return false;
+    char *ep = NULL;
+    double val = strtod(v, &ep);
+    if (ep == v) return false;
+    if (out) *out = val;
+    return true;
+}
+
 static bool extract_span_rect4(const char *start, const char *end, const char *key,
                                float *x, float *y, float *w, float *h) {
     const char *v = json_find_key_in_span(start, end, key);
@@ -557,6 +587,9 @@ static void parse_audit_json(const char *js, audit_snap_t *out) {
             }
             (void)extract_span_str(obj + 1, oe, "code", out->first_code, sizeof(out->first_code));
             out->first_node = extract_span_u32(obj + 1, oe, "node", 0u);
+            bool hm = extract_span_double(obj + 1, oe, "measured", &out->first_measured);
+            bool hr = extract_span_double(obj + 1, oe, "required", &out->first_required);
+            out->has_metrics = (hm || hr);
             (void)extract_span_str(obj + 1, oe, "detail", out->first_detail, sizeof(out->first_detail));
         }
     }
@@ -703,6 +736,132 @@ static bool query_state_dark(const char *sock, bool *out_dark) {
     return true;
 }
 
+/* ==================== Semantic Ancestor Path from `tree` JSON ==================== */
+
+typedef struct {
+    uint32_t id;
+    char     role[24];
+    char     label[48];
+} tree_anc_t;
+
+static void clean_label_segment(const char *src, char *dst, size_t cap) {
+    size_t pos = 0u;
+    bool prev_sp = false;
+    for (const char *p = src ? src : ""; *p && pos + 1u < cap; p++) {
+        unsigned char c = (unsigned char)*p;
+        if (c == '\n' || c == '\r' || c == '\t' || c == ' ') {
+            if (pos > 0u && !prev_sp) { dst[pos++] = ' '; prev_sp = true; }
+        } else if (c >= 0x20u) {
+            dst[pos++] = (char)c;
+            prev_sp = false;
+        }
+    }
+    while (pos > 0u && dst[pos - 1u] == ' ') pos--;
+    dst[pos] = '\0';
+}
+
+static bool tree_find_path_rec(const char *p, const char *end, uint32_t target_id,
+                               tree_anc_t *stack, int depth, int *out_depth,
+                               const char **next_out) {
+    while (p < end && isspace((unsigned char)*p)) p++;
+    if (p >= end || *p != '{') { if (next_out) *next_out = p; return false; }
+
+    /* Find matching '}' of this node object */
+    const char *obj_s = p + 1;
+    const char *q = obj_s;
+    int brace = 1;
+    while (q < end && brace > 0) {
+        if (*q == '"') { q = json_skip_string(q); continue; }
+        if (*q == '{') brace++;
+        else if (*q == '}') brace--;
+        q++;
+    }
+    const char *obj_e = (brace == 0) ? (q - 1) : q;
+    if (next_out) *next_out = q;
+
+    tree_anc_t cur;
+    memset(&cur, 0, sizeof(cur));
+    cur.id = extract_span_u32(obj_s, obj_e, "id", 0u);
+    (void)extract_span_str(obj_s, obj_e, "role", cur.role, sizeof(cur.role));
+    char raw_lbl[64] = "";
+    (void)extract_span_str(obj_s, obj_e, "label", raw_lbl, sizeof(raw_lbl));
+    clean_label_segment(raw_lbl, cur.label, sizeof(cur.label));
+
+    if (depth < 64) stack[depth] = cur;
+    int ndepth = (depth < 64) ? (depth + 1) : 64;
+
+    if (cur.id == target_id) {
+        *out_depth = ndepth;
+        return true;
+    }
+
+    const char *ch = json_find_key_in_span(obj_s, obj_e, "children");
+    if (ch && *ch == '[') {
+        const char *cp = ch + 1;
+        while (cp < obj_e) {
+            while (cp < obj_e && (isspace((unsigned char)*cp) || *cp == ',')) cp++;
+            if (cp >= obj_e || *cp == ']') break;
+            if (*cp != '{') break;
+            const char *after = cp;
+            if (tree_find_path_rec(cp, obj_e, target_id, stack, ndepth, out_depth, &after)) {
+                return true;
+            }
+            if (after <= cp) break;
+            cp = after;
+        }
+    }
+    return false;
+}
+
+static bool query_node_semantic_path(const char *sock, uint32_t target_id,
+                                     char *out, size_t cap) {
+    if (out && cap > 0u) out[0] = '\0';
+    if (!sock || !sock[0] || target_id == 0u || !out || cap < 8u) return false;
+    char *tree = ctl_send_dyn(sock, "tree", NULL);
+    if (!tree) return false;
+
+    tree_anc_t stack[64];
+    int depth = 0;
+    bool found = tree_find_path_rec(tree, tree + strlen(tree), target_id, stack, 0, &depth, NULL);
+    free(tree);
+    if (!found || depth <= 0) return false;
+
+    /* Filter to meaningful semantic ancestors + always include target leaf */
+    int kept[64];
+    int nkept = 0;
+    for (int i = 0; i < depth; i++) {
+        bool is_leaf = (i == depth - 1);
+        const char *r = stack[i].role;
+        bool noisy = (!r[0] || strcmp(r, "none") == 0 || strcmp(r, "generic") == 0 ||
+                      strcmp(r, "window") == 0 || strcmp(r, "document") == 0);
+        if (is_leaf || !noisy || stack[i].label[0]) {
+            kept[nkept++] = i;
+        }
+    }
+    int start = (nkept > 5) ? (nkept - 5) : 0;
+    size_t pos = 0u;
+    for (int k = start; k < nkept; k++) {
+        const tree_anc_t *a = &stack[kept[k]];
+        char role_cap[28];
+        const char *r = a->role[0] ? a->role : "Node";
+        snprintf(role_cap, sizeof(role_cap), "%s", r);
+        role_cap[0] = (char)toupper((unsigned char)role_cap[0]);
+
+        char seg[80];
+        if (a->label[0]) {
+            snprintf(seg, sizeof(seg), "%.24s(%.36s)", role_cap, a->label);
+        } else if (kept[k] == depth - 1) {
+            snprintf(seg, sizeof(seg), "%.24s(#%u)", role_cap, a->id);
+        } else {
+            snprintf(seg, sizeof(seg), "%.24s", role_cap);
+        }
+        int w = snprintf(out + pos, cap - pos, "%s%s", (pos > 0u) ? " > " : "", seg);
+        if (w <= 0 || pos + (size_t)w >= cap) break;
+        pos += (size_t)w;
+    }
+    return pos > 0u;
+}
+
 /* ==================== Defect Recording & Failure Filmstrips ==================== */
 
 static void sanitize_slug(const char *route, char *out, size_t cap) {
@@ -715,14 +874,17 @@ static void sanitize_slug(const char *route, char *out, size_t cap) {
         if (isalnum((unsigned char)*p)) out[pos++] = *p;
         else if (pos > 0u && out[pos - 1u] != '_') out[pos++] = '_';
     }
+    while (pos > 1u && out[pos - 1u] == '_') pos--;
     if (pos == 0u) snprintf(out, cap, "route");
     else out[pos] = '\0';
 }
 
-static void record_defect(route_result_t *res, const char *sock, const char *sdir,
-                          const char *slug, const char *wcag_sc, const char *rule,
-                          const char *control, const char *const *steps, int nsteps,
-                          const char *message) {
+static void record_defect_ex(route_result_t *res, const char *sock, const char *sdir,
+                             const char *slug, const char *wcag_sc, const char *rule,
+                             const char *control, uint32_t target_node_id,
+                             bool has_metrics, double measured, double required,
+                             const char *const *steps, int nsteps,
+                             const char *message) {
     if (!res || res->defect_count >= MAX_DEFECTS) return;
     /* Deduplicate exact (rule, control, message) on same route */
     for (int i = 0; i < res->defect_count; i++) {
@@ -739,7 +901,16 @@ static void record_defect(route_result_t *res, const char *sock, const char *sdi
     snprintf(d->wcag_sc, sizeof(d->wcag_sc), "%.31s", wcag_sc ? wcag_sc : "2.1.1");
     snprintf(d->rule, sizeof(d->rule), "%.63s", rule ? rule : "EXPLORE_FAIL");
     snprintf(d->control, sizeof(d->control), "%.127s", control ? control : "<route>");
+    d->has_metrics = has_metrics;
+    d->measured    = measured;
+    d->required    = required;
     snprintf(d->message, sizeof(d->message), "%.255s", message ? message : "");
+    if (!query_node_semantic_path(sock, target_node_id, d->path, sizeof(d->path))) {
+        char ptmp[256];
+        snprintf(ptmp, sizeof(ptmp), "Route(%.80s) > %.120s",
+                 d->route, d->control);
+        memcpy(d->path, ptmp, sizeof(d->path));
+    }
     d->repro_count = 0;
     for (int i = 0; i < nsteps && i < MAX_REPRO_STEPS; i++) {
         if (steps[i] && steps[i][0]) {
@@ -758,6 +929,14 @@ static void record_defect(route_result_t *res, const char *sock, const char *sdi
             d->screenshot[0] = '\0';
         }
     }
+}
+
+static void record_defect(route_result_t *res, const char *sock, const char *sdir,
+                          const char *slug, const char *wcag_sc, const char *rule,
+                          const char *control, const char *const *steps, int nsteps,
+                          const char *message) {
+    record_defect_ex(res, sock, sdir, slug, wcag_sc, rule, control, 0u,
+                     false, 0.0, 0.0, steps, nsteps, message);
 }
 
 /* ==================== Stateful UI Explorer Phases ==================== */
@@ -811,6 +990,7 @@ static void restore_clean_route(const char *sock, const char *init_route, bool i
 }
 
 static void explore_run_phases(const char *sock, const char *sdir, const char *slug,
+                               int route_idx, bool capture_overlays,
                                bool baseline_dark, bool has_routing, const char *init_route,
                                route_result_t *res) {
     char resp[1024];
@@ -955,9 +1135,11 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
             snprintf(msg, sizeof(msg), "Audit failed on focused '%.48s': %.32s (%.120s)",
                      cur_f.label, aud.first_code, aud.first_detail);
             const char *st[] = { rstep0, s1 };
-            record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud.first_code),
-                          aud.first_code[0] ? aud.first_code : "LIVE_STATE_AUDIT",
-                          ctrl, st, 2, msg);
+            record_defect_ex(res, sock, sdir, slug, audit_code_to_wcag_sc(aud.first_code),
+                             aud.first_code[0] ? aud.first_code : "LIVE_STATE_AUDIT",
+                             ctrl, aud.first_node ? aud.first_node : cur_f.id,
+                             aud.has_metrics, aud.first_measured, aud.first_required,
+                             st, 2, msg);
             if (!will_stop && step + 1 < max_steps && n_tab < 0) {
                 n_tab = ctl_open_write(sock, "key Tab");
                 n_foc = ctl_open_write(sock, "focus");
@@ -1177,8 +1359,8 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                              "Readable text node '%.64s' failed to highlight/copy on double-click + Ctrl+C (clipboard empty)",
                              src_txt);
                     const char *st[] = { rstep0, "clipboard-set \"\"", s1, "clipboard" };
-                    record_defect(res, sock, sdir, slug, "1.4.4", "TEXT_SELECT_BROKEN",
-                                  ctrl, st, 4, msg);
+                    record_defect_ex(res, sock, sdir, slug, "1.4.4", "TEXT_SELECT_BROKEN",
+                                     ctrl, t->id, false, 0.0, 0.0, st, 4, msg);
                 }
                 free(clip_dyn);
             }
@@ -1261,9 +1443,11 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                 snprintf(msg, sizeof(msg), "Live-state audit failed after clicking '%.48s': %.32s (%.110s)",
                          L->label, aud_live.first_code, aud_live.first_detail);
                 const char *st[] = { rstep0, click_step, "audit" };
-                record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_live.first_code),
-                              aud_live.first_code[0] ? aud_live.first_code : "LIVE_STATE_AUDIT",
-                              ctrl_name, st, 3, msg);
+                record_defect_ex(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_live.first_code),
+                                 aud_live.first_code[0] ? aud_live.first_code : "LIVE_STATE_AUDIT",
+                                 ctrl_name, aud_live.first_node ? aud_live.first_node : live_id,
+                                 aud_live.has_metrics, aud_live.first_measured, aud_live.first_required,
+                                 st, 3, msg);
             }
             free(b_aud);
         }
@@ -1308,6 +1492,41 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
         if (is_overlay) {
             res->overlays_tested++;
             bool is_true_modal = f0.is_modal;
+
+            /* 0. Automatic Opened-Overlay PNG Capture (right while freshly opened!) */
+            int captured_ov_idx = -1;
+            int defects_before_ov = res->defect_count;
+            if (capture_overlays && sdir && sdir[0] &&
+                res->overlay_capture_count < MAX_ROUTE_OVERLAYS) {
+                const char *ov_lbl = L->label[0] ? L->label : L->role;
+                bool dup_lbl = false;
+                for (int oi = 0; oi < res->overlay_capture_count; oi++) {
+                    if (strcmp(res->overlays[oi].label, ov_lbl) == 0) {
+                        dup_lbl = true;
+                        break;
+                    }
+                }
+                if (!dup_lbl) {
+                    (void)mkdir(sdir, 0755);
+                    char lslug[48];
+                    sanitize_slug(ov_lbl, lslug, sizeof(lslug));
+                    overlay_capture_t *ov = &res->overlays[res->overlay_capture_count];
+                    memset(ov, 0, sizeof(*ov));
+                    memcpy(ov->route, res->route, sizeof(ov->route));
+                    ov->route[sizeof(ov->route) - 1u] = '\0';
+                    snprintf(ov->label, sizeof(ov->label), "%.95s", ov_lbl);
+                    snprintf(ov->path, sizeof(ov->path), "%.200s/_ov_r%02d_%02d_%.40s.png",
+                             sdir, route_idx, res->overlay_capture_count + 1, lslug);
+                    char scmd[512], sresp[512];
+                    snprintf(scmd, sizeof(scmd), "screenshot %s", ov->path);
+                    if (ctl_send(sock, scmd, sresp, sizeof(sresp)) && strstr(sresp, "\"ok\":true")) {
+                        ov->ok = true;
+                        captured_ov_idx = res->overlay_capture_count++;
+                    } else {
+                        ov->path[0] = '\0';
+                    }
+                }
+            }
 
             /* 1. Immediate Mouse-Open -> Tab Handoff Check (lazy frame-hash only if !keyboard_mode) */
             char h0[64] = "", h1[64] = "";
@@ -1392,9 +1611,11 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                                  "Audit failed while Tabbing inside overlay '%.36s' on '%.32s': %.32s (%.96s)",
                                  L->label, fc.label, aud_ov.first_code, aud_ov.first_detail);
                         const char *st[] = { rstep0, click_step, tstep, "audit" };
-                        record_defect(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_ov.first_code),
-                                      aud_ov.first_code[0] ? aud_ov.first_code : "LIVE_STATE_AUDIT",
-                                      ctrl_name, st, 4, msg);
+                        record_defect_ex(res, sock, sdir, slug, audit_code_to_wcag_sc(aud_ov.first_code),
+                                         aud_ov.first_code[0] ? aud_ov.first_code : "LIVE_STATE_AUDIT",
+                                         ctrl_name, aud_ov.first_node ? aud_ov.first_node : fc.id,
+                                         aud_ov.has_metrics, aud_ov.first_measured, aud_ov.first_required,
+                                         st, 4, msg);
                     }
                 }
 
@@ -1553,6 +1774,9 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                                   ctrl_name, st, 3, msg);
                 }
             }
+            if (captured_ov_idx >= 0) {
+                res->overlays[captured_ov_idx].ok = (res->defect_count == defects_before_ov);
+            }
             need_restore = true;
             locator_list_free(&after_locs);
         } else {
@@ -1593,6 +1817,7 @@ typedef struct {
     const char *size_str;
     const char *font_str;
     bool        explore_mode;
+    bool        capture_overlays;
     bool        reduced_motion;
     const char *extra_args[MAX_EXTRA_ARGS];
     int         extra_argc;
@@ -1815,15 +2040,15 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
         if (!base_aud.ok) {
             snprintf(res->audit_snippet, sizeof(res->audit_snippet), "%s: %s",
                      base_aud.first_code, base_aud.first_detail);
-            if (cfg->explore_mode) {
-                char rstep[128];
-                snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
-                const char *st[] = { rstep, "audit" };
-                record_defect(res, sock, screenshots_dir, slug,
-                              audit_code_to_wcag_sc(base_aud.first_code),
-                              base_aud.first_code[0] ? base_aud.first_code : "BASELINE_AUDIT",
-                              "<route>", st, 2, base_aud.first_detail);
-            }
+            char rstep[128];
+            snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
+            const char *st[] = { rstep, "audit" };
+            record_defect_ex(res, sock, screenshots_dir, slug,
+                             audit_code_to_wcag_sc(base_aud.first_code),
+                             base_aud.first_code[0] ? base_aud.first_code : "BASELINE_AUDIT",
+                             "<route>", base_aud.first_node,
+                             base_aud.has_metrics, base_aud.first_measured, base_aud.first_required,
+                             st, 2, base_aud.first_detail);
         }
     } else {
         snprintf(res->error, sizeof(res->error), "audit command failed");
@@ -1877,6 +2102,10 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
     }
 
     unlink(p_d2);
+    if (screenshots_dir && screenshots_dir[0] && rt_cmds) {
+        snprintf(res->dark_screenshot, sizeof(res->dark_screenshot), "%.319s", p_d1);
+        snprintf(res->light_screenshot, sizeof(res->light_screenshot), "%.319s", p_lt);
+    }
     if (!screenshots_dir || !screenshots_dir[0]) {
         unlink(p_d1);
         unlink(p_lt);
@@ -1917,7 +2146,8 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
                 app->routing_supported = true;
             }
         }
-        explore_run_phases(sock, screenshots_dir, slug, true, routing_supported, init_route, res);
+        explore_run_phases(sock, screenshots_dir, slug, idx, cfg->capture_overlays,
+                           true, routing_supported, init_route, res);
     }
 
     res->ok = res->audit_ok && res->roundtrip_ok && res->flicker_ok &&
@@ -2155,6 +2385,325 @@ static void run_routes_parallel(const audit_cfg_t *cfg, char routes[][128], int 
     free(workers);
 }
 
+/* ==================== Pure-C11 Contact-Sheet PNG Compositor ==================== */
+
+/* Classic 5x7 column-major printable ASCII bitmap font (0x20..0x7E, 475 B). */
+static const uint8_t k_font5x7[95][5] = {
+    {0x00,0x00,0x00,0x00,0x00}, /* ' ' */ {0x00,0x00,0x5F,0x00,0x00}, /* '!' */
+    {0x00,0x07,0x00,0x07,0x00}, /* '"' */ {0x14,0x7F,0x14,0x7F,0x14}, /* '#' */
+    {0x24,0x2A,0x7F,0x2A,0x12}, /* '$' */ {0x23,0x13,0x08,0x64,0x62}, /* '%' */
+    {0x36,0x49,0x55,0x22,0x50}, /* '&' */ {0x00,0x05,0x03,0x00,0x00}, /* ''' */
+    {0x00,0x1C,0x22,0x41,0x00}, /* '(' */ {0x00,0x41,0x22,0x1C,0x00}, /* ')' */
+    {0x14,0x08,0x3E,0x08,0x14}, /* '*' */ {0x08,0x08,0x3E,0x08,0x08}, /* '+' */
+    {0x00,0x50,0x30,0x00,0x00}, /* ',' */ {0x08,0x08,0x08,0x08,0x08}, /* '-' */
+    {0x00,0x60,0x60,0x00,0x00}, /* '.' */ {0x20,0x10,0x08,0x04,0x02}, /* '/' */
+    {0x3E,0x51,0x49,0x45,0x3E}, /* '0' */ {0x00,0x42,0x7F,0x40,0x00}, /* '1' */
+    {0x42,0x61,0x51,0x49,0x46}, /* '2' */ {0x21,0x41,0x45,0x4B,0x31}, /* '3' */
+    {0x18,0x14,0x12,0x7F,0x10}, /* '4' */ {0x27,0x45,0x45,0x45,0x39}, /* '5' */
+    {0x3C,0x4A,0x49,0x49,0x30}, /* '6' */ {0x01,0x71,0x09,0x05,0x03}, /* '7' */
+    {0x36,0x49,0x49,0x49,0x36}, /* '8' */ {0x06,0x49,0x49,0x29,0x1E}, /* '9' */
+    {0x00,0x36,0x36,0x00,0x00}, /* ':' */ {0x00,0x56,0x36,0x00,0x00}, /* ';' */
+    {0x08,0x14,0x22,0x41,0x00}, /* '<' */ {0x14,0x14,0x14,0x14,0x14}, /* '=' */
+    {0x00,0x41,0x22,0x14,0x08}, /* '>' */ {0x02,0x01,0x51,0x09,0x06}, /* '?' */
+    {0x32,0x49,0x79,0x41,0x3E}, /* '@' */ {0x7C,0x12,0x11,0x12,0x7C}, /* 'A' */
+    {0x7F,0x49,0x49,0x49,0x36}, /* 'B' */ {0x3E,0x41,0x41,0x41,0x22}, /* 'C' */
+    {0x7F,0x41,0x41,0x22,0x1C}, /* 'D' */ {0x7F,0x49,0x49,0x49,0x41}, /* 'E' */
+    {0x7F,0x09,0x09,0x09,0x01}, /* 'F' */ {0x3E,0x41,0x49,0x49,0x7A}, /* 'G' */
+    {0x7F,0x08,0x08,0x08,0x7F}, /* 'H' */ {0x00,0x41,0x7F,0x41,0x00}, /* 'I' */
+    {0x20,0x40,0x41,0x3F,0x01}, /* 'J' */ {0x7F,0x08,0x14,0x22,0x41}, /* 'K' */
+    {0x7F,0x40,0x40,0x40,0x40}, /* 'L' */ {0x7F,0x02,0x0C,0x02,0x7F}, /* 'M' */
+    {0x7F,0x04,0x08,0x10,0x7F}, /* 'N' */ {0x3E,0x41,0x41,0x41,0x3E}, /* 'O' */
+    {0x7F,0x09,0x09,0x09,0x06}, /* 'P' */ {0x3E,0x41,0x51,0x21,0x5E}, /* 'Q' */
+    {0x7F,0x09,0x19,0x29,0x46}, /* 'R' */ {0x46,0x49,0x49,0x49,0x31}, /* 'S' */
+    {0x01,0x01,0x7F,0x01,0x01}, /* 'T' */ {0x3F,0x40,0x40,0x40,0x3F}, /* 'U' */
+    {0x1F,0x20,0x40,0x20,0x1F}, /* 'V' */ {0x3F,0x40,0x38,0x40,0x3F}, /* 'W' */
+    {0x63,0x14,0x08,0x14,0x63}, /* 'X' */ {0x07,0x08,0x70,0x08,0x07}, /* 'Y' */
+    {0x61,0x51,0x49,0x45,0x43}, /* 'Z' */ {0x00,0x7F,0x41,0x41,0x00}, /* '[' */
+    {0x02,0x04,0x08,0x10,0x20}, /* '\' */ {0x00,0x41,0x41,0x7F,0x00}, /* ']' */
+    {0x04,0x02,0x01,0x02,0x04}, /* '^' */ {0x40,0x40,0x40,0x40,0x40}, /* '_' */
+    {0x00,0x01,0x02,0x04,0x00}, /* '`' */ {0x20,0x54,0x54,0x54,0x78}, /* 'a' */
+    {0x7F,0x48,0x44,0x44,0x38}, /* 'b' */ {0x38,0x44,0x44,0x44,0x20}, /* 'c' */
+    {0x38,0x44,0x44,0x48,0x7F}, /* 'd' */ {0x38,0x54,0x54,0x54,0x18}, /* 'e' */
+    {0x08,0x7E,0x09,0x01,0x02}, /* 'f' */ {0x0C,0x52,0x52,0x52,0x3E}, /* 'g' */
+    {0x7F,0x08,0x04,0x04,0x78}, /* 'h' */ {0x00,0x44,0x7D,0x40,0x00}, /* 'i' */
+    {0x20,0x40,0x44,0x3D,0x00}, /* 'j' */ {0x7F,0x10,0x28,0x44,0x00}, /* 'k' */
+    {0x00,0x41,0x7F,0x40,0x00}, /* 'l' */ {0x7C,0x04,0x18,0x04,0x78}, /* 'm' */
+    {0x7C,0x08,0x04,0x04,0x78}, /* 'n' */ {0x38,0x44,0x44,0x44,0x38}, /* 'o' */
+    {0x7C,0x14,0x14,0x14,0x08}, /* 'p' */ {0x08,0x14,0x14,0x18,0x7C}, /* 'q' */
+    {0x7C,0x08,0x04,0x04,0x08}, /* 'r' */ {0x48,0x54,0x54,0x54,0x20}, /* 's' */
+    {0x04,0x3F,0x44,0x40,0x20}, /* 't' */ {0x3C,0x40,0x40,0x20,0x7C}, /* 'u' */
+    {0x1C,0x20,0x40,0x20,0x1C}, /* 'v' */ {0x3C,0x40,0x30,0x40,0x3C}, /* 'w' */
+    {0x44,0x28,0x10,0x28,0x44}, /* 'x' */ {0x0C,0x50,0x50,0x50,0x3C}, /* 'y' */
+    {0x44,0x64,0x54,0x4C,0x44}, /* 'z' */ {0x00,0x08,0x36,0x41,0x00}, /* '{' */
+    {0x00,0x00,0x7F,0x00,0x00}, /* '|' */ {0x00,0x41,0x36,0x08,0x00}, /* '}' */
+    {0x08,0x04,0x08,0x10,0x08}  /* '~' */
+};
+
+typedef struct {
+    char title[128];
+    char path[320];
+    bool ok;
+} cs_tile_t;
+
+static void cs_blend_px(uint8_t *dst, uint32_t w, uint32_t h, int x, int y,
+                        uint8_t r, uint8_t g, uint8_t b, uint8_t a) {
+    if (x < 0 || y < 0 || (uint32_t)x >= w || (uint32_t)y >= h) return;
+    size_t o = ((size_t)y * (size_t)w + (size_t)x) * 4u;
+    if (a == 255u) {
+        dst[o + 0] = r; dst[o + 1] = g; dst[o + 2] = b; dst[o + 3] = 255u;
+    } else if (a > 0u) {
+        uint32_t ia = 255u - (uint32_t)a;
+        dst[o + 0] = (uint8_t)(((uint32_t)r * a + (uint32_t)dst[o + 0] * ia + 127u) / 255u);
+        dst[o + 1] = (uint8_t)(((uint32_t)g * a + (uint32_t)dst[o + 1] * ia + 127u) / 255u);
+        dst[o + 2] = (uint8_t)(((uint32_t)b * a + (uint32_t)dst[o + 2] * ia + 127u) / 255u);
+        dst[o + 3] = 255u;
+    }
+}
+
+static void cs_fill_rect(uint8_t *dst, uint32_t w, uint32_t h,
+                         int rx, int ry, int rw, int rh,
+                         uint8_t r, uint8_t g, uint8_t b) {
+    if (rw <= 0 || rh <= 0) return;
+    int x0 = rx < 0 ? 0 : rx;
+    int y0 = ry < 0 ? 0 : ry;
+    int x1 = rx + rw > (int)w ? (int)w : rx + rw;
+    int y1 = ry + rh > (int)h ? (int)h : ry + rh;
+    for (int y = y0; y < y1; y++) {
+        uint8_t *row = dst + ((size_t)y * (size_t)w + (size_t)x0) * 4u;
+        for (int x = x0; x < x1; x++) {
+            row[0] = r; row[1] = g; row[2] = b; row[3] = 255u;
+            row += 4;
+        }
+    }
+}
+
+static void cs_draw_dot(uint8_t *dst, uint32_t w, uint32_t h,
+                        int cx, int cy, int rad,
+                        uint8_t r, uint8_t g, uint8_t b) {
+    float fr = (float)rad;
+    for (int dy = -rad - 1; dy <= rad + 1; dy++) {
+        for (int dx = -rad - 1; dx <= rad + 1; dx++) {
+            float d2 = (float)(dx * dx + dy * dy);
+            float dist = 0.0f;
+            if (d2 > 0.0f) {
+                /* Fast Newton sqrt (avoids -lm dependency edge cases) */
+                float g0 = fr > 1.0f ? fr : 1.0f;
+                for (int it = 0; it < 5; it++) g0 = 0.5f * (g0 + d2 / g0);
+                dist = g0;
+            }
+            float cov = fr + 0.5f - dist;
+            if (cov <= 0.0f) continue;
+            if (cov > 1.0f) cov = 1.0f;
+            cs_blend_px(dst, w, h, cx + dx, cy + dy, r, g, b, (uint8_t)(cov * 255.0f + 0.5f));
+        }
+    }
+}
+
+static void cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
+                         int x, int y, int scale, int max_px,
+                         const char *text, uint8_t r, uint8_t g, uint8_t b) {
+    if (!text) return;
+    int adv = 6 * scale;
+    int max_chars = (max_px > 0) ? (max_px / adv) : 256;
+    if (max_chars < 1) return;
+    int len = (int)strlen(text);
+    bool trunc = (len > max_chars && max_chars >= 3);
+    int draw_n = trunc ? (max_chars - 2) : (len < max_chars ? len : max_chars);
+
+    int cx = x;
+    for (int i = 0; i < draw_n + (trunc ? 2 : 0); i++) {
+        unsigned char ch = (i < draw_n) ? (unsigned char)text[i] : (unsigned char)'.';
+        if (ch < 0x20u || ch > 0x7Eu) ch = '?';
+        const uint8_t *glyph = k_font5x7[ch - 0x20u];
+        for (int col = 0; col < 5; col++) {
+            uint8_t bits = glyph[col];
+            for (int row = 0; row < 7; row++) {
+                if (bits & (1u << row)) {
+                    cs_fill_rect(dst, w, h, cx + col * scale, y + row * scale,
+                                 scale, scale, r, g, b);
+                }
+            }
+        }
+        cx += adv;
+    }
+}
+
+/* Exact 2D area-box downscaler (equals 2x2 box filter at 2:1, zero aliasing at any ratio). */
+static void cs_blit_box_downscale(uint8_t *dst, uint32_t dw, uint32_t dh,
+                                  int dx0, int dy0, uint32_t tw, uint32_t th,
+                                  const uint8_t *src, uint32_t sw, uint32_t sh) {
+    if (!src || sw == 0u || sh == 0u || tw == 0u || th == 0u) return;
+    double sx = (double)sw / (double)tw;
+    double sy = (double)sh / (double)th;
+    for (uint32_t ty = 0u; ty < th; ty++) {
+        int py = dy0 + (int)ty;
+        if (py < 0 || (uint32_t)py >= dh) continue;
+        double y0 = (double)ty * sy;
+        double y1 = (double)(ty + 1u) * sy;
+        uint32_t iy0 = (uint32_t)y0;
+        uint32_t iy1 = (uint32_t)y1;
+        if (iy1 >= sh) iy1 = sh - 1u;
+        for (uint32_t tx = 0u; tx < tw; tx++) {
+            int px = dx0 + (int)tx;
+            if (px < 0 || (uint32_t)px >= dw) continue;
+            double x0 = (double)tx * sx;
+            double x1 = (double)(tx + 1u) * sx;
+            uint32_t ix0 = (uint32_t)x0;
+            uint32_t ix1 = (uint32_t)x1;
+            if (ix1 >= sw) ix1 = sw - 1u;
+
+            double acc_r = 0.0, acc_g = 0.0, acc_b = 0.0, acc_w = 0.0;
+            for (uint32_t iy = iy0; iy <= iy1; iy++) {
+                double wy0 = (double)iy < y0 ? y0 : (double)iy;
+                double wy1 = (double)(iy + 1u) > y1 ? y1 : (double)(iy + 1u);
+                double wy  = wy1 - wy0;
+                if (wy <= 0.0) continue;
+                const uint8_t *srow = src + (size_t)iy * (size_t)sw * 4u;
+                for (uint32_t ix = ix0; ix <= ix1; ix++) {
+                    double wx0 = (double)ix < x0 ? x0 : (double)ix;
+                    double wx1 = (double)(ix + 1u) > x1 ? x1 : (double)(ix + 1u);
+                    double ww  = (wx1 - wx0) * wy;
+                    if (ww <= 0.0) continue;
+                    const uint8_t *sp = srow + (size_t)ix * 4u;
+                    acc_r += (double)sp[0] * ww;
+                    acc_g += (double)sp[1] * ww;
+                    acc_b += (double)sp[2] * ww;
+                    acc_w += ww;
+                }
+            }
+            size_t o = ((size_t)py * (size_t)dw + (size_t)px) * 4u;
+            if (acc_w > 0.0) {
+                dst[o + 0] = (uint8_t)(acc_r / acc_w + 0.5);
+                dst[o + 1] = (uint8_t)(acc_g / acc_w + 0.5);
+                dst[o + 2] = (uint8_t)(acc_b / acc_w + 0.5);
+            }
+            dst[o + 3] = 255u;
+        }
+    }
+}
+
+static void ensure_parent_dir(const char *path) {
+    if (!path || !path[0]) return;
+    char tmp[512];
+    snprintf(tmp, sizeof(tmp), "%s", path);
+    char *sl = strrchr(tmp, '/');
+    if (!sl || sl == tmp) return;
+    *sl = '\0';
+    for (char *p = tmp + 1; *p; p++) {
+        if (*p == '/') {
+            *p = '\0';
+            (void)mkdir(tmp, 0755);
+            *p = '/';
+        }
+    }
+    (void)mkdir(tmp, 0755);
+}
+
+static bool compose_contact_sheet(const char *out_path, const cs_tile_t *tiles, int ntiles,
+                                  const char *banner, bool overall_ok) {
+    if (!out_path || !out_path[0] || !tiles || ntiles <= 0) return false;
+
+    audit_img_t *imgs = (audit_img_t *)calloc((size_t)ntiles, sizeof(audit_img_t));
+    int *valid_idx = (int *)calloc((size_t)ntiles, sizeof(int));
+    if (!imgs || !valid_idx) { free(imgs); free(valid_idx); return false; }
+
+    int nvalid = 0;
+    uint32_t tile_w = 520u;
+    uint32_t max_tile_h = 200u;
+    for (int i = 0; i < ntiles; i++) {
+        if (!tiles[i].path[0]) continue;
+        if (ig_minipng_read_rgba(tiles[i].path, &imgs[nvalid].w, &imgs[nvalid].h, &imgs[nvalid].rgba) &&
+            imgs[nvalid].w > 0u && imgs[nvalid].h > 0u && imgs[nvalid].rgba) {
+            uint32_t tw = imgs[nvalid].w > 540u ? 520u : imgs[nvalid].w;
+            if (nvalid == 0) tile_w = tw;
+            uint32_t th = (uint32_t)(((uint64_t)imgs[nvalid].h * tile_w + imgs[nvalid].w / 2u) / imgs[nvalid].w);
+            if (th > max_tile_h) max_tile_h = th;
+            valid_idx[nvalid] = i;
+            nvalid++;
+        }
+    }
+    if (nvalid == 0) {
+        free(imgs);
+        free(valid_idx);
+        return false;
+    }
+
+    int cols = (nvalid <= 1) ? 1 : (nvalid <= 4 ? 2 : 3);
+    int rows = (nvalid + cols - 1) / cols;
+    const uint32_t pad      = 16u;
+    const uint32_t gap      = 14u;
+    const uint32_t banner_h = 38u;
+    const uint32_t hdr_h    = 28u;
+    const uint32_t card_w   = tile_w + 2u;
+    const uint32_t card_h   = hdr_h + max_tile_h + 3u;
+    const uint32_t out_w    = pad * 2u + (uint32_t)cols * card_w + (uint32_t)(cols - 1) * gap;
+    const uint32_t out_h    = banner_h + pad * 2u + (uint32_t)rows * card_h + (uint32_t)(rows - 1) * gap;
+
+    uint8_t *canvas = (uint8_t *)malloc((size_t)out_w * (size_t)out_h * 4u);
+    if (!canvas) {
+        for (int i = 0; i < nvalid; i++) free(imgs[i].rgba);
+        free(imgs);
+        free(valid_idx);
+        return false;
+    }
+
+    /* Deep slate canvas background (#0d1117) */
+    cs_fill_rect(canvas, out_w, out_h, 0, 0, (int)out_w, (int)out_h, 13, 17, 23);
+
+    /* Top summary banner (#161b22 + 1px bottom hairline #30363d) */
+    cs_fill_rect(canvas, out_w, out_h, 0, 0, (int)out_w, (int)banner_h - 1, 22, 27, 34);
+    cs_fill_rect(canvas, out_w, out_h, 0, (int)banner_h - 1, (int)out_w, 1, 48, 54, 61);
+    if (overall_ok) cs_draw_dot(canvas, out_w, out_h, 22, (int)banner_h / 2, 6, 63, 185, 80);
+    else            cs_draw_dot(canvas, out_w, out_h, 22, (int)banner_h / 2, 6, 248, 81, 73);
+    cs_draw_text(canvas, out_w, out_h, 38, 12, 2, (int)out_w - 120,
+                 banner ? banner : "IGNI CONTACT SHEET", 230, 237, 243);
+    cs_draw_text(canvas, out_w, out_h, (int)out_w - 64, 12, 2, 56,
+                 overall_ok ? "PASS" : "FAIL",
+                 overall_ok ? 63 : 248, overall_ok ? 185 : 81, overall_ok ? 80 : 73);
+
+    for (int k = 0; k < nvalid; k++) {
+        const cs_tile_t *t = &tiles[valid_idx[k]];
+        int col = k % cols;
+        int row = k / cols;
+        int cx = (int)(pad + (uint32_t)col * (card_w + gap));
+        int cy = (int)(banner_h + pad + (uint32_t)row * (card_h + gap));
+
+        /* Subtle 1px outer card border (#30363d for PASS, #f85149 for FAIL) */
+        if (t->ok) cs_fill_rect(canvas, out_w, out_h, cx, cy, (int)card_w, (int)card_h, 48, 54, 61);
+        else       cs_fill_rect(canvas, out_w, out_h, cx, cy, (int)card_w, (int)card_h, 248, 81, 73);
+
+        /* Inner tile dark background + header bar (#161b22) + 1px divider (#21262d) */
+        cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 1, (int)tile_w, (int)hdr_h, 22, 27, 34);
+        cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 1 + (int)hdr_h, (int)tile_w, 1, 33, 38, 45);
+        cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 2 + (int)hdr_h, (int)tile_w, (int)max_tile_h, 13, 17, 23);
+
+        /* Header status dot (green PASS / red FAIL) + crisp 2x 5x7 bitmap label */
+        if (t->ok) cs_draw_dot(canvas, out_w, out_h, cx + 14, cy + 1 + (int)hdr_h / 2, 5, 63, 185, 80);
+        else       cs_draw_dot(canvas, out_w, out_h, cx + 14, cy + 1 + (int)hdr_h / 2, 5, 248, 81, 73);
+
+        cs_draw_text(canvas, out_w, out_h, cx + 26, cy + 8, 2, (int)tile_w - 86,
+                     t->title, 230, 237, 243);
+        cs_draw_text(canvas, out_w, out_h, cx + (int)tile_w - 52, cy + 8, 2, 52,
+                     t->ok ? "PASS" : "FAIL",
+                     t->ok ? 63 : 248, t->ok ? 185 : 81, t->ok ? 80 : 73);
+
+        /* Box-filtered screenshot */
+        uint32_t sh_scaled = (uint32_t)(((uint64_t)imgs[k].h * tile_w + imgs[k].w / 2u) / imgs[k].w);
+        if (sh_scaled > max_tile_h) sh_scaled = max_tile_h;
+        cs_blit_box_downscale(canvas, out_w, out_h, cx + 1, cy + 2 + (int)hdr_h,
+                              tile_w, sh_scaled, imgs[k].rgba, imgs[k].w, imgs[k].h);
+    }
+
+    ensure_parent_dir(out_path);
+    bool wrote = ig_minipng_write_rgba(out_path, canvas, out_w, out_h);
+
+    free(canvas);
+    for (int i = 0; i < nvalid; i++) free(imgs[i].rgba);
+    free(imgs);
+    free(valid_idx);
+    return wrote;
+}
+
 /* ==================== CLI Entrypoint ==================== */
 
 static int split_routes(const char *csv, char out[][128], int max_n) {
@@ -2184,6 +2733,8 @@ int igni_cmd_audit(int argc, char **argv) {
 
     const char *routes_csv      = NULL;
     const char *screenshots_dir = NULL;
+    const char *contact_sheet   = NULL;
+    bool        want_overlays   = false;
     bool        json            = false;
     long        ncpu            = sysconf(_SC_NPROCESSORS_ONLN);
     int         max_jobs        = (ncpu > 0 && ncpu <= 16) ? (int)ncpu : 16;
@@ -2201,6 +2752,10 @@ int igni_cmd_audit(int argc, char **argv) {
         } else if ((strcmp(argv[i], "--screenshots-dir") == 0 ||
                     strcmp(argv[i], "--explore-screenshots") == 0) && i + 1 < argc) {
             screenshots_dir = argv[++i];
+        } else if (strcmp(argv[i], "--contact-sheet") == 0 && i + 1 < argc) {
+            contact_sheet = argv[++i];
+        } else if (strcmp(argv[i], "--capture-overlays") == 0) {
+            want_overlays = true;
         } else if (strcmp(argv[i], "--explore") == 0) {
             cfg.explore_mode = true;
         } else if (strcmp(argv[i], "--reduced-motion") == 0) {
@@ -2221,8 +2776,9 @@ int igni_cmd_audit(int argc, char **argv) {
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
                    "                  [--size 1280x760] [--font-size N] [--reduced-motion]\n"
-                   "                  [--paused] [--app-arg ARG] [--explore] [--jobs N] [--json]\n"
-                   "                  [--screenshots-dir <dir>] [--explore-screenshots <dir>]\n");
+                   "                  [--paused] [--app-arg ARG] [--explore] [--capture-overlays]\n"
+                   "                  [--screenshots-dir <dir>] [--contact-sheet <path.png>]\n"
+                   "                  [--jobs N] [--json]\n");
             return 0;
         }
     }
@@ -2231,6 +2787,17 @@ int igni_cmd_audit(int argc, char **argv) {
         fprintf(stderr, "igni audit: --bin ./bin/<app> is required\n");
         return 2;
     }
+
+    char temp_sdir[256] = "";
+    bool owns_temp_sdir = false;
+    const char *work_sdir = screenshots_dir;
+    if ((!work_sdir || !work_sdir[0]) && (contact_sheet || want_overlays)) {
+        snprintf(temp_sdir, sizeof(temp_sdir), "/tmp/ig_audit_cap_%d", (int)getpid());
+        (void)mkdir(temp_sdir, 0755);
+        work_sdir = temp_sdir;
+        owns_temp_sdir = (!want_overlays);
+    }
+    cfg.capture_overlays = cfg.explore_mode && (work_sdir != NULL && work_sdir[0] != '\0');
 
     const char *bin_path     = cfg.bin_path;
     const char *size_str     = cfg.size_str;
@@ -2249,7 +2816,7 @@ int igni_cmd_audit(int argc, char **argv) {
     route_result_t *results = (route_result_t *)calloc((size_t)nroutes, sizeof(route_result_t));
     if (!results) return 2;
 
-    run_routes_parallel(&cfg, routes, nroutes, screenshots_dir, max_jobs, timeout_sec, results);
+    run_routes_parallel(&cfg, routes, nroutes, work_sdir, max_jobs, timeout_sec, results);
 
     bool   all_ok         = true;
     int    total_issues   = 0;
@@ -2271,6 +2838,110 @@ int igni_cmd_audit(int argc, char **argv) {
         if (results[i].roundtrip_max_delta > max_rt_delta) max_rt_delta = results[i].roundtrip_max_delta;
     }
 
+    /* Finalize opened-overlay PNGs: select up to 12 unique-label overlays, rename to overlay_NN_slug.png */
+    overlay_capture_t global_ovs[MAX_GLOBAL_OVERLAYS];
+    int global_ov_count = 0;
+    if (cfg.capture_overlays && work_sdir && work_sdir[0]) {
+        bool selected[MAX_ROUTES][MAX_ROUTE_OVERLAYS];
+        memset(selected, 0, sizeof(selected));
+        /* Deduplicate identical global/navbar overlay labels across routes so every tile is unique */
+        for (int i = 0; i < nroutes && global_ov_count < MAX_GLOBAL_OVERLAYS; i++) {
+            for (int j = 0; j < results[i].overlay_capture_count && global_ov_count < MAX_GLOBAL_OVERLAYS; j++) {
+                const overlay_capture_t *ov = &results[i].overlays[j];
+                if (!ov->path[0]) continue;
+                bool seen_lbl = false;
+                for (int g = 0; g < global_ov_count; g++) {
+                    if (strcmp(global_ovs[g].label, ov->label) == 0) { seen_lbl = true; break; }
+                }
+                if (!seen_lbl) {
+                    selected[i][j] = true;
+                    global_ovs[global_ov_count++] = *ov;
+                }
+            }
+        }
+        /* Clean up any unselected duplicate/excess temp overlay PNGs */
+        for (int i = 0; i < nroutes; i++) {
+            for (int j = 0; j < results[i].overlay_capture_count; j++) {
+                if (!selected[i][j] && results[i].overlays[j].path[0]) {
+                    unlink(results[i].overlays[j].path);
+                }
+            }
+        }
+        /* Rename selected overlays to canonical <dir>/overlay_NN_<slug>.png */
+        for (int g = 0; g < global_ov_count; g++) {
+            char lslug[48];
+            sanitize_slug(global_ovs[g].label, lslug, sizeof(lslug));
+            char final_path[320];
+            snprintf(final_path, sizeof(final_path), "%.200s/overlay_%02d_%.48s.png",
+                     work_sdir, g + 1, lslug);
+            if (rename(global_ovs[g].path, final_path) == 0) {
+                snprintf(global_ovs[g].path, sizeof(global_ovs[g].path), "%s", final_path);
+            }
+        }
+    }
+
+    /* Optional Pure-C11 Contact-Sheet PNG Compositor */
+    bool contact_sheet_written = false;
+    if (contact_sheet && contact_sheet[0]) {
+        cs_tile_t tiles[MAX_ROUTES * 2 + MAX_GLOBAL_OVERLAYS + 8];
+        int ntiles = 0;
+        const int max_tiles = (int)(sizeof(tiles) / sizeof(tiles[0]));
+        bool include_light = (nroutes <= 2);
+
+        for (int i = 0; i < nroutes && ntiles < max_tiles; i++) {
+            if (results[i].dark_screenshot[0]) {
+                cs_tile_t *t = &tiles[ntiles++];
+                snprintf(t->title, sizeof(t->title), "DARK %.80s", results[i].route);
+                snprintf(t->path, sizeof(t->path), "%.319s", results[i].dark_screenshot);
+                t->ok = results[i].ok;
+            }
+            if (include_light && results[i].light_screenshot[0] && ntiles < max_tiles) {
+                cs_tile_t *t = &tiles[ntiles++];
+                snprintf(t->title, sizeof(t->title), "LIGHT %.80s", results[i].route);
+                snprintf(t->path, sizeof(t->path), "%.319s", results[i].light_screenshot);
+                t->ok = results[i].ok;
+            }
+        }
+        for (int g = 0; g < global_ov_count && ntiles < max_tiles; g++) {
+            cs_tile_t *t = &tiles[ntiles++];
+            snprintf(t->title, sizeof(t->title), "OVL %02d: %.80s", g + 1, global_ovs[g].label);
+            snprintf(t->path, sizeof(t->path), "%.319s", global_ovs[g].path);
+            t->ok = global_ovs[g].ok;
+        }
+        int def_tiles = 0;
+        for (int i = 0; i < nroutes && def_tiles < 6 && ntiles < max_tiles; i++) {
+            for (int j = 0; j < results[i].defect_count && def_tiles < 6 && ntiles < max_tiles; j++) {
+                if (!results[i].defects[j].screenshot[0]) continue;
+                cs_tile_t *t = &tiles[ntiles++];
+                snprintf(t->title, sizeof(t->title), "FAIL: %.48s (%.36s)",
+                         results[i].defects[j].rule, results[i].route);
+                snprintf(t->path, sizeof(t->path), "%.319s", results[i].defects[j].screenshot);
+                t->ok = false;
+                def_tiles++;
+            }
+        }
+        char banner[160];
+        snprintf(banner, sizeof(banner), "IGNI CONTACT SHEET | %d ROUTE%s | %d OVERLAY%s | %d DEFECT%s",
+                 nroutes, nroutes == 1 ? "" : "S",
+                 global_ov_count, global_ov_count == 1 ? "" : "S",
+                 total_defects, total_defects == 1 ? "" : "S");
+        contact_sheet_written = compose_contact_sheet(contact_sheet, tiles, ntiles, banner, all_ok);
+    }
+
+    if (owns_temp_sdir && temp_sdir[0]) {
+        for (int i = 0; i < nroutes; i++) {
+            if (results[i].dark_screenshot[0]) unlink(results[i].dark_screenshot);
+            if (results[i].light_screenshot[0]) unlink(results[i].light_screenshot);
+            for (int j = 0; j < results[i].defect_count; j++) {
+                if (results[i].defects[j].screenshot[0]) unlink(results[i].defects[j].screenshot);
+            }
+        }
+        for (int g = 0; g < global_ov_count; g++) {
+            if (global_ovs[g].path[0]) unlink(global_ovs[g].path);
+        }
+        (void)rmdir(temp_sdir);
+    }
+
     if (json) {
         printf("{\"ok\":%s,\"bin\":", all_ok ? "true" : "false");
         json_str(bin_path);
@@ -2283,7 +2954,20 @@ int igni_cmd_audit(int argc, char **argv) {
             printf(",\"controls_tested\":%d,\"overlays_tested\":%d,\"defect_count\":%d",
                    total_controls, total_overlays, total_defects);
         }
-        printf(",\"routes\":[");
+        if (contact_sheet_written) {
+            printf(",\"contact_sheet\":");
+            json_str(contact_sheet);
+        }
+        printf(",\"overlays_captured\":[");
+        for (int g = 0; g < global_ov_count; g++) {
+            if (g > 0) putchar(',');
+            printf("{\"route\":"); json_str(global_ovs[g].route);
+            printf(",\"label\":"); json_str(global_ovs[g].label);
+            printf(",\"ok\":%s,\"path\":", global_ovs[g].ok ? "true" : "false");
+            json_str(global_ovs[g].path);
+            putchar('}');
+        }
+        printf("],\"routes\":[");
         for (int i = 0; i < nroutes; i++) {
             if (i > 0) putchar(',');
             printf("{\"route\":"); json_str(results[i].route);
@@ -2311,7 +2995,7 @@ int igni_cmd_audit(int argc, char **argv) {
             putchar('}');
         }
         printf("]");
-        if (explore_mode) {
+        if (explore_mode || total_defects > 0) {
             printf(",\"defects\":[");
             bool first_d = true;
             for (int i = 0; i < nroutes; i++) {
@@ -2323,6 +3007,12 @@ int igni_cmd_audit(int argc, char **argv) {
                     printf(",\"wcag_sc\":"); json_str(d->wcag_sc);
                     printf(",\"rule\":"); json_str(d->rule);
                     printf(",\"control\":"); json_str(d->control);
+                    printf(",\"path\":"); json_str(d->path);
+                    if (d->has_metrics) {
+                        printf(",\"measured\":%.2f,\"required\":%.2f", d->measured, d->required);
+                    } else {
+                        printf(",\"measured\":null,\"required\":null");
+                    }
                     printf(",\"repro_steps\":[");
                     for (int s = 0; s < d->repro_count; s++) {
                         if (s > 0) putchar(',');
@@ -2350,8 +3040,8 @@ int igni_cmd_audit(int argc, char **argv) {
                        results[i].error);
                 for (int j = 0; j < results[i].defect_count; j++) {
                     const explore_defect_t *d = &results[i].defects[j];
-                    printf("      * [WCAG %s | %s] %s: %s%s%s\n",
-                           d->wcag_sc, d->rule, d->control, d->message,
+                    printf("      * [WCAG %s | %s] %s (%s): %s%s%s\n",
+                           d->wcag_sc, d->rule, d->control, d->path, d->message,
                            d->screenshot[0] ? " -> " : "", d->screenshot);
                 }
             } else {
@@ -2364,6 +3054,10 @@ int igni_cmd_audit(int argc, char **argv) {
                        results[i].error[0] ? " err=" : "",
                        results[i].error);
             }
+        }
+        if (contact_sheet_written) {
+            printf("  contact_sheet: %s (%d overlay%s captured)\n",
+                   contact_sheet, global_ov_count, global_ov_count == 1 ? "" : "s");
         }
         if (explore_mode) {
             printf("igni audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, max_delta=%d, flicker=%d)\n",

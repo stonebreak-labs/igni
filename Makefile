@@ -145,7 +145,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-workbench-shared \
-        test-m4 test-m10 test-build-transforms pkgconfig install check clean clean-core
+        test-m4 test-m10 test-build-transforms test-igni-check pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -492,6 +492,7 @@ IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni_shader.o \
 	$(IGNI_OBJ_DIR)/igni_verify.o \
 	$(IGNI_OBJ_DIR)/igni_audit.o \
+	$(IGNI_OBJ_DIR)/igni_check.o \
 	$(IGNI_OBJ_DIR)/igni_ctl.o \
 	$(IGNI_OBJ_DIR)/igni_doc.o \
 	$(IGNI_OBJ_DIR)/igni_schema.o \
@@ -527,8 +528,11 @@ $(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core
 $(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/igni_check.o: tools/igni_check.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
@@ -569,15 +573,17 @@ tools: $(IGNI_BIN)
 MUSL_BIN_DIR      := $(BIN_DIR)/musl
 MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
 MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
-MUSL_TOOL_CFLAGS  := $(STRICT_C11) -Os -flto=auto -ffunction-sections -fdata-sections \
+MUSL_OPT          := $(shell echo 'int main(void){return 0;}' | $(MUSL_CC) -x c - -Oz -o /dev/null 2>/dev/null && echo -Oz || echo -Os)
+MUSL_TOOL_CFLAGS  := $(STRICT_C11) $(MUSL_OPT) -flto=auto -ffunction-sections -fdata-sections \
                      -fno-asynchronous-unwind-tables -fno-unwind-tables \
-                     -fmerge-all-constants -fomit-frame-pointer -fno-ident
+                     -fmerge-all-constants -fomit-frame-pointer -fno-ident \
+                     -falign-functions=1 -falign-jumps=1 -falign-loops=1
 HOST_ARCH         := $(shell uname -m)
 ARM64_PAGE_LDFLAG :=
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 ARM64_PAGE_LDFLAG := -Wl,-z,max-page-size=65536
 endif
-MUSL_TOOL_LDFLAGS := -Os -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(ARM64_PAGE_LDFLAG) -s
+MUSL_TOOL_LDFLAGS := $(MUSL_OPT) -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noseparate-code $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
@@ -590,6 +596,7 @@ MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_verify.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_audit.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_check.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_ctl.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_doc.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_schema.o \
@@ -629,6 +636,9 @@ $(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_min
 $(MUSL_TOOL_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
+$(MUSL_TOOL_OBJ_DIR)/igni_check.o: tools/igni_check.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+
 $(MUSL_TOOL_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
@@ -647,7 +657,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
-MUSL_IGNI_MAX_BYTES := 491520
+MUSL_IGNI_MAX_BYTES := 524288
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 MUSL_IGNI_MAX_BYTES := 671744
 endif
@@ -1491,6 +1501,15 @@ $(TEST_P2B_BIN): tests/test_build_and_transforms.c $(CORE_LIB) $(NATIVE_LIB) $(C
 
 test-build-transforms: tools musl-tools $(FULL_LIB) $(FLAGSHIP_MOD_SO) wasm-sdk-objs $(TEST_P2B_BIN)
 	./$(TEST_P2B_BIN)
+
+# ── Unified `igni check` + `igni audit --explore` Overlay & Contact-Sheet Suite ─
+TEST_CHECK_BIN := $(BIN_DIR)/test_igni_check
+
+$(TEST_CHECK_BIN): tests/test_igni_check.c tools/ig_minipng.c tools/ig_minipng.h | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) tests/test_igni_check.c tools/ig_minipng.c -o $@
+
+test-igni-check: tools $(FULL_LIB) $(SITE_APP_BIN) $(TEST_CHECK_BIN)
+	./$(TEST_CHECK_BIN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
