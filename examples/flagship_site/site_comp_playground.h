@@ -883,7 +883,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             break;
         }
 
-#ifndef IG_WASM_CHUNK_SHADER_PG
+#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT)
         case 12u: { /* data-async: 100k DataGrid + Skeleton, Spinner, Alert, EmptyState */
             cw_mount_playground_data_async(ctx, app, compact);
             break;
@@ -898,7 +898,8 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
             cw_mount_playground_desktop_media(ctx, app, compact);
             break;
         }
-
+#endif
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_AI_CHAT)
         case 15u: { /* ai-chat: ig_agent_t + IG_CHAT_THREAD, IG_TOOL_STEP, IG_CHAT_COMPOSER */
             cw_mount_playground_ai(ctx, app, compact);
             break;

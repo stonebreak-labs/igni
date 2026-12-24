@@ -465,6 +465,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         { "/manifesto",        "Manifesto — Igni " IGNI_VERSION_TAG,                               SITE_NATIVE_MOUNT(manifesto_mount_section),  app, "manifesto",  "ig_chunk_manifesto_mount",  false },
         { "/components",                   "Component Wiki — Igni " IGNI_VERSION_TAG,     SITE_NATIVE_MOUNT(components_mount_section), app, "components", "ig_chunk_components_mount", true  },
         { "/components/shader-playground", "Shader Playground — Igni " IGNI_VERSION_TAG,  SITE_NATIVE_MOUNT(components_mount_section), app, "shader_pg",  "ig_chunk_shader_pg_mount",  true  },
+        { "/components/ai-chat",           "AI & Agent Components — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), app, "ai_chat", "ig_chunk_ai_chat_mount",    true  },
         { "/components/:slug",             "Component Wiki — Igni " IGNI_VERSION_TAG,     SITE_NATIVE_MOUNT(components_mount_section), app, "components", "ig_chunk_components_mount", true  },
         { "/examples",         "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   app, "examples",   "ig_chunk_examples_mount",   true  },
         { "/examples/:slug",   "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   app, "examples",   "ig_chunk_examples_mount",   true  },

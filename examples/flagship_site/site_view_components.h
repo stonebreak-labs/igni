@@ -4,8 +4,10 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 #include "site_music_viz.h"
-#ifndef IG_WASM_CHUNK_SHADER_PG
+#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT)
 #include "site_view_components_v4.h"
+#endif
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_AI_CHAT)
 #include "site_comp_ai.h"
 #endif
 
