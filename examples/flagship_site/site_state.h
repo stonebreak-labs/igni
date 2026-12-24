@@ -156,6 +156,7 @@ typedef struct site_app {
     site_studio_tick_fn        studio_tick_fn;
     void                  *studio_real_wb;
     void                  *studio_wb;
+    uint32_t               studio_initial_sess;
 
     /* Navigation & Browser Routing Signals */
     ig_sig_t           route_sig;        /* i32: site_route_t */

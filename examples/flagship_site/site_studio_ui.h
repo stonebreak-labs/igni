@@ -9,13 +9,31 @@ typedef struct {
 } studio_btn_ud_t;
 
 static void studio_on_thread_select_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
-    (void)ctx;
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || st->syncing_select) return;
     if (idx < 0 || idx >= (int32_t)STUDIO_SESSION_COUNT) idx = 0;
+    bool want_local_ai = (idx == (int32_t)STUDIO_SESS_NEW_CHAT);
+#if !STUDIO_HAS_DEMOS
+    bool on_local_ai = true;
+#elif !STUDIO_HAS_LOCAL_AI
+    bool on_local_ai = false;
+#else
+    const char *rpath = ctx ? ig_router_path(ctx) : NULL;
+    bool on_local_ai  = (rpath && strncmp(rpath, "/studio/local-ai", 16) == 0);
+#endif
+    if (want_local_ai && !on_local_ai) {
+        if (ctx) ig_router_go(ctx, "/studio/local-ai");
+        return;
+    }
+    if (!want_local_ai && on_local_ai) {
+        if (st->app) st->app->studio_initial_sess = (uint32_t)idx;
+        if (ctx) ig_router_go(ctx, "/studio");
+        return;
+    }
     studio_select_session(st, (uint32_t)idx, false, false);
 }
 
+#if STUDIO_HAS_DEMOS
 static void studio_on_start_demo_click(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st) return;
@@ -23,17 +41,29 @@ static void studio_on_start_demo_click(ig_ev_t *ev, void *ud) {
     if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) sid = 0;
     studio_select_session(st, (uint32_t)sid, true, false);
 }
+#endif
 
 static void studio_on_new_chat_click(ig_ev_t *ev, void *ud) {
-    (void)ev;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (st) studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+    if (!ev || !ev->ctx || !st) return;
+#if !STUDIO_HAS_DEMOS
+    studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+#elif !STUDIO_HAS_LOCAL_AI
+    ig_router_go(ev->ctx, "/studio/local-ai");
+#else
+    const char *rpath = ig_router_path(ev->ctx);
+    if (rpath && strncmp(rpath, "/studio/local-ai", 16) == 0) {
+        studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+    } else {
+        ig_router_go(ev->ctx, "/studio/local-ai");
+    }
+#endif
 }
 
+#if STUDIO_HAS_DEMOS
 static void studio_on_try_local_ai_click(ig_ev_t *ev, void *ud) {
-    (void)ev;
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (st) studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+    (void)ud;
+    if (ev && ev->ctx) ig_router_go(ev->ctx, "/studio/local-ai");
 }
 
 static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
@@ -53,18 +83,23 @@ static void studio_on_rate_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
     studio_format_tok_rate(studio_rate_target_tok_s(idx), pill, sizeof(pill));
     ig_sig_set_str(ctx, st->telemetry_sig, pill);
 }
+#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st || !st->real_wb || !st->agent) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     bool is_new_chat = (sid == (int32_t)STUDIO_SESS_NEW_CHAT);
+    (void)is_new_chat;
 
     if (st->ctx_kind == STUDIO_CTX_PINS) {
+#if STUDIO_HAS_LOCAL_AI
         if (is_new_chat) {
             studio_send_ai_prompt(st, "Address all open Workbench review pins cleanly in studio.c and resolve them.", true);
             return;
         }
+#endif
+#if STUDIO_HAS_DEMOS
         uint32_t open_n = ig_wb_comment_open_count(st->real_wb);
         char user_msg[96], reply_msg[224];
         snprintf(user_msg, sizeof(user_msg), "Fix %u open review %s and verify XS width.",
@@ -80,14 +115,18 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
         studio_begin_scripted_stream(st, tidx, reply_msg, "studio.c", "Patch studio.c",
                                      target_src, STUDIO_ACT_COMPILE_PINS_FIX_XS,
                                      "Compiling & resolving pins...");
+#endif
         return;
     }
 
     if (st->ctx_kind == STUDIO_CTX_AB_BAKE) {
+#if STUDIO_HAS_LOCAL_AI
         if (is_new_chat) {
             studio_send_ai_prompt(st, "Bake the selected Workbench A/B Review winner into clean production C11 without ig_ab_register.", true);
             return;
         }
+#endif
+#if STUDIO_HAS_DEMOS
         int32_t win_opt = (st->wb_ab_picked >= 0) ? st->wb_ab_picked : st->wb_ab_selected;
         const char *short_name = (win_opt == 1) ? "Option A" : (win_opt == 2 ? "Option B" : "Original");
         const char *full_name  = (win_opt == 1) ? "Option A (Metrics)"
@@ -106,14 +145,18 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
         studio_begin_scripted_stream(st, tidx, reply_msg, "studio.c", step_lbl,
                                      studio_ab_baked_code(win_opt), STUDIO_ACT_COMPILE_CUSTOM_CLEAN,
                                      "Compiling clean C11...");
+#endif
         return;
     }
 
     if (st->ctx_kind == STUDIO_CTX_AUTOFIX) {
+#if STUDIO_HAS_LOCAL_AI
         if (is_new_chat) {
             studio_send_ai_prompt(st, "Fix all compiler and WCAG stage audit issues while preserving functionality.", true);
             return;
         }
+#endif
+#if STUDIO_HAS_DEMOS
         ig_agent_collapse_all_steps(ev->ctx, st->agent);
         (void)ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_USER, "Fix all WCAG stage audit issues.");
         uint32_t tidx = ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_ASSISTANT, "");
@@ -122,9 +165,11 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
             "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues across XS and Full widths.",
             "studio.c", "Patch studio.c", k_studio_build_clean,
             STUDIO_ACT_COMPILE_AUTOFIX_FULL, "Re-auditing & checking XS...");
+#endif
     }
 }
 
+#if STUDIO_HAS_LOCAL_AI
 static void studio_on_composer_send(ig_ctx_t *ctx, const char *text, void *ud) {
     (void)ctx;
     studio_wb_t *st = (studio_wb_t *)ud;
@@ -192,6 +237,7 @@ static void studio_on_server_preset_click(ig_ev_t *ev, void *ud) {
     }
     studio_sync_model_btn_label(u->st);
 }
+#endif /* STUDIO_HAS_LOCAL_AI */
 
 static void studio_on_mobile_tab_click(ig_ev_t *ev, void *ud) {
     studio_btn_ud_t *u = (studio_btn_ud_t *)ud;
@@ -204,6 +250,7 @@ static void studio_on_mobile_tab_click(ig_ev_t *ev, void *ud) {
     studio_sync_panes_visibility(u->st);
 }
 
+#if STUDIO_HAS_LOCAL_AI
 static void studio_on_key_capture(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st || !st->agent) return;
@@ -215,6 +262,7 @@ static void studio_on_key_capture(ig_ev_t *ev, void *ud) {
         }
     }
 }
+#endif /* STUDIO_HAS_LOCAL_AI */
 
 /* ==================== IG_CHAT_THREAD Empty-State & Mode-Adaptive Footers ==================== */
 
@@ -222,8 +270,10 @@ static void studio_mount_empty_state(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
     int32_t sid = ig_sig_get_i32(ctx, st->session_sig);
+    (void)sid;
 
     IG_MOUNT(ctx, parent) {
+#if STUDIO_HAS_DEMOS
         if (sid >= 0 && sid < (int32_t)STUDIO_GUIDED_COUNT) {
             const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
             static const char *const k_demo_titles[STUDIO_GUIDED_COUNT] = {
@@ -247,7 +297,13 @@ static void studio_mount_empty_state(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                     });
                 }
             }
-        } else {
+        }
+#if STUDIO_HAS_LOCAL_AI
+        else
+#endif
+#endif /* STUDIO_HAS_DEMOS */
+#if STUDIO_HAS_LOCAL_AI
+        {
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.25f, 0.45f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("Start a local AI chat", &(ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -269,9 +325,11 @@ static void studio_mount_empty_state(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                 }
             }
         }
+#endif /* STUDIO_HAS_LOCAL_AI */
     }
 }
 
+#if STUDIO_HAS_DEMOS
 static void studio_mount_replay_btn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
@@ -369,12 +427,15 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                     ig_layout_in_t tli = *ig_node_get_layout(ctx, try_btn);
                     tli.pad = ig_pad_xy_rem(0.36f, 0.26f);
                     ig_node_set_layout(ctx, try_btn, &tli);
+                    ig_router_wire_prefetch(ctx, try_btn, "/studio/local-ai");
                 }
             }
         }
     }
 }
+#endif /* STUDIO_HAS_DEMOS */
 
+#if STUDIO_HAS_LOCAL_AI
 static void studio_mount_local_ctx_pill(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
@@ -510,5 +571,6 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
         }
     }
 }
+#endif /* STUDIO_HAS_LOCAL_AI */
 
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_UI_H */

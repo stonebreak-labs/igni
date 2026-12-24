@@ -3,6 +3,8 @@
 
 /* ==================== Pure-C11 ig_agent_t Workbench Tools & Raw HTTP Bridge ==================== */
 
+#if STUDIO_HAS_LOCAL_AI
+
 static uint32_t studio_tool_begin_step(studio_wb_t *st, bool keep_code_stream) {
     uint32_t tidx = studio_active_turn_idx(st);
     if (!st || !st->ctx || !st->agent || tidx == STUDIO_STEP_NONE) return STUDIO_STEP_NONE;
@@ -103,7 +105,11 @@ static void studio_tool_patch_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     bool has_s = ig_agent_json_get_str(args_json, "search", &search_b);
     bool has_r = ig_agent_json_get_str(args_json, "replace", &replace_b);
     const char *cur = ig_str_buf_cstr(&st->current_src);
+#if STUDIO_HAS_DEMOS
     if (!cur || !cur[0]) cur = k_studio_build_clean;
+#else
+    if (!cur) cur = "";
+#endif
     const char *srch = ig_str_buf_cstr(&search_b);
     const char *hit  = (has_s && has_r && srch && srch[0]) ? strstr(cur, srch) : NULL;
 
@@ -708,5 +714,15 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
 static void studio_send_ai_prompt(studio_wb_t *st, const char *prompt_override, bool include_wb_ctx) {
     studio_send_ai_prompt_internal(st, prompt_override, include_wb_ctx, false);
 }
+
+#else /* !STUDIO_HAS_LOCAL_AI (Guided Demos chunk: 0 bytes of Local AI prompt/tool/SSE code!) */
+
+static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
+    (void)st;
+    const ig_agent_desc_t desc = { 0 };
+    return ig_agent_create(ctx, &desc);
+}
+
+#endif /* STUDIO_HAS_LOCAL_AI */
 
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_TOOLS_H */

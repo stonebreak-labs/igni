@@ -21,7 +21,7 @@ static int g_fail = 0;
     else { g_fail++; fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); } \
 } while (0)
 
-#define SITE_CHURN_ROUTE_COUNT 30
+#define SITE_CHURN_ROUTE_COUNT 31
 
 static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/",
@@ -54,6 +54,7 @@ static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/docs/backends-devtools",
     "#/benchmarks",
     "#/studio",
+    "#/studio/local-ai",
 };
 
 static uint32_t g_mock_http_post_calls   = 0u;
@@ -284,7 +285,7 @@ int main(void) {
     static const char *const k_resize_routes[] = {
         "#/", "#/examples/topology", "#/examples/music-player",
         "#/docs/quick-start",
-    "#/docs/short-syntax", "#/components", "#/studio",
+    "#/docs/short-syntax", "#/components", "#/studio", "#/studio/local-ai",
     };
     static const float k_resize_w[] = { 280.0f, 310.0f, 450.0f, 760.0f, 1040.0f, 1280.0f, 1920.0f, 960.0f, 360.0f };
     static const float k_resize_h[] = { 560.0f, 620.0f, 480.0f, 620.0f, 700.0f, 800.0f, 1080.0f, 520.0f, 220.0f };
@@ -423,8 +424,32 @@ int main(void) {
                 app.studio_compile_fn = saved_cmp;
             }
 
+            /* 1c. Thread dropdown transitions seamlessly between #/studio and #/studio/local-ai */
+            studio_on_thread_select_change(ctx, (int32_t)STUDIO_SESS_NEW_CHAT, st);
+            ig_layout_solve(ctx, win);
+            st = studio_wb_get(&app);
+            CHECK(st != NULL && st->agent != NULL &&
+                  strcmp(ig_router_path(ctx), "/studio/local-ai") == 0 &&
+                  ig_sig_get_i32(ctx, st->session_sig) == (int32_t)STUDIO_SESS_NEW_CHAT &&
+                  !ig_sig_get_bool(ctx, st->is_guided_sig),
+                  "selecting Local AI Chat from #/studio routes cleanly to #/studio/local-ai");
+
+            studio_on_thread_select_change(ctx, (int32_t)STUDIO_SESS_REVIEW_PINS, st);
+            ig_layout_solve(ctx, win);
+            st = studio_wb_get(&app);
+            CHECK(st != NULL && st->agent != NULL &&
+                  strcmp(ig_router_path(ctx), "/studio") == 0 &&
+                  ig_sig_get_i32(ctx, st->session_sig) == (int32_t)STUDIO_SESS_REVIEW_PINS &&
+                  ig_sig_get_bool(ctx, st->is_guided_sig),
+                  "selecting a Guided Demo from #/studio/local-ai routes back to #/studio with that demo active");
+
             /* 2. Local AI Server Model Picker Popover + presets -> 0 audit issues */
-            studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+            site_apply_hash(&app, "#/studio/local-ai");
+            ig_layout_solve(ctx, win);
+            st = studio_wb_get(&app);
+            CHECK(st != NULL && st->agent != NULL &&
+                  ig_sig_get_i32(ctx, st->session_sig) == (int32_t)STUDIO_SESS_NEW_CHAT,
+                  "direct #/studio/local-ai route mounts directly into Local AI Chat");
             ig_sig_set_bool(ctx, st->model_pop_open, true);
             ig_layout_solve(ctx, win);
             (void)ig_render_plan_compile(ctx, win, &plan, true);

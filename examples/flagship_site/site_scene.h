@@ -92,6 +92,9 @@ static void site_on_route_change(ig_ctx_t *ctx, const char *path, void *ud) {
     } else if (strncmp(path, "/benchmarks", 11) == 0) {
         route = SITE_ROUTE_BENCHMARKS;
         snprintf(win_title, sizeof(win_title), "Benchmarks — Igni " IGNI_VERSION_TAG);
+    } else if (strncmp(path, "/studio/local-ai", 16) == 0) {
+        route = SITE_ROUTE_STUDIO;
+        snprintf(win_title, sizeof(win_title), "Local AI Studio — Igni " IGNI_VERSION_TAG);
     } else if (strncmp(path, "/studio", 7) == 0) {
         route = SITE_ROUTE_STUDIO;
         snprintf(win_title, sizeof(win_title), "Agentic Studio — Igni " IGNI_VERSION_TAG);
@@ -341,6 +344,8 @@ static void site_on_palette_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) {
         (void)ig_open_url(ctx, "https://stonebreak.dev");
     } else if (id == 224u) {
         ig_find_open(app->find);
+    } else if (id == 225u) {
+        ig_router_go(ctx, "/studio/local-ai");
     }
 }
 
@@ -473,6 +478,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         { "/docs/:slug",       "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       app, "docs",       "ig_chunk_docs_mount",       true  },
         { "/benchmarks",       "Benchmarks — Igni " IGNI_VERSION_TAG,                              SITE_NATIVE_MOUNT(bench_mount_section),      app, "benchmarks", "ig_chunk_benchmarks_mount", false },
         { "/studio",           "Agentic Studio — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(studio_mount_section),     app, "studio",     "ig_chunk_studio_mount",     false },
+        { "/studio/local-ai",  "Local AI Studio — Igni " IGNI_VERSION_TAG,                         SITE_NATIVE_MOUNT(studio_mount_section),     app, "studio_ai",  "ig_chunk_studio_ai_mount",  false },
     };
 
     ig_node_t root = !ig_node_is_null(mount_root) ? mount_root : ig_win_root(ctx, win);
@@ -494,6 +500,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Agentic UI Studio",          "#/studio",     site_on_palette_cmd, app);
+        ig_palette_add_cmd(app->palette, 225u,                            "Navigate", "Local AI Studio",            "#/studio/local-ai", site_on_palette_cmd, app);
         ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
         for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
             ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);

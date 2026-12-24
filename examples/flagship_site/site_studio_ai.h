@@ -8,6 +8,18 @@
 
 /* ==================== Agentic UI Studio — Pure-C11 Agent State & Prompt Spec ==================== */
 
+#if !defined(IG_WASM_CHUNK) || !defined(IG_WASM_CHUNK_STUDIO_AI)
+#define STUDIO_HAS_DEMOS 1
+#else
+#define STUDIO_HAS_DEMOS 0
+#endif
+
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_STUDIO_AI)
+#define STUDIO_HAS_LOCAL_AI 1
+#else
+#define STUDIO_HAS_LOCAL_AI 0
+#endif
+
 #define STUDIO_PROMPT_CHIPS         4u
 #define STUDIO_SERVER_PRESET_COUNT  3u
 #define STUDIO_STEP_NONE            0xFFFFFFFFu
@@ -25,10 +37,13 @@ typedef enum {
     STUDIO_CTX_AUTOFIX = 3
 } studio_ctx_kind_t;
 
+#if STUDIO_HAS_DEMOS
 static const char *const k_studio_rate_labels[3] = {
     "10/s", "100/s", "1k/s"
 };
+#endif
 
+#if STUDIO_HAS_LOCAL_AI
 static const char *const k_studio_prompt_chip_labels[STUDIO_PROMPT_CHIPS] = {
     "Thermal Meter",
     "Pricing Grid",
@@ -126,6 +141,7 @@ static const char k_studio_ai_system_prompt[] =
     "    }\n"
     "}\n"
     "```";
+#endif /* STUDIO_HAS_LOCAL_AI */
 
 typedef enum {
     STUDIO_STREAM_PROSE = 0,
@@ -265,6 +281,7 @@ static inline uint32_t studio_active_turn_idx(const studio_wb_t *st) {
     return (n > 0u) ? (n - 1u) : STUDIO_STEP_NONE;
 }
 
+#if STUDIO_HAS_DEMOS
 static inline double studio_rate_target_tok_s(int32_t preset) {
     switch (preset) {
         case STUDIO_RATE_10:  return 10.0;
@@ -305,6 +322,7 @@ static inline const char *studio_action_active_label(studio_step_action_t action
         default:                                return "igni build --mod...";
     }
 }
+#endif /* STUDIO_HAS_DEMOS */
 
 /* ==================== Shared CLI Step Output Helpers ==================== */
 
@@ -315,6 +333,7 @@ static void studio_trim_trailing_nl(ig_str_buf_t *b) {
     }
 }
 
+#if STUDIO_HAS_DEMOS
 static void studio_replace_step_code(ig_ctx_t *ctx, ig_agent_t *agent,
                                      uint32_t tidx, uint32_t sidx,
                                      ig_agent_step_state_t state,
@@ -326,6 +345,7 @@ static void studio_replace_step_code(ig_ctx_t *ctx, ig_agent_t *agent,
         (void)ig_agent_add_step(ctx, agent, tidx, state, label, metric, code_title, code_text);
     }
 }
+#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_add_audit_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tidx,
                                   uint32_t issues, const char *json) {
@@ -341,6 +361,7 @@ static void studio_add_audit_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tid
     }
 }
 
+#if STUDIO_HAS_DEMOS
 static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
                                      const char *bp_slug, ig_str_buf_t *out) {
     if (!out) return;
@@ -356,6 +377,7 @@ static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
     (void)ig_agent_json_append_escaped(out, (aud && aud->first_issue[0]) ? aud->first_issue : "");
     ig_str_buf_append_cstr(out, "}");
 }
+#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_bp_cli_cmd(ig_wb_bp_t bp, const char **out_cmd,
                               const char **out_slug, const char **out_dim,
@@ -383,6 +405,7 @@ static void studio_wb_json(ig_wb_t *wb, bool is_ab, bool only_open, ig_str_buf_t
     else     studio_trim_trailing_nl(out);
 }
 
+#if STUDIO_HAS_DEMOS
 static void studio_add_resize_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tidx,
                                    uint32_t replace_sidx, ig_wb_bp_t bp, const char *metric) {
     const char *cmd = NULL, *slug = NULL, *dim = NULL;
@@ -394,6 +417,7 @@ static void studio_add_resize_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t ti
     studio_replace_step_code(ctx, agent, tidx, replace_sidx, IG_AGENT_STEP_DONE,
                              cmd, metric ? metric : dim, "json", rj);
 }
+#endif /* STUDIO_HAS_DEMOS */
 
 /* ==================== Mobile Tab & Unified Contextual Action Sync ==================== */
 
@@ -462,6 +486,7 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
     }
 }
 
+#if STUDIO_HAS_LOCAL_AI
 static inline void studio_sync_model_btn_label(studio_wb_t *st) {
     if (!st || !st->ctx) return;
     ig_str_buf_t mb;
@@ -546,5 +571,6 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
         ig_str_buf_append_cstr(out_prose, raw);
     }
 }
+#endif /* STUDIO_HAS_LOCAL_AI */
 
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_AI_H */

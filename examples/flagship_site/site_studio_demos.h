@@ -49,6 +49,15 @@ typedef struct {
     studio_guided_step_t steps[STUDIO_MAX_STEPS];
 } studio_session_spec_t;
 
+static const char *const k_studio_thread_labels[STUDIO_SESSION_COUNT] = {
+    "Build & Audit (Demo)",
+    "A/B Review (Demo)",
+    "Review Pins (Demo)",
+    "Local AI Chat",
+};
+
+#if !defined(IG_WASM_CHUNK_STUDIO_AI)
+
 /* ── 0ms Default Clean Guest & Build-Audit Fixed Source ──────────────────── */
 static const char k_studio_build_buggy[] =
     "#include <igni/short.h>\n"
@@ -499,13 +508,6 @@ static const char k_studio_pins_after[] =
     "    }\n"
     "}\n";
 
-static const char *const k_studio_thread_labels[STUDIO_SESSION_COUNT] = {
-    "Build & Audit (Demo)",
-    "A/B Review (Demo)",
-    "Review Pins (Demo)",
-    "Local AI Chat",
-};
-
 static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
     {
         .id          = STUDIO_SESS_BUILD_AUDIT,
@@ -603,6 +605,8 @@ static inline const char *studio_ab_baked_code(int32_t opt_idx) {
     if (opt_idx == 2) return k_studio_ab_baked_b;
     return k_studio_ab_baked_orig;
 }
+
+#endif /* !defined(IG_WASM_CHUNK_STUDIO_AI) */
 
 #endif /* !IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H */
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_DEMOS_H */
