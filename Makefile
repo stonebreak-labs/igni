@@ -140,9 +140,10 @@ WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
 WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
                     --enable-mutable-globals --enable-multivalue --enable-reference-types
 
-.PHONY: all core core-musl core-wasm tools musl-tools tools-musl bench-tools \
+.PHONY: all core core-musl core-wasm wasm-core tools musl-tools tools-musl bench-tools \
         update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
-        wasm wasm-hello wasm-m2 wasm-m3 wasm-site wasm-sdk-objs studio-sdk workbench-wasm-obj \
+        wasm wasm-hello wasm-m2 wasm-m3 wasm-site _wasm-hello-internal _wasm-site-internal \
+        wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-workbench-shared \
@@ -194,6 +195,7 @@ $(ASAN_CORE_OBJ): src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_I
 
 # ── M1: Freestanding wasm32 Core Build + Link + 90 KB Size Budget ───────────
 core-wasm: $(WASM_CORE_OUT)
+wasm-core: core-wasm
 
 $(WASM_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
@@ -213,14 +215,17 @@ $(WASM_DIR)/wasm_temporal.o: src/backends/wasm/ig_wasm_temporal.c src/core/ig_te
 $(WASM_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o | $(WASM_DIR)
+$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
-# Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs
-# (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode)
+$(WASM_DIR)/wasm_image_load.o: src/backends/ig_image_load.c include/igni/backends/ig_image_load.h $(CORE_HEADERS) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
+
+# Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs & fast dev builds
+# (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode), plus LTO objects for `--wasm --release`.
 WASM_SDK_PIC_CFLAGS := $(WASM_SDK_CFLAGS) -fPIC -fvisibility=hidden
 WASM_SDK_PIC_OBJS   := \
 	$(WASM_SDK_DIR)/chunk_datagrid.o \
@@ -232,8 +237,11 @@ WASM_SDK_PIC_OBJS   := \
 	$(WASM_SDK_DIR)/chunk_workbench_ui.o
 WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o \
                  $(WASM_SDK_DIR)/libigni_wasm_os.a $(WASM_SDK_DIR)/libigni_wasm_pic.a $(WASM_SDK_DIR)/wasm_image_load.o
+WASM_PIC_LIB  := $(WASM_DIR)/libigni_wasm_pic.a
+WASM_LTO_SDK_OBJS := $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
+                     $(WASM_DIR)/libigni_wasm_os.a $(WASM_PIC_LIB)
 
-wasm-sdk-objs: $(WASM_SDK_OBJS)
+wasm-sdk-objs: $(WASM_SDK_OBJS) $(WASM_LTO_SDK_OBJS)
 
 $(WASM_SDK_DIR)/wasm_libc.o: src/backends/wasm/wasm_libc.c | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
@@ -250,7 +258,7 @@ $(WASM_SDK_DIR)/wasm_temporal.o: src/backends/wasm/ig_wasm_temporal.c src/core/i
 $(WASM_SDK_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_SDK_DIR)/chunk_datagrid.o: src/core/ig_datagrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
@@ -718,7 +726,7 @@ BENCH_TOOLS_BIN := $(BIN_DIR)/bench_tools
 $(BENCH_TOOLS_BIN): tools/bench_tools.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 $< -o $@
 
-bench-tools: tools $(HELLO_APP_BIN) $(SITE_APP_BIN) $(BENCH_TOOLS_BIN)
+bench-tools: tools $(BIN_DIR)/igni-hello $(BIN_DIR)/igni-site $(BENCH_TOOLS_BIN)
 	./$(BENCH_TOOLS_BIN)
 
 # ── M2 & M3: Native Examples & Hot-Reload Workbench Module ────────────────────
@@ -800,6 +808,11 @@ $(SITE_DATA_DIR)/.stamp: $(GEN_SITE_DATA_BIN) | $(SITE_DATA_DIR)
 $(SITE_DATA_BLOB_HDRS): $(SITE_DATA_DIR)/.stamp
 	@test -f $@ || { ./$(GEN_SITE_DATA_BIN) $(SITE_DATA_DIR) && touch $(SITE_DATA_DIR)/.stamp; }
 
+site-data: $(SITE_DATA_BLOB_HDRS)
+
+# Ensure `make bin/igni` / `make musl-tools` also keeps in-repo site data blobs fresh for `igni build examples/flagship_site`
+$(IGNI_BIN) $(MUSL_IGNI_BIN): $(SITE_DATA_BLOB_HDRS)
+
 SITE_SRCS := \
 	examples/flagship_site/main.c \
 	tools/igni_cli_catalog.h \
@@ -819,10 +832,10 @@ $(NOTES_APP_BIN): examples/notes/main.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
 $(DEMO_MOD_SO): examples/workbench_demo/demo_mod.c $(CORE_HEADERS) $(IGNI_BIN) | $(BUILD_DIR)
-	./$(IGNI_BIN) build examples/workbench_demo --mod --out $@ --sdk . --force
+	./$(IGNI_BIN) build examples/workbench_demo --mod --out $@ --force
 
 $(FLAGSHIP_MOD_SO): examples/flagship_site/flagship_mod.c $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_HEADERS) $(WORKBENCH_HDR) $(IGNI_OBJ_DIR)/ig_workbench_ui.o $(IGNI_BIN) | $(BUILD_DIR)
-	./$(IGNI_BIN) build examples/flagship_site --mod --out $@ --sdk . --force
+	./$(IGNI_BIN) build examples/flagship_site --mod --out $@ --force
 
 $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m2_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
@@ -958,11 +971,11 @@ $(GEN_BENCH_BIN): tools/gen_benchmarks.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 $< -o $@ -lm
 
 update-benchmarks: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(IGNI_BIN) $(MUSL_IGNI_BIN) \
-                   core-wasm wasm-hello wasm-site release $(HELLO_APP_BIN) $(SITE_APP_BIN)
+                   core-wasm _wasm-hello-internal _wasm-site-internal release $(HELLO_APP_BIN) $(SITE_APP_BIN)
 	./$(GEN_BENCH_BIN) --local
 
 update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
-                      core-wasm wasm-hello wasm-site
+                      core-wasm _wasm-hello-internal _wasm-site-internal
 	./$(GEN_BENCH_BIN) --ci
 
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
@@ -1174,7 +1187,10 @@ WASM_SITE_OUT  := site/igni_site.wasm
 
 WASM_HELLO_MAX_BYTES := 230400
 
-wasm-hello: $(WASM_HELLO_OUT)
+wasm-hello:
+	@echo "ERROR: Use \`./bin/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm\` (make is SDK & tests only)." >&2; exit 2
+
+_wasm-hello-internal: $(WASM_HELLO_OUT)
 	@SZ=$$(stat -c%s $(WASM_HELLO_OUT)); echo "hello-wasm size: $$SZ bytes (budget <= $(WASM_HELLO_MAX_BYTES) bytes)"; \
 		test $$SZ -le $(WASM_HELLO_MAX_BYTES) || { echo "FAIL: $(WASM_HELLO_OUT) exceeds budget"; exit 1; }
 	@ls -lh $(WASM_HELLO_OUT)
@@ -1223,9 +1239,11 @@ WASM_PIC_OBJS      := \
 	$(WASM_DIR)/chunk_shader_transpile.o \
 	$(WASM_DIR)/chunk_shader_playground.o \
 	$(WASM_DIR)/chunk_workbench_ui.o
-WASM_PIC_LIB       := $(WASM_DIR)/libigni_wasm_pic.a
 
-wasm-site: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
+wasm-site:
+	@echo "ERROR: Use \`./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\` (make is SDK & tests only)." >&2; exit 2
+
+_wasm-site-internal: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
 	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
@@ -1233,11 +1251,10 @@ wasm-site: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
 	elif [ -x ./$(MUSL_IGNI_BIN) ]; then ./$(MUSL_IGNI_BIN) doctor --check-wasm-chunks; fi
 	@ls -lh $(WASM_SITE_OUT) site/chunks/igni_site_*.wasm $(STUDIO_SDK_JSON) site/studio/cc.wasm
 
-wasm: core-wasm wasm-hello wasm-m2 wasm-m3 wasm-site
+wasm: core-wasm _wasm-hello-internal wasm-m2 wasm-m3 _wasm-site-internal
 
-$(WASM_HELLO_OUT): $(IGNI_CLI_BIN) $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                   $(WASM_DIR)/libigni_wasm_os.a examples/hello_app/main.c | $(WASM_DIR)
-	./$(IGNI_CLI_BIN) build examples/hello_app --wasm --release --out $@ --sdk . --force
+$(WASM_HELLO_OUT): $(IGNI_CLI_BIN) $(WASM_LTO_SDK_OBJS) examples/hello_app/main.c | $(WASM_DIR)
+	./$(IGNI_CLI_BIN) build examples/hello_app --wasm --release --out $@ --force
 
 $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                 $(WASM_DIR)/libigni_wasm_os.a examples/m2_showcase.c examples/m2_showcase_scene.h | $(WASM_DIR)
@@ -1289,11 +1306,10 @@ $(WASM_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_
 $(WASM_PIC_LIB): $(WASM_PIC_OBJS) | $(WASM_DIR)
 	rm -f $@ && ar rcs $@ $^
 
-$(WASM_SITE_OUT): $(IGNI_CLI_BIN) $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
-                  $(WASM_DIR)/libigni_wasm_os.a $(WASM_PIC_LIB) \
-                  $(SITE_SRCS) $(wildcard examples/flagship_site/chunks/*.c) examples/flagship_site/studio_guest_exports.rsp \
+$(WASM_SITE_OUT): $(IGNI_CLI_BIN) $(WASM_LTO_SDK_OBJS) \
+                  $(SITE_SRCS) $(wildcard examples/flagship_site/chunks/*.c) examples/flagship_site/wasm_exports.rsp \
                   $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) | $(WASM_DIR)
-	./$(IGNI_CLI_BIN) build examples/flagship_site --wasm --release --out $@ --sdk . --exports examples/flagship_site/studio_guest_exports.rsp
+	./$(IGNI_CLI_BIN) build examples/flagship_site --wasm --release --out $@
 	@touch $@
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────

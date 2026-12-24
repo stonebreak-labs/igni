@@ -1756,11 +1756,11 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "app: main.c\n"
             "    cc $(STRICT_C11) main.c $$(pkg-config --cflags --libs igni) -o app\n"
             "\n"
-            "# 2. Native Linux Wayland + Vulkan examples\n"
-            "make -j all examples\n"
+            "# 2. Native Linux Wayland + Vulkan app (fast -O0 dev build)\n"
+            "igni build examples/flagship_site\n"
             "\n"
             "# 3. Freestanding wasm32 (Zero Emscripten, WebGPU WGSL + WebGL2)\n"
-            "make wasm-site\n",
+            "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\n",
     },
 };
 

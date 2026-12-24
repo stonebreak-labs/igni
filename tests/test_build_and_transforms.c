@@ -864,6 +864,63 @@ static void test_cli_build_adversarial(void) {
     (void)run_cmd_capture(av_rm, NULL, 0u);
 }
 
+static bool wasm_has_export(const char *wasm_path, const char *sym) {
+    FILE *fp = fopen(wasm_path, "rb");
+    if (!fp) return false;
+    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return false; }
+    long sz = ftell(fp);
+    if (sz < 8L || sz > 32L * 1024L * 1024L) { fclose(fp); return false; }
+    rewind(fp);
+    uint8_t *b = (uint8_t *)malloc((size_t)sz);
+    if (!b) { fclose(fp); return false; }
+    bool rok = (fread(b, 1u, (size_t)sz, fp) == (size_t)sz);
+    fclose(fp);
+    if (!rok || memcmp(b, "\0asm\1\0\0\0", 8u) != 0) { free(b); return false; }
+
+    size_t len = (size_t)sz, pos = 8u, symlen = strlen(sym);
+    bool found = false;
+    while (pos < len && !found) {
+        uint8_t sid = b[pos++];
+        uint32_t ssz = 0u; unsigned sh = 0u;
+        while (pos < len && sh < 35u) {
+            uint8_t x = b[pos++];
+            ssz |= (uint32_t)(x & 0x7fu) << sh;
+            if ((x & 0x80u) == 0u) break;
+            sh += 7u;
+        }
+        if (ssz > len - pos) break;
+        size_t send = pos + (size_t)ssz;
+        if (sid == 7u) {
+            uint32_t cnt = 0u; sh = 0u;
+            while (pos < send && sh < 35u) {
+                uint8_t x = b[pos++];
+                cnt |= (uint32_t)(x & 0x7fu) << sh;
+                if ((x & 0x80u) == 0u) break;
+                sh += 7u;
+            }
+            for (uint32_t i = 0u; i < cnt && pos < send; i++) {
+                uint32_t nlen = 0u; sh = 0u;
+                while (pos < send && sh < 35u) {
+                    uint8_t x = b[pos++];
+                    nlen |= (uint32_t)(x & 0x7fu) << sh;
+                    if ((x & 0x80u) == 0u) break;
+                    sh += 7u;
+                }
+                if (nlen > send - pos) break;
+                if (nlen == symlen && memcmp(b + pos, sym, symlen) == 0) { found = true; break; }
+                pos += nlen;
+                if (pos >= send) break;
+                pos++; /* kind */
+                while (pos < send && (b[pos++] & 0x80u) != 0u) {} /* index */
+            }
+            break;
+        }
+        pos = send;
+    }
+    free(b);
+    return found;
+}
+
 /* ==================== 5. Multi-Chunk `igni build --wasm` & `.d` Depfile + Import Parser ==================== */
 
 static void test_cli_build_wasm_auto_chunks(void) {
@@ -996,6 +1053,73 @@ static void test_cli_build_wasm_auto_chunks(void) {
         CHECK(strstr(out, "-Oz") != NULL, "igni build --wasm --release compiles with -Oz");
         CHECK(rel_wasm_sz > 0 && rel_wasm_sz < dev_wasm_sz,
               "igni build --wasm --release produces smaller .wasm than -O1 dev build");
+    }
+
+    /* 5. Auto-discover <app>/wasm_exports.rsp WITHOUT --exports or --sdk flags (multi-chunk + merge) */
+    {
+        char rsp_in[320], extra_rsp[320], rel_rsp[380];
+        snprintf(rsp_in,    sizeof(rsp_in),    "%s/wasm_exports.rsp", app_dir);
+        snprintf(extra_rsp, sizeof(extra_rsp), "%s/extra_exports.rsp", tmpdir);
+        snprintf(rel_rsp,   sizeof(rel_rsp),   "%s/build/igni_cache/demoapp/wasm_dev/auto_exports.rsp", app_dir);
+        fp = fopen(rsp_in, "wb");
+        if (fp) {
+            fputs("# Auto-discovered exports\n--export-if-defined=ig_wcag_contrast\n", fp);
+            fclose(fp);
+        }
+        char *av[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") && strstr(out, "\"skipped\":false"),
+              "adding <app>/wasm_exports.rsp triggers zero-flag auto-discovery & relink (no --exports, no --sdk)");
+        CHECK(wasm_has_export(out_wasm, "ig_wcag_contrast"),
+              "auto-discovered wasm_exports.rsp symbol (ig_wcag_contrast) is exported in output .wasm");
+
+        /* Also verify merging explicit --exports alongside auto-discovered wasm_exports.rsp */
+        fp = fopen(extra_rsp, "wb");
+        if (fp) {
+            fputs("ig_sig_i32\n", fp);
+            fclose(fp);
+        }
+        char *av_m[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--exports", extra_rsp, "--json", NULL };
+        rc = run_cmd_capture(av_m, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true"),
+              "explicit --exports merges cleanly with auto-discovered wasm_exports.rsp");
+        CHECK(wasm_has_export(out_wasm, "ig_wcag_contrast") && wasm_has_export(out_wasm, "ig_sig_i32"),
+              "both wasm_exports.rsp and --exports symbols are exported in output .wasm");
+        (void)rel_rsp;
+    }
+
+    /* 6. Single-module app (no chunks/) also auto-discovers <app>/wasm_exports.rsp with zero flags */
+    {
+        char solo_dir[256], solo_c[320], solo_rsp[320], solo_wasm[320];
+        snprintf(solo_dir,  sizeof(solo_dir),  "%s/solo", tmpdir);
+        snprintf(solo_c,    sizeof(solo_c),    "%s/main.c", solo_dir);
+        snprintf(solo_rsp,  sizeof(solo_rsp),  "%s/wasm_exports.rsp", solo_dir);
+        snprintf(solo_wasm, sizeof(solo_wasm), "%s/solo.wasm", solo_dir);
+        mkdir(solo_dir, 0755);
+        fp = fopen(solo_c, "wb");
+        if (fp) {
+            fputs("#include <igni/igni.h>\n"
+                  "int solo_custom_api(int x) { return x + 7; }\n"
+                  "static void on_m(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+                  "    (void)ud; IG_MOUNT(ctx, ig_win_root(ctx, win)) { IG_TEXT(\"Solo\", NULL); }\n"
+                  "}\n"
+                  "int main(int argc, char **argv) {\n"
+                  "    ig_app_desc_t a = { .title = \"Solo\", .default_w = 400.0f, .default_h = 300.0f, .on_mount = on_m };\n"
+                  "    return ig_app_run(&a, argc, argv);\n"
+                  "}\n", fp);
+            fclose(fp);
+        }
+        fp = fopen(solo_rsp, "wb");
+        if (fp) {
+            fputs("--export-if-defined=solo_custom_api\n", fp);
+            fclose(fp);
+        }
+        char *av_s[] = { "./bin/igni", "build", solo_dir, "--wasm", "--json", NULL };
+        int rc = run_cmd_capture(av_s, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") && file_exists(solo_wasm),
+              "single-module igni build --wasm succeeds with zero --exports/--sdk flags");
+        CHECK(wasm_has_export(solo_wasm, "solo_custom_api"),
+              "single-module app auto-discovers <app>/wasm_exports.rsp and exports solo_custom_api");
     }
 
     rm_rf_tmp(tmpdir);

@@ -28,13 +28,17 @@ jobs:
         run: |
           make -j$(nproc) WASM_LD=wasm-ld \
             bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components bin/test_find \
-            musl-tools core-wasm wasm-hello wasm-site
+            musl-tools core-wasm wasm-sdk-objs studio-sdk
+          WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm
+          WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm
           ./bin/test_m1_core
           ./bin/test_wasm_alloc
           ./bin/bench_m1_core --check-budgets
           ./bin/test_m3_components
           ./bin/test_find
           test -s site/igni_hello.wasm
+          HSZ=$(stat -c%s site/igni_hello.wasm)
+          test "$HSZ" -le 230400 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 230400 B"; exit 1; }
           test -s site/igni_site.wasm
           for c in manifesto components examples docs benchmarks studio; do
             test -s "site/chunks/igni_site_${c}.wasm"
@@ -118,8 +122,10 @@ jobs:
           ./bin/musl/igni doc list >/dev/null
           readelf -l bin/musl/igni | grep -E "LOAD|0x10000"
 
-      - name: Smoke-test SDK install & pkg-config standalone compile
+      - name: Smoke-test SDK install, igni build & pkg-config standalone compile
         run: |
+          ./bin/igni build examples/hello_app --out build/ci_hello_igni
+          test -x build/ci_hello_igni
           make install PREFIX="$PWD/build/ci-sdk"
           PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" \
             gcc -std=c11 -Wall -Wextra -Werror examples/hello_app/main.c \

@@ -1,4 +1,5 @@
 #version 450
+/* @igni: wasm-from-glsl */
 
 layout(std140, set = 0, binding = 0) uniform IgShaderUbo {
     vec4 u_rect_px;
