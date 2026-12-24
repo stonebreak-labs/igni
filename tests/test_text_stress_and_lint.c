@@ -760,12 +760,201 @@ static void test_lint_hygiene_and_dynamic_text(void) {
     unlink(tmp_clean);
 }
 
+/* ==================== 6. Layout-Time needs_prewrap & Binary-Search Hover URL ==================== */
+
+typedef struct {
+    uint32_t measure_calls;
+    uint32_t adv_calls;
+} counting_meas_t;
+
+static float counting_adv_px(const char *s, size_t len, float font_px, bool mono, void *ud) {
+    counting_meas_t *cm = (counting_meas_t *)ud;
+    if (cm) cm->adv_calls++;
+    return test_adv_px(s, len, font_px, mono, NULL);
+}
+
+static ig_vec2_t counting_measure_w(const char *s, size_t len, float font_px,
+                                    bool mono, uint8_t weight, bool wrap, float max_w, void *ud) {
+    counting_meas_t *cm = (counting_meas_t *)ud;
+    if (cm) cm->measure_calls++;
+    return test_measure_w(s, len, font_px, mono, weight, wrap, max_w, NULL);
+}
+
+static void test_prewrap_layout_cache_and_hover_url_bsearch(void) {
+    /* Part A: Normal wrapped paragraphs do 0 text measurement work during scroll frames,
+     * while hostile unbroken tokens and overflowing .max_lines still pre-wrap identically. */
+    {
+        counting_meas_t cm = { 0u, 0u };
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud              = &cm;
+        vt.measure_text_w  = counting_measure_w;
+        vt.measure_advance = counting_adv_px;
+        ig_ctx_set_backend(ctx, &vt);
+        ig_theme_set_base_font(ctx, 14.0f);
+
+        ig_win_t win = ig_win_create(ctx, "PrewrapScroll", 360.0f, 240.0f, 1.0f);
+        ig_node_t scroller = IG_NODE_NULL, para = IG_NODE_NULL, fits_ml = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            scroller = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                            .scroll_y = true, .gap = ig_rem(0.5f), .pad = ig_pad_rem(0.5f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            });
+            IG_INTO(scroller) {
+                para = IG_TEXT("Normal wrapped paragraphs have spaces between every word and should never "
+                               "re-run ig_text_next_line during scroll frames.",
+                               &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+                fits_ml = IG_TEXT("Short summary fits cleanly.",
+                                  &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                                                .wrap = true, .max_lines = 2u });
+                /* Spacer so scroller actually scrolls */
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(40.0f) } }) {}
+            }
+        }
+
+        ig_layout_solve(ctx, win);
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+
+        uint64_t lp_before = ig_layout_pass_count(ctx);
+        cm.measure_calls = 0u;
+        cm.adv_calls     = 0u;
+
+        /* Scroll 5 frames: zero layout passes AND zero text-measurement calls! */
+        for (int i = 0; i < 5; i++) {
+            bool moved = ig_scroll_by(ctx, scroller, 0.0f, 12.0f);
+            CHECK(moved, "prewrap-cache: scroller consumes scroll delta");
+            (void)ig_layout_solve(ctx, win);
+            ig_render_plan_compile(ctx, win, &plan, true);
+        }
+        uint64_t lp_after = ig_layout_pass_count(ctx);
+        const ig_render_cmd_t *pc = find_text_cmd(&plan, para);
+        const ig_render_cmd_t *fc = find_text_cmd(&plan, fits_ml);
+        CHECK(lp_after == lp_before,
+              "prewrap-cache: scrolling wrapped paragraphs triggers 0 layout passes");
+        CHECK(cm.measure_calls == 0u && cm.adv_calls == 0u,
+              "prewrap-cache: normal wrapped & non-overflowing max_lines nodes do 0 measurer calls on scroll frames");
+        CHECK(pc != NULL && pc->wrap && fc != NULL && fc->wrap,
+              "prewrap-cache: non-prewrapped nodes preserve tc->wrap == true");
+
+        /* Dynamic resize narrow enough to trigger break-word on "ig_text_next_line", then wide again */
+        ig_win_resize(ctx, win, 110.0f, 240.0f, 1.0f);
+        ig_layout_solve(ctx, win);
+        ig_render_plan_compile(ctx, win, &plan, true);
+        const ig_render_cmd_t *pc_narrow = find_text_cmd(&plan, para);
+        CHECK(pc_narrow != NULL && !pc_narrow->wrap,
+              "prewrap-cache: narrowing window flips needs_prewrap=true for long token break-word");
+
+        ig_win_resize(ctx, win, 360.0f, 240.0f, 1.0f);
+        ig_layout_solve(ctx, win);
+        cm.measure_calls = 0u;
+        cm.adv_calls     = 0u;
+        ig_render_plan_compile(ctx, win, &plan, true);
+        const ig_render_cmd_t *pc_wide = find_text_cmd(&plan, para);
+        CHECK(pc_wide != NULL && pc_wide->wrap && cm.measure_calls == 0u,
+              "prewrap-cache: widening window back clears needs_prewrap and restores 0 measurer calls");
+
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* Part B: Hostile token & overflowing .max_lines remain pre-wrapped identically */
+    {
+        ig_ctx_t *ctx = make_ctx();
+        ig_win_t win = ig_win_create(ctx, "PrewrapHostile", 200.0f, 300.0f, 1.0f);
+        ig_node_t hostile = IG_NODE_NULL, clamped = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_px(160.0f), .gap = ig_rem(0.5f) }, /* ig-lint-ok: exact 160px fixture */
+                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            }) {
+                hostile = IG_TEXT("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                                  &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+                clamped = IG_TEXT("One two three four five six seven eight nine ten eleven twelve thirteen",
+                                  &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                                                .wrap = true, .max_lines = 2u });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        const ig_render_cmd_t *hc = find_text_cmd(&plan, hostile);
+        const ig_render_cmd_t *cc = find_text_cmd(&plan, clamped);
+        CHECK(hc != NULL && !hc->wrap && memchr(plan.text_arena + hc->text_offset, '\n', hc->text_len) != NULL,
+              "prewrap-cache: hostile unbroken token sets needs_prewrap=true and emits pre-broken lines");
+        CHECK(cc != NULL && !cc->wrap && cc->text_len >= 3u &&
+              memcmp(plan.text_arena + cc->text_offset + cc->text_len - 3u, "...", 3u) == 0,
+              "prewrap-cache: overflowing max_lines sets needs_prewrap=true and emits ellipsis");
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* Part C: Hover URL preview pill uses binary-search prefix fitter (O(log N) measurer calls) */
+    {
+        counting_meas_t cm = { 0u, 0u };
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_backend_vtable_t vt;
+        memset(&vt, 0, sizeof(vt));
+        vt.ud              = &cm;
+        vt.measure_text_w  = counting_measure_w;
+        vt.measure_advance = counting_adv_px;
+        ig_ctx_set_backend(ctx, &vt);
+        ig_theme_set_base_font(ctx, 14.0f);
+
+        ig_win_t win = ig_win_create(ctx, "HoverUrlBsearch", 320.0f, 200.0f, 1.0f);
+        const char *long_url =
+            "https://stonebreak.dev/docs/v0.4.0/architecture/retained-scene-graph/"
+            "caf\xC3\xA9-unicode-segment/very-long-hover-preview-url-path-component-"
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+        ig_node_t lnk = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_pct(100.0f), .pad = ig_pad_rem(1.0f) } }) {
+                lnk = IG_BUTTON(&(ig_btn_t){ .label = "Docs", .href = long_url });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t lr = ig_node_rect(ctx, lnk);
+        ig_input_pointer_move(ctx, win, lr.x + lr.w * 0.5f, lr.y + lr.h * 0.5f, 100u);
+
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        cm.measure_calls = 0u;
+        cm.adv_calls     = 0u;
+        ig_render_plan_compile(ctx, win, &plan, true);
+
+        /* Find the hover URL pill text command (emitted on win root) */
+        const ig_render_cmd_t *pill = NULL;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (plan.cmds[i].kind == IG_CMD_TEXT &&
+                ig_node_eq(plan.cmds[i].node, ig_win_root(ctx, win))) {
+                pill = &plan.cmds[i];
+            }
+        }
+        uint32_t total_meas = cm.measure_calls + cm.adv_calls;
+        CHECK(pill != NULL && pill->text_len >= 4u &&
+              memcmp(plan.text_arena + pill->text_offset + pill->text_len - 3u, "...", 3u) == 0,
+              "hover-url: long hovered href truncates cleanly with \"...\" suffix");
+        CHECK(pill != NULL && is_valid_utf8_buf(plan.text_arena + pill->text_offset, pill->text_len),
+              "hover-url: truncated UTF-8 href preserves valid UTF-8 boundaries");
+        CHECK(total_meas <= 20u,
+              "hover-url: binary-search prefix fitter completes in O(log N) measurer calls (<= 20 vs ~200 linear)");
+
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_break_word_wrapping();
     test_max_lines_clamp_and_tooltip();
     test_icon_button_visual_tooltip();
     test_stress_text_auditor();
     test_lint_hygiene_and_dynamic_text();
+    test_prewrap_layout_cache_and_hover_url_bsearch();
 
     printf("test_text_stress_and_lint: %d/%d assertions passed (failures=%d)\n",
            g_pass, g_pass + g_fail, g_fail);

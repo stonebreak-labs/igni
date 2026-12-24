@@ -692,77 +692,88 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
             bool prewrapped = false;
             if (cn->wrap && box_w > 0.5f) {
-                bool needs_prewrap = false;
-                bool truncated = false;
-                uint32_t pos = 0u, lcnt = 0u;
-                ig_text_line_t ln;
-                while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                                         fpx, mono, tc->font_weight, true, box_w, pos, &ln)) {
-                    if (ln.mid_word_break) needs_prewrap = true;
-                    pos = ln.next_pos;
-                    lcnt++;
-                    if (cn->max_lines > 0u && lcnt >= (uint32_t)cn->max_lines) {
-                        uint32_t rem = pos;
-                        while (rem < cn->text_len && (cn->text[rem] == ' ' || cn->text[rem] == '\r')) rem++;
-                        if (rem < cn->text_len) {
-                            truncated = true;
-                            needs_prewrap = true;
-                        }
-                        break;
-                    }
-                }
-                if (needs_prewrap) {
-                    prewrapped = true;
-                    tc->wrap = false;
-                    ig_str_buf_t out_s;
-                    ig_str_buf_init(&out_s, ctx->alloc);
-                    uint32_t span_base = plan->span_count;
-                    uint32_t span_emitted = 0u;
-                    pos = 0u;
-                    for (uint32_t li_i = 0u; li_i < lcnt; li_i++) {
-                        if (!ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                                               fpx, mono, tc->font_weight, true, box_w, pos, &ln)) {
+                bool prewrap_cache_hit = (cn->prewrap_valid &&
+                                          fabsf(cn->prewrap_measured_w - box_w) <= 0.25f &&
+                                          fabsf(cn->prewrap_rem_px - rem_px) < 0.01f);
+                if (!prewrap_cache_hit || cn->needs_prewrap) {
+                    bool needs_prewrap = false;
+                    bool truncated = false;
+                    uint32_t pos = 0u, lcnt = 0u;
+                    ig_text_line_t ln;
+                    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                             fpx, mono, tc->font_weight, true, box_w, pos, &ln)) {
+                        if (ln.mid_word_break) needs_prewrap = true;
+                        pos = ln.next_pos;
+                        lcnt++;
+                        if (cn->max_lines > 0u && lcnt >= (uint32_t)cn->max_lines) {
+                            uint32_t rem = pos;
+                            while (rem < cn->text_len && (cn->text[rem] == ' ' || cn->text[rem] == '\r')) rem++;
+                            if (rem < cn->text_len) {
+                                truncated = true;
+                                needs_prewrap = true;
+                            }
                             break;
                         }
-                        if (li_i > 0u) ig_str_buf_append(&out_s, "\n", 1u);
-                        uint32_t out_off = (uint32_t)out_s.len;
-                        uint32_t keep_end = ln.end;
-                        bool add_dots = (truncated && li_i + 1u == lcnt);
-                        if (add_dots) {
-                            float dots_w = ig_measure_str_px_w(ctx, "...", 3u, fpx, mono, tc->font_weight);
-                            float budget = box_w > dots_w ? (box_w - dots_w) : 0.0f;
-                            keep_end = ig_text_fit_utf8_prefix(ctx, cn->text, cn->spans, cn->span_count,
-                                                               fpx, mono, tc->font_weight,
-                                                               ln.start, ln.end, budget + 0.1f, true, NULL);
-                            while (keep_end > ln.start && cn->text[keep_end - 1u] == ' ') keep_end--;
-                        }
-                        if (keep_end > ln.start) {
-                            ig_str_buf_append(&out_s, cn->text + ln.start, (size_t)(keep_end - ln.start));
-                            for (uint32_t si = 0u; si < cn->span_count; si++) {
-                                const ig_text_span_t *os = &cn->spans[si];
-                                if (os->len == 0u) continue;
-                                uint32_t s0 = os->start > ln.start ? os->start : ln.start;
-                                uint32_t s1 = (os->start + os->len) < keep_end ? (os->start + os->len) : keep_end;
-                                if (s1 <= s0) continue;
-                                ig_text_span_t ns = *os;
-                                ns.start = out_off + (s0 - ln.start);
-                                ns.len   = s1 - s0;
-                                if (ns.fg_tok != IG_TOK_NONE) ns.fg_color = ig_tok_color(&ctx->tokens, ns.fg_tok);
-                                if (ns.bg_tok != IG_TOK_NONE) ns.bg_color = ig_tok_color(&ctx->tokens, ns.bg_tok);
-                                (void)ig_plan_copy_spans(plan, &ns, 1u);
-                                span_emitted++;
+                    }
+                    if (!prewrap_cache_hit) {
+                        cn->needs_prewrap      = needs_prewrap;
+                        cn->prewrap_valid      = true;
+                        cn->prewrap_measured_w = box_w;
+                        cn->prewrap_rem_px     = rem_px;
+                    }
+                    if (needs_prewrap) {
+                        prewrapped = true;
+                        tc->wrap = false;
+                        ig_str_buf_t out_s;
+                        ig_str_buf_init(&out_s, ctx->alloc);
+                        uint32_t span_base = plan->span_count;
+                        uint32_t span_emitted = 0u;
+                        pos = 0u;
+                        for (uint32_t li_i = 0u; li_i < lcnt; li_i++) {
+                            if (!ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                                   fpx, mono, tc->font_weight, true, box_w, pos, &ln)) {
+                                break;
                             }
+                            if (li_i > 0u) ig_str_buf_append(&out_s, "\n", 1u);
+                            uint32_t out_off = (uint32_t)out_s.len;
+                            uint32_t keep_end = ln.end;
+                            bool add_dots = (truncated && li_i + 1u == lcnt);
+                            if (add_dots) {
+                                float dots_w = ig_measure_str_px_w(ctx, "...", 3u, fpx, mono, tc->font_weight);
+                                float budget = box_w > dots_w ? (box_w - dots_w) : 0.0f;
+                                keep_end = ig_text_fit_utf8_prefix(ctx, cn->text, cn->spans, cn->span_count,
+                                                                   fpx, mono, tc->font_weight,
+                                                                   ln.start, ln.end, budget + 0.1f, true, NULL);
+                                while (keep_end > ln.start && cn->text[keep_end - 1u] == ' ') keep_end--;
+                            }
+                            if (keep_end > ln.start) {
+                                ig_str_buf_append(&out_s, cn->text + ln.start, (size_t)(keep_end - ln.start));
+                                for (uint32_t si = 0u; si < cn->span_count; si++) {
+                                    const ig_text_span_t *os = &cn->spans[si];
+                                    if (os->len == 0u) continue;
+                                    uint32_t s0 = os->start > ln.start ? os->start : ln.start;
+                                    uint32_t s1 = (os->start + os->len) < keep_end ? (os->start + os->len) : keep_end;
+                                    if (s1 <= s0) continue;
+                                    ig_text_span_t ns = *os;
+                                    ns.start = out_off + (s0 - ln.start);
+                                    ns.len   = s1 - s0;
+                                    if (ns.fg_tok != IG_TOK_NONE) ns.fg_color = ig_tok_color(&ctx->tokens, ns.fg_tok);
+                                    if (ns.bg_tok != IG_TOK_NONE) ns.bg_color = ig_tok_color(&ctx->tokens, ns.bg_tok);
+                                    (void)ig_plan_copy_spans(plan, &ns, 1u);
+                                    span_emitted++;
+                                }
+                            }
+                            if (add_dots) ig_str_buf_append(&out_s, "...", 3u);
+                            pos = ln.next_pos;
                         }
-                        if (add_dots) ig_str_buf_append(&out_s, "...", 3u);
-                        pos = ln.next_pos;
+                        tc->text_offset = ig_plan_copy_text(plan, ig_str_buf_cstr(&out_s), (uint32_t)out_s.len);
+                        tc->text_len    = (uint32_t)out_s.len;
+                        if (span_emitted > 0u) {
+                            tc->span_offset = span_base;
+                            tc->span_count  = span_emitted;
+                        }
+                        ig_str_buf_free(&out_s);
                     }
-                    tc->text_offset = ig_plan_copy_text(plan, ig_str_buf_cstr(&out_s), (uint32_t)out_s.len);
-                    tc->text_len    = (uint32_t)out_s.len;
-                    if (span_emitted > 0u) {
-                        tc->span_offset = span_base;
-                        tc->span_count  = span_emitted;
-                    }
-                    ig_str_buf_free(&out_s);
                 }
             }
 
@@ -1184,20 +1195,34 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
             size_t hlen = strlen(show_href);
             char disp[260];
             size_t dlen = hlen < 255u ? hlen : 255u;
+            if (dlen < hlen) {
+                while (dlen > 0u && (((uint8_t)show_href[dlen] & 0xC0u) == 0x80u)) dlen--;
+            }
             memcpy(disp, show_href, dlen);
             disp[dlen] = '\0';
 
             float tw = ig_measure_advance_px(ctx, disp, dlen, fpx, false);
             if (tw > max_tw && dlen > 0u) {
-                size_t keep = dlen;
-                while (keep > 0u) {
+                float dots_w = ig_measure_str_px_w(ctx, "...", 3u, fpx, false, 0u);
+                float budget = max_tw > dots_w ? (max_tw - dots_w) : 0.0f;
+                uint32_t keep = ig_text_fit_utf8_prefix(ctx, disp, NULL, 0u, fpx, false, 0u,
+                                                        0u, (uint32_t)dlen, budget, true, NULL);
+                disp[keep]      = '.';
+                disp[keep + 1u] = '.';
+                disp[keep + 2u] = '.';
+                disp[keep + 3u] = '\0';
+                dlen = (size_t)keep + 3u;
+                tw = ig_measure_advance_px(ctx, disp, dlen, fpx, false);
+                while (tw > max_tw && keep > 0u) {
                     keep--;
                     while (keep > 0u && (((uint8_t)disp[keep] & 0xC0u) == 0x80u)) keep--;
-                    disp[keep] = '.'; disp[keep + 1u] = '.'; disp[keep + 2u] = '.'; disp[keep + 3u] = '\0';
-                    tw = ig_measure_advance_px(ctx, disp, keep + 3u, fpx, false);
-                    if (tw <= max_tw) break;
+                    disp[keep]      = '.';
+                    disp[keep + 1u] = '.';
+                    disp[keep + 2u] = '.';
+                    disp[keep + 3u] = '\0';
+                    dlen = (size_t)keep + 3u;
+                    tw = ig_measure_advance_px(ctx, disp, dlen, fpx, false);
                 }
-                dlen = keep + 3u;
             }
             float pill_w = fminf(max_w, ceilf(tw) + 2.0f * pad_x);
             float pill_h = line_h + 2.0f * pad_y;

@@ -930,6 +930,7 @@ static void ig_router_cleanup(void *ud) {
         rt->ctx->router_handle_external = NULL;
         rt->ctx->router_on_chunk_ready  = NULL;
         rt->ctx->router_on_chunk_error  = NULL;
+        rt->ctx->router_chunk_at        = NULL;
     }
     rt->destroyed = true;
     if (rt->nav_in_progress) {
@@ -1016,6 +1017,7 @@ ig_node_t ig_router(ig_ctx_t *ctx, ig_node_t parent, const ig_router_t *spec) {
     ctx->router_handle_external = ig_router_handle_external;
     ctx->router_on_chunk_ready  = ig_router_on_chunk_ready;
     ctx->router_on_chunk_error  = ig_router_on_chunk_error;
+    ctx->router_chunk_at        = ig_router_chunk_at;
     ig_on_cleanup(ctx, ig_router_cleanup, rt);
 
     /* Automatically wire native Alt+Left/Alt+Right and Wayland mouse side-buttons */
@@ -1359,4 +1361,27 @@ void ig_router_on_chunk_error(ig_ctx_t *ctx, const char *chunk, const char *err_
         (void)ig_router_mount_fn_into_outlet(rt, ffn, fud, false, 0.0f, 0.0f);
         ig_router_finish_nav(rt, outer_nav);
     }
+}
+
+const char *ig_router_chunk_at(const ig_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || !ctx->router_ptr) return NULL;
+    const ig_router_rt_t *rt = (const ig_router_rt_t *)ctx->router_ptr;
+    if (rt->destroyed || !rt->routes || rt->route_count == 0u) return NULL;
+    uint32_t seen = 0u;
+    for (uint32_t i = 0u; i < rt->route_count; i++) {
+        const char *ch = rt->routes[i].chunk;
+        if (!ch || !ch[0]) continue;
+        bool dup = false;
+        for (uint32_t j = 0u; j < i; j++) {
+            const char *prev = rt->routes[j].chunk;
+            if (prev && prev[0] && strcmp(prev, ch) == 0) {
+                dup = true;
+                break;
+            }
+        }
+        if (dup) continue;
+        if (seen == idx) return ch;
+        seen++;
+    }
+    return NULL;
 }

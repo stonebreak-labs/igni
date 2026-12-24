@@ -6569,6 +6569,160 @@ static void test_adversarial_qa_r2_and_ux_regressions(void) {
     }
 }
 
+static void v04_dummy_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(40.0f), .h = ig_px(20.0f) } });
+    }
+}
+
+static void test_v04_core_hardening_touch_latch_and_router_chunks(void) {
+    /* 1. Touch scroll container latching during drag, fling over another scrollable overlay,
+     *    mid-fling node destruction, and nested scroll container chaining. */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "TouchLatch", 400.0f, 300.0f, 1.0f);
+        ig_node_t scroll_a = IG_NODE_NULL, scroll_b = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+            }) {
+                scroll_a = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_px(200.0f), .h = ig_px(300.0f), .scroll_y = true },
+                });
+                IG_INTO(scroll_a) {
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(180.0f), .h = ig_px(1400.0f) } }) {}
+                }
+                scroll_b = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_px(200.0f), .h = ig_px(300.0f), .scroll_y = true },
+                });
+                IG_INTO(scroll_b) {
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(180.0f), .h = ig_px(1400.0f) } }) {}
+                }
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Start vertical drag inside scroll_a (x=80, y=220), cross tap slop vertically,
+         * then slide pointer horizontally over scroll_b (x=300) while continuing to drag up. */
+        ig_input_touch_down(ctx, win, 1, 80.0f, 220.0f, 100u);
+        ig_input_touch_move(ctx, win, 1, 80.0f, 200.0f, 116u); /* latches scroll_a */
+        float a_after_first = ig_node_get_rect_out(ctx, scroll_a)->scroll_y;
+        CHECK(a_after_first > 0.0f && ig_node_get_rect_out(ctx, scroll_b)->scroll_y == 0.0f,
+              "touch-latch: initial drag scrolls and latches scroll_a");
+
+        /* Move finger directly over scroll_b while continuing upward drag */
+        ig_input_touch_move(ctx, win, 1, 300.0f, 160.0f, 132u);
+        ig_input_touch_move(ctx, win, 1, 300.0f, 110.0f, 148u);
+        float a_after_cross = ig_node_get_rect_out(ctx, scroll_a)->scroll_y;
+        CHECK(a_after_cross > a_after_first + 50.0f && ig_node_get_rect_out(ctx, scroll_b)->scroll_y == 0.0f,
+              "touch-latch: dragging over sibling scroll_b continues scrolling latched scroll_a (0 hijack)");
+
+        /* Release with fast upward fling while finger sits over scroll_b */
+        ig_input_touch_up(ctx, win, 1, 300.0f, 110.0f, 152u);
+        bool tick1 = ig_anim_tick(ctx, 1.0f / 60.0f);
+        float a_after_fling = ig_node_get_rect_out(ctx, scroll_a)->scroll_y;
+        CHECK(tick1 && a_after_fling > a_after_cross && ig_node_get_rect_out(ctx, scroll_b)->scroll_y == 0.0f,
+              "touch-latch: momentum fling over scroll_b keeps scrolling latched scroll_a without hijacking scroll_b");
+
+        /* Destroy latched scroll_a MID-FLING: momentum must stop cleanly without crashing or hijacking scroll_b */
+        ig_node_destroy(ctx, scroll_a);
+        bool tick_after_destroy = ig_anim_tick(ctx, 1.0f / 60.0f);
+        CHECK(!tick_after_destroy && ig_node_get_rect_out(ctx, scroll_b)->scroll_y == 0.0f,
+              "touch-latch: destroying latched node mid-fling stops momentum cleanly without hijacking scroll_b");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Nested scroll containers: inner chains cleanly to enclosing outer on boundary during drag */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "TouchLatchNested", 320.0f, 300.0f, 1.0f);
+        ig_node_t outer = IG_NODE_NULL, inner = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            outer = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .scroll_y = true },
+            });
+            IG_INTO(outer) {
+                inner = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_px(150.0f), .scroll_y = true },
+                });
+                IG_INTO(inner) {
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(200.0f), .h = ig_px(200.0f) } }) {} /* max_scroll_y = 50 */
+                }
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_px(200.0f), .h = ig_px(800.0f) } }) {}
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        ig_input_touch_down(ctx, win, 2, 100.0f, 140.0f, 10u);
+        ig_input_touch_move(ctx, win, 2, 100.0f, 120.0f, 26u); /* inner scrolls 20 */
+        ig_input_touch_move(ctx, win, 2, 100.0f,  80.0f, 42u); /* inner reaches 50 (bottom) */
+        CHECK(ig_node_get_rect_out(ctx, inner)->scroll_y >= 49.5f &&
+              ig_node_get_rect_out(ctx, outer)->scroll_y == 0.0f,
+              "touch-latch(nested): inner scrolls to bottom first");
+        ig_input_touch_move(ctx, win, 2, 100.0f,  40.0f, 58u); /* chains to outer */
+        CHECK(ig_node_get_rect_out(ctx, outer)->scroll_y > 0.0f,
+              "touch-latch(nested): continuing drag past inner bottom chains cleanly to enclosing outer container");
+        ig_input_touch_cancel(ctx, win, 2, 70u);
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Generic dead-code-strip-safe router chunk enumerator (ig_router_chunk_at / ig_ctx_router_chunk_at) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "RouterChunkEnum", 600.0f, 400.0f, 1.0f);
+
+        CHECK(ig_router_chunk_at(ctx, 0u) == NULL && ig_ctx_router_chunk_at(ctx, 0u) == NULL,
+              "router-chunk-at: returns NULL when no router is active");
+
+        const ig_route_t routes[] = {
+            { .path = "/",              .mount = v04_dummy_mount, .chunk = NULL },
+            { .path = "/empty",         .mount = v04_dummy_mount, .chunk = "" },
+            { .path = "/docs",          .mount = v04_dummy_mount, .chunk = "docs" },
+            { .path = "/components",    .mount = v04_dummy_mount, .chunk = "components" },
+            { .path = "/docs/:slug",    .mount = v04_dummy_mount, .chunk = "docs" },
+            { .path = "/studio",        .mount = v04_dummy_mount, .chunk = "studio" },
+            { .path = "/components/:x", .mount = v04_dummy_mount, .chunk = "components" },
+        };
+
+        ig_scope_t rscope = ig_scope_create(ctx, IG_SCOPE_NULL);
+        ig_scope_push(ctx, rscope);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_ROUTER(&(ig_router_t){
+                .routes = routes,
+                .count  = (uint32_t)(sizeof(routes) / sizeof(routes[0])),
+                .initial_path = "/",
+            });
+        }
+        ig_scope_pop(ctx);
+
+        const char *c0 = ig_router_chunk_at(ctx, 0u);
+        const char *c1 = ig_router_chunk_at(ctx, 1u);
+        const char *c2 = ig_router_chunk_at(ctx, 2u);
+        const char *c3 = ig_router_chunk_at(ctx, 3u);
+        CHECK(c0 && strcmp(c0, "docs") == 0 &&
+              c1 && strcmp(c1, "components") == 0 &&
+              c2 && strcmp(c2, "studio") == 0 &&
+              c3 == NULL && ig_router_chunk_at(ctx, 99u) == NULL,
+              "router-chunk-at: deduplicates chunks in registration order, skips NULL/empty, bounds-checks");
+        CHECK(ig_ctx_router_chunk_at(ctx, 0u) == c0 &&
+              ig_ctx_router_chunk_at(ctx, 1u) == c1 &&
+              ig_ctx_router_chunk_at(ctx, 2u) == c2 &&
+              ig_ctx_router_chunk_at(ctx, 3u) == NULL,
+              "router-chunk-at: ig_ctx_router_chunk_at hook matches ig_router_chunk_at");
+
+        ig_scope_dispose(ctx, rscope);
+        CHECK(ig_router_chunk_at(ctx, 0u) == NULL && ig_ctx_router_chunk_at(ctx, 0u) == NULL,
+              "router-chunk-at: returns NULL cleanly after router scope disposal");
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
     test_scene_generational_soa();
@@ -6611,6 +6765,7 @@ int main(void) {
     test_track2a_browser_compat_core();
     test_adversarial_qa_r1_regressions();
     test_adversarial_qa_r2_and_ux_regressions();
+    test_v04_core_hardening_touch_latch_and_router_chunks();
 
     printf("test_m1_core: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

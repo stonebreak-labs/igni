@@ -5643,6 +5643,102 @@ static void test_adversarial_qa_r2_link_menu_and_resolve_url(void) {
     }
 }
 
+typedef struct {
+    int  count;
+    char chunks[8][32];
+} v04_prefetch_log_t;
+
+static void v04_mock_chunk_prefetch(void *ud, const char *chunk, const char *entry) {
+    (void)entry;
+    v04_prefetch_log_t *log = (v04_prefetch_log_t *)ud;
+    if (!log || !chunk) return;
+    if (log->count < 8) {
+        snprintf(log->chunks[log->count], sizeof(log->chunks[0]), "%s", chunk);
+    }
+    log->count++;
+}
+
+static ig_node_t v04_find_button_by_label(const ig_ctx_t *ctx, ig_node_t n, const char *lbl) {
+    if (ig_node_is_null(n)) return IG_NODE_NULL;
+    ig_a11y_info_t info;
+    if (ig_a11y_get_info(ctx, n, &info) &&
+        info.role == IG_A11Y_ROLE_BUTTON && info.label && strcmp(info.label, lbl) == 0) {
+        return n;
+    }
+    for (ig_node_t c = ig_node_first_child(ctx, n); !ig_node_is_null(c); c = ig_node_next_sibling(ctx, c)) {
+        ig_node_t f = v04_find_button_by_label(ctx, c, lbl);
+        if (!ig_node_is_null(f)) return f;
+    }
+    return IG_NODE_NULL;
+}
+
+static void test_v04_nav_menu_open_prefetches_items(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    v04_prefetch_log_t plog;
+    memset(&plog, 0, sizeof(plog));
+    ig_backend_vtable_t vt;
+    memset(&vt, 0, sizeof(vt));
+    vt.ud             = &plog;
+    vt.chunk_prefetch = v04_mock_chunk_prefetch;
+    ig_ctx_set_backend(ctx, &vt);
+
+    ig_win_t win = ig_win_create(ctx, "NavMenuPrefetch", 360.0f, 640.0f, 1.0f);
+    ig_sig_t active_sig = ig_sig_i32(ctx, 0);
+
+    const ig_route_t routes[] = {
+        { .path = "/",       .mount = qa_r1_comp_dummy_route, .chunk = NULL },
+        { .path = "/docs",   .mount = qa_r1_comp_dummy_route, .chunk = "docs" },
+        { .path = "/studio", .mount = qa_r1_comp_dummy_route, .chunk = "studio" },
+    };
+    const ig_nav_item_t items[] = {
+        { .label = "Home",   .prefetch_path = "/" },
+        { .label = "Docs",   .prefetch_path = "/docs" },
+        { .label = "Studio", .prefetch_path = "/studio" },
+        { .label = "Action", .prefetch_path = NULL },
+    };
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) } }) {
+            IG_NAV_MENU(&(ig_nav_menu_spec_t){
+                .items          = items,
+                .item_count     = 4u,
+                .active_sig     = active_sig,
+                .collapse_below = IG_BP_MD,
+                .menu_label     = "Mobile menu",
+            });
+            IG_ROUTER(&(ig_router_t){
+                .routes       = routes,
+                .count        = 3u,
+                .initial_path = "/",
+            });
+        }
+    }
+    ig_layout_solve(ctx, win);
+
+    CHECK(plog.count == 0, "nav-menu-prefetch: 0 prefetch calls before drawer opens");
+
+    ig_node_t trig = v04_find_button_by_label(ctx, ig_win_root(ctx, win), "Mobile menu");
+    ig_rect_t tr = ig_node_rect(ctx, trig);
+    CHECK(!ig_node_is_null(trig) && tr.w > 1.0f && tr.h > 1.0f,
+          "nav-menu-prefetch: mobile hamburger trigger is visible at 360px");
+
+    /* Click trigger to open drawer -> prefetches all items with chunk-backed prefetch_path */
+    ig_input_pointer_down(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, IG_MOUSE_LEFT, 100u);
+    ig_input_pointer_up(ctx, win, tr.x + tr.w * 0.5f, tr.y + tr.h * 0.5f, IG_MOUSE_LEFT, 110u);
+
+    CHECK(plog.count == 2 &&
+          strcmp(plog.chunks[0], "docs") == 0 &&
+          strcmp(plog.chunks[1], "studio") == 0,
+          "nav-menu-prefetch: opening mobile IG_NAV_MENU drawer prefetches /docs & /studio chunks");
+
+    /* Closing drawer via Escape does NOT trigger extra prefetch calls */
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 150u);
+    CHECK(plog.count == 2,
+          "nav-menu-prefetch: closing drawer triggers 0 additional prefetches");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -5675,6 +5771,7 @@ int main(void) {
     test_track2a_macos_shortcuts_context_menu_and_web_flags();
     test_adversarial_qa_r1_components();
     test_adversarial_qa_r2_link_menu_and_resolve_url();
+    test_v04_nav_menu_open_prefetches_items();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

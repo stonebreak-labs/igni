@@ -2117,6 +2117,14 @@ static void ig_nav_menu_sync_open(ig_ctx_t *ctx, void *ud) {
         } else if (rt->item_count > 0u && ig_node_is_alive(ctx, rt->menu_rows[0])) {
             ig_focus_set(ctx, rt->menu_rows[0]);
         }
+        if (ctx->router_prefetch) {
+            for (uint32_t i = 0u; i < rt->item_count; i++) {
+                const char *pp = rt->items[i].prefetch_path;
+                if (pp && pp[0]) {
+                    ctx->router_prefetch(ctx, pp);
+                }
+            }
+        }
     } else if (rt->is_open) {
         rt->is_open = false;
         bool restore = !rt->skip_restore_once;

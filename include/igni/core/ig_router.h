@@ -76,9 +76,10 @@ void        ig_router_wire_prefetch(ig_ctx_t *ctx, ig_node_t node, const char *p
 /* External route sync (browser popstate/hashchange, CLI --route, Workbench hot-reload) */
 void        ig_router_handle_external(ig_ctx_t *ctx, const char *raw_path_or_hash);
 
-/* Backend chunk loader callbacks (invoked by WASM host when a lazy route chunk finishes) */
+/* Backend chunk loader callbacks & enumerator (invoked by WASM host for lazy route chunks) */
 void        ig_router_on_chunk_ready(ig_ctx_t *ctx, const char *chunk, ig_mount_fn entry_fn);
 void        ig_router_on_chunk_error(ig_ctx_t *ctx, const char *chunk, const char *err_msg);
+const char *ig_router_chunk_at(const ig_ctx_t *ctx, uint32_t idx);
 
 /* Declarative pure-C11 macro */
 #define IG_ROUTER(...) ig_build_router(_ig_ctx, (__VA_ARGS__))

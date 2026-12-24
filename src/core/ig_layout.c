@@ -292,7 +292,9 @@ bool ig_text_next_line(const ig_ctx_t *ctx, const char *txt, uint32_t len,
     return true;
 }
 
-ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float max_w) {
+ig_vec2_t ig_layout_measure_text_node_ex(const ig_ctx_t *ctx, uint32_t idx, float max_w,
+                                         bool *out_needs_prewrap) {
+    if (out_needs_prewrap) *out_needs_prewrap = false;
     const ig_node_content_t *c = ig_node_content_ro(ctx, idx);
     ig_type_role_t role = c ? c->type_role : IG_TYPE_BODY;
     bool wrap = c ? c->wrap : false;
@@ -331,21 +333,33 @@ ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float m
     float max_line_w = 0.0f;
     uint32_t lines = 0u;
     uint32_t pos = 0u;
+    bool needs_prewrap = false;
     ig_text_line_t ln;
     while (ig_text_next_line(ctx, txt, len, spans, span_count, fpx, mono, wt, wrap, max_w, pos, &ln)) {
+        if (ln.mid_word_break) needs_prewrap = true;
         if (ln.width > max_line_w) max_line_w = ln.width;
         lines++;
         pos = ln.next_pos;
-        if (max_lines > 0u && lines >= (uint32_t)max_lines) break;
+        if (max_lines > 0u && lines >= (uint32_t)max_lines) {
+            uint32_t rem = pos;
+            while (rem < len && (txt[rem] == ' ' || txt[rem] == '\r')) rem++;
+            if (rem < len) needs_prewrap = true;
+            break;
+        }
         if (ln.hard_break && pos >= len) {
             lines++;
             break;
         }
     }
+    if (out_needs_prewrap) *out_needs_prewrap = wrap && needs_prewrap;
     if (lines == 0u) lines = 1u;
     float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
     ig_vec2_t out = { out_w, (float)lines * line_h };
     return out;
+}
+
+ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float max_w) {
+    return ig_layout_measure_text_node_ex(ctx, idx, max_w, NULL);
 }
 
 float ig_measure_str_px_w(const ig_ctx_t *ctx, const char *s, size_t len,
@@ -422,10 +436,6 @@ bool ig_text_node_is_truncated(const ig_ctx_t *ctx, uint32_t idx) {
     if (line_len < c->text_len) return true;
     float full_w = ig_measure_str_px_w(ctx, c->text, line_len, fpx, mono, wt);
     return full_w > box_w + 0.5f;
-}
-
-static ig_vec2_t ig_measure_node_text(const ig_ctx_t *ctx, uint32_t idx, float max_w) {
-    return ig_layout_measure_text_node(ctx, idx, max_w);
 }
 
 /* ==================== Length & Edge Resolution ==================== */
@@ -763,8 +773,15 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
     float out_w = 0.0f, out_h = 0.0f;
 
     if (n->kind[idx] == IG_NODE_TEXT) {
-        const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
-        ig_vec2_t ts = ig_measure_node_text(ctx, idx, inner_avail_w);
+        ig_node_content_t *cn = ig_node_content_mut_if(ctx, idx);
+        bool needs_prewrap = false;
+        ig_vec2_t ts = ig_layout_measure_text_node_ex(ctx, idx, inner_avail_w, &needs_prewrap);
+        if (cn) {
+            cn->needs_prewrap      = needs_prewrap;
+            cn->prewrap_valid      = true;
+            cn->prewrap_measured_w = inner_avail_w;
+            cn->prewrap_rem_px     = env->rem_px;
+        }
         if (cn && cn->overflow == IG_TEXT_ELLIPSIS && !cn->wrap &&
             avail_w >= 0.0f && ts.x > inner_avail_w) {
             ts.x = inner_avail_w;
@@ -1618,8 +1635,35 @@ static void ig_layout_node(ig_solve_env_t *env, uint32_t idx, float x, float y,
 
     if (n->kind[idx] == IG_NODE_TEXT) {
         ig_node_content_t *cn = ig_node_content_mut_if(ctx, idx);
-        if (cn && cn->overflow == IG_TEXT_ELLIPSIS) {
-            cn->is_truncated = ig_text_node_is_truncated(ctx, idx);
+        if (cn) {
+            if (cn->overflow == IG_TEXT_ELLIPSIS) {
+                cn->is_truncated = ig_text_node_is_truncated(ctx, idx);
+            }
+            if (cn->wrap) {
+                float pt, pr, pb, pl;
+                ig_resolve_pad(li, w, h, env->rem_px, &pt, &pr, &pb, &pl);
+                float box_w = w > (pl + pr) ? (w - pl - pr) : 0.0f;
+                if (box_w <= 0.5f) {
+                    cn->needs_prewrap      = false;
+                    cn->prewrap_valid      = true;
+                    cn->prewrap_measured_w = box_w;
+                    cn->prewrap_rem_px     = env->rem_px;
+                } else if (!cn->prewrap_valid ||
+                           fabsf(cn->prewrap_measured_w - box_w) > 0.25f ||
+                           fabsf(cn->prewrap_rem_px - env->rem_px) >= 0.01f) {
+                    bool needs_prewrap = false;
+                    (void)ig_layout_measure_text_node_ex(ctx, idx, box_w, &needs_prewrap);
+                    cn->needs_prewrap      = needs_prewrap;
+                    cn->prewrap_valid      = true;
+                    cn->prewrap_measured_w = box_w;
+                    cn->prewrap_rem_px     = env->rem_px;
+                }
+            } else {
+                cn->needs_prewrap      = false;
+                cn->prewrap_valid      = true;
+                cn->prewrap_measured_w = w;
+                cn->prewrap_rem_px     = env->rem_px;
+            }
         }
     }
 
@@ -1926,6 +1970,8 @@ static void ig_layout_invalidate_text_caches(ig_ctx_t *ctx) {
         ctx->nodes.layout_out[i].measure_valid = false;
         ctx->nodes.layout_out[i].place_valid   = false;
         if (ctx->nodes.kind[i] == IG_NODE_TEXT) {
+            ig_node_content_t *cn = ig_node_content_mut_if(ctx, i);
+            if (cn) cn->prewrap_valid = false;
             ig_node_mark_dirty(ctx, ig_node_from_idx(ctx, i), IG_DIRTY_LAYOUT);
         }
     }

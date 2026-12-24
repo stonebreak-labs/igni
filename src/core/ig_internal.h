@@ -161,8 +161,12 @@ typedef struct {
     uint8_t             text_dyn_flags; /* IG_TEXT_DYN_BOUND | IG_TEXT_DYN_RUNTIME */
     bool                is_truncated;
     bool                ellipsis_tip_wired;
+    bool                needs_prewrap;
+    bool                prewrap_valid;
     uint32_t            sel_anchor;
     uint32_t            sel_cursor;
+    float               prewrap_measured_w;
+    float               prewrap_rem_px;
 
     ig_text_span_t  *spans;
     uint32_t          span_count;
@@ -844,6 +848,7 @@ struct ig_ctx {
     float                touch_mom_y;
     float                touch_mom_vx;           /* px/sec scroll delta direction */
     float                touch_mom_vy;
+    ig_node_t           touch_scroll_node;       /* latched touch drag/fling scroll container */
 
     /* Async & Timers */
     uint64_t             now_ms;
@@ -931,6 +936,7 @@ struct ig_ctx {
     void               (*router_handle_external)(ig_ctx_t *ctx, const char *raw);
     void               (*router_on_chunk_ready)(ig_ctx_t *ctx, const char *chunk, ig_mount_fn fn);
     void               (*router_on_chunk_error)(ig_ctx_t *ctx, const char *chunk, const char *err);
+    const char        *(*router_chunk_at)(const ig_ctx_t *ctx, uint32_t idx);
 
     /* Built-in default context menu target snapshot (zero heap allocs, generation-handle safe) */
     ig_doc_t             cmenu_doc;
@@ -1284,6 +1290,8 @@ typedef struct {
     bool     mid_word_break;
 } ig_text_line_t;
 
+ig_vec2_t ig_layout_measure_text_node_ex(const ig_ctx_t *ctx, uint32_t idx, float max_w,
+                                         bool *out_needs_prewrap);
 ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float max_w);
 uint8_t    ig_type_role_weight(ig_type_role_t role);
 const ig_text_span_t *ig_layout_span_at(const ig_text_span_t *spans, uint32_t span_count,

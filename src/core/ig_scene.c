@@ -2092,8 +2092,9 @@ static bool ig_node_set_text_buf(ig_ctx_t *ctx, uint32_t idx, const char *text, 
         c->text_cap = ncap;
     }
     if (len > 0u) memcpy(c->text, text, len);
-    c->text[len] = '\0';
-    c->text_len  = (uint32_t)len;
+    c->text[len]     = '\0';
+    c->text_len      = (uint32_t)len;
+    c->prewrap_valid = false;
     return true;
 }
 
@@ -2130,8 +2131,15 @@ void ig_node_set_text_n(ig_ctx_t *ctx, ig_node_t node, const char *text, size_t 
         float pl = ig_len_resolve(ig_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
         float box_w = lo->rect.w > (pl + pr) ? (lo->rect.w - pl - pr) : 0.0f;
         float box_h = lo->rect.h > (pt + pb) ? (lo->rect.h - pt - pb) : 0.0f;
-        ig_vec2_t ts = ig_layout_measure_text_node(ctx, idx, c->wrap ? box_w : 1e6f);
+        bool needs_prewrap = false;
+        ig_vec2_t ts = ig_layout_measure_text_node_ex(ctx, idx, c->wrap ? box_w : 1e6f, &needs_prewrap);
         if (ts.x <= box_w + 1.5f && ts.y <= box_h + 1.5f) {
+            if (cm) {
+                cm->needs_prewrap      = needs_prewrap;
+                cm->prewrap_valid      = true;
+                cm->prewrap_measured_w = c->wrap ? box_w : lo->rect.w;
+                cm->prewrap_rem_px     = rem_px;
+            }
             ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT | IG_DIRTY_A11Y);
             return;
         }
@@ -2181,6 +2189,7 @@ void ig_node_set_text_style(ig_ctx_t *ctx, ig_node_t node, ig_type_role_t role,
     c->fg_color     = fg_color;
     c->has_fg_color = (fg_tok == IG_TOK_NONE && fg_color.a > 0.0f);
     c->wrap         = wrap;
+    if (layout_changed) c->prewrap_valid = false;
     ig_node_mark_dirty(ctx, node, layout_changed ? (uint8_t)(IG_DIRTY_LAYOUT | IG_DIRTY_PAINT)
                                                   : (uint8_t)IG_DIRTY_PAINT);
 }
@@ -2242,7 +2251,8 @@ void ig_node_set_text_max_lines(ig_ctx_t *ctx, ig_node_t node, uint16_t max_line
     ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
     if (!c) return;
     if (c->max_lines != max_lines) {
-        c->max_lines = max_lines;
+        c->max_lines     = max_lines;
+        c->prewrap_valid = false;
         ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
     if (max_lines > 0u && !c->ellipsis_tip_wired) {
@@ -2271,7 +2281,8 @@ void ig_node_set_text_spans(ig_ctx_t *ctx, ig_node_t node, const ig_text_span_t 
         c->span_cap = count;
     }
     if (count > 0u) memcpy(c->spans, spans, (size_t)count * sizeof(ig_text_span_t));
-    c->span_count = count;
+    c->span_count    = count;
+    c->prewrap_valid = false;
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 }
 
@@ -2953,6 +2964,13 @@ void ig_ctx_router_dispatch_chunk_error(ig_ctx_t *ctx, const char *chunk, const 
     if (ctx && ctx->router_on_chunk_error) {
         ctx->router_on_chunk_error(ctx, chunk, err);
     }
+}
+
+const char *ig_ctx_router_chunk_at(const ig_ctx_t *ctx, uint32_t idx) {
+    if (ctx && ctx->router_chunk_at) {
+        return ctx->router_chunk_at(ctx, idx);
+    }
+    return NULL;
 }
 
 /* ==================== Zero-Cost Backend->Find Queries ==================== */

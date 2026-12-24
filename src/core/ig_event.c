@@ -187,6 +187,10 @@ void ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t hand
     if (ig_node_eq(ctx->sb_hover_node, handle))        ctx->sb_hover_node        = IG_NODE_NULL;
     if (ig_node_eq(ctx->sb_drag_node, handle))         ctx->sb_drag_node         = IG_NODE_NULL;
     if (ig_node_eq(ctx->last_wheel_node, handle))      ctx->last_wheel_node      = IG_NODE_NULL;
+    if (ig_node_eq(ctx->touch_scroll_node, handle)) {
+        ctx->touch_scroll_node = IG_NODE_NULL;
+        if (ctx->touch_mom_active) ig_touch_cancel_momentum(ctx);
+    }
     if (ig_node_eq(ctx->hover_href_node, handle))      ctx->hover_href_node      = IG_NODE_NULL;
     if (ig_node_eq(ctx->cmenu_node, handle))           ctx->cmenu_node           = IG_NODE_NULL;
 
@@ -1770,6 +1774,39 @@ static bool ig_wheel_dispatch_internal(ig_ctx_t *ctx, ig_win_t win, float x, flo
     if (!ctx) return false;
     if (!is_touch_source) {
         ig_touch_cancel_momentum(ctx);
+    } else if (!ig_node_is_null(ctx->touch_scroll_node)) {
+        if (!ig_node_is_alive(ctx, ctx->touch_scroll_node) ||
+            !ig_node_is_effectively_visible(ctx, ctx->touch_scroll_node)) {
+            ctx->touch_scroll_node = IG_NODE_NULL;
+            if (!ctx->touch_active) return false;
+        } else {
+            bool moved = smooth
+                       ? ig_scroll_by_smooth(ctx, ctx->touch_scroll_node, wx, wy)
+                       : ig_scroll_by(ctx, ctx->touch_scroll_node, wx, wy);
+            if (moved) {
+                ctx->last_wheel_node = ctx->touch_scroll_node;
+                ctx->last_wheel_ms   = time_ms;
+                return true;
+            }
+            /* During active drag, chain cleanly to an enclosing scrollable ancestor
+             * (nested scroll containers) without hit-testing passing overlays.
+             * During momentum fling, stop cleanly at the container boundary. */
+            if (!ctx->touch_active) return false;
+            ig_node_t anc = ig_node_parent(ctx, ctx->touch_scroll_node);
+            while (!ig_node_is_null(anc)) {
+                bool anc_moved = smooth
+                               ? ig_scroll_by_smooth(ctx, anc, wx, wy)
+                               : ig_scroll_by(ctx, anc, wx, wy);
+                if (anc_moved) {
+                    ctx->touch_scroll_node = anc;
+                    ctx->last_wheel_node   = anc;
+                    ctx->last_wheel_ms     = time_ms;
+                    return true;
+                }
+                anc = ig_node_parent(ctx, anc);
+            }
+            return false;
+        }
     }
     ig_vec2_t local = { 0.0f, 0.0f };
     ig_node_t target = ig_hit_test(ctx, win, x, y, &local);
@@ -1787,6 +1824,7 @@ static bool ig_wheel_dispatch_internal(ig_ctx_t *ctx, ig_win_t win, float x, flo
                    : ig_scroll_by(ctx, ctx->last_wheel_node, wx, wy);
         if (moved) {
             ctx->last_wheel_ms = time_ms;
+            if (is_touch_source) ctx->touch_scroll_node = ctx->last_wheel_node;
             return true;
         }
     }
@@ -1815,6 +1853,7 @@ static bool ig_wheel_dispatch_internal(ig_ctx_t *ctx, ig_win_t win, float x, flo
         if (moved) {
             ctx->last_wheel_node = cur;
             ctx->last_wheel_ms   = time_ms;
+            if (is_touch_source) ctx->touch_scroll_node = cur;
             return true;
         }
         cur = ig_node_parent(ctx, cur);
@@ -1866,6 +1905,9 @@ void ig_touch_cancel_momentum(ig_ctx_t *ctx) {
     ctx->touch_mom_win    = IG_WIN_NULL;
     ctx->touch_mom_vx     = 0.0f;
     ctx->touch_mom_vy     = 0.0f;
+    if (!ctx->touch_active) {
+        ctx->touch_scroll_node = IG_NODE_NULL;
+    }
 }
 
 void ig_input_touch_down(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
@@ -1891,6 +1933,7 @@ void ig_input_touch_down(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x,
     ctx->touch_is_scrolling     = false;
     ctx->touch_axis_lock        = 0u;
     ctx->touch_stopped_momentum = stopped_mom;
+    ctx->touch_scroll_node      = IG_NODE_NULL;
     ctx->touch_sample_head      = 0u;
     ctx->touch_sample_count     = 0u;
     ig_touch_push_sample(ctx, x, y, time_ms);
@@ -1948,6 +1991,7 @@ void ig_input_touch_up(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, f
     ctx->touch_stopped_momentum = false;
 
     if (!was_scrolling) {
+        ctx->touch_scroll_node = IG_NODE_NULL;
         if (!stopped_mom) {
             ig_input_pointer_move(ctx, use_win, x, y, time_ms);
             ig_input_pointer_down(ctx, use_win, x, y, IG_MOUSE_LEFT, time_ms);
@@ -1997,6 +2041,9 @@ void ig_input_touch_up(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, f
             }
         }
     }
+    if (!ctx->touch_mom_active) {
+        ctx->touch_scroll_node = IG_NODE_NULL;
+    }
 }
 
 void ig_input_touch_cancel(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, uint64_t time_ms) {
@@ -2009,6 +2056,7 @@ void ig_input_touch_cancel(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, uint64
     ctx->touch_stopped_momentum = false;
     ctx->touch_sample_head      = 0u;
     ctx->touch_sample_count     = 0u;
+    ctx->touch_scroll_node      = IG_NODE_NULL;
     ig_touch_cancel_momentum(ctx);
 }
 
