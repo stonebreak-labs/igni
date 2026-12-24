@@ -1481,7 +1481,8 @@ static void check_component_registry_drift(const char *root) {
 
     static const char *const k_hdrs[] = {
         "include/igni/core/ig_components.h",
-        "include/igni/core/ig_router.h"
+        "include/igni/core/ig_router.h",
+        "include/igni/core/ig_agent.h"
     };
 
     for (size_t hi = 0u; hi < sizeof(k_hdrs) / sizeof(k_hdrs[0]); hi++) {

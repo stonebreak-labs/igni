@@ -162,8 +162,8 @@
 #define IG_BENCH_GPU_TIMINGS_LIVE      1
 
 /* ==================== 5. Catalog & Framework Counts (igni schema + headers) ==================== */
-#define IG_BENCH_COMPONENT_COUNT       56u
-#define IG_BENCH_COMPONENT_COUNT_STR   "56"
+#define IG_BENCH_COMPONENT_COUNT       59u
+#define IG_BENCH_COMPONENT_COUNT_STR   "59"
 #define IG_BENCH_TOOL_COUNT            15u
 #define IG_BENCH_TOOL_COUNT_STR        "15"
 #define IG_BENCH_AUDIT_RULE_COUNT      20u
@@ -172,32 +172,32 @@
 #define IG_BENCH_ICON_COUNT_STR        "33"
 #define IG_BENCH_SKILL_COUNT           5u
 #define IG_BENCH_SKILL_COUNT_STR       "5"
-#define IG_BENCH_API_SYM_COUNT         427u
-#define IG_BENCH_API_SYM_COUNT_STR     "427"
+#define IG_BENCH_API_SYM_COUNT         478u
+#define IG_BENCH_API_SYM_COUNT_STR     "478"
 #define IG_BENCH_DOC_CHAPTER_COUNT     17u
 #define IG_BENCH_DOC_CHAPTER_COUNT_STR "17"
 #define IG_BENCH_MATRIX_CASES          864u
 #define IG_BENCH_MATRIX_CASES_STR      "864"
 
 /* ==================== 6. Exact Codebase Line Counts (Pure-C11 newline counter) ==================== */
-#define IG_BENCH_LOC_HEADERS           6315u
-#define IG_BENCH_LOC_HEADERS_STR       "6,315"
-#define IG_BENCH_LOC_CORE              49005u
-#define IG_BENCH_LOC_CORE_STR          "49,005"
-#define IG_BENCH_LOC_NATIVE            10967u
-#define IG_BENCH_LOC_NATIVE_STR        "10,967"
-#define IG_BENCH_LOC_WASM              9602u
-#define IG_BENCH_LOC_WASM_STR          "9,602"
-#define IG_BENCH_LOC_SHADERS           2289u
-#define IG_BENCH_LOC_SHADERS_STR       "2,289"
-#define IG_BENCH_LOC_FRAMEWORK_TOTAL   78178u
-#define IG_BENCH_LOC_FRAMEWORK_STR     "78,178"
-#define IG_BENCH_LOC_FRAMEWORK_SHORT   "~78.2k"
-#define IG_BENCH_LOC_FRAMEWORK_ROUNDK  "~78k"
-#define IG_BENCH_LOC_TOOLS             32418u
-#define IG_BENCH_LOC_TOOLS_STR         "32,418"
-#define IG_BENCH_LOC_COMBINED_TOTAL    110596u
-#define IG_BENCH_LOC_COMBINED_STR      "110,596"
-#define IG_BENCH_LOC_COMBINED_SHORT    "~110.6k"
+#define IG_BENCH_LOC_HEADERS           6769u
+#define IG_BENCH_LOC_HEADERS_STR       "6,769"
+#define IG_BENCH_LOC_CORE              52001u
+#define IG_BENCH_LOC_CORE_STR          "52,001"
+#define IG_BENCH_LOC_NATIVE            10982u
+#define IG_BENCH_LOC_NATIVE_STR        "10,982"
+#define IG_BENCH_LOC_WASM              9302u
+#define IG_BENCH_LOC_WASM_STR          "9,302"
+#define IG_BENCH_LOC_SHADERS           2295u
+#define IG_BENCH_LOC_SHADERS_STR       "2,295"
+#define IG_BENCH_LOC_FRAMEWORK_TOTAL   81349u
+#define IG_BENCH_LOC_FRAMEWORK_STR     "81,349"
+#define IG_BENCH_LOC_FRAMEWORK_SHORT   "~81.3k"
+#define IG_BENCH_LOC_FRAMEWORK_ROUNDK  "~81k"
+#define IG_BENCH_LOC_TOOLS             37248u
+#define IG_BENCH_LOC_TOOLS_STR         "37,248"
+#define IG_BENCH_LOC_COMBINED_TOTAL    118597u
+#define IG_BENCH_LOC_COMBINED_STR      "118,597"
+#define IG_BENCH_LOC_COMBINED_SHORT    "~118.6k"
 
 #endif /* IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H */

@@ -438,6 +438,27 @@ static void test_doc_cli(void) {
               "igni doc search ig_scope_alloc --json matches API reference symbol");
         proc_free(&r);
     }
+    {
+        char *argv[] = { "./bin/igni", "doc", "api", "ig_agent_create", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"kind\":\"api\"") != NULL &&
+              strstr(r.out, "\"name\":\"ig_agent_create\"") != NULL &&
+              strstr(r.out, "\"category\":\"AI & Agent\"") != NULL &&
+              strstr(r.out, "<igni/core/ig_agent.h>") != NULL,
+              "igni doc api ig_agent_create --json resolves AI & Agent API symbol");
+        proc_free(&r);
+    }
+    {
+        char *argv[] = { "./bin/igni", "doc", "api", "ig_build_chat_thread", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"kind\":\"api\"") != NULL &&
+              strstr(r.out, "\"name\":\"ig_build_chat_thread\"") != NULL &&
+              strstr(r.out, "\"category\":\"AI & Agent\"") != NULL,
+              "igni doc api ig_build_chat_thread --json resolves AI & Agent component builder");
+        proc_free(&r);
+    }
 }
 
 /* ==================== 3. igni doctor ==================== */
@@ -1042,6 +1063,18 @@ static void test_schema_cli(void) {
               strstr(r.out, "\"count\": 3") != NULL &&
               strstr(r.out, "IG_ICON_BUTTON") != NULL,
               "igni schema --component buttons returns filtered valid JSON");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "schema", "--component", "ai-chat", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"count\": 3") != NULL &&
+              strstr(r.out, "IG_CHAT_THREAD") != NULL &&
+              strstr(r.out, "IG_TOOL_STEP") != NULL &&
+              strstr(r.out, "IG_CHAT_COMPOSER") != NULL &&
+              strstr(r.out, "\"AI & Agent\"") != NULL,
+              "igni schema --component ai-chat returns all 3 AI & Agent components");
         proc_free(&r);
     }
     {

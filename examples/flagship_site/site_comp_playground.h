@@ -39,7 +39,7 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
                 }
                 IG_CHIP_FLOW(&(ig_chip_flow_t){
                     .labels     = k_cw_cat_labels,
-                    .count      = 12u,
+                    .count      = 13u,
                     .active_sig = app->cw_cat_filter,
                 });
             }
@@ -896,6 +896,11 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
 
         case 14u: { /* desktop-media: MenuBar, Image, Avatar, Chart */
             cw_mount_playground_desktop_media(ctx, app, compact);
+            break;
+        }
+
+        case 15u: { /* ai-chat: ig_agent_t + IG_CHAT_THREAD, IG_TOOL_STEP, IG_CHAT_COMPOSER */
+            cw_mount_playground_ai(ctx, app, compact);
             break;
         }
 #endif

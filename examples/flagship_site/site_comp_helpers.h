@@ -507,9 +507,10 @@ static void cw_on_clear_search(ig_ev_t *ev, void *ud) {
 }
 
 /* ── Overview Catalog Grid (Reactive live search + category filter!) ── */
-static const char *const k_cw_cat_labels[12] = {
+static const char *const k_cw_cat_labels[13] = {
     "All", "Controls", "Selection", "Range", "Text & Code", "Layout & Nav",
-    "Data Views", "Overlays", "GPU Shaders", "Data & Async", "Forms & Pickers", "Desktop & Media"
+    "Data Views", "Overlays", "GPU Shaders", "Data & Async", "Forms & Pickers", "Desktop & Media",
+    "AI & Agent"
 };
 
 static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
@@ -538,7 +539,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
             }) {
                 for (uint32_t i = 0u; i < count; i++) {
                     const site_comp_catalog_item_t *it = &items[i];
-                    if (cat > 0 && cat < 12 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
+                    if (cat > 0 && cat < 13 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
                     if (q && q[0] != '\0') {
                         if (!site_str_icontains(it->name, q) &&
                             !site_str_icontains(it->category, q) &&

@@ -6,6 +6,7 @@
 #include "site_music_viz.h"
 #ifndef IG_WASM_CHUNK_SHADER_PG
 #include "site_view_components_v4.h"
+#include "site_comp_ai.h"
 #endif
 
 #include "site_comp_helpers.h"

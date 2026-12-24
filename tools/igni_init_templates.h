@@ -582,8 +582,8 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --stress-text, --json) plus pure-C11 Native-vs-Browser mechanical parity gate (--wasm <site_dir>, --routes, --browser auto|chromium|zen|all, --settled-hash, --max-rect-delta, --max-mae, --max-region-mae, --no-zoom-out, --require-webgpu, --require-zen)\"},\n"
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer with opened-overlay capture\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, route, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, ab, ab-select, ab-pick, ab-clear, assertions, trace, PNG diff/filmstrip)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 56 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 56-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 59 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 59-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor, --check-wasm-chunks binary chunk contract checker & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
@@ -597,7 +597,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  \"language\": \"ISO C11\",\n"
     "  \"authoring_model\": \"100% pure .c files (zero templating DSL, zero external codegen, zero Python)\",\n"
     "  \"backends\": [\"wayland+vulkan\", \"vulkan-headless\", \"wasm+webgpu\", \"wasm+webgl2\"],\n"
-    "  \"handles\": [\"ig_node_t\", \"ig_scope_t\", \"ig_sig_t\", \"ig_effect_t\", \"ig_win_t\", \"ig_doc_t\", \"ig_timer_t\", \"ig_anim_t\", \"ig_shader_t\", \"ig_image_t\", \"ig_resource_t\", \"ig_prefs_t\", \"ig_tray_t\"],\n"
+    "  \"handles\": [\"ig_node_t\", \"ig_scope_t\", \"ig_sig_t\", \"ig_effect_t\", \"ig_win_t\", \"ig_doc_t\", \"ig_timer_t\", \"ig_anim_t\", \"ig_shader_t\", \"ig_image_t\", \"ig_resource_t\", \"ig_prefs_t\", \"ig_tray_t\", \"ig_agent_t\"],\n"
     "  \"dx_ergonomics\": {\n"
     "    \"entry_point\": \"ig_app_run\",\n"
     "    \"scope_memory\": [\"ig_scope_alloc\", \"ig_scope_calloc\"],\n"
@@ -644,7 +644,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    \"async_resource\": [\"ig_resource_t\", \"ig_resource_create\", \"ig_resource_state_sig\", \"ig_resource_loading_sig\", \"ig_resource_error_sig\", \"ig_resource_version_sig\", \"ig_resource_refetch\", \"ig_resource_resolve\", \"ig_resource_reject\"],\n"
     "    \"os_plumbing\": [\"ig_os_capabilities\", \"ig_os_file_open\", \"ig_os_file_save\", \"ig_os_on_file_drop\", \"ig_win_set_decoration\", \"ig_win_set_maximized\", \"ig_win_set_fullscreen\", \"ig_os_notify\", \"ig_os_tray_create\", \"ig_os_open_url\", \"ig_prefs_open\", \"ig_prefs_flush\"]\n"
     "  },\n"
-    "  \"component_count\": 56,\n"
+    "  \"component_count\": 59,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IG_BOX\", \"IG_ROW\", \"IG_COL\", \"IG_GRID\", \"IG_SCROLL\", \"IG_CARD\", \"IG_ACCORDION\", \"IG_SPLIT_PANE\"],\n"
     "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_ROUTER\", \"IG_NAV_MENU\", \"IG_MENU_BAR\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
@@ -654,7 +654,8 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    \"text\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"],\n"
     "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_DATA_GRID\", \"IG_SPARKLINE\", \"IG_CHART\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
     "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
-    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"IG_SHADER_PLAYGROUND_EDITOR\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
+    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"IG_SHADER_PLAYGROUND_EDITOR\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"],\n"
+    "    \"ai_agent\": [\"IG_CHAT_THREAD\", \"IG_TOOL_STEP\", \"IG_CHAT_COMPOSER\", \"ig_agent_create\", \"ig_agent_send\", \"ig_agent_feed_sse\", \"ig_agent_tool_finish\"]\n"
     "  },\n"
     "  \"catalog\": [\n",
 
@@ -721,7 +722,10 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "Color Picker\tIG_COLOR_PICKER\tForms\tcolor-picker\tdialog\tHSV/Hex/Alpha color picker with dual-ring >=3:1 high-contrast thumbs, keyboard sliders, swatches & portal-contained popover\n"
     "GPU Image\tIG_IMAGE\tMedia\tmedia\timage\tHardware-accelerated GPU RGBA8/external texture node with contain/cover/fill fit, aspect ratio, mipmaps & WCAG 1.1.1 alt/decorative enforcement\n"
     "Avatar\tIG_AVATAR\tMedia\tmedia\timage\tCircular user avatar supporting GPU images, deterministic initials, icon fallback, presence status dot & WCAG 1.1.1 alt/decorative semantics\n"
-    "Chart\tIG_CHART\tData Views\tcharts\timage\t4x MSAA multi-series Line, Area, Bar & Pie vector chart with WCAG >=3:1 auto-adapted series colors, interactive legend & hover/keyboard numeric readouts\n",
+    "Chart\tIG_CHART\tData Views\tcharts\timage\t4x MSAA multi-series Line, Area, Bar & Pie vector chart with WCAG >=3:1 auto-adapted series colors, interactive legend & hover/keyboard numeric readouts\n"
+    "Chat Thread\tIG_CHAT_THREAD\tAI & Agent\tai-chat\tregion\tZero-flicker pin-to-bottom conversation thread with streaming assistant prose, empty-state prompt chips & chronological IG_TOOL_STEP timelines\n"
+    "Tool Step\tIG_TOOL_STEP\tAI & Agent\tai-chat\tstatus\tStepped tonal tool execution row with reactive Active/Done/Warn/Error icons, right-aligned metrics & collapsible live-streaming or syntax-highlighted code drawer\n"
+    "Chat Composer\tIG_CHAT_COMPOSER\tAI & Agent\tai-chat\tregion\tFixed-height prompt composer with auto-growing IG_TEXTAREA, reactive Send/Stop button, paint-only tok/s readout & optional banner/left accessory slots\n",
 };
 
 #endif /* IGNI_INIT_TEMPLATES_H */
