@@ -145,7 +145,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-workbench-shared \
-        test-m4 test-m10 test-build-transforms test-igni-check pkgconfig install check clean clean-core
+        test-m4 test-m10 test-build-transforms test-igni-check test-igni-index pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -498,6 +498,7 @@ IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni_schema.o \
 	$(IGNI_OBJ_DIR)/igni_doctor.o \
 	$(IGNI_OBJ_DIR)/igni_learn.o \
+	$(IGNI_OBJ_DIR)/igni_index.o \
 	$(IGNI_OBJ_DIR)/ig_workbench_ui.o \
 	$(IGNI_OBJ_DIR)/igni_workbench.o
 
@@ -547,6 +548,9 @@ $(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 NATIVE_HEADERS := \
@@ -601,7 +605,8 @@ MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni_doc.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_schema.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o \
-	$(MUSL_TOOL_OBJ_DIR)/igni_learn.o
+	$(MUSL_TOOL_OBJ_DIR)/igni_learn.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_index.o
 
 $(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 	@mkdir -p $@
@@ -652,6 +657,9 @@ $(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_HDR) | $(MUSL_TOO
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+
+$(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
@@ -1510,6 +1518,25 @@ $(TEST_CHECK_BIN): tests/test_igni_check.c tools/ig_minipng.c tools/ig_minipng.h
 
 test-igni-check: tools $(FULL_LIB) $(SITE_APP_BIN) $(TEST_CHECK_BIN)
 	./$(TEST_CHECK_BIN)
+
+# ── Pure-C11 Codebase & UI Indexer (`igni index`) Suite (gcc, clang, musl, ASan) ─
+TEST_INDEX_BIN   := $(BIN_DIR)/test_igni_index
+TEST_INDEX_CLANG := $(BIN_DIR)/test_igni_index_clang
+TEST_INDEX_ASAN  := $(BIN_DIR)/test_igni_index_asan
+
+$(TEST_INDEX_BIN): tests/test_igni_index.c tools/igni_index.c | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) tests/test_igni_index.c tools/igni_index.c -o $@
+
+$(TEST_INDEX_CLANG): tests/test_igni_index.c tools/igni_index.c | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) tests/test_igni_index.c tools/igni_index.c -o $@
+
+$(TEST_INDEX_ASAN): tests/test_igni_index.c tools/igni_index.c | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) tests/test_igni_index.c tools/igni_index.c -o $@
+
+test-igni-index: $(IGNI_BIN) $(MUSL_IGNI_BIN) $(TEST_INDEX_BIN) $(TEST_INDEX_CLANG) $(TEST_INDEX_ASAN)
+	./$(TEST_INDEX_BIN)
+	./$(TEST_INDEX_CLANG)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_INDEX_ASAN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
