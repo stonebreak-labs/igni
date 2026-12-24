@@ -844,32 +844,22 @@ static void test_m4_live_journey(void) {
           "Studio: Fix 2 open pins patches Deploy Pipeline, checks XS, and resolves both Workbench pins");
     proc_res_free(&r);
 
-    /* Rapid thread switching race stress (A/B Start -> Local AI) + Model Picker Local Server & WebGPU Popover */
+    /* Rapid thread switching race stress (A/B Start -> Replay / Build & Audit) */
     r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "New local AI chat", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: rapidly interrupt demo and switch to Local AI Chat via '+'"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Replay demo", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: rapidly interrupt demo and reset cleanly via Replay"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start a local AI chat") && strstr(r.out, "Thermal Meter") &&
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start Demo") &&
           strstr(r.out, "Edge Node Hero Card") == NULL,
-          "Studio: rapid switch cancels stale demo timers/compiles & renders clean Local AI Chat empty state");
+          "Studio: rapid reset cancels stale demo timers/compiles & renders clean A/B Review ready state");
     proc_res_free(&r);
-
-    r = ctl_va(sock, "click-label", "Configure local AI model", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Model Picker popover"); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Local AI Server") && strstr(r.out, "100% Local") &&
-          strstr(r.out, "Ollama") && strstr(r.out, "llama.cpp") && strstr(r.out, "LM Studio"),
-          "Studio: Model Picker popover shows dedicated Local AI Server presets (Ollama / llama.cpp / LM Studio)");
-    proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "llama.cpp", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"),
-          "Studio: Local AI Server popover passes with 0 overlap/overflow audit issues");
+          "Studio: guided demo ready state passes with 0 overlap/overflow audit issues");
     proc_res_free(&r);
-    r = ctl_va(sock, "key", "Escape", NULL, NULL, NULL); proc_res_free(&r);
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
     r = ctl_va(sock, "key", "Ctrl+K", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "open Command Palette with Ctrl+K"); proc_res_free(&r);
@@ -1395,21 +1385,21 @@ static void test_keyboard_wcag_live_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 3. Studio: Local AI Chat prompt composer keyboard focus + Tab to Model Picker + 0 audit issues */
+    /* 3. Studio: Guided Demo keyboard focus + Tab from Chat thread to Replay demo + 0 audit issues */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/studio",
             "--cmd",
-            "click-label \"New local AI chat\"; focus-label \"Agent prompt composer\"; key Tab; focus; assert-audit",
+            "focus-label \"Chat thread\"; key Tab; focus; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
-              strstr(r.out, "\"label\":\"Configure local AI model\"") != NULL,
-              "kb_live: Studio prompt composer Tab moves cleanly to Model Picker with 0 audit issues");
+              strstr(r.out, "\"label\":\"Replay demo\"") != NULL,
+              "kb_live: Studio Chat thread Tab moves cleanly to Replay demo with 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }

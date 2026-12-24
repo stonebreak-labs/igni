@@ -1210,13 +1210,13 @@ static bool emit_studio_demos_blob(const char *out_dir) {
             "#include <stddef.h>\n"
             "#include <stdint.h>\n"
             "#include <string.h>\n\n"
-            "#define STUDIO_SESSION_COUNT 4u\n"
+            "#define STUDIO_SESSION_COUNT 3u\n"
             "#define STUDIO_GUIDED_COUNT  3u\n"
             "#define STUDIO_MAX_STEPS     4u\n"
             "#define SITE_STUDIO_DEMOS_RAW_SIZE %uu\n\n"
             "typedef enum {\n"
             "    STUDIO_SESS_BUILD_AUDIT = 0, STUDIO_SESS_AB_REVIEW = 1,\n"
-            "    STUDIO_SESS_REVIEW_PINS = 2, STUDIO_SESS_NEW_CHAT = 3\n"
+            "    STUDIO_SESS_REVIEW_PINS = 2\n"
             "} studio_session_id_t;\n\n"
             "typedef enum {\n"
             "    STUDIO_ACT_NONE = 0, STUDIO_ACT_COMPILE_AND_AUDIT_XS,\n"
@@ -1237,7 +1237,7 @@ static bool emit_studio_demos_blob(const char *out_dir) {
             "    studio_guided_step_t steps[STUDIO_MAX_STEPS];\n"
             "} studio_session_spec_t;\n\n"
             "static const char *const k_studio_thread_labels[STUDIO_SESSION_COUNT] = {\n"
-            "    \"Build & Audit (Demo)\", \"A/B Review (Demo)\", \"Review Pins (Demo)\", \"Local AI Chat\"\n"
+            "    \"Build & Audit (Demo)\", \"A/B Review (Demo)\", \"Review Pins (Demo)\"\n"
             "};\n\n", raw_size);
 
     fputs("#if defined(__wasm__) && !defined(IG_SITE_BLOB_DEFLATE_WASM)\n", fp);
@@ -1316,7 +1316,7 @@ static bool emit_studio_demos_blob(const char *out_dir) {
         "}\n\n"
         "#endif /* IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H */\n", fp);
     fclose(fp);
-    printf("gen_site_data_blob: studio_demos (4 sessions, 8 C11 sources) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
+    printf("gen_site_data_blob: studio_demos (3 sessions, 8 C11 sources) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);
     free(zbuf);

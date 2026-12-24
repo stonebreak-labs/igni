@@ -316,19 +316,6 @@
               .then((b) => b.compileRun(source))
               .catch((err) => console.error("Studio bridge load failed:", err));
           },
-          ig_studio_http_post: (token, epPtr, epLen, bodyPtr, bodyLen) => {
-            const endpoint = hostCtx.readUtf8(epPtr, epLen);
-            const bodyJson = hostCtx.readUtf8(bodyPtr, bodyLen);
-            loadBridge()
-              .then((b) => b.httpPost(token >>> 0, endpoint, bodyJson))
-              .catch((err) => console.error("Studio bridge load failed:", err));
-          },
-          ig_studio_http_cancel: (token) => {
-            if (!bridgePromise) return;
-            loadBridge()
-              .then((b) => b.httpCancel(token >>> 0))
-              .catch(() => {});
-          },
         },
       };
     };

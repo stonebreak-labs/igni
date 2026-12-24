@@ -48,14 +48,6 @@ typedef struct {
 void ig_wasm_studio_register(const ig_wasm_studio_hooks_t *hooks);
 void ig_wasm_studio_compile_run(const char *src, uint32_t len);
 
-/* Optional on-demand Studio raw HTTP streaming byte pipe (fetch() -> ig_agent_t) */
-typedef void (*ig_wasm_studio_http_cb_t)(uint32_t token, uint32_t kind,
-                                        const char *data, uint32_t len, void *ud);
-void ig_wasm_studio_http_register(ig_wasm_studio_http_cb_t cb, void *ud);
-void ig_wasm_studio_http_post(uint32_t token, const char *ep, uint32_t ep_len,
-                              const char *body, uint32_t body_len);
-void ig_wasm_studio_http_cancel(uint32_t token);
-
 /* App defines this entry point when compiled for __wasm__ */
 extern void ig_wasm_app_entry(void);
 

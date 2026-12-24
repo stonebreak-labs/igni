@@ -6,22 +6,8 @@
 #include <igni/workbench/ig_workbench.h>
 #include <stdlib.h>
 
-/* ==================== Agentic UI Studio — Pure-C11 Agent State & Prompt Spec ==================== */
+/* ==================== Agentic UI Studio — Pure-C11 Guided Demo State ==================== */
 
-#if !defined(IG_WASM_CHUNK) || !defined(IG_WASM_CHUNK_STUDIO_AI)
-#define STUDIO_HAS_DEMOS 1
-#else
-#define STUDIO_HAS_DEMOS 0
-#endif
-
-#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_STUDIO_AI)
-#define STUDIO_HAS_LOCAL_AI 1
-#else
-#define STUDIO_HAS_LOCAL_AI 0
-#endif
-
-#define STUDIO_PROMPT_CHIPS         4u
-#define STUDIO_SERVER_PRESET_COUNT  3u
 #define STUDIO_STEP_NONE            0xFFFFFFFFu
 
 typedef enum {
@@ -37,81 +23,9 @@ typedef enum {
     STUDIO_CTX_AUTOFIX = 3
 } studio_ctx_kind_t;
 
-#if STUDIO_HAS_DEMOS
 static const char *const k_studio_rate_labels[3] = {
     "10/s", "100/s", "1k/s"
 };
-#endif
-
-#if STUDIO_HAS_LOCAL_AI
-static const char *const k_studio_prompt_chip_labels[STUDIO_PROMPT_CHIPS] = {
-    "Thermal Meter",
-    "Pricing Grid",
-    "Audio Mixer",
-    "Deploy Checklist",
-};
-
-static const char *const k_studio_prompt_chip_texts[STUDIO_PROMPT_CHIPS] = {
-    "Build a CPU thermal meter card with a temperature slider, warning badge above 80C, progress bar, and Reset button.",
-    "Create a responsive 3-card pricing tier grid (Starter, Pro, Team) with feature badges and a plan selection signal.",
-    "Make a 3-channel audio mixer card (Master, Music, Voice sliders) with a Mute All toggle and formatted dB readout.",
-    "Build a compact deploy checklist card with 3 checkboxes, a live completion progress bar, and a Ship Release button.",
-};
-
-typedef struct {
-    const char *label;
-    const char *endpoint;
-    const char *model;
-} studio_server_preset_t;
-
-static const studio_server_preset_t k_studio_server_presets[STUDIO_SERVER_PRESET_COUNT] = {
-    { "Ollama",    "http://localhost:11434/v1/chat/completions", "qwen2.5-coder:14b" },
-    { "llama.cpp", "http://localhost:8080/v1/chat/completions",  "qwen2.5-coder-14b-instruct" },
-    { "LM Studio", "http://localhost:1234/v1/chat/completions",  "qwen2.5-coder-14b-instruct" },
-};
-
-/* Live-proven compact system prompt + uniform ig_sig_t <igni/short.h> cheatsheet (0 bytes in JS!) */
-static const char k_studio_ai_system_prompt[] =
-    "Igni C11 UI agent in Workbench.\n"
-    "- Use tools (write_studio_code,read_studio_code,patch_studio_code,workbench_set_breakpoint,workbench_set_theme,workbench_get_pins,workbench_resolve_pin,workbench_open_ab). No fences/JSON in prose; 1-2 plain sentences.\n"
-    "- On error or audit_issues>0, fix via write_studio_code (never loop patch_studio_code).\n"
-    "- If open_pins>0: FIRST compile studio.c cleanly, THEN workbench_resolve_pin({id,reply}). If a prop is unsupported (e.g. SLIDER has no .tone/.style/color), say so honestly & adapt (colored BADGE/PROGRESS_BAR); never invent fields.\n"
-    "C11 (<igni/short.h> only; no stdio/stdlib/math.h; ASCII):\n"
-    "- Non-static void on_mount(ig_ctx_t *ctx,ig_win_t win,ig_node_t root,void *ud); static helpers ABOVE; T *s=STATE(ctx,T).\n"
-    "- Uniform ig_sig_t (NO ig_tsig_*,.sig,ig_get/set): ig_sig_f32/i32/bool/str, ig_sig_get_*/set_*, ig_memo_str/f32/i32(ctx,fn,s) [void(ig_ctx_t*,ig_str_buf_t*,void*u)|float/int32_t(ig_ctx_t*,void*u)].\n"
-    "- Named .field=val (except TEXT(\"..\",...),TEXT_BIND(sig,...)). Only BUTTON has .on_click (static void fn(ig_ev_t *ev,void *ud); opaque ig_ctx_t, no ev->data):\n"
-    "CARD(.title,.elev,.gap){},BOX(.layout={.dir,.gap,.pad,.w},.style={.bg_tok,.radius_rem}){},ROW(.gap,.wrap,.align_y){},COL(.gap){},GRID(.cols=\"repeat(auto-fit,minmax(14rem,1fr))\",.gap){}\n"
-    "TEXT(\"..\",.role,.fg_tok,.wrap),TEXT_BIND(sig,...)\n"
-    "SLIDER(.label,.value,.min_val,.max_val,.step)[NO .min/.max/.tone/.style/.on_click]\n"
-    "TOGGLE/CHECKBOX(.label,.checked),SEGMENTED(.labels=(const char*const[]){\"A\",\"B\"},.count=2,.active)[NO .on_click]\n"
-    "BUTTON(.label,.variant,.on_click,.ud)[IG_BTN_SOLID/SURFACE/GHOST/DANGER]\n"
-    "BADGE(.text,.tone)/(.label_sig,.tone_sig)[IG_TONE_DEFAULT/ACCENT/SUCCESS/WARNING/DANGER/MUTED]\n"
-    "PROGRESS_BAR(.label,.value,.tone)[0..1,NO .max]\n"
-    "Tokens: IG_TOK_SURFACE_CARD/ELEVATED/TINTED,IG_TOK_FG_PRIMARY/SECONDARY.\n"
-    "Example:\n"
-    "#include <igni/short.h>\n"
-    "typedef struct{ig_sig_t t,b,ro,n,bt,tn;}cpu_t;\n"
-    "static void on_rst(ig_ev_t *ev,void *u){cpu_t *s=u;BATCH(ev->ctx){ig_sig_set_f32(ev->ctx,s->t,55);ig_sig_set_bool(ev->ctx,s->b,false);}}\n"
-    "static void f_ro(ig_ctx_t *c,ig_str_buf_t *b,void *u){cpu_t *s=u;ig_str_fmt(b,\"%d C|%s\",(int)(ig_sig_get_f32(c,s->t)+.5f),ig_sig_get_bool(c,s->b)?\"On\":\"Off\");}\n"
-    "static float f_n(ig_ctx_t *c,void *u){float v=(ig_sig_get_f32(c,((cpu_t*)u)->t)-30)/70;return v<0?0:v>1?1:v;}\n"
-    "static void f_bt(ig_ctx_t *c,ig_str_buf_t *b,void *u){ig_str_fmt(b,ig_sig_get_f32(c,((cpu_t*)u)->t)>=80?\"Hot\":\"OK\");}\n"
-    "static int32_t f_tn(ig_ctx_t *c,void *u){return ig_sig_get_f32(c,((cpu_t*)u)->t)>=80?IG_TONE_WARNING:IG_TONE_SUCCESS;}\n"
-    "void on_mount(ig_ctx_t *ctx,ig_win_t win,ig_node_t root,void *ud){\n"
-    "(void)win;(void)ud;cpu_t *s=STATE(ctx,cpu_t);\n"
-    "s->t=ig_sig_f32(ctx,55);s->b=ig_sig_bool(ctx,false);\n"
-    "s->ro=ig_memo_str(ctx,f_ro,s);s->n=ig_memo_f32(ctx,f_n,s);s->bt=ig_memo_str(ctx,f_bt,s);s->tn=ig_memo_i32(ctx,f_tn,s);\n"
-    "MOUNT(ctx,root){CARD(.title=\"CPU\",.elev=IG_ELEV_1,.gap=rem(.6f)){\n"
-    " ROW(.gap=rem(.5f),.wrap=true,.align_y=IG_CENTER){\n"
-    "  TEXT_BIND(s->ro,.role=IG_TYPE_BODY,.fg_tok=IG_TOK_FG_PRIMARY,.wrap=true);\n"
-    "  BADGE(.label_sig=s->bt,.tone_sig=s->tn);}\n"
-    " SLIDER(.label=\"Temp\",.value=s->t,.min_val=30,.max_val=100,.step=1);\n"
-    " PROGRESS_BAR(.label=\"Load\",.value=s->n,.tone=IG_TONE_ACCENT);\n"
-    " ROW(.gap=rem(.5f),.wrap=true,.align_y=IG_CENTER){\n"
-    "  TOGGLE(.label=\"Boost\",.checked=s->b);\n"
-    "  BUTTON(.label=\"Reset\",.variant=IG_BTN_SOLID,.on_click=on_rst,.ud=s);}\n"
-    "}}\n"
-    "}\n";
-#endif /* STUDIO_HAS_LOCAL_AI */
 
 typedef enum {
     STUDIO_STREAM_PROSE = 0,
@@ -160,7 +74,6 @@ typedef struct studio_wb {
     uint32_t         session_gen;
     uint32_t         compile_gen;
     uint32_t         timer_session_gen;
-    uint64_t         active_req_token;
 
     /* Layout & Responsive 2-Pane / Mobile 2-Tab State */
     ig_sig_t         compact_sig;
@@ -177,7 +90,6 @@ typedef struct studio_wb {
 
     /* Guided Walkthrough & Frame-Paced Streamer State */
     ig_sig_t         session_sig;
-    ig_sig_t         is_guided_sig;
     ig_sig_t         rate_sig;             /* default STUDIO_RATE_100 (100/s) */
     ig_sig_t         stream_active_sig;
     ig_sig_t         telemetry_visible_sig;
@@ -204,7 +116,6 @@ typedef struct studio_wb {
     bool             pending_restore_full_bp;
     uint32_t         compile_turn_idx;
     uint32_t         compile_step_idx;
-    uint32_t         auto_repair_attempts;
 
     /* Unified Contextual Action Bar / Bidirectional Workbench Context Pill */
     studio_ctx_kind_t ctx_kind;
@@ -222,23 +133,6 @@ typedef struct studio_wb {
     uint32_t         last_audit_issues;
     char             last_compile_err[1024];
     char             last_audit_err[1024];
-
-    /* Local AI Composer & Local OpenAI-Compatible Server Popover */
-    ig_doc_t         prompt_doc;
-    ig_doc_t         endpoint_doc;
-    ig_doc_t         model_doc;
-    ig_sig_t         model_pop_open;
-    ig_node_t        model_pop_anchor;
-    ig_sig_t         model_btn_label;
-
-    /* Multi-Turn Tool-Calling Async Compile State */
-    bool             pending_tool_active;
-    bool             pending_tool_is_patch;
-    uint64_t         pending_tool_req_token;
-    char             pending_tool_call_id[96];
-    bool             ai_turn_used_tools;
-    uint32_t         ai_status_step_idx;
-    uint32_t         ai_stream_step_idx;
 } studio_wb_t;
 
 static inline studio_wb_t *studio_wb_get(const site_app_t *app) {
@@ -251,7 +145,6 @@ static inline uint32_t studio_active_turn_idx(const studio_wb_t *st) {
     return (n > 0u) ? (n - 1u) : STUDIO_STEP_NONE;
 }
 
-#if STUDIO_HAS_DEMOS
 static inline double studio_rate_target_tok_s(int32_t preset) {
     switch (preset) {
         case STUDIO_RATE_10:  return 10.0;
@@ -292,9 +185,22 @@ static inline const char *studio_action_active_label(studio_step_action_t action
         default:                                return "igni build --mod...";
     }
 }
-#endif /* STUDIO_HAS_DEMOS */
 
 /* ==================== Shared CLI Step Output Helpers ==================== */
+
+static void studio_first_diag_line(const char *diag, char *out, size_t cap) {
+    if (!out || cap == 0u) return;
+    out[0] = '\0';
+    const char *p = diag ? diag : "";
+    while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+    if (!*p) { snprintf(out, cap, "C11 compilation failed"); return; }
+    const char *nl = strchr(p, '\n');
+    size_t len = nl ? (size_t)(nl - p) : strlen(p);
+    while (len > 0u && (p[len - 1u] == '\r' || p[len - 1u] == ' ' || p[len - 1u] == '\t')) len--;
+    if (len >= cap) len = cap - 1u;
+    memcpy(out, p, len);
+    out[len] = '\0';
+}
 
 static void studio_trim_trailing_nl(ig_str_buf_t *b) {
     while (b && b->len > 0u &&
@@ -303,7 +209,6 @@ static void studio_trim_trailing_nl(ig_str_buf_t *b) {
     }
 }
 
-#if STUDIO_HAS_DEMOS
 static void studio_replace_step_code(ig_ctx_t *ctx, ig_agent_t *agent,
                                      uint32_t tidx, uint32_t sidx,
                                      ig_agent_step_state_t state,
@@ -315,7 +220,6 @@ static void studio_replace_step_code(ig_ctx_t *ctx, ig_agent_t *agent,
         (void)ig_agent_add_step(ctx, agent, tidx, state, label, metric, code_title, code_text);
     }
 }
-#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_add_audit_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tidx,
                                   uint32_t issues, const char *json) {
@@ -345,7 +249,6 @@ static void studio_append_audit_issues_json(ig_str_buf_t *out, const ig_wb_audit
     ig_str_buf_append_cstr(out, "]");
 }
 
-#if STUDIO_HAS_DEMOS
 static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
                                      const char *bp_slug, ig_str_buf_t *out) {
     if (!out) return;
@@ -362,7 +265,6 @@ static void studio_format_audit_json(const ig_wb_audit_summary_t *aud,
     studio_append_audit_issues_json(out, aud);
     ig_str_buf_append_cstr(out, "}");
 }
-#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_bp_cli_cmd(ig_wb_bp_t bp, const char **out_cmd,
                               const char **out_slug, const char **out_dim,
@@ -390,7 +292,6 @@ static void studio_wb_json(ig_wb_t *wb, bool is_ab, bool only_open, ig_str_buf_t
     else     studio_trim_trailing_nl(out);
 }
 
-#if STUDIO_HAS_DEMOS
 static void studio_add_resize_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t tidx,
                                    uint32_t replace_sidx, ig_wb_bp_t bp, const char *metric) {
     const char *cmd = NULL, *slug = NULL, *dim = NULL;
@@ -402,7 +303,6 @@ static void studio_add_resize_step(ig_ctx_t *ctx, ig_agent_t *agent, uint32_t ti
     studio_replace_step_code(ctx, agent, tidx, replace_sidx, IG_AGENT_STEP_DONE,
                              cmd, metric ? metric : dim, "json", rj);
 }
-#endif /* STUDIO_HAS_DEMOS */
 
 /* ==================== Mobile Tab & Unified Contextual Action Sync ==================== */
 
@@ -420,17 +320,15 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
         snprintf(m_lbl, sizeof(m_lbl), "Workbench");
     }
 
-    int32_t sid = ig_sig_get_i32(st->ctx, st->session_sig);
-    bool is_demo = (sid >= 0 && sid < (int32_t)STUDIO_GUIDED_COUNT);
-    bool demo_busy = is_demo && (st->streamer.streaming || st->guided_auto ||
-                                 st->compile_in_flight || !ig_timer_is_null(st->step_timer));
+    bool demo_busy = st->streamer.streaming || st->guided_auto ||
+                     st->compile_in_flight || !ig_timer_is_null(st->step_timer);
     uint32_t turn_n = st->agent ? ig_agent_turn_count(st->agent) : 0u;
 
     studio_ctx_kind_t kind = STUDIO_CTX_NONE;
     char pill[96] = "", btn_lbl[64] = "";
     ig_tone_t tone = IG_TONE_ACCENT;
 
-    if (st->compile_in_flight || demo_busy || (is_demo && turn_n == 0u)) {
+    if (st->compile_in_flight || demo_busy || turn_n == 0u) {
         kind = STUDIO_CTX_NONE;
     } else if (st->wb_open_pins > 0u) {
         kind = STUDIO_CTX_PINS;
@@ -470,92 +368,5 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
         ig_sig_set_i32(st->ctx, st->ctx_tone_sig, (int32_t)tone);
     }
 }
-
-#if STUDIO_HAS_LOCAL_AI
-static inline void studio_sync_model_btn_label(studio_wb_t *st) {
-    if (!st || !st->ctx) return;
-    ig_str_buf_t mb;
-    ig_str_buf_init(&mb, ig_alloc_default());
-    const char *ms = "qwen2.5";
-    if (ig_doc_is_alive(st->ctx, st->model_doc) && ig_doc_get_text(st->ctx, st->model_doc, &mb)) {
-        const char *s = ig_str_buf_cstr(&mb);
-        if (s && s[0]) ms = s;
-    }
-    char short_m[12];
-    size_t mi = 0u;
-    while (ms[mi] && ms[mi] != ':' && ms[mi] != '-' && ms[mi] != '/' && mi + 1u < sizeof(short_m)) {
-        short_m[mi] = ms[mi];
-        mi++;
-    }
-    short_m[mi] = '\0';
-    ig_str_buf_free(&mb);
-    ig_sig_set_str(st->ctx, st->model_btn_label, short_m[0] ? short_m : "local");
-}
-
-/* ==================== Fallback Fenced-Code Parser (Non-Tool Local Models) ==================== */
-
-typedef struct {
-    bool       has_code;
-    bool       set_bp;
-    ig_wb_bp_t bp;
-    bool       open_ab;
-    bool       resolve_pins;
-    bool       set_theme;
-    bool       theme_dark;
-} studio_parsed_actions_t;
-
-static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_prose,
-                                            ig_str_buf_t *out_code, studio_parsed_actions_t *act) {
-    memset(act, 0, sizeof(*act));
-    if (!raw) return;
-    const char *trim = raw;
-    while (*trim == ' ' || *trim == '\t' || *trim == '\n' || *trim == '\r') trim++;
-    bool looks_json = (*trim == '{' || *trim == '[') && strstr(trim, "\"name\"") != NULL &&
-                      (strstr(trim, "\"arguments\"") != NULL || strstr(trim, "\"parameters\"") != NULL);
-
-    const char *fence = looks_json ? NULL : strstr(raw, "```");
-    const char *cbegin = NULL, *cend = NULL;
-    if (fence) {
-        const char *nl = strchr(fence + 3, '\n');
-        bool is_json = nl && nl >= fence + 7 &&
-                       (strncmp(fence + 3, "json", 4) == 0 || strncmp(fence + 3, "JSON", 4) == 0);
-        if (nl && !is_json) {
-            cbegin = nl + 1;
-            cend   = strstr(cbegin, "```");
-        }
-    }
-    if (cbegin && (!cend || cend > cbegin)) {
-        const char *eptr = cend ? cend : (cbegin + strlen(cbegin));
-        size_t clen = (size_t)(eptr - cbegin);
-        while (clen > 0u && (cbegin[clen - 1u] == '\n' || cbegin[clen - 1u] == '\r')) clen--;
-        if (clen > 0u) {
-            const char *inc = strstr(cbegin, "#include");
-            if (!inc || (size_t)(inc - cbegin) >= clen) {
-                ig_str_buf_append_cstr(out_code, "#include <igni/short.h>\n\n");
-            }
-            ig_str_buf_append(out_code, cbegin, clen);
-            act->has_code = (strstr(ig_str_buf_cstr(out_code), "on_mount") != NULL);
-        }
-        size_t pre = (size_t)(fence - raw);
-        while (pre > 0u && (raw[pre - 1u] == '\n' || raw[pre - 1u] == ' ')) pre--;
-        if (pre > 0u) ig_str_buf_append(out_prose, raw, pre);
-        if (cend) {
-            const char *after = cend + 3;
-            while (*after == '\n' || *after == '\r' || *after == ' ') after++;
-            if (*after) {
-                if (out_prose->len > 0u) ig_str_buf_append_cstr(out_prose, "\n\n");
-                ig_str_buf_append_cstr(out_prose, after);
-            }
-        }
-    } else if (!looks_json && strstr(raw, "void on_mount")) {
-        if (!strstr(raw, "#include")) ig_str_buf_append_cstr(out_code, "#include <igni/short.h>\n\n");
-        ig_str_buf_append_cstr(out_code, raw);
-        act->has_code = true;
-        ig_str_buf_append_cstr(out_prose, "Generated pure C11 UI code and compiled it live into the Workbench stage.");
-    } else if (!looks_json) {
-        ig_str_buf_append_cstr(out_prose, raw);
-    }
-}
-#endif /* STUDIO_HAS_LOCAL_AI */
 
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_AI_H */

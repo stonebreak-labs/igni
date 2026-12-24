@@ -3,7 +3,6 @@
 
 /* ==================== Compile + Real Workbench Stage Audit Bridge ==================== */
 
-#if STUDIO_HAS_DEMOS
 static bool studio_action_is_async_compile(studio_step_action_t action) {
     return action == STUDIO_ACT_COMPILE_AND_AUDIT_XS ||
            action == STUDIO_ACT_COMPILE_FIX_AT_XS ||
@@ -13,7 +12,6 @@ static bool studio_action_is_async_compile(studio_step_action_t action) {
            action == STUDIO_ACT_COMPILE_CUSTOM_CLEAN ||
            action == STUDIO_ACT_COMPILE_AUTOFIX_FULL;
 }
-#endif
 
 static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double compile_ms, const char *diag) {
     (void)compile_ms;
@@ -37,62 +35,9 @@ static void studio_on_compile_failed(ig_ctx_t *ctx, studio_wb_t *st, double comp
     st->compile_pending_pins_fix     = false;
     st->pending_restore_full_bp      = false;
 
-#if STUDIO_HAS_LOCAL_AI
-    if (st->pending_tool_active && st->agent &&
-        st->pending_tool_req_token == ig_agent_active_token(st->agent)) {
-        char cid[96];
-        snprintf(cid, sizeof(cid), "%s", st->pending_tool_call_id);
-        bool is_patch = st->pending_tool_is_patch;
-        st->pending_tool_active = false;
-        if (st->compile_turn_idx != STUDIO_STEP_NONE && st->compile_step_idx != STUDIO_STEP_NONE) {
-            char terr[128];
-            snprintf(terr, sizeof(terr), "%s studio.c \xC2\xB7 compile error: %.64s",
-                     is_patch ? "Patch" : "Write", short_err);
-            ig_agent_update_step(ctx, st->agent, st->compile_turn_idx, st->compile_step_idx,
-                                 IG_AGENT_STEP_ERROR, terr, "error");
-        }
-        char compact_err[1536];
-        studio_format_compile_error(st->last_compile_err, ig_str_buf_cstr(&st->current_src),
-                                    compact_err, sizeof(compact_err));
-        ig_str_buf_t rj;
-        ig_str_buf_init(&rj, ig_alloc_default());
-        char head[96];
-        snprintf(head, sizeof(head), "{\"ok\":false,\"compile_ms\":%.1f,\"error\":", compile_ms);
-        ig_str_buf_set_cstr(&rj, head);
-        (void)ig_agent_json_append_escaped(&rj, compact_err);
-        ig_str_buf_append_cstr(&rj, ",\"audit_issues\":0,\"issues\":[],\"first_issue\":\"\"}");
-        ig_agent_tool_finish(ctx, st->agent, cid, ig_str_buf_cstr(&rj));
-        ig_str_buf_free(&rj);
-        studio_sync_context_and_mobile(st);
-        return;
-    }
-    st->pending_tool_active = false;
-
-    /* Fallback for single-turn / non-tool models: up to 2 self-repair retries */
-    int32_t sid = ig_sig_get_i32(ctx, st->session_sig);
-    bool agent_busy = st->agent && ig_sig_get_bool(ctx, ig_agent_busy_sig(st->agent));
-    if (sid == (int32_t)STUDIO_SESS_NEW_CHAT && st->auto_repair_attempts < 2u && !agent_busy) {
-        st->auto_repair_attempts++;
-        if (st->agent && st->compile_turn_idx != STUDIO_STEP_NONE) {
-            char rep_step[64];
-            snprintf(rep_step, sizeof(rep_step), "Auto-fixing compile error (%u/2)...",
-                     (unsigned)st->auto_repair_attempts);
-            (void)ig_agent_add_step(ctx, st->agent, st->compile_turn_idx, IG_AGENT_STEP_ACTIVE,
-                                    rep_step, "retry", NULL, NULL);
-        }
-        char repair_prompt[320];
-        snprintf(repair_prompt, sizeof(repair_prompt),
-                 "Fix this exact C11 compiler error in studio.c and compile a working void on_mount(...): %.140s",
-                 short_err);
-        studio_send_ai_prompt_internal(st, repair_prompt, true, true);
-        return;
-    }
-#endif /* STUDIO_HAS_LOCAL_AI */
-
     studio_sync_context_and_mobile(st);
 }
 
-#if STUDIO_HAS_DEMOS
 static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, double compile_ms,
                                           const ig_wb_audit_summary_t *init_aud, const char *ms_buf) {
     ig_wb_audit_summary_t aud;
@@ -211,7 +156,6 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, double
     }
     ig_str_buf_free(&jb);
 }
-#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
                                      double compile_ms, uint32_t bin_bytes,
@@ -226,8 +170,7 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
     st->last_compile_ms   = compile_ms;
     if (!ok) { studio_on_compile_failed(ctx, st, compile_ms, diag); return; }
 
-    st->auto_repair_attempts = 0u;
-    st->last_compile_err[0]  = '\0';
+    st->last_compile_err[0] = '\0';
     ig_ab_end_reload(ctx);
     ig_wb_notify_guest_reloaded(st->real_wb, ++st->reload_gen, compile_ms, "studio.c", true);
     st->wb_stage_updated = true;
@@ -245,64 +188,7 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
     char ms_buf[32];
     snprintf(ms_buf, sizeof(ms_buf), "%.0f ms", compile_ms);
 
-#if STUDIO_HAS_LOCAL_AI
-    if (st->pending_tool_active && st->agent &&
-        st->pending_tool_req_token == ig_agent_active_token(st->agent)) {
-        char cid[96];
-        snprintf(cid, sizeof(cid), "%s", st->pending_tool_call_id);
-        bool is_patch = st->pending_tool_is_patch;
-        st->pending_tool_active = false;
-        if (st->compile_turn_idx != STUDIO_STEP_NONE && st->compile_step_idx != STUDIO_STEP_NONE) {
-            ig_agent_update_step(ctx, st->agent, st->compile_turn_idx, st->compile_step_idx,
-                                 IG_AGENT_STEP_DONE, is_patch ? "Patch studio.c" : "Write studio.c", ms_buf);
-        }
-        char wb_st[128];
-        snprintf(wb_st, sizeof(wb_st), "studio.c \xC2\xB7 %.0f ms \xC2\xB7 %u %s",
-                 compile_ms, (unsigned)st->last_audit_issues,
-                 st->last_audit_issues == 1u ? "issue" : "issues");
-        ig_wb_set_status(st->real_wb, wb_st, NULL);
-
-        uint32_t open_pins = ig_wb_comment_open_count(st->real_wb);
-        ig_str_buf_t rj;
-        ig_str_buf_init(&rj, ig_alloc_default());
-        char head[160];
-        snprintf(head, sizeof(head),
-                 "{\"ok\":true,\"compile_ms\":%.1f,\"error\":\"\",\"audit_issues\":%u,\"open_pins\":%u,\"open_pin_ids\":[",
-                 compile_ms, (unsigned)st->last_audit_issues, (unsigned)open_pins);
-        ig_str_buf_set_cstr(&rj, head);
-        if (open_pins > 0u) {
-            uint32_t total_c = ig_wb_comment_count(st->real_wb), emitted = 0u;
-            for (uint32_t ci = 0u; ci < total_c; ci++) {
-                ig_wb_comment_summary_t cs;
-                if (ig_wb_get_comment_summary(st->real_wb, ci, &cs) && !cs.resolved) {
-                    char idb[20];
-                    snprintf(idb, sizeof(idb), "%s%u", emitted ? "," : "", (unsigned)cs.id);
-                    ig_str_buf_append_cstr(&rj, idb);
-                    emitted++;
-                }
-            }
-        }
-        ig_str_buf_append_cstr(&rj, "],\"first_issue\":");
-        (void)ig_agent_json_append_escaped(&rj, st->last_audit_err);
-        studio_append_audit_issues_json(&rj, &aud);
-        ig_str_buf_append_cstr(&rj, "}");
-        studio_add_audit_step(ctx, st->agent, st->compile_turn_idx, st->last_audit_issues, ig_str_buf_cstr(&rj));
-        studio_sync_context_and_mobile(st);
-        ig_agent_tool_finish(ctx, st->agent, cid, ig_str_buf_cstr(&rj));
-        ig_str_buf_free(&rj);
-        return;
-    }
-    st->pending_tool_active = false;
-#endif /* STUDIO_HAS_LOCAL_AI */
-
-#if STUDIO_HAS_DEMOS
     studio_on_compile_guided_post(ctx, st, compile_ms, &aud, ms_buf);
-#else
-    if (st->agent && st->compile_turn_idx != STUDIO_STEP_NONE && st->compile_step_idx != STUDIO_STEP_NONE) {
-        ig_agent_update_step(ctx, st->agent, st->compile_turn_idx, st->compile_step_idx,
-                             IG_AGENT_STEP_DONE, "Compiled studio.c", ms_buf);
-    }
-#endif
 
     char wb_st[128];
     snprintf(wb_st, sizeof(wb_st), "studio.c \xC2\xB7 %.0f ms \xC2\xB7 %u %s",
@@ -310,12 +196,10 @@ static void studio_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
              st->last_audit_issues == 1u ? "issue" : "issues");
     ig_wb_set_status(st->real_wb, wb_st, NULL);
 
-#if STUDIO_HAS_DEMOS
     if (st->guided_wait_compile) {
         st->guided_wait_compile = false;
         if (st->guided_auto && !st->streamer.streaming) studio_schedule_next_guided_step(st);
     }
-#endif
     studio_sync_context_and_mobile(st);
 }
 
@@ -353,7 +237,6 @@ static void studio_cancel_step_timer(studio_wb_t *st) {
     }
 }
 
-#if STUDIO_HAS_DEMOS
 static void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone, bool show_pill) {
     if (!st || !st->ctx) return;
     studio_streamer_t *sm = &st->streamer;
@@ -748,28 +631,14 @@ static void studio_start_guided_step(studio_wb_t *st, uint32_t step_idx, bool au
                                  sp->code_title, sp->tool_label, sp->code_src,
                                  sp->action, studio_action_active_label(sp->action));
 }
-#else
-static inline void studio_stop_stream(studio_wb_t *st, const char *status_lbl, ig_tone_t tone, bool show_pill) {
-    (void)st; (void)status_lbl; (void)tone; (void)show_pill;
-}
-#endif /* STUDIO_HAS_DEMOS */
 
 static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool auto_play, bool preserve_stage) {
     if (!st || !st->ctx || !st->real_wb || !st->agent) return;
     if (session_idx >= STUDIO_SESSION_COUNT) session_idx = 0u;
-#if !STUDIO_HAS_DEMOS
-    session_idx = STUDIO_SESS_NEW_CHAT;
-    auto_play   = false;
-#elif !STUDIO_HAS_LOCAL_AI
-    if (session_idx >= STUDIO_GUIDED_COUNT) session_idx = STUDIO_SESS_BUILD_AUDIT;
-#endif
-#if STUDIO_HAS_DEMOS
     const studio_session_spec_t *sess = studio_get_session(session_idx);
-#endif
 
     st->session_gen++;
     st->compile_gen++;
-    st->pending_tool_active = false;
     studio_cancel_step_timer(st);
     studio_stop_stream(st, "", IG_TONE_DEFAULT, false);
 
@@ -782,12 +651,8 @@ static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool au
     st->compile_pending_drop_pins    = false;
     st->compile_pending_pins_fix     = false;
     st->pending_restore_full_bp      = false;
-    st->ai_turn_used_tools           = false;
-    st->ai_status_step_idx           = STUDIO_STEP_NONE;
-    st->ai_stream_step_idx           = STUDIO_STEP_NONE;
-    st->auto_repair_attempts         = 0u;
     st->guided_step                  = 0u;
-    st->guided_auto                  = auto_play && (session_idx < STUDIO_GUIDED_COUNT);
+    st->guided_auto                  = auto_play;
     st->build_audit_ran              = auto_play && (session_idx == STUDIO_SESS_BUILD_AUDIT);
 
     if (!preserve_stage) {
@@ -812,40 +677,24 @@ static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool au
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_NONE);
     }
 
-    bool is_guided = (session_idx < STUDIO_GUIDED_COUNT);
     st->syncing_select = true;
-    IG_BATCH(st->ctx) {
-        ig_sig_set_i32(st->ctx, st->session_sig, (int32_t)session_idx);
-        ig_sig_set_bool(st->ctx, st->is_guided_sig, is_guided);
-#if STUDIO_HAS_LOCAL_AI
-        if (!ig_sig_is_null(st->model_pop_open)) ig_sig_set_bool(st->ctx, st->model_pop_open, false);
-#endif
-    }
+    ig_sig_set_i32(st->ctx, st->session_sig, (int32_t)session_idx);
     st->syncing_select = false;
 
     /* Reset agent AFTER session_sig updates so IG_CHAT_THREAD empty-state mounts for the new session */
     ig_agent_reset(st->ctx, st->agent);
 
-#if STUDIO_HAS_DEMOS
-    if (is_guided) {
-        if (auto_play) {
-            ig_wb_set_status(st->real_wb, "Drafting studio.c...", NULL);
-            (void)ig_agent_append_turn(st->ctx, st->agent, IG_AGENT_USER, sess->user_prompt);
-            studio_start_guided_step(st, 0u, true);
-        } else {
-            studio_mount_default_guest(st);
-            if (session_idx == STUDIO_SESS_AB_REVIEW) {
-                ig_wb_set_status(st->real_wb, "Ready for A/B Review \xC2\xB7 0 issues", NULL);
-            } else if (session_idx == STUDIO_SESS_REVIEW_PINS) {
-                ig_wb_set_status(st->real_wb, "Ready for Review Pins \xC2\xB7 0 issues", NULL);
-            }
+    if (auto_play) {
+        ig_wb_set_status(st->real_wb, "Drafting studio.c...", NULL);
+        (void)ig_agent_append_turn(st->ctx, st->agent, IG_AGENT_USER, sess->user_prompt);
+        studio_start_guided_step(st, 0u, true);
+    } else if (!preserve_stage) {
+        studio_mount_default_guest(st);
+        if (session_idx == STUDIO_SESS_AB_REVIEW) {
+            ig_wb_set_status(st->real_wb, "Ready for A/B Review \xC2\xB7 0 issues", NULL);
+        } else if (session_idx == STUDIO_SESS_REVIEW_PINS) {
+            ig_wb_set_status(st->real_wb, "Ready for Review Pins \xC2\xB7 0 issues", NULL);
         }
-    } else
-#endif
-    if (!preserve_stage) {
-#if STUDIO_HAS_LOCAL_AI
-        studio_mount_empty_local_stage(st);
-#endif
     }
     studio_sync_context_and_mobile(st);
 }

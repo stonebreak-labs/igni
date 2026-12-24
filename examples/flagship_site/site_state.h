@@ -120,19 +120,6 @@ typedef void (*site_studio_compile_fn)(ig_ctx_t *ctx, struct site_app *app,
                                        const char *src, size_t src_len,
                                        site_studio_result_fn on_result, void *ud);
 typedef void (*site_studio_detach_fn)(ig_ctx_t *ctx, struct site_app *app, ig_node_t expected_root);
-typedef enum {
-    SITE_HTTP_EV_CHUNK = 0u,
-    SITE_HTTP_EV_EOF   = 1u,
-    SITE_HTTP_EV_ERROR = 2u
-} site_http_ev_t;
-
-typedef void (*site_studio_http_ev_fn)(uint32_t token, uint32_t kind,
-                                       const char *data, uint32_t len, void *ud);
-typedef void (*site_studio_http_reg_fn)(site_studio_http_ev_fn cb, void *ud);
-typedef void (*site_studio_http_post_fn)(ig_ctx_t *ctx, uint32_t token,
-                                         const char *endpoint, uint32_t ep_len,
-                                         const char *body_json, uint32_t body_len);
-typedef void (*site_studio_http_cancel_fn)(uint32_t token);
 typedef bool (*site_studio_tick_fn)(void *wb, float dt_sec);
 
 typedef struct site_app {
@@ -150,13 +137,9 @@ typedef struct site_app {
 
     site_studio_compile_fn     studio_compile_fn;
     site_studio_detach_fn      studio_detach_fn;
-    site_studio_http_reg_fn    studio_http_reg_fn;
-    site_studio_http_post_fn   studio_http_post_fn;
-    site_studio_http_cancel_fn studio_http_cancel_fn;
     site_studio_tick_fn        studio_tick_fn;
     void                  *studio_real_wb;
     void                  *studio_wb;
-    uint32_t               studio_initial_sess;
 
     /* Navigation & Browser Routing Signals */
     ig_sig_t           route_sig;        /* i32: site_route_t */

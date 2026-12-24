@@ -2,9 +2,6 @@
 #define IGNI_FLAGSHIP_SITE_STUDIO_COMPILER_H
 
 #include "site_state.h"
-#ifndef __wasm__
-#include "site_studio_http_posix.h"
-#endif
 
 typedef void (*site_studio_mount_fn)(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud);
 
@@ -707,33 +704,6 @@ static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
         return;
     }
     pthread_attr_destroy(&attr);
-#endif
-}
-
-static void site_studio_http_register(site_studio_http_ev_fn cb, void *ud) {
-#ifdef __wasm__
-    ig_wasm_studio_http_register(cb, ud);
-#else
-    site_studio_http_posix_register(cb, ud);
-#endif
-}
-
-static void site_studio_http_post(ig_ctx_t *ctx, uint32_t token,
-                                  const char *endpoint, uint32_t ep_len,
-                                  const char *body_json, uint32_t body_len) {
-#ifdef __wasm__
-    (void)ctx;
-    ig_wasm_studio_http_post(token, endpoint, ep_len, body_json, body_len);
-#else
-    site_studio_http_posix_post(ctx, token, endpoint, ep_len, body_json, body_len);
-#endif
-}
-
-static void site_studio_http_cancel(uint32_t token) {
-#ifdef __wasm__
-    ig_wasm_studio_http_cancel(token);
-#else
-    site_studio_http_posix_cancel(token);
 #endif
 }
 

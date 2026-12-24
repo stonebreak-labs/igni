@@ -5,17 +5,16 @@
 #include <stdbool.h>
 #include <stdint.h>
 
-/* ==================== Agentic UI Studio — 3 Guided Workflows + New Chat ==================== */
+/* ==================== Agentic UI Studio — 3 Guided Workflows ==================== */
 
-#define STUDIO_SESSION_COUNT 4u
+#define STUDIO_SESSION_COUNT 3u
 #define STUDIO_GUIDED_COUNT  3u
 #define STUDIO_MAX_STEPS     4u
 
 typedef enum {
     STUDIO_SESS_BUILD_AUDIT = 0,
     STUDIO_SESS_AB_REVIEW   = 1,
-    STUDIO_SESS_REVIEW_PINS = 2,
-    STUDIO_SESS_NEW_CHAT    = 3
+    STUDIO_SESS_REVIEW_PINS = 2
 } studio_session_id_t;
 
 typedef enum {
@@ -53,10 +52,7 @@ static const char *const k_studio_thread_labels[STUDIO_SESSION_COUNT] = {
     "Build & Audit (Demo)",
     "A/B Review (Demo)",
     "Review Pins (Demo)",
-    "Local AI Chat",
 };
-
-#if !defined(IG_WASM_CHUNK_STUDIO_AI)
 
 /* ── 0ms Default Clean Guest & Build-Audit Fixed Source ──────────────────── */
 static const char k_studio_build_buggy[] =
@@ -585,14 +581,6 @@ static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
             },
         },
     },
-    {
-        .id          = STUDIO_SESS_NEW_CHAT,
-        .label       = "Local AI Chat",
-        .user_prompt = "",
-        .summary     = "Chat with a local 7B+ tool-calling model (Ollama / llama.cpp) to inspect, patch, audit, and control the live Workbench across multiple turns.",
-        .step_count  = 0u,
-        .steps       = { { 0 } },
-    },
 };
 
 static inline const studio_session_spec_t *studio_get_session(uint32_t idx) {
@@ -605,8 +593,6 @@ static inline const char *studio_ab_baked_code(int32_t opt_idx) {
     if (opt_idx == 2) return k_studio_ab_baked_b;
     return k_studio_ab_baked_orig;
 }
-
-#endif /* !defined(IG_WASM_CHUNK_STUDIO_AI) */
 
 #endif /* !IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H */
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_DEMOS_H */

@@ -1,8 +1,7 @@
 /**
- * site/studio/studio_bridge.js — Flagship Site Lazy cc.wasm Compiler & Raw HTTP Byte Pipe
+ * site/studio/studio_bridge.js — Flagship Site Lazy cc.wasm Compiler Bridge
  *
  * Site-owned extension loaded on-demand via mountIgni(..., { extraImports }).
- * Zero AI prompts, zero tool schemas, zero SSE/JSON parsing — all agent logic lives in C11 (`ig_agent_t`).
  */
 
 export function createStudioBridge(hostCtx, opts = {}) {
@@ -10,7 +9,6 @@ export function createStudioBridge(hostCtx, opts = {}) {
   const studioBaseUrl = (opts.studioUrl || `${hostCtx.getRouteBase()}/studio`).replace(/\/$/, "");
   const studioTableReserve = 512;
   let studioTableBase = -1, studioWorker = null, studioSeq = 0, studioBusy = false, pendingStudioJob = null;
-  const activeControllers = new Map();
 
   function ensureTableReserved() {
     if (studioTableBase >= 0) return studioTableBase;
@@ -117,91 +115,10 @@ export function createStudioBridge(hostCtx, opts = {}) {
     flushNextStudioCompile();
   }
 
-  /* ==================== Raw Streaming HTTP Byte Pipe (fetch() -> ig_agent_t) ==================== */
-
-  function emitHttpBytes(token, kind, bytes) {
-    const wasm = hostCtx.getExports(), mem = hostCtx.getMemory();
-    if (!wasm || !wasm.ig_studio_http_on_event || !mem) return;
-    const n = bytes ? bytes.length : 0;
-    if (n === 0) { wasm.ig_studio_http_on_event(token >>> 0, kind | 0, 0, 0); hostCtx.schedule(); return; }
-    if (wasm.malloc) {
-      const ptr = wasm.malloc(n + 1) >>> 0;
-      if (ptr) {
-        const view = new Uint8Array(mem.buffer, ptr, n + 1);
-        view.set(bytes, 0); view[n] = 0;
-        try { wasm.ig_studio_http_on_event(token >>> 0, kind | 0, ptr, n); }
-        finally { if (wasm.free) wasm.free(ptr); }
-        hostCtx.schedule();
-        return;
-      }
-    }
-    const sp = wasm.ig_wasm_scratch_ptr() >>> 0;
-    for (let off = 0; off < n; off += 3900) {
-      const sl = bytes.subarray(off, Math.min(n, off + 3900));
-      new Uint8Array(mem.buffer, sp, sl.length).set(sl);
-      wasm.ig_studio_http_on_event(token >>> 0, kind | 0, sp, sl.length);
-    }
-    hostCtx.schedule();
-  }
-
-  function httpCancel(token) {
-    const t = token >>> 0;
-    if (t === 0) {
-      for (const ctrl of activeControllers.values()) { try { ctrl.abort(); } catch {} }
-      activeControllers.clear();
-      return;
-    }
-    const ctrl = activeControllers.get(t);
-    if (ctrl) { activeControllers.delete(t); try { ctrl.abort(); } catch {} }
-  }
-
-  async function httpPost(token, endpoint, bodyJson) {
-    const t = token >>> 0, ep = String(endpoint || "").trim();
-    if (!/^https?:\/\//i.test(ep)) { emitHttpBytes(t, 2, enc.encode("Endpoint must start with http:// or https://.")); return; }
-    httpCancel(t);
-    const ctrl = new AbortController();
-    activeControllers.set(t, ctrl);
-    try {
-      const resp = await fetch(ep, {
-        method: "POST", headers: { "Content-Type": "application/json" },
-        body: String(bodyJson || ""), signal: ctrl.signal,
-      });
-      if (!resp.ok) {
-        const errTxt = (await resp.text().catch(() => "")).slice(0, 320);
-        emitHttpBytes(t, 2, enc.encode(`HTTP ${resp.status}${errTxt ? `: ${errTxt}` : ""}`));
-        return;
-      }
-      if (resp.body && typeof resp.body.getReader === "function") {
-        const reader = resp.body.getReader();
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done || activeControllers.get(t) !== ctrl) break;
-          if (value && value.length > 0) emitHttpBytes(t, 0, value);
-        }
-      } else {
-        const buf = new Uint8Array(await resp.arrayBuffer());
-        if (buf.length > 0) emitHttpBytes(t, 0, buf);
-      }
-      if (activeControllers.get(t) === ctrl) emitHttpBytes(t, 1, null);
-    } catch (err) {
-      if (activeControllers.get(t) !== ctrl || (err && err.name === "AbortError")) return;
-      const msg = (err && err.message) ? err.message : String(err);
-      const hint = /Failed to fetch|NetworkError|Load failed/i.test(msg)
-        ? `Could not reach ${ep}. Start Ollama with OLLAMA_ORIGINS="*" ollama serve or llama.cpp locally.`
-        : msg;
-      emitHttpBytes(t, 2, enc.encode(hint));
-    } finally {
-      if (activeControllers.get(t) === ctrl) activeControllers.delete(t);
-    }
-  }
-
   return {
-    compileRun, httpPost, httpCancel,
+    compileRun,
     env: {
       ig_studio_compile_run: (srcPtr, srcLen) => compileRun(hostCtx.readUtf8(srcPtr, srcLen)),
-      ig_studio_http_post: (tok, epPtr, epLen, bodyPtr, bodyLen) =>
-        httpPost(tok >>> 0, hostCtx.readUtf8(epPtr, epLen), hostCtx.readUtf8(bodyPtr, bodyLen)),
-      ig_studio_http_cancel: (tok) => httpCancel(tok >>> 0),
     },
   };
 }
