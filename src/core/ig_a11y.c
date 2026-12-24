@@ -468,6 +468,7 @@ static bool ig_tok_is_neutral_surface(uint8_t bg_tok) {
         case IG_TOK_SURFACE_HOVER:
         case IG_TOK_SURFACE_TINTED:
         case IG_TOK_SURFACE_SCRIM:
+        case IG_TOK_SURFACE_CODE:
             return true;
         default:
             return false;
@@ -1427,6 +1428,7 @@ static void ig_audit_theme_ladder(const ig_ctx_t *ctx, ig_node_t root_node, ig_a
     float l_elev = ig_audit_cie_lstar(tok->surface_elevated);
     float l_high = ig_audit_cie_lstar(tok->surface_highest);
     float l_pop  = ig_audit_cie_lstar(tok->surface_popover);
+    float l_code = ig_audit_cie_lstar(tok->surface_code);
     float l_dark = ig_audit_cie_lstar(ctx->theme.bg_dark);
     char msg[128];
 
@@ -1489,6 +1491,16 @@ static void ig_audit_theme_ladder(const ig_ctx_t *ctx, ig_node_t root_node, ig_a
                  "Theme ladder: recessed bg_dark (L*=%.2f) must be strictly darker than surface_base (L*=%.2f)",
                  (double)l_dark, (double)l_base);
         ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, l_dark, l_base, msg);
+    }
+
+    if (!tok->high_contrast) {
+        float d_code = l_base - l_code;
+        if (d_code + 0.02f < 3.0f) {
+            snprintf(msg, sizeof(msg),
+                     "Theme ladder: recessed surface_code (L*=%.2f) must sit >= 3.0 L* below surface_base (L*=%.2f, dL*=%.2f)",
+                     (double)l_code, (double)l_base, (double)d_code);
+            ig_audit_push(rep, IG_AUDIT_THEME_LADDER, root_node, d_code, 3.0f, msg);
+        }
     }
 }
 

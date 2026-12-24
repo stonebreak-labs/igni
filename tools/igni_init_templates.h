@@ -554,7 +554,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  \"color_tokens\": [\n"
     "    \"IG_TOK_SURFACE_BASE\", \"IG_TOK_SURFACE_CARD\", \"IG_TOK_SURFACE_ELEVATED\",\n"
     "    \"IG_TOK_SURFACE_HIGHEST\", \"IG_TOK_SURFACE_POPOVER\", \"IG_TOK_SURFACE_HOVER\", \"IG_TOK_SURFACE_TINTED\",\n"
-    "    \"IG_TOK_SURFACE_SCRIM\", \"IG_TOK_FG_PRIMARY\", \"IG_TOK_FG_SECONDARY\",\n"
+    "    \"IG_TOK_SURFACE_SCRIM\", \"IG_TOK_SURFACE_CODE\", \"IG_TOK_FG_PRIMARY\", \"IG_TOK_FG_SECONDARY\",\n"
     "    \"IG_TOK_FG_TERTIARY\", \"IG_TOK_BORDER_SUBTLE\", \"IG_TOK_BORDER_STRONG\",\n"
     "    \"IG_TOK_ACCENT\", \"IG_TOK_ACCENT_FG\", \"IG_TOK_ACCENT_ON\",\n"
     "    \"IG_TOK_SUCCESS_FG\", \"IG_TOK_WARNING_FG\", \"IG_TOK_WARNING_BG\", \"IG_TOK_WARNING_ON\",\n"

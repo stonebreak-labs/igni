@@ -21,8 +21,8 @@ Tokens are deterministically computed from scratch via `ig_tokens_build(&tok, &t
 
 | Preset Enum | Display Name | Mode | Base | Card | Elevated | Electric Cyan | Molten Amber |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `IG_PRESET_STONEBREAK_DARK` | Stonebreak Dark *(Basalt Obsidian)* | Dark | `#0b0e13` | `#191c21` | `#272a2f` | `#00a3d9` | `#f2a879` |
-| `IG_PRESET_STUDIO_INDIGO` | Studio Indigo | Dark | `#0b0c10` | `#13151d` | `#1b1e29` | `#818cf8` | `#fbbf24` |
+| `IG_PRESET_STONEBREAK_DARK` | Stonebreak Dark *(Basalt Obsidian)* | Dark | `#101418` | `#191c21` | `#272a2f` | `#00a3d9` | `#f2a879` |
+| `IG_PRESET_STUDIO_INDIGO` | Studio Indigo | Dark | `#0f1119` | `#161924` | `#1f2331` | `#818cf8` | `#fbbf24` |
 | `IG_PRESET_STONEBREAK_LIGHT` *(alias `IG_PRESET_ALABASTER_LIGHT`)* | Stonebreak Light *(Cool Alabaster)* | Light | `#f8f9ff` | `#ffffff` | `#e6e8ef` | `#006689` | `#b45309` |
 | `IG_PRESET_WARM_PAPER` | Warm Paper | Light | `#f5f2eb` | `#fffdf9` | `#ede8de` | `#b43e14` | `#a15207` |
 
@@ -40,11 +40,12 @@ Tokens are deterministically computed from scratch via `ig_tokens_build(&tok, &t
 | `IG_TOK_SURFACE_BASE` | Window/page base surface |
 | `IG_TOK_SURFACE_CARD` | Resting cards, inputs, panels |
 | `IG_TOK_SURFACE_ELEVATED` | Raised headers, drawers, split panes |
-| `IG_TOK_SURFACE_HIGHEST` | Highest opaque tonal surface above `SURFACE_ELEVATED` for active tracks, nested highlights, and inline chips |
+| `IG_TOK_SURFACE_HIGHEST` | Highest opaque tonal surface above `SURFACE_ELEVATED` for active tracks and nested highlights |
 | `IG_TOK_SURFACE_POPOVER` | Floating popovers, context menus, Command Palette, modals |
 | `IG_TOK_SURFACE_HOVER` | Tactile pointer hover lift (paint-only, `0` layout work) |
 | `IG_TOK_SURFACE_TINTED` | Accent-tinted active pills and semantic badges |
 | `IG_TOK_SURFACE_SCRIM` | Modal/drawer backdrop dimming scrim |
+| `IG_TOK_SURFACE_CODE` | Recessed borderless tonal well (`#06080c` Dark / `#dbdde4` Light) for `IG_PROSE` inline code chips (`>= 12:1` AAA ink contrast) |
 | `IG_TOK_BORDER_SUBTLE` / `IG_TOK_BORDER_STRONG` | Hairline container boundaries and active/selected outlines |
 | `IG_TOK_ACCENT` / `IG_TOK_ACCENT_FG` / `IG_TOK_ACCENT_ON` | Primary fill, WCAG `>= 4.5:1` foreground, and exact linear-crossover ink (`L ≈ 0.19`) |
 | `IG_TOK_SUCCESS_FG` / `IG_TOK_WARNING_FG` / `IG_TOK_DANGER_FG` | Semantic tone foregrounds (`ig_tone_t`) adapted via `ig_wcag_adapt_fg()` |

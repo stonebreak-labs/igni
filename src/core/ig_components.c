@@ -8189,7 +8189,7 @@ ig_node_t ig_build_prose(ig_ctx_t *ctx, const ig_prose_t *spec) {
                         sp->link_id      = lid;
                     } else {
                         sp->fg_tok       = IG_TOK_FG_PRIMARY;
-                        sp->bg_tok       = IG_TOK_SURFACE_HIGHEST;
+                        sp->bg_tok       = IG_TOK_SURFACE_CODE;
                         sp->bg_radius_px = chip_rad;
                     }
                 }

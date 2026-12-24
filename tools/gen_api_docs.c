@@ -102,6 +102,8 @@ static const curated_meta_t k_curated[] = {
       "Primary window background semantic color token resolved atomically for Dark and Light themes." },
     { "IG_TOK_SURFACE_CARD", "Rendering", "rendering",
       "Elevated card surface semantic color token stepped cleanly above IG_TOK_SURFACE_BASE." },
+    { "IG_TOK_SURFACE_CODE", "Rendering", "rendering",
+      "Recessed tonal code-well surface token for borderless IG_PROSE inline code chips across Dark and Light presets." },
     { "IG_TOK_FG_PRIMARY", "Rendering", "rendering",
       "Primary high-contrast foreground text token (>= 10:1 WCAG AAA on base and card surfaces)." },
     { "IG_TOK_ACCENT_FG", "Rendering", "rendering",

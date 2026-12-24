@@ -3406,15 +3406,23 @@ static void test_prose_span_contrast_audit(void) {
                 .text         = "Allocate view state via `ig_scope_alloc` and keep `src/core/` pure ISO C11.",
                 .resolve_link = prose_contrast_resolve_link,
             });
-            /* Also inside an elevated card surface */
+            /* Also inside an elevated card surface and raised elevated panel */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f },
+                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.5f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.5f },
             }) {
                 IG_PROSE(&(ig_prose_t){
                     .text         = "Linked chip `ig_scope_alloc` and plain chip `IG_MOUNT` on card surface.",
                     .resolve_link = prose_contrast_resolve_link,
                 });
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.6f) },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f },
+                }) {
+                    IG_PROSE(&(ig_prose_t){
+                        .text = "Recessed plain chip `igni check` separates cleanly even on elevated surfaces.",
+                    });
+                }
             }
             /* (b) Custom text node (initially plain high-contrast text) */
             custom_txt = IG_TEXT("Status: low contrast inline span check", &(ig_text_t){
@@ -3428,18 +3436,22 @@ static void test_prose_span_contrast_audit(void) {
     ig_audit_report_t rep;
     ig_audit_report_init(&rep, ig_alloc_default());
 
-    /* (a) Verify IG_PROSE passes with 0 CONTRAST_LOW issues in both Dark and Light themes */
-    for (int dark = 1; dark >= 0; dark--) {
-        ig_theme_set_dark(ctx, dark != 0);
+    /* (a) Verify IG_PROSE passes with 0 CONTRAST_LOW and 0 SURFACE_UNSEPARATED across ALL 4 presets */
+    static const ig_theme_preset_t k_presets[4] = {
+        IG_PRESET_STONEBREAK_DARK, IG_PRESET_STUDIO_INDIGO,
+        IG_PRESET_STONEBREAK_LIGHT, IG_PRESET_WARM_PAPER
+    };
+    for (int pi = 0; pi < 4; pi++) {
+        ig_theme_apply_preset(ctx, k_presets[pi]);
         ig_layout_solve(ctx, win);
         (void)ig_audit_window(ctx, win, &rep);
-        uint32_t low_cnt = 0u;
+        uint32_t low_cnt = 0u, unsep_cnt = 0u;
         for (uint32_t i = 0u; i < rep.count; i++) {
             if (rep.issues[i].code == IG_AUDIT_CONTRAST_LOW) low_cnt++;
+            if (rep.issues[i].code == IG_AUDIT_SURFACE_UNSEPARATED) unsep_cnt++;
         }
-        CHECK(low_cnt == 0u,
-              dark ? "prose_span_contrast: default IG_PROSE passes Dark theme with 0 CONTRAST_LOW"
-                   : "prose_span_contrast: default IG_PROSE passes Light theme with 0 CONTRAST_LOW");
+        CHECK(low_cnt == 0u && unsep_cnt == 0u,
+              "prose_span_contrast: default IG_PROSE passes all 4 presets on base/card/elevated with 0 CONTRAST_LOW and 0 SURFACE_UNSEPARATED");
     }
 
     /* (b) Attach a low-contrast inline span (fg_color nearly matching bg_color) -> MUST be caught */

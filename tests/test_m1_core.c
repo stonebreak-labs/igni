@@ -674,20 +674,21 @@ static void test_theme_anim_async_a11y_render_plan(void) {
     CHECK(ig_wcag_contrast(dark_snap.fg_primary, dark_snap.surface_card) >= 7.0f, "Stonebreak Dark AAA primary contrast");
     CHECK(ig_wcag_contrast(dark_snap.accent_fg,  dark_snap.surface_card) >= 4.5f, "Stonebreak Dark AA accent contrast");
 
-    /* Verify WCAG 2.2 AA+ contrast across ALL 4 presets & stepped surfaces (base, card, elevated, highest, popover) */
+    /* Verify WCAG 2.2 AA+ contrast across ALL 4 presets & stepped surfaces (base, card, elevated, highest, popover, code) */
     for (int pi = 0; pi < 4; pi++) {
         ig_theme_t pth;
         ig_tokens_t ptok;
         ig_theme_init_preset(&pth, (ig_theme_preset_t)pi);
         ig_tokens_build(&ptok, &pth, NULL);
-        ig_rgba_t surfs[5] = {
+        ig_rgba_t surfs[6] = {
             ig_rgba_a(ptok.surface_base, 1.0f),
             ig_rgba_over(ptok.surface_card, ig_rgba_a(ptok.surface_base, 1.0f)),
             ig_rgba_over(ptok.surface_elevated, ig_rgba_a(ptok.surface_base, 1.0f)),
             ig_rgba_a(ptok.surface_highest, 1.0f),
-            ig_rgba_over(ptok.surface_popover, ig_rgba_a(ptok.surface_card, 1.0f))
+            ig_rgba_over(ptok.surface_popover, ig_rgba_a(ptok.surface_card, 1.0f)),
+            ig_rgba_a(ptok.surface_code, 1.0f)
         };
-        for (int si = 0; si < 5; si++) {
+        for (int si = 0; si < 6; si++) {
             ig_rgba_t bg = surfs[si];
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.fg_primary, bg), bg) >= 7.0f, "4-preset fg_primary >= 7.0:1");
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.fg_secondary, bg), bg) >= 4.5f, "4-preset fg_secondary >= 4.5:1");
@@ -701,6 +702,8 @@ static void test_theme_anim_async_a11y_render_plan(void) {
             }
             CHECK(ig_wcag_contrast(ig_rgba_over(ptok.focus_ring, bg), bg) >= 3.0f, "4-preset focus_ring >= 3.0:1");
         }
+        CHECK(ig_wcag_contrast(ptok.fg_primary, ptok.surface_code) >= 12.0f,
+              "4-preset recessed surface_code achieves >= 12:1 AAA ink contrast");
         CHECK(ig_wcag_contrast(ptok.accent_on, ptok.accent) >= 4.5f, "4-preset accent_on >= 4.5:1 on accent");
         CHECK(ig_wcag_contrast(ptok.danger_on, ptok.danger_bg) >= 4.5f, "4-preset danger_on >= 4.5:1 on danger_bg");
         /* Stonebreak Dark recessed bg_dark must be strictly darker than bg; Light popover must step away from white card */
@@ -3397,9 +3400,9 @@ static void test_prose_chips_and_weighted_measurer(void) {
                   "prose: clickable API chip 1 gets link_id=102 + surface_tinted");
             float expect_chip_rad = fmaxf(2.0f, roundf(ig_ctx_tokens(ctx)->rem_px * 0.18f));
             CHECK(s2->monospace && s2->link_id == 0u && !s2->underline &&
-                  s2->fg_tok == IG_TOK_FG_PRIMARY && s2->bg_tok == IG_TOK_SURFACE_HIGHEST &&
+                  s2->fg_tok == IG_TOK_FG_PRIMARY && s2->bg_tok == IG_TOK_SURFACE_CODE &&
                   s2->bg_radius_px == expect_chip_rad && s2->bg_color.a > 0.99f,
-                  "prose: neutral code chip 2 (`rem`) gets fg_primary + borderless surface_highest (rem-scaled radius) without underline");
+                  "prose: neutral code chip 2 (`rem`) gets fg_primary + borderless recessed surface_code (rem-scaled radius) without underline");
 
             ig_rgba_t dark_bg0 = s0->bg_color;
             ig_rgba_t dark_bg2 = s2->bg_color;
@@ -4719,14 +4722,14 @@ static void test_mechanical_design_system_checks(void) {
                     .layout = { .pad = ig_pad_rem(0.5f), .w = ig_rem(12.0f), .h = ig_rem(2.5f) },
                     .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
                 }) {}
-                /* Distinct inline code pill (SURFACE_HIGHEST on SURFACE_CARD) */
+                /* Distinct inline code pill (recessed SURFACE_CODE on SURFACE_CARD) */
                 ig_node_t t = IG_TEXT("Inline chip", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
                 ig_text_span_t sp;
                 memset(&sp, 0, sizeof(sp));
                 sp.start  = 0u;
                 sp.len    = 6u;
                 sp.fg_tok = IG_TOK_FG_PRIMARY;
-                sp.bg_tok = IG_TOK_SURFACE_HIGHEST;
+                sp.bg_tok = IG_TOK_SURFACE_CODE;
                 ig_node_set_text_spans(ctx, t, &sp, 1u);
             }
         }

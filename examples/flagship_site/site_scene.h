@@ -223,6 +223,21 @@ typedef struct {
     double      accum_dt;
 } site_bg_frame_rt_t;
 
+static float site_bg_intensity_for_route(ig_ctx_t *ctx, const site_app_t *app) {
+    if (!ctx || !app) return 1.0f;
+    site_route_t r = (site_route_t)ig_sig_get_i32(ctx, app->route_sig);
+    switch (r) {
+        case SITE_ROUTE_DOCS:
+        case SITE_ROUTE_MANIFESTO:
+        case SITE_ROUTE_COMPONENTS:
+        case SITE_ROUTE_BENCHMARKS:
+            return 0.46f;
+        case SITE_ROUTE_HOME:
+        default:
+            return 1.0f;
+    }
+}
+
 static void site_bg_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
     site_bg_frame_rt_t *rt = (site_bg_frame_rt_t *)ud;
     if (!ctx || !rt || !rt->app) return;
@@ -240,7 +255,7 @@ static void site_bg_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *
     rt->accum_dt = 0.0;
     if (ig_node_is_alive(ctx, app->bg_canvas_node)) {
         float bp[8];
-        site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
+        site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, site_bg_intensity_for_route(ctx, app), bp);
         ig_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
     }
 }
@@ -275,7 +290,7 @@ static void nav_sync_active_effect(ig_ctx_t *ctx, void *ud) {
     }
     if (ig_node_is_alive(ctx, app->bg_canvas_node)) {
         float bp[8];
-        site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
+        site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, site_bg_intensity_for_route(ctx, app), bp);
         ig_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
     }
 
@@ -548,7 +563,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
             });
             {
                 float bp[8];
-                site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, 1.0f, bp);
+                site_stonebreak_bg_pack_params(ctx, app->bg_sim_sec, site_bg_intensity_for_route(ctx, app), bp);
                 ig_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
             }
 

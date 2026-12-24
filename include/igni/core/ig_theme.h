@@ -60,6 +60,7 @@ typedef struct {
     ig_rgba_t surface_hover;
     ig_rgba_t surface_tinted;
     ig_rgba_t surface_scrim;
+    ig_rgba_t surface_code;
 
     ig_rgba_t fg_primary;
     ig_rgba_t fg_secondary;

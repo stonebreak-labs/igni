@@ -255,16 +255,16 @@ static void test_high_contrast_theme(void) {
               "enabling high_contrast triggers ZERO layout passes");
 
         const ig_tokens_t *tok = ig_ctx_tokens(ctx);
-        const ig_rgba_t surfs[5] = {
+        const ig_rgba_t surfs[6] = {
             tok->surface_base, tok->surface_card, tok->surface_elevated,
-            tok->surface_highest, tok->surface_tinted
+            tok->surface_highest, tok->surface_tinted, tok->surface_code
         };
         const ig_rgba_t texts[7] = {
             tok->fg_primary, tok->fg_secondary, tok->fg_tertiary,
             tok->accent_fg, tok->success_fg, tok->warning_fg, tok->danger_fg
         };
         float min_text_cr = 99.0f;
-        for (uint32_t si = 0u; si < 5u; si++) {
+        for (uint32_t si = 0u; si < 6u; si++) {
             for (uint32_t ti = 0u; ti < 7u; ti++) {
                 float cr = ig_wcag_contrast(texts[ti], surfs[si]);
                 if (cr < min_text_cr) min_text_cr = cr;
@@ -274,7 +274,7 @@ static void test_high_contrast_theme(void) {
 
         float min_ui_cr = 99.0f;
         const ig_rgba_t uis[3] = { tok->border_subtle, tok->border_strong, tok->focus_ring };
-        for (uint32_t si = 0u; si < 5u; si++) {
+        for (uint32_t si = 0u; si < 6u; si++) {
             for (uint32_t ui = 0u; ui < 3u; ui++) {
                 float cr = ig_wcag_contrast(uis[ui], surfs[si]);
                 if (cr < min_ui_cr) min_ui_cr = cr;

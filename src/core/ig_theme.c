@@ -37,12 +37,12 @@ void ig_theme_init_preset(ig_theme_t *t, ig_theme_preset_t preset) {
      * fg, fg_muted, fg_bright, accent, green, amber, crimson, purple */
     static const uint32_t k_rgb[4][12] = {
         { /* IG_PRESET_STONEBREAK_DARK */
-            0x0b0e13u, 0x07090du, 0x191c21u, 0x272a2fu,
+            0x101418u, 0x06080cu, 0x191c21u, 0x272a2fu,
             0xe1e2e9u, 0x87929au, 0xe6e8f0u, 0x00a3d9u,
             0x34d399u, 0xf2a879u, 0xf87171u, 0xa78bfau,
         },
         { /* IG_PRESET_STUDIO_INDIGO */
-            0x0b0c10u, 0x07080bu, 0x13151du, 0x1b1e29u,
+            0x0f1119u, 0x05060au, 0x161924u, 0x1f2331u,
             0xe4e6efu, 0x8d93a8u, 0xf4f5fau, 0x818cf8u,
             0x34d399u, 0xfbbf24u, 0xfb7185u, 0xc084fcu,
         },
@@ -170,11 +170,20 @@ static IG_THEME_NOINLINE void ig_tokens_apply_hc(ig_tokens_t *tok, const ig_them
     ig_rgba_mix_p(&tok->surface_tinted, &tok->surface_card, &accent, d ? 0.14f : 0.07f);
     tok->surface_tinted.a = 1.0f;
     tok->surface_scrim  = ig_rgba(0.0f, 0.0f, 0.0f, d ? 0.78f : 0.56f);
+    if (d) {
+        tok->surface_code = tok->surface_highest;
+    } else {
+        ig_rgba_mix_p(&tok->surface_code, &tok->surface_highest, ink, 0.05f);
+        tok->surface_code.a = 1.0f;
+    }
 
     const ig_rgba_t *ref = &tok->surface_highest;
     if (d ? (ig_wcag_luma(tok->surface_tinted) > ig_wcag_luma(*ref))
           : (ig_wcag_luma(tok->surface_tinted) < ig_wcag_luma(*ref))) {
         ref = &tok->surface_tinted;
+    }
+    if (!d && ig_wcag_luma(tok->surface_code) < ig_wcag_luma(*ref)) {
+        ref = &tok->surface_code;
     }
 
     const ig_rgba_t *sem_src[4] = { &accent, &th->green, &th->amber, &th->crimson };
@@ -233,10 +242,14 @@ IG_THEME_NOINLINE void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
     tok->surface_popover  = th->is_dark ? ig_rgba_a(th->bg_elevated, 0.96f)
                                         : ig_rgba_a(th->bg_dark, 0.97f);
     tok->surface_hover    = ig_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);
-    tok->surface_tinted   = ig_rgba_a(ig_rgba_mix(th->bg_card, accent, th->is_dark ? 0.14f : 0.10f), 0.90f);
+    tok->surface_tinted   = ig_rgba_a(ig_rgba_mix(th->is_dark ? th->bg_card : th->bg, accent,
+                                                  th->is_dark ? 0.14f : 0.10f), 0.90f);
     tok->surface_scrim    = ig_rgba(0.0f, 0.0f, 0.0f, th->is_dark ? 0.58f : 0.36f);
+    tok->surface_code     = th->is_dark
+                          ? ig_rgba_a(th->bg_dark, 1.0f)
+                          : ig_rgba_a(ig_rgba_mix(th->bg_elevated, th->fg, 0.055f), 1.0f);
 
-    /* Adapt semantic foregrounds against the hardest surface (elevated/highest/tinted/popover) so AA+ holds everywhere */
+    /* Adapt semantic foregrounds against the hardest surface (elevated/highest/tinted/popover/code) so AA+ holds everywhere */
     ig_rgba_t ref_bg = th->bg_elevated;
     ref_bg.a = 1.0f;
     ig_rgba_t high_op   = ig_rgba_a(tok->surface_highest, 1.0f);
@@ -249,6 +262,7 @@ IG_THEME_NOINLINE void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
         if (ig_wcag_luma(high_op)   < ig_wcag_luma(ref_bg)) ref_bg = high_op;
         if (ig_wcag_luma(tinted_op) < ig_wcag_luma(ref_bg)) ref_bg = tinted_op;
         if (ig_wcag_luma(pop_op)    < ig_wcag_luma(ref_bg)) ref_bg = pop_op;
+        if (ig_wcag_luma(tok->surface_code) < ig_wcag_luma(ref_bg)) ref_bg = tok->surface_code;
     }
 
     /* Never dim fg_muted for readable copy — derive hierarchy from fg_bright */
@@ -318,6 +332,7 @@ ig_rgba_t ig_tok_color(const ig_tokens_t *tok, ig_color_tok_t id) {
         case IG_TOK_SURFACE_HOVER:    return tok->surface_hover;
         case IG_TOK_SURFACE_TINTED:   return tok->surface_tinted;
         case IG_TOK_SURFACE_SCRIM:    return tok->surface_scrim;
+        case IG_TOK_SURFACE_CODE:     return tok->surface_code;
         case IG_TOK_FG_PRIMARY:       return tok->fg_primary;
         case IG_TOK_FG_SECONDARY:     return tok->fg_secondary;
         case IG_TOK_FG_TERTIARY:      return tok->fg_tertiary;
