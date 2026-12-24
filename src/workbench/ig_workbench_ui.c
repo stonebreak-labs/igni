@@ -444,6 +444,7 @@ static void wb_ab_jump_to(ig_wb_t *wb, uint32_t item_idx, int32_t opt_idx_or_neg
 static void wb_ab_end_peek(ig_wb_t *wb);
 static void wb_ab_toggle_review_sidebar(ig_wb_t *wb);
 static int32_t wb_ab_resolve_id_or_idx(const ig_ctx_t *ctx, const char *tok);
+static uint32_t wb_visible_shader_count(const ig_wb_t *wb);
 static void wb_shaders_update_pill(ig_wb_t *wb);
 static void wb_shader_set_isolated(ig_wb_t *wb, int32_t idx_or_neg1);
 static int32_t wb_shader_resolve_token(const ig_ctx_t *ctx, const char *tok);
@@ -720,7 +721,7 @@ static void wb_capture_target_meta(const ig_wb_t *wb, ig_node_t raw_target,
     }
 
     /* Auto-tag pins dropped in Shaders tab or Isolated Stage with active shader name */
-    if (wb && wb->ctx && ig_shader_count(wb->ctx) > 0u &&
+    if (wb && wb->ctx && wb_visible_shader_count(wb) > 0u &&
         (wb->sh_isolated || (wb->drawer_open && wb->drawer_tab == 2))) {
         ig_shader_info_t sinfo;
         uint32_t sidx = (wb->sh_selected_idx >= 0) ? (uint32_t)wb->sh_selected_idx : 0u;
@@ -3731,9 +3732,27 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
 
 /* ==================== Module Mode: Dedicated Shaders Studio Tab ==================== */
 
+static uint32_t wb_visible_shader_count(const ig_wb_t *wb) {
+    if (!wb || !wb->ctx || wb->cfg.shader_only_mode) return 0u;
+    uint32_t total = ig_shader_count(wb->ctx);
+    if (!wb->cfg.embedded || total == 0u) return total;
+    if (!ig_node_is_alive(wb->ctx, wb->stage_node)) return 0u;
+    uint32_t in_stage = 0u;
+    for (uint32_t i = 0u; i < total; i++) {
+        ig_shader_info_t info;
+        if (ig_shader_get_info(wb->ctx, i, &info) &&
+            info.node_count > 0u &&
+            ig_node_is_alive(wb->ctx, info.primary_node) &&
+            wb_node_is_descendant(wb->ctx, info.primary_node, wb->stage_node)) {
+            in_stage++;
+        }
+    }
+    return in_stage;
+}
+
 static void wb_shaders_update_pill(ig_wb_t *wb) {
     if (!wb || !wb->ctx || wb->cfg.shader_only_mode) return;
-    uint32_t n = ig_shader_count(wb->ctx);
+    uint32_t n = wb_visible_shader_count(wb);
     wb->shaders_last_count = n;
     if (!ig_sig_is_null(wb->shaders_label_sig)) {
         char buf[48];
@@ -4075,7 +4094,7 @@ static bool wb_shader_lint_and_apply(ig_wb_t *wb, bool apply_live) {
 static void wb_on_shaders_btn(ig_ev_t *ev, void *ud) {
     (void)ev;
     ig_wb_t *wb = (ig_wb_t *)ud;
-    if (!wb || !wb->ctx || ig_shader_count(wb->ctx) == 0u) return;
+    if (!wb || !wb->ctx || wb_visible_shader_count(wb) == 0u) return;
     if (wb->drawer_open && wb->drawer_tab == 2) {
         wb_comments_set_drawer_open(wb, false);
     } else {
@@ -4466,7 +4485,7 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
     float list_max_h = fmaxf(rem * 8.0f, ob.h - min_y - rem * 6.5f);
 
     uint32_t ab_n = ig_ab_count(wb->ctx);
-    uint32_t sh_n = (!wb->cfg.shader_only_mode) ? ig_shader_count(wb->ctx) : 0u;
+    uint32_t sh_n = wb_visible_shader_count(wb);
 
     const char *tab_labels[3];
     wb->drawer_tab_count = 0u;
@@ -5978,7 +5997,7 @@ void ig_wb_notify_route(ig_wb_t *wb, const char *route_hash) {
         wb->ab_base_valid = false;
         wb_ab_schedule_sync(wb, true, false, wb->drawer_open && wb->drawer_tab == 0);
     }
-    if (!wb->cfg.shader_only_mode && ig_shader_count(wb->ctx) != wb->shaders_last_count) {
+    if (!wb->cfg.shader_only_mode && wb_visible_shader_count(wb) != wb->shaders_last_count) {
         wb_shaders_update_pill(wb);
         if (wb->drawer_open && wb->drawer_tab == 2) wb_comments_rebuild_drawer(wb);
     }
@@ -5988,14 +6007,15 @@ bool ig_wb_tick(ig_wb_t *wb, float dt_sec) {
     if (!wb || !wb->ctx) return false;
     bool wants = false;
     if (!wb->cfg.shader_only_mode) {
-        uint32_t sh_n = ig_shader_count(wb->ctx);
+        uint32_t sh_n = wb_visible_shader_count(wb);
         if (sh_n != wb->shaders_last_count) {
             wb_shaders_update_pill(wb);
             if (wb->drawer_open && wb->drawer_tab == 2) wb_comments_rebuild_drawer(wb);
         }
+        uint32_t total_sh = ig_shader_count(wb->ctx);
         if (sh_n > 0u && dt_sec > 0.00001f && dt_sec < 0.25f) {
             uint32_t us = (uint32_t)(dt_sec * 1e6f + 0.5f);
-            for (uint32_t si = 0u; si < sh_n; si++) {
+            for (uint32_t si = 0u; si < total_sh; si++) {
                 ig_shader_info_t sinfo;
                 if (ig_shader_get_info(wb->ctx, si, &sinfo) && sinfo.node_count > 0u) {
                     ig_shader_set_frame_time_us(wb->ctx, sinfo.handle, us);

@@ -55,6 +55,15 @@ static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/studio",
 };
 
+static uint32_t g_mock_ai_send_calls = 0u;
+static uint32_t g_mock_ai_last_op    = 0u;
+
+static void mock_studio_ai_send(uint32_t op, const char *payload, uint32_t len) {
+    (void)payload; (void)len;
+    g_mock_ai_send_calls++;
+    g_mock_ai_last_op = op;
+}
+
 int main(void) {
     ig_ctx_t *ctx = ig_ctx_create();
     CHECK(ctx != NULL, "create ig_ctx_t");
@@ -197,107 +206,120 @@ int main(void) {
     }
     CHECK(resize_ok, "216 rapid breakpoint resizes across 6 routes produce valid render plans with 0 leaks/UAF/UB");
 
-    /* Adversarial Agentic Studio stress: rapid session switches, 10k tok/s streaming + Dark/Light +
-     * Breakpoints + Context Pill clicks (stack-use-after-return regression!) + mid-stream route leave */
+    /* ==================== Studio UX, Parser, Stop, Self-Repair & WebGPU Popover ASan Tests ==================== */
     {
+        /* 1. Unclosed fenced C11 code extraction */
+        ig_str_buf_t pb, cb;
+        ig_str_buf_init(&pb, ig_alloc_default());
+        ig_str_buf_init(&cb, ig_alloc_default());
+        studio_parsed_actions_t pact;
+        const char *unclosed = "Here is your widget.\n```c\nvoid on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) { (void)ctx; (void)win; (void)root; (void)ud; }";
+        studio_parse_ai_response(unclosed, &pb, &cb, &pact);
+        CHECK(pact.has_code && strstr(ig_str_buf_cstr(&cb), "on_mount") != NULL &&
+              strstr(ig_str_buf_cstr(&cb), "#include <igni/short.h>") != NULL,
+              "studio_parse_ai_response extracts unclosed fenced C11 block cleanly");
+        ig_str_buf_free(&pb);
+        ig_str_buf_free(&cb);
+
+        /* Mount #/studio and grab live studio_wb_t */
         site_apply_hash(&app, "#/studio");
         ig_layout_solve(ctx, win);
-        (void)ig_render_plan_compile(ctx, win, &plan, true);
         studio_wb_t *st = studio_wb_get(&app);
-        CHECK(st != NULL && st->real_wb != NULL, "Studio mounted with real shared Workbench");
+        CHECK(st != NULL && st->real_wb != NULL, "Studio mounted with live studio_wb_t & real shared Workbench");
 
-        if (st && st->real_wb) {
-            /* 1. Rapidly switch across all 3 guided sessions + + New Chat at 10k tok/s */
-            ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_10K);
-            double fms = 2000.0;
-            static const ig_wb_bp_t k_bps[5] = {
-                IG_WB_BP_XS, IG_WB_BP_SM, IG_WB_BP_MD, IG_WB_BP_LG, IG_WB_BP_FULL
-            };
-            for (int iter = 0; iter < 12; iter++) {
-                uint32_t sess_i = (uint32_t)(iter % (int)STUDIO_SESSION_COUNT);
-                studio_select_session(st, sess_i, sess_i < STUDIO_GUIDED_COUNT);
-                ig_layout_solve(ctx, win);
-                for (int f = 0; f < 6; f++) {
-                    fms += 16.0;
-                    ig_ctx_tick_frames(ctx, fms);
-                    (void)ig_timers_tick(ctx, (uint64_t)fms);
-                    (void)ig_async_drain(ctx);
-                    if (app.studio_tick_fn && app.studio_real_wb) {
-                        (void)app.studio_tick_fn(app.studio_real_wb, 0.016f);
-                    }
-                    if ((f & 1) == 0) ig_theme_toggle(ctx);
-                    ig_wb_set_breakpoint(st->real_wb, k_bps[(iter + f) % 5]);
-                    ig_layout_solve(ctx, win);
-                    (void)ig_render_plan_compile(ctx, win, &plan, false);
-                }
-            }
-
-            /* 2. Context-pill click during non-instant stream (Pin #2 stack-use-after-return regression!) */
-            ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_120);
-            studio_select_session(st, STUDIO_SESS_REVIEW_PINS, false);
-            studio_jump_to_guided_step(st, 0u);
-            ig_layout_solve(ctx, win);
-            (void)ig_wb_add_comment(st->real_wb, "Deploy", 0.0f, 0.0f, "Adversarial QA pin test");
-            studio_sync_context_and_mobile(st);
-            CHECK(st->ctx_kind == STUDIO_CTX_PINS, "Studio surfaces open Workbench pin in bidirectional context pill");
-            {
-                ig_ev_t fake_ev;
-                memset(&fake_ev, 0, sizeof(fake_ev));
-                fake_ev.ctx = ctx;
-                studio_on_ctx_pill_click(&fake_ev, st);
-            }
-            for (int f = 0; f < 40; f++) {
-                fms += 16.0;
-                ig_ctx_tick_frames(ctx, fms);
-                (void)ig_timers_tick(ctx, (uint64_t)fms);
-                (void)ig_async_drain(ctx);
-                ig_layout_solve(ctx, win);
-            }
-
-            /* Also exercise A/B Bake Winner context pill at non-instant rate */
-            studio_select_session(st, STUDIO_SESS_AB_REVIEW, false);
-            studio_jump_to_guided_step(st, 1u);
-            ig_layout_solve(ctx, win);
-            studio_sync_context_and_mobile(st);
-            if (st->ctx_kind == STUDIO_CTX_AB_BAKE) {
-                ig_ev_t fake_ev;
-                memset(&fake_ev, 0, sizeof(fake_ev));
-                fake_ev.ctx = ctx;
-                studio_on_ctx_pill_click(&fake_ev, st);
-                for (int f = 0; f < 40; f++) {
-                    fms += 16.0;
-                    ig_ctx_tick_frames(ctx, fms);
-                    (void)ig_timers_tick(ctx, (uint64_t)fms);
-                    (void)ig_async_drain(ctx);
-                    ig_layout_solve(ctx, win);
-                }
-            }
-
-            /* 3. Leave #/studio MID-STREAM at 10k tok/s and verify 0 orphaned frame callbacks / 0 UAF */
-            ig_sig_set_bool(ctx, app.bg_anim_sig, false);
-            ig_sig_set_i32(ctx, st->rate_sig, (int32_t)STUDIO_RATE_10K);
-            studio_select_session(st, STUDIO_SESS_BUILD_AUDIT, true);
-            ig_layout_solve(ctx, win);
-            CHECK(ig_ctx_has_active_frame_cbs(ctx),
-                  "Studio 10k tok/s stream activates frame callback while running");
-            fms += 8.0;
-            ig_ctx_tick_frames(ctx, fms);
-            /* Leave route abruptly while streaming + timer active */
-            site_apply_hash(&app, "#/benchmarks");
+        if (st) {
+            /* 2. WebGPU Model Picker Popover long loading status + progress=45 -> 0 audit issues */
+            studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+            ig_sig_set_bool(ctx, st->model_pop_open, true);
+            ig_sig_set_i32(ctx, st->ai_backend_sig, 1);
+            const char *long_status =
+                "Fetching param cache[12/24]: 312.4 MB / 680.0 MB (Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC) — compiling WGSL shaders...";
+            studio_on_ai_host_event(STUDIO_AI_EV_STATUS, 45u, long_status, (uint32_t)strlen(long_status), &app);
             ig_layout_solve(ctx, win);
             (void)ig_render_plan_compile(ctx, win, &plan, true);
-            CHECK(app.studio_wb == NULL && app.studio_real_wb == NULL && app.studio_tick_fn == NULL,
-                  "leaving #/studio mid-stream detaches all Studio & Workbench pointers cleanly");
-            for (int f = 0; f < 10; f++) {
-                fms += 50.0;
-                ig_ctx_tick_frames(ctx, fms);
-                (void)ig_timers_tick(ctx, (uint64_t)fms);
-                (void)ig_async_drain(ctx);
-                ig_layout_solve(ctx, win);
-                (void)ig_render_plan_compile(ctx, win, &plan, false);
+            {
+                ig_audit_report_t rep;
+                ig_audit_report_init(&rep, ig_alloc_default());
+                bool ok = ig_audit_window(ctx, win, &rep);
+                if (!ok) {
+                    for (uint32_t ii = 0u; ii < rep.count; ii++) {
+                        fprintf(stderr, "  WebGPU popover audit fail [%s]: %s\n",
+                                ig_audit_code_name(rep.issues[ii].code), rep.issues[ii].detail);
+                    }
+                }
+                CHECK(ok && rep.count == 0u,
+                      "WebGPU Model Picker popover with long loading status + 45% progress passes 0 audit issues");
+                ig_audit_report_free(&rep);
             }
-            CHECK(!ig_ctx_has_active_frame_cbs(ctx),
-                  "leaving #/studio mid-stream leaves ZERO orphaned active frame callbacks (0% idle CPU)");
+            ig_sig_set_bool(ctx, st->model_pop_open, false);
+
+            /* 4. Stop button during live AI stream ignores late DELTA / CODE / ERROR callbacks */
+            site_studio_ai_send_fn saved_ai_send = app.studio_ai_send_fn;
+            app.studio_ai_send_fn = mock_studio_ai_send;
+            g_mock_ai_send_calls  = 0u;
+
+            studio_send_ai_prompt(st, "Build a compact thermal gauge", false);
+            uint32_t active_tidx = st->streamer.turn_idx;
+            studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 50u, "Partial ", 8u, &app);
+            CHECK(strcmp(ig_sig_get_str(ctx, st->turns[active_tidx].text_sig), "Partial ") == 0,
+                  "live AI DELTA appends cleanly before Stop");
+
+            /* Trigger Stop callback directly */
+            ig_ev_t fake_ev;
+            memset(&fake_ev, 0, sizeof(fake_ev));
+            fake_ev.ctx = ctx;
+            studio_on_send_click(&fake_ev, st);
+            CHECK(!st->ai_busy && g_mock_ai_last_op == STUDIO_AI_OP_CANCEL,
+                  "Stop button clears ai_busy and dispatches STUDIO_AI_OP_CANCEL");
+
+            /* Late events after Stop MUST be ignored */
+            studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 60u, "IGNORED_CHUNK", 13u, &app);
+            studio_on_ai_host_event(STUDIO_AI_EV_CODE, 100u, "IGNORED_FINAL", 13u, &app);
+            studio_on_ai_host_event(STUDIO_AI_EV_ERROR, 0u, "IGNORED_ERROR", 13u, &app);
+            CHECK(strcmp(ig_sig_get_str(ctx, st->turns[active_tidx].text_sig), "Partial ") == 0 && !st->ai_busy,
+                  "late DELTA/CODE/ERROR after Stop leave partial message frozen cleanly");
+
+            /* 5. Compiler error visible tool-step + automatic self-repair capped strictly at 2 attempts */
+            studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+            studio_send_ai_prompt(st, "Build broken C11", false);
+            g_mock_ai_send_calls = 0u;
+            st->ai_busy = false;
+            uint32_t err_tidx = st->compile_turn_idx;
+            uint32_t err_sidx = st->compile_step_idx;
+            uint32_t cgen1    = ++st->compile_gen;
+            studio_on_compile_result(ctx, &app, false, 14.0, 0u, 0u,
+                                     "studio.c:12: error: expected ';' before '}'\nmore detail",
+                                     (void *)(uintptr_t)cgen1);
+            CHECK(strstr(ig_sig_get_str(ctx, st->turns[err_tidx].steps[err_sidx].label_sig),
+                         "Compile error: studio.c:12: error:") != NULL &&
+                  st->auto_repair_attempts == 1u && g_mock_ai_send_calls == 1u,
+                  "compile failure shows exact first diagnostic line & triggers self-repair attempt 1/2");
+
+            st->ai_busy = false;
+            uint32_t cgen2 = ++st->compile_gen;
+            studio_on_compile_result(ctx, &app, false, 12.0, 0u, 0u,
+                                     "studio.c:18: error: undeclared identifier",
+                                     (void *)(uintptr_t)cgen2);
+            CHECK(st->auto_repair_attempts == 2u && g_mock_ai_send_calls == 2u,
+                  "second compile failure triggers self-repair attempt 2/2");
+
+            st->ai_busy = false;
+            uint32_t cgen3 = ++st->compile_gen;
+            studio_on_compile_result(ctx, &app, false, 11.0, 0u, 0u,
+                                     "studio.c:20: error: still broken",
+                                     (void *)(uintptr_t)cgen3);
+            CHECK(st->auto_repair_attempts == 2u && g_mock_ai_send_calls == 2u,
+                  "third compile failure stops self-repair strictly at cap (2 attempts)");
+
+            /* 6. Stale async compile callback discarded after rapid session switch */
+            uint32_t stale_gen = st->compile_gen;
+            studio_select_session(st, STUDIO_SESS_BUILD_AUDIT, false, false);
+            CHECK(st->last_compile_ok == true, "fresh Build & Audit boot starts with last_compile_ok == true");
+            studio_on_compile_result(ctx, &app, false, 99.0, 0u, 0u, "STALE_ERROR", (void *)(uintptr_t)stale_gen);
+            CHECK(st->last_compile_ok == true && st->last_compile_err[0] == '\0',
+                  "stale compile result from previous thread is discarded without corrupting active session");
+
+            app.studio_ai_send_fn = saved_ai_send;
         }
     }
 

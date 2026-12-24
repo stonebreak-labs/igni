@@ -733,13 +733,15 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Compare Igni against GPUI", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* F. Navigate to Agentic UI Studio (#/studio) — Real Shared Workbench + Unified Token Streamer */
+    /* F. Navigate to Agentic UI Studio (#/studio) — Slim Top Bar + Tool-Step Timeline + Real Shared Workbench */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Igni Agentic UI Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Agentic Studio") &&
-          strstr(r.out, "WORKBENCH") && strstr(r.out, "GPU Telemetry Card"),
-          "Studio: Agentic Harness Chat + Real Shared Workbench mount cleanly with GPU Telemetry Card");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Build & Audit (Demo)") &&
+          strstr(r.out, "WORKBENCH") && strstr(r.out, "GPU Telemetry Card") &&
+          strstr(r.out, "Watch live WCAG fix & XS check") &&
+          strstr(r.out, "Shaders (") == NULL,
+          "Studio: slim top bar, borderless chat, real Workbench & zero phantom Shaders (N) noise");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Boost +10%", NULL, NULL, NULL);
@@ -749,79 +751,80 @@ static void test_m4_live_journey(void) {
           "Studio: default Workbench guest responds to Boost +10% (Events: 2 -> Events: 3)");
     proc_res_free(&r);
 
-    /* Collapsible inline read-only C11 viewer (zero permanent editor!) */
-    r = ctl_va(sock, "click-label", "View C11", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: expand collapsible View C11 code viewer"); proc_res_free(&r);
+    /* Collapsible inline read-only C11 tool-step row (zero permanent editor!) */
+    r = ctl_va(sock, "click-label", "Toggle C11 code for Write studio.c", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: expand clickable Write studio.c tool-step row"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "void on_mount"),
-          "Studio: View C11 displays read-only syntax-highlighted C11 source");
+          "Studio: expandable tool-step row displays read-only syntax-highlighted C11 source");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "View C11", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Toggle C11 code for Write studio.c", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* Token Streamer @ 120 tok/s & 10,000 tok/s (10k) + Build & Audit guided workflow */
+    /* Token Streamer @ 10 | 100 | 1k | 10k + live Build & Audit XS->Fix->Full walkthrough */
+    r = ctl_va(sock, "click-label", "10", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10 tok/s baseline preset"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "10k", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10,000 tok/s (10k) streaming preset"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: start Build & Audit step 1 at 10k tok/s"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Watch live WCAG fix & XS check"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "420", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "tok/s") && strstr(r.out, "WCAG") && strstr(r.out, "Auto-Fix"),
-          "Studio: 10k tok/s streamer drains with live tok/s readout & real stage audit catches WCAG defects");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "tok/s") && strstr(r.out, "Workbench: Breakpoint -> XS") &&
+          strstr(r.out, "Workbench: Breakpoint -> Full") && strstr(r.out, "0 issues"),
+          "Studio: Build & Audit visibly narrows to XS, catches WCAG defects, patches, and restores Full (0 issues)");
     proc_res_free(&r);
 
-    r = ctl_va(sock, "click-label", "Instant", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "0 issues") && strstr(r.out, "Boost +10%"),
-          "Studio: Build & Audit step 2 compiles semantic-token fix & verifies XS/Full (0 issues)");
-    proc_res_free(&r);
-
-    /* Guided Session 2: Real ig_ab_register() + Workbench A/B Review + Bake Winner */
-    r = ctl_va(sock, "click-label", "A/B Review", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: launch A/B Review guided workflow"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "150", NULL, NULL, NULL); proc_res_free(&r);
+    /* Guided Session 2 via Thread Dropdown: Real ig_ab_register() + Workbench A/B Review + Bake Winner */
+    r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Chat thread dropdown"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select A/B Review (Demo) thread"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "420", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Option A: Metrics", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Option A inside real Workbench A/B sidebar"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "60", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Edge Node Hero Card") &&
-          strstr(r.out, "Diff vs Original") && strstr(r.out, "Bake Winner"),
-          "Studio: real Workbench A/B Review shows Diff vs Original & live Bake Winner context pill");
+          strstr(r.out, "Diff vs Original") && strstr(r.out, "Bake Option A into C11"),
+          "Studio: real Workbench A/B Review shows Diff vs Original & dynamic Bake Option A into C11 CTA");
     proc_res_free(&r);
 
-    r = ctl_va(sock, "click-label", "Send Workbench context to Agent", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Bake Winner context pill"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Bake Option A into C11"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "120", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Edge Node Telemetry Strip") && strstr(r.out, "0 issues"),
-          "Studio: Bake Winner compiles clean Option A production C11 without ig_ab_register");
+          "Studio: Bake Option A compiles clean production C11 without ig_ab_register");
     proc_res_free(&r);
 
-    /* Guided Session 3: Real Workbench Review Pins + Bidirectional Send to Agent */
-    r = ctl_va(sock, "click-label", "120", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Review Pins", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: launch Review Pins workflow at 120 tok/s"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Advance guided walkthrough one step", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "60", NULL, NULL, NULL); proc_res_free(&r);
+    /* Guided Session 3 via Thread Dropdown: Review Pins checkpoint + Fix 2 open pins */
+    r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Review Pins (Demo)", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Review Pins (Demo) thread"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "220", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (2 open)") && strstr(r.out, "2 open pins"),
-          "Studio: Review Pins drops 2 real Workbench pins & surfaces 2 open pins context pill");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (2 open)") && strstr(r.out, "Fix 2 open pins"),
+          "Studio: Review Pins pauses at checkpoint with 2 real pins & Fix 2 open pins CTA");
     proc_res_free(&r);
 
-    r = ctl_va(sock, "click-label", "Instant", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Send Workbench context to Agent", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Send to Agent on open pins context pill"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "60", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Fix 2 open pins"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "260", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (0 open)") && strstr(r.out, "Deployment Progress"),
-          "Studio: bidirectional Send to Agent updates Deploy Pipeline & resolves both real Workbench pins");
+          "Studio: Fix 2 open pins patches Deploy Pipeline, checks XS, and resolves both Workbench pins");
     proc_res_free(&r);
 
-    /* + New Chat & Clean Model Picker IG_POPOVER (zero permanent config forms!) */
-    r = ctl_va(sock, "click-label", "+ New Chat", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: switch to + New Chat"); proc_res_free(&r);
+    /* Rapid thread switching race stress (A/B -> Pins -> Build -> Local AI) + Model Picker WebGPU Popover */
+    r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "New local AI chat", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: rapidly interrupt demo and switch to Local AI Chat via '+'"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start a local agent session") && strstr(r.out, "Thermal Meter"),
-          "Studio: + New Chat renders calm empty state with quick-start prompt chips");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start a local AI chat") && strstr(r.out, "Thermal Meter") &&
+          strstr(r.out, "Edge Node Hero Card") == NULL,
+          "Studio: rapid switch cancels stale demo timers/compiles & renders clean Local AI Chat empty state");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Configure local AI model", NULL, NULL, NULL);
@@ -832,8 +835,14 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "WebGPU", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Load WebGPU Model") && strstr(r.out, "0 bytes fetched"),
-          "Studio: WebGPU model tab confirms 0 bytes fetched until explicitly loaded");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Qwen 0.5B (Fast)") &&
+          strstr(r.out, "Load WebGPU Model") && strstr(r.out, "0 bytes fetched"),
+          "Studio: WebGPU model picker defaults to fast Qwen 0.5B with 0 bytes fetched until clicked");
+    proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Load WebGPU Model", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"),
+          "Studio: WebGPU popover long status message wraps cleanly with 0 overlap/overflow audit issues");
     proc_res_free(&r);
     r = ctl_va(sock, "key", "Escape", NULL, NULL, NULL); proc_res_free(&r);
     /* G. Command Palette (Ctrl+K) route jump back to Home + post-Studio hover/click/scroll regression */
@@ -1361,14 +1370,14 @@ static void test_keyboard_wcag_live_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 3. Studio: Agent prompt composer keyboard focus + Escape + 0 audit issues */
+    /* 3. Studio: Local AI Chat prompt composer keyboard focus + Tab to Model Picker + 0 audit issues */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/studio",
             "--cmd",
-            "focus-label \"Agent prompt composer\"; key Tab; focus; assert-audit",
+            "click-label \"New local AI chat\"; focus-label \"Agent prompt composer\"; key Tab; focus; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
@@ -1708,7 +1717,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
             "--bin", "./bin/igni-site",
             "--size", "1280x960",
             "--route", "#/studio",
-            "--cmd", "assert-visible \"Agentic Studio\"; assert-visible \"WORKBENCH\"; assert-visible \"GPU Telemetry Card\"; assert-audit",
+            "--cmd", "assert-visible \"Build & Audit (Demo)\"; assert-visible \"WORKBENCH\"; assert-visible \"GPU Telemetry Card\"; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
@@ -1821,7 +1830,7 @@ static void test_round4_ux_regressions(void) {
             "resize 1280 820; assert-visible \"DOCUMENTATION\"; assert-audit; "
             "route #/studio; "
             "resize 360 720; assert-visible \"Switch to Workbench pane\"; assert-audit; "
-            "resize 1280 820; assert-visible \"Agentic Studio\"; assert-visible \"WORKBENCH\"; assert-audit; "
+            "resize 1280 820; assert-visible \"Build & Audit (Demo)\"; assert-visible \"WORKBENCH\"; assert-audit; "
             "route #/examples/topology; "
             "resize 360 720; assert-audit; "
             "resize 1280 820; assert-visible \"Game / Direct Bypass\"; assert-visible \"INSPECTOR\"; assert-audit",

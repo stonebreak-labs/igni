@@ -3122,16 +3122,40 @@ export async function mountIgni(canvas, opts = {}) {
    */
   const STUDIO_AI_SYSTEM_PROMPT = [
     "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
-    "Write a concise 1-2 sentence explanation followed by a fenced ```c ... ``` code block defining:",
+    "Write 1 concise sentence followed by a fenced ```c ... ``` block defining:",
     "  void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)",
     "Rules:",
     "- Start with `#include <igni/short.h>`.",
-    "- Allocate state via `my_state_t *s = STATE(ctx, my_state_t);` (never static mutable UI state).",
-    "- Use typed signals `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_memo_i32(ctx, fn, s)`, `ig_str_fmt(out, ...)`.",
-    "- Allowed widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, PROGRESS_RING, SEGMENTED, SELECT, DIVIDER, SHOW, SWITCH.",
-    "- Responsive craft: use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true` on rows and body text, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`, `IG_TOK_ACCENT_FG`).",
-    "- Never use raw colors or `px(>6)` for layout, never put `border_tok = IG_TOK_BORDER_SUBTLE` on CARD, never include OS/POSIX headers.",
-    "- Optional Workbench tool directives outside the code block: [tool:set_breakpoint=xs|sm|md|lg|full], [tool:open_ab_review], [tool:resolve_pins], [tool:switch_theme=dark|light].",
+    "- Allocate state via `my_t *s = STATE(ctx, my_t);` (never static mutable UI state).",
+    "- Use `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_str_fmt(b, ...)`.",
+    "- Widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, SEGMENTED, SELECT, DIVIDER.",
+    "- Use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true`, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`). Never include OS/POSIX headers.",
+    "- Complete working example:",
+    "```c",
+    "#include <igni/short.h>",
+    "typedef struct { ig_sig_f32_t level; ig_sig_t readout; } panel_t;",
+    "static void on_boost(ig_ev_t *ev, void *ud) {",
+    "    panel_t *s = (panel_t *)ud;",
+    "    float v = ig_get(ev->ctx, s->level) + 0.1f;",
+    "    ig_set(ev->ctx, s->level, v > 1.0f ? 1.0f : v);",
+    "}",
+    "static void fmt_ro(ig_ctx_t *c, ig_str_buf_t *b, void *u) {",
+    "    ig_str_fmt(b, \"Level: %d%%\", (int)(ig_get(c, ((panel_t *)u)->level) * 100.0f + 0.5f));",
+    "}",
+    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {",
+    "    (void)win; (void)ud;",
+    "    panel_t *s = STATE(ctx, panel_t);",
+    "    s->level = ig_tsig_f32(ctx, 0.5f);",
+    "    s->readout = ig_memo_str(ctx, fmt_ro, s);",
+    "    MOUNT(ctx, root) {",
+    "        CARD(.title = \"Live Panel\", .elev = IG_ELEV_1, .gap = rem(0.6f)) {",
+    "            TEXT_BIND(s->readout, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);",
+    "            SLIDER(.label = \"Level\", .value = s->level.sig, .min_val = 0.0f, .max_val = 1.0f, .step = 0.01f);",
+    "            BUTTON(.label = \"Boost +10%\", .variant = IG_BTN_SOLID, .on_click = on_boost, .ud = s);",
+    "        }",
+    "    }",
+    "}",
+    "```",
   ].join("\n");
 
   const studioAiState = {
@@ -3142,6 +3166,7 @@ export async function mountIgni(canvas, opts = {}) {
     lastError: "",
   };
   let studioAiAbort = null;
+  let studioAiGenSeq = 0;
   let studioWebllmEngine = null;
   let studioWebllmModelId = "";
   let studioWebllmLoading = false;
@@ -3221,7 +3246,9 @@ export async function mountIgni(canvas, opts = {}) {
       return;
     }
     if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} }
-    studioAiAbort = new AbortController();
+    const mySeq = ++studioAiGenSeq;
+    const ctrl = new AbortController();
+    studioAiAbort = ctrl;
     studioAiState.backend = "local-server";
     studioAiState.lastError = "";
     studioAiState.fetchCount++;
@@ -3231,7 +3258,7 @@ export async function mountIgni(canvas, opts = {}) {
       const resp = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: studioAiAbort.signal,
+        signal: ctrl.signal,
         body: JSON.stringify({
           model,
           messages: buildStudioAiMessages(prompt, curCode, errCtx),
@@ -3239,6 +3266,7 @@ export async function mountIgni(canvas, opts = {}) {
           stream: true,
         }),
       });
+      if (mySeq !== studioAiGenSeq) return;
       if (!resp.ok) {
         const body = (await resp.text().catch(() => "")).slice(0, 220);
         throw new Error(`HTTP ${resp.status} from ${endpoint}${body ? ": " + body : ""}`);
@@ -3251,8 +3279,9 @@ export async function mountIgni(canvas, opts = {}) {
         const streamDec = new TextDecoder();
         let lineBuf = "";
         while (true) {
+          if (mySeq !== studioAiGenSeq) { try { reader.cancel(); } catch {} return; }
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done || mySeq !== studioAiGenSeq) break;
           lineBuf += streamDec.decode(value, { stream: true });
           let nlIdx;
           while ((nlIdx = lineBuf.indexOf("\n")) !== -1) {
@@ -3270,28 +3299,27 @@ export async function mountIgni(canvas, opts = {}) {
                          || "";
               if (delta) {
                 fullText += delta;
-                sendStudioAiEvent(5, 50, delta);
+                if (mySeq === studioAiGenSeq) sendStudioAiEvent(5, 50, delta);
               }
             } catch {}
           }
         }
       } else {
         const data = await resp.json();
+        if (mySeq !== studioAiGenSeq) return;
         fullText = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content)
                 || (data && data.message && data.message.content)
                 || (data && data.response)
                 || "";
-        if (fullText) sendStudioAiEvent(5, 80, fullText);
+        if (fullText && mySeq === studioAiGenSeq) sendStudioAiEvent(5, 80, fullText);
       }
+      if (mySeq !== studioAiGenSeq) return;
       if (!fullText.trim()) {
         throw new Error("Local server returned an empty response.");
       }
       sendStudioAiEvent(3, 100, fullText);
     } catch (err) {
-      if (err && err.name === "AbortError") {
-        sendStudioAiEvent(4, 0, "AI generation cancelled.");
-        return;
-      }
+      if (mySeq !== studioAiGenSeq || (err && err.name === "AbortError")) return;
       const msg = (err && err.message) ? err.message : String(err);
       const hint = /Failed to fetch|NetworkError|Load failed/i.test(msg)
         ? `Could not reach ${endpoint}. Ensure Ollama or llama.cpp server is running locally with CORS enabled (e.g. OLLAMA_ORIGINS="*" ollama serve).`
@@ -3299,12 +3327,12 @@ export async function mountIgni(canvas, opts = {}) {
       studioAiState.lastError = hint;
       sendStudioAiEvent(4, 0, hint);
     } finally {
-      studioAiAbort = null;
+      if (studioAiAbort === ctrl) studioAiAbort = null;
     }
   }
 
   async function loadStudioWebGpuModel(modelId) {
-    const targetModel = (modelId || "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC").trim();
+    const targetModel = (modelId || "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC").trim();
     if (studioWebllmLoading) return;
     if (studioWebllmEngine && studioWebllmModelId === targetModel) {
       studioAiState.webgpuLoaded = true;
@@ -3353,15 +3381,16 @@ export async function mountIgni(canvas, opts = {}) {
 
   async function runStudioWebGpuGen(payload) {
     const segs = payload.split("\x1f");
-    const modelId = (segs[0] || studioWebllmModelId || "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC").trim();
+    const modelId = (segs[0] || studioWebllmModelId || "Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC").trim();
     const prompt  = segs[1] || "";
     const curCode = segs[2] || "";
     const errCtx  = segs[3] || "";
 
     if (!studioWebllmEngine || studioWebllmModelId !== modelId) {
-      sendStudioAiEvent(4, 0, "Click 'Load Local WebGPU Model' first to download and initialize the model on demand.");
+      sendStudioAiEvent(4, 0, "Click 'Load WebGPU Model' first to download and initialize the selected model on demand.");
       return;
     }
+    const mySeq = ++studioAiGenSeq;
     studioAiState.backend = "webgpu";
     sendStudioAiEvent(1, 25, `Streaming C11 with ${modelId} on WebGPU...`);
     try {
@@ -3373,17 +3402,20 @@ export async function mountIgni(canvas, opts = {}) {
       });
       let fullText = "";
       for await (const chunk of stream) {
+        if (mySeq !== studioAiGenSeq) break;
         const delta = (chunk && chunk.choices && chunk.choices[0] && chunk.choices[0].delta && chunk.choices[0].delta.content) || "";
         if (delta) {
           fullText += delta;
-          sendStudioAiEvent(5, 50, delta);
+          if (mySeq === studioAiGenSeq) sendStudioAiEvent(5, 50, delta);
         }
       }
+      if (mySeq !== studioAiGenSeq) return;
       if (!fullText.trim()) {
         throw new Error("WebGPU model returned an empty response.");
       }
       sendStudioAiEvent(3, 100, fullText);
     } catch (err) {
+      if (mySeq !== studioAiGenSeq) return;
       const msg = (err && err.message) ? err.message : String(err);
       studioAiState.lastError = msg;
       sendStudioAiEvent(4, 0, `WebGPU generation failed: ${msg}`);
@@ -3422,7 +3454,11 @@ export async function mountIgni(canvas, opts = {}) {
         } else if (op === 3) {
           runStudioWebGpuGen(payload);
         } else if (op === 4) {
-          if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} }
+          studioAiGenSeq++;
+          if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} studioAiAbort = null; }
+          if (studioWebllmEngine && typeof studioWebllmEngine.interruptGenerate === "function") {
+            try { studioWebllmEngine.interruptGenerate(); } catch {}
+          }
         }
       },
       ig_wasm_sinf:   Math.sin,

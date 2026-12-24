@@ -1463,7 +1463,15 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
     ig_a11y_set_states(ctx, trig, IG_A11Y_STATE_FOCUSABLE, true);
     ig_builder_push(ctx, trig);
     ig_node_t vtxt = ig_build_text(ctx, (spec->count > 0u && spec->options[0]) ? spec->options[0] : "",
-                                     &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+                                     &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                                                   .overflow = IG_TEXT_ELLIPSIS });
+    if (!ig_node_is_null(vtxt)) {
+        ig_layout_in_t vli = *ig_node_get_layout(ctx, vtxt);
+        vli.flex_grow   = 1.0f;
+        vli.flex_shrink = 1.0f;
+        vli.min_w       = ig_px(0.0f);
+        ig_node_set_layout(ctx, vtxt, &vli);
+    }
     ig_build_icon(ctx, IG_ICON_CHEVRON_DOWN, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
     ig_builder_pop(ctx);
     ig_builder_pop(ctx);

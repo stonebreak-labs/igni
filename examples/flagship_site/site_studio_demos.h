@@ -19,14 +19,14 @@ typedef enum {
 
 typedef enum {
     STUDIO_ACT_NONE = 0,
-    STUDIO_ACT_COMPILE_AND_AUDIT,
-    STUDIO_ACT_COMPILE_FIX_AND_BP_CHECK,
+    STUDIO_ACT_COMPILE_AND_AUDIT_XS,
+    STUDIO_ACT_COMPILE_FIX_AT_XS,
+    STUDIO_ACT_RESTORE_FULL_BP,
     STUDIO_ACT_COMPILE_AB_OPEN_REVIEW,
     STUDIO_ACT_AB_SELECT_A,
     STUDIO_ACT_AB_SELECT_B,
     STUDIO_ACT_COMPILE_AND_DROP_PINS,
-    STUDIO_ACT_COMPILE_PINS_FIX,
-    STUDIO_ACT_RESOLVE_PINS
+    STUDIO_ACT_COMPILE_PINS_FIX_XS
 } studio_step_action_t;
 
 typedef struct {
@@ -494,54 +494,68 @@ static const char k_studio_pins_after[] =
     "    }\n"
     "}\n";
 
+static const char *const k_studio_thread_labels[STUDIO_SESSION_COUNT] = {
+    "Build & Audit (Demo)",
+    "A/B Review (Demo)",
+    "Review Pins (Demo)",
+    "Local AI Chat",
+};
+
 static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
     {
         .id          = STUDIO_SESS_BUILD_AUDIT,
-        .label       = "Build & Audit",
-        .user_prompt = "Build a GPU telemetry widget, run the live WCAG 2.2 AA stage auditor, fix any defects, and verify narrow XS width.",
-        .summary     = "Compiles a buggy starter card into the real Workbench stage, catches real WCAG defects, streams a semantic-token C11 fix, and verifies XS & Full breakpoints.",
-        .step_count  = 2u,
+        .label       = "Build & Audit (Demo)",
+        .user_prompt = "Build a GPU telemetry card, run the WCAG 2.2 AA stage auditor, fix any defects, and verify XS width.",
+        .summary     = "Compiles a starter card into the real Workbench stage, narrows to XS, catches real WCAG defects, patches with semantic tokens, and restores Full width.",
+        .step_count  = 3u,
         .steps       = {
             {
-                .prompt_or_reply = "Drafting a first pass of the GPU Telemetry Card and compiling it live into the Workbench stage so the runtime auditor can inspect real contrast and hit targets.",
-                .tool_label      = "Edit studio.c (initial draft)",
+                .prompt_or_reply = "Drafted a first pass of the GPU Telemetry Card, narrowed the Workbench to XS (310px), and ran the live stage auditor to catch contrast and hit-target defects.",
+                .tool_label      = "Write studio.c",
                 .code_title      = "studio.c",
                 .code_src        = k_studio_build_buggy,
-                .action          = STUDIO_ACT_COMPILE_AND_AUDIT,
+                .action          = STUDIO_ACT_COMPILE_AND_AUDIT_XS,
             },
             {
-                .prompt_or_reply = "The live Workbench stage auditor caught real WCAG defects: 1.6:1 contrast on the raw-color banner and an undersized 16x16 button (< 24x24 px). Replacing raw colors with semantic tokens, adding reactive load controls, and verifying both XS and Full breakpoints.",
-                .tool_label      = "Edit studio.c (WCAG fix)",
+                .prompt_or_reply = "The live auditor caught 2 real WCAG defects (1.6:1 contrast banner and 16x16 button). Patched studio.c with semantic Stonebreak tokens and reactive controls, then re-audited at XS.",
+                .tool_label      = "Patch studio.c",
                 .code_title      = "studio.c",
                 .code_src        = k_studio_build_clean,
-                .action          = STUDIO_ACT_COMPILE_FIX_AND_BP_CHECK,
+                .action          = STUDIO_ACT_COMPILE_FIX_AT_XS,
+            },
+            {
+                .prompt_or_reply = "XS width passed with 0 issues. Restored the Workbench to Full width — the GPU Telemetry Card is live and verified.",
+                .tool_label      = NULL,
+                .code_title      = NULL,
+                .code_src        = NULL,
+                .action          = STUDIO_ACT_RESTORE_FULL_BP,
             },
         },
     },
     {
         .id          = STUDIO_SESS_AB_REVIEW,
-        .label       = "A/B Review",
-        .user_prompt = "Create two Edge Node Hero Card redesign options using real ig_ab_register() so I can compare them side by side in Workbench A/B Review.",
-        .summary     = "Compiles a guest calling real ig_ab_register(), opens Workbench A/B Review with scene-graph diff outlines & word-level LCS diffs, and bakes your chosen winner.",
+        .label       = "A/B Review (Demo)",
+        .user_prompt = "Create two Edge Node Hero Card redesign options using ig_ab_register() so I can compare them in Workbench A/B Review.",
+        .summary     = "Compiles a guest calling real ig_ab_register(), visibly walks Original -> Option A -> Option B in Workbench A/B Review, and bakes your chosen winner.",
         .step_count  = 3u,
         .steps       = {
             {
-                .prompt_or_reply = "Compiling an Edge Node card that registers Original, Option A (Metrics), and Option B (Rollout) through real ig_ab_register(), then opening the Workbench A/B Review sidebar.",
-                .tool_label      = "Edit studio.c (ig_ab_register)",
+                .prompt_or_reply = "Compiled an Edge Node card with real ig_ab_register() (Original, Option A, Option B) and opened Workbench A/B Review on the Original baseline.",
+                .tool_label      = "Write studio.c (ig_ab_register)",
                 .code_title      = "studio.c",
                 .code_src        = k_studio_ab_live,
                 .action          = STUDIO_ACT_COMPILE_AB_OPEN_REVIEW,
             },
             {
-                .prompt_or_reply = "Switching Workbench A/B Review to Option A (Metrics). Watch the live stage highlight modified copy in cyan and the new 3-column telemetry grid in green with word-level diffs in the sidebar.",
-                .tool_label      = "Workbench: Select Option A",
+                .prompt_or_reply = "Switched Workbench A/B Review to Option A (Metrics) — cyan/green diff outlines and word-level diffs against Original are now active on stage.",
+                .tool_label      = NULL,
                 .code_title      = NULL,
                 .code_src        = NULL,
                 .action          = STUDIO_ACT_AB_SELECT_A,
             },
             {
-                .prompt_or_reply = "Now previewing Option B (Rollout) with a canary progress bar and rollback toggle. Try Hold to Peek Original or Pick a winner in the right Workbench sidebar, then click Bake Winner above the chat box.",
-                .tool_label      = "Workbench: Select Option B",
+                .prompt_or_reply = "Now previewing Option B (Rollout) with a canary progress bar and rollback guard. Pick any variant or hold Peek Original on the right, then bake your winner below.",
+                .tool_label      = NULL,
                 .code_title      = NULL,
                 .code_src        = NULL,
                 .action          = STUDIO_ACT_AB_SELECT_B,
@@ -550,39 +564,25 @@ static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
     },
     {
         .id          = STUDIO_SESS_REVIEW_PINS,
-        .label       = "Review Pins",
-        .user_prompt = "Mount the Deploy Pipeline card, pin the narrow layout and missing status readout on stage, then fix and resolve both pins.",
-        .summary     = "Drops 2 real Review Pins anchored to stage widgets via ig_wb_add_comment(), applies a responsive C11 patch, and resolves both pins with replies.",
-        .step_count  = 3u,
+        .label       = "Review Pins (Demo)",
+        .user_prompt = "Mount the Deploy Pipeline card and anchor review pins on the narrow layout and missing status readout.",
+        .summary     = "Drops 2 real Review Pins anchored to stage widgets via ig_wb_add_comment(), pauses for your review, then narrows to XS, patches, and resolves every open pin.",
+        .step_count  = 1u,
         .steps       = {
             {
-                .prompt_or_reply = "Mounting the Deploy Pipeline card onto the Workbench stage, anchoring two real Review Pins directly on the widgets, and opening the Workbench Comments drawer.",
-                .tool_label      = "Edit studio.c + Drop 2 Pins",
+                .prompt_or_reply = "Anchored two review pins directly on the Deploy Pipeline widgets. Inspect them in the Workbench or drop your own pin with Ctrl+Shift+C, then click below to patch and resolve every open pin.",
+                .tool_label      = "Mount Deploy Pipeline on stage",
                 .code_title      = "studio.c",
                 .code_src        = k_studio_pins_before,
                 .action          = STUDIO_ACT_COMPILE_AND_DROP_PINS,
-            },
-            {
-                .prompt_or_reply = "Read both open pins from the Workbench. Adding .wrap = true to the action row, a tinted status banner, and a reactive Deployment Progress bar, then hot-reloading and checking XS width.",
-                .tool_label      = "Edit studio.c (responsive fix)",
-                .code_title      = "studio.c",
-                .code_src        = k_studio_pins_after,
-                .action          = STUDIO_ACT_COMPILE_PINS_FIX,
-            },
-            {
-                .prompt_or_reply = "Stage audit reports 0 issues across XS and Full breakpoints. Resolving both Review Pins directly in the Workbench with verification notes.",
-                .tool_label      = "Workbench: Resolve 2 Pins",
-                .code_title      = NULL,
-                .code_src        = NULL,
-                .action          = STUDIO_ACT_RESOLVE_PINS,
             },
         },
     },
     {
         .id          = STUDIO_SESS_NEW_CHAT,
-        .label       = "+ New Chat",
+        .label       = "Local AI Chat",
         .user_prompt = "",
-        .summary     = "Chat directly with a local OpenAI-compatible server (Ollama / llama.cpp SSE) or opt-in WebGPU WebLLM model to build and audit pure C11 UI live.",
+        .summary     = "Chat directly with a local OpenAI-compatible server (Ollama / llama.cpp SSE) or opt-in WebGPU model to build and audit pure C11 UI live.",
         .step_count  = 0u,
         .steps       = { { 0 } },
     },
