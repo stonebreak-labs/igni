@@ -3637,8 +3637,16 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
         sem_dn = s->sem_done[swap_idx];
     }
 
-    /* Flatten render plan into this frame's mapped GPU buffers & op stream */
+    /* Flatten render plan into this frame's mapped GPU buffers & op stream.
+     * Guard against mid-frame glyph atlas shelf wipes: if the atlas filled up and
+     * reset while rasterizing later text commands, early text quads in this frame
+     * would reference cleared atlas UVs. Re-flatten once against the clean shelf
+     * (bounded to 1 retry so an impossibly large single frame can never loop). */
+    uint32_t atlas_gen = v->text_atlas ? v->text_atlas->reset_gen : 0u;
     vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
+    if (v->text_atlas && v->text_atlas->reset_gen != atlas_gen) {
+        vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
+    }
 
     /* Pre-compile/lookup ALL custom shader pipelines BEFORE command buffer recording / render pass */
     if (v->shader_draw_count > 0u && plan->source_ctx) {

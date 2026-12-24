@@ -89,9 +89,10 @@ static bool parse_desktop_font_spec(const char *raw, char *out_family, size_t fa
     return s[0] != '\0';
 }
 
-/* Direct fork/execvp read of gsettings (zero /bin/sh, async-signal-safe child, 250ms timeout) */
-static bool query_gsettings(const char *schema, const char *key, char *out, size_t cap) {
-    if (!out || cap == 0u) return false;
+/* Direct fork/execvp read of `gsettings list-recursively <schema>` (single subprocess,
+ * zero /bin/sh, async-signal-safe child, 250ms bounded timeout). */
+static bool query_gsettings_schema(const char *schema, char *out, size_t cap) {
+    if (!schema || !out || cap == 0u) return false;
     out[0] = '\0';
     int fds[2];
     if (pipe(fds) != 0) return false;
@@ -113,7 +114,7 @@ static bool query_gsettings(const char *schema, const char *key, char *out, size
             (void)dup2(devnull, STDERR_FILENO);
             if (devnull > 2) close(devnull);
         }
-        char *const argv[] = { "gsettings", "get", (char *)schema, (char *)key, NULL };
+        char *const argv[] = { "gsettings", "list-recursively", (char *)schema, NULL };
         execvp("gsettings", argv);
         _exit(127);
     }
@@ -123,7 +124,8 @@ static bool query_gsettings(const char *schema, const char *key, char *out, size
     int64_t deadline_ms = (int64_t)ts0.tv_sec * 1000 + ts0.tv_nsec / 1000000 + 250;
     size_t total = 0u;
     bool timed_out = false;
-    while (total + 1u < cap) {
+    char drain[512];
+    for (;;) {
         struct timespec now;
         clock_gettime(CLOCK_MONOTONIC, &now);
         int64_t now_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
@@ -137,10 +139,17 @@ static bool query_gsettings(const char *schema, const char *key, char *out, size
         }
         if (pr == 0) { timed_out = true; break; }
         if (pfd.revents & (POLLIN | POLLHUP)) {
-            ssize_t r = read(fds[0], out + total, cap - 1u - total);
-            if (r < 0 && errno == EINTR) continue;
-            if (r <= 0) break;
-            total += (size_t)r;
+            ssize_t r;
+            if (total + 1u < cap) {
+                r = read(fds[0], out + total, cap - 1u - total);
+                if (r < 0 && errno == EINTR) continue;
+                if (r <= 0) break;
+                total += (size_t)r;
+            } else {
+                r = read(fds[0], drain, sizeof(drain));
+                if (r < 0 && errno == EINTR) continue;
+                if (r <= 0) break;
+            }
         } else {
             break;
         }
@@ -153,6 +162,81 @@ static bool query_gsettings(const char *schema, const char *key, char *out, size
     int st = 0;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
     return !timed_out && WIFEXITED(st) && WEXITSTATUS(st) == 0 && total > 0u;
+}
+
+uint32_t ig_text_atlas_parse_gsettings_interface(const char *output,
+                                                 char *out_sans_fam, size_t sans_cap,
+                                                 float *out_pt_size,
+                                                 char *out_mono_fam, size_t mono_cap,
+                                                 float *out_text_scale) {
+    if (!output) return 0u;
+    static const char k_schema[] = "org.gnome.desktop.interface";
+    const size_t k_schema_len = sizeof(k_schema) - 1u;
+    uint32_t got = 0u;
+
+    const char *p = output;
+    while (*p != '\0') {
+        const char *line = p;
+        while (*p != '\0' && *p != '\n') p++;
+        const char *line_end = p;
+        if (*p == '\n') p++;
+
+        while (line_end > line &&
+               (line_end[-1] == '\r' || line_end[-1] == ' ' || line_end[-1] == '\t')) {
+            line_end--;
+        }
+        while (line < line_end && (*line == ' ' || *line == '\t')) line++;
+        if (line >= line_end) continue;
+
+        /* Token 1: exact schema match */
+        const char *s0 = line;
+        while (line < line_end && *line != ' ' && *line != '\t') line++;
+        if ((size_t)(line - s0) != k_schema_len || memcmp(s0, k_schema, k_schema_len) != 0) {
+            continue;
+        }
+
+        const char *ws1 = line;
+        while (line < line_end && (*line == ' ' || *line == '\t')) line++;
+        if (line == ws1 || line >= line_end) continue;
+
+        /* Token 2: exact key match */
+        const char *k0 = line;
+        while (line < line_end && *line != ' ' && *line != '\t') line++;
+        size_t klen = (size_t)(line - k0);
+        if (klen == 0u) continue;
+
+        const char *ws2 = line;
+        while (line < line_end && (*line == ' ' || *line == '\t')) line++;
+        if (line == ws2 || line >= line_end) continue;
+
+        size_t vlen = (size_t)(line_end - line);
+        char val[256];
+        if (vlen >= sizeof(val)) vlen = sizeof(val) - 1u;
+        memcpy(val, line, vlen);
+        val[vlen] = '\0';
+
+        if (klen == 9u && memcmp(k0, "font-name", 9u) == 0) {
+            if (parse_desktop_font_spec(val, out_sans_fam, sans_cap, out_pt_size)) {
+                got |= IG_GSETTINGS_GOT_SANS;
+            }
+        } else if (klen == 19u && memcmp(k0, "monospace-font-name", 19u) == 0) {
+            float dummy_pt = 0.0f;
+            if (parse_desktop_font_spec(val, out_mono_fam, mono_cap, &dummy_pt)) {
+                got |= IG_GSETTINGS_GOT_MONO;
+            }
+        } else if (klen == 19u && memcmp(k0, "text-scaling-factor", 19u) == 0) {
+            char *endp = NULL;
+            double ts = strtod(val, &endp);
+            if (endp != val) {
+                while (*endp == ' ' || *endp == '\t') endp++;
+                if (*endp == '\0' && isfinite(ts) && ts >= 0.75 && ts <= 2.5) {
+                    if (out_text_scale) *out_text_scale = (float)ts;
+                    got |= IG_GSETTINGS_GOT_TEXT_SCALE;
+                }
+            }
+        }
+    }
+    return got;
 }
 
 static bool query_gtk_settings_ini(const char *rel_path, char *out, size_t cap) {
@@ -195,25 +279,20 @@ static void discover_desktop_typography(char *sans_fam, size_t sans_cap,
     float pt_size = 10.5f; /* ~14px fallback */
     float text_scale = 1.0f;
 
-    char raw[256];
     bool got_sans = false;
-    if (query_gsettings("org.gnome.desktop.interface", "font-name", raw, sizeof(raw))) {
-        got_sans = parse_desktop_font_spec(raw, sans_fam, sans_cap, &pt_size);
+    char gs_buf[16384];
+    if (query_gsettings_schema("org.gnome.desktop.interface", gs_buf, sizeof(gs_buf))) {
+        uint32_t mask = ig_text_atlas_parse_gsettings_interface(
+            gs_buf, sans_fam, sans_cap, &pt_size, mono_fam, mono_cap, &text_scale);
+        got_sans = (mask & IG_GSETTINGS_GOT_SANS) != 0u;
     }
+
+    char raw[256];
     if (!got_sans && query_gtk_settings_ini("gtk-4.0/settings.ini", raw, sizeof(raw))) {
         got_sans = parse_desktop_font_spec(raw, sans_fam, sans_cap, &pt_size);
     }
     if (!got_sans && query_gtk_settings_ini("gtk-3.0/settings.ini", raw, sizeof(raw))) {
         got_sans = parse_desktop_font_spec(raw, sans_fam, sans_cap, &pt_size);
-    }
-
-    if (query_gsettings("org.gnome.desktop.interface", "monospace-font-name", raw, sizeof(raw))) {
-        float dummy_pt = 0.0f;
-        (void)parse_desktop_font_spec(raw, mono_fam, mono_cap, &dummy_pt);
-    }
-    if (query_gsettings("org.gnome.desktop.interface", "text-scaling-factor", raw, sizeof(raw))) {
-        float ts = (float)strtod(raw, NULL);
-        if (ts >= 0.75f && ts <= 2.5f) text_scale = ts;
     }
 
     /* Convert desktop point size (at 96 CSS DPI: px = pt * 96 / 72) * text_scaling_factor */
@@ -419,6 +498,7 @@ static void atlas_reset_shelf(ig_text_atlas_t *a) {
     memset(a->pixels, 0, (size_t)IG_ATLAS_W * (size_t)IG_ATLAS_H);
     memset(a->table, 0, sizeof(a->table));
     a->glyph_count = 0u;
+    a->reset_gen++;
     a->pen_x = 2;
     a->pen_y = 2;
     a->row_h = 2;

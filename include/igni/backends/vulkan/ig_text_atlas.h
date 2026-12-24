@@ -90,6 +90,7 @@ typedef struct ig_text_atlas {
     bool              sans_is_proportional;
 
     uint32_t          glyph_count;
+    uint32_t          reset_gen;
     ig_atlas_glyph_t table[IG_ATLAS_MAX_GLYPHS];
 
     /* HarfBuzz shaped-run cache (skips hb_shape() on unchanged labels/lines!) */
@@ -100,6 +101,19 @@ typedef struct ig_text_atlas {
 
 /* Default cache dir (~/.cache/igni or $XDG_CACHE_HOME/igni) */
 bool ig_vk_default_cache_dir(char *out, size_t cap);
+
+#define IG_GSETTINGS_GOT_SANS       (1u << 0)
+#define IG_GSETTINGS_GOT_MONO       (1u << 1)
+#define IG_GSETTINGS_GOT_TEXT_SCALE (1u << 2)
+
+/* Single-pass parser for `gsettings list-recursively org.gnome.desktop.interface` output.
+ * Extracts `font-name`, `monospace-font-name`, and `text-scaling-factor` into non-NULL outputs
+ * and returns a bitmask of IG_GSETTINGS_GOT_* flags for fields successfully parsed. */
+uint32_t ig_text_atlas_parse_gsettings_interface(const char *output,
+                                                 char *out_sans_fam, size_t sans_cap,
+                                                 float *out_pt_size,
+                                                 char *out_mono_fam, size_t mono_cap,
+                                                 float *out_text_scale);
 
 bool ig_text_atlas_init(ig_text_atlas_t *a);
 bool ig_text_atlas_init_ex(ig_text_atlas_t *a,

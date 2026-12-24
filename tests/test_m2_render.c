@@ -1433,10 +1433,175 @@ static void test_pin5_multiline_wrapped_prose_link_clicks(ig_wl_backend_t *be, i
     ig_win_destroy(ctx, win);
 }
 
+static void test_gsettings_single_pass_parser(void) {
+    /* 1. Typical `gsettings list-recursively org.gnome.desktop.interface` output with distractors */
+    const char *sample =
+        "\n"
+        "org.gnome.desktop.wm.preferences font-name 'Wrong Schema 22'\n"
+        "org.gnome.desktop.interface color-scheme 'prefer-dark'\n"
+        "org.gnome.desktop.interface document-font-name 'Distractor Serif 18'\n"
+        "org.gnome.desktop.interface font-name 'Adwaita Sans 11'\r\n"
+        "org.gnome.desktop.interface\tmonospace-font-name\t'JetBrainsMono Nerd Font 10.5'  \n"
+        "org.gnome.desktop.interface text-scaling-factor 1.25\n";
+
+    char sans[128] = "sans-serif";
+    char mono[128] = "monospace";
+    float pt = 10.5f;
+    float scale = 1.0f;
+    uint32_t mask = ig_text_atlas_parse_gsettings_interface(
+        sample, sans, sizeof(sans), &pt, mono, sizeof(mono), &scale);
+    CHECK(mask == (IG_GSETTINGS_GOT_SANS | IG_GSETTINGS_GOT_MONO | IG_GSETTINGS_GOT_TEXT_SCALE),
+          "gsettings single-pass parser extracts all 3 fields");
+    CHECK(strcmp(sans, "Adwaita Sans") == 0, "gsettings font-name family extracted cleanly");
+    CHECK(fabsf(pt - 11.0f) < 0.01f, "gsettings font-name pt size extracted cleanly");
+    CHECK(strcmp(mono, "JetBrainsMono Nerd Font") == 0,
+          "gsettings monospace-font-name preserves multi-word family and ignores its pt size");
+    CHECK(fabsf(scale - 1.25f) < 0.001f, "gsettings text-scaling-factor extracted cleanly");
+
+    /* 2. Style suffix trimming + fractional point size */
+    const char *styled =
+        "org.gnome.desktop.interface font-name 'Inter SemiBold 10.5'\n"
+        "org.gnome.desktop.interface text-scaling-factor 1.0\n";
+    snprintf(sans, sizeof(sans), "%s", "sans-serif");
+    snprintf(mono, sizeof(mono), "%s", "monospace");
+    pt = 9.0f;
+    scale = 1.5f;
+    mask = ig_text_atlas_parse_gsettings_interface(
+        styled, sans, sizeof(sans), &pt, mono, sizeof(mono), &scale);
+    CHECK(mask == (IG_GSETTINGS_GOT_SANS | IG_GSETTINGS_GOT_TEXT_SCALE),
+          "gsettings parser reports exact bitmask when monospace-font-name is absent");
+    CHECK(strcmp(sans, "Inter") == 0 && fabsf(pt - 10.5f) < 0.01f,
+          "gsettings font-name strips trailing style word and parses fractional pt");
+    CHECK(strcmp(mono, "monospace") == 0, "absent monospace-font-name preserves default");
+    CHECK(fabsf(scale - 1.0f) < 0.001f, "gsettings text-scaling-factor 1.0 parsed");
+
+    /* 3. Malformed, missing, empty, and out-of-range lines preserve defaults */
+    const char *malformed =
+        "not-enough-tokens\n"
+        "org.gnome.desktop.interface font-name\n"
+        "org.gnome.desktop.interface font-name ''\n"
+        "org.gnome.desktop.interface font-name '   '\n"
+        "org.gnome.desktop.interface monospace-font-name \"\"\n"
+        "org.gnome.desktop.interface font-name-extra 'Should Ignore 16'\n"
+        "org.gnome.desktop.interface text-scaling-factor bogus\n"
+        "org.gnome.desktop.interface text-scaling-factor 1.25abc\n"
+        "org.gnome.desktop.interface text-scaling-factor 0.25\n"
+        "org.gnome.desktop.interface text-scaling-factor 9.0\n";
+    snprintf(sans, sizeof(sans), "%s", "sans-serif");
+    snprintf(mono, sizeof(mono), "%s", "monospace");
+    pt = 10.5f;
+    scale = 1.0f;
+    mask = ig_text_atlas_parse_gsettings_interface(
+        malformed, sans, sizeof(sans), &pt, mono, sizeof(mono), &scale);
+    CHECK(mask == 0u, "malformed/out-of-range gsettings lines return 0 mask");
+    CHECK(strcmp(sans, "sans-serif") == 0 && strcmp(mono, "monospace") == 0 &&
+          fabsf(pt - 10.5f) < 0.001f && fabsf(scale - 1.0f) < 0.001f,
+          "malformed gsettings lines leave all defaults untouched");
+    CHECK(ig_text_atlas_parse_gsettings_interface(NULL, sans, sizeof(sans), &pt,
+                                                  mono, sizeof(mono), &scale) == 0u,
+          "NULL gsettings buffer handled safely");
+}
+
+static void test_mid_frame_atlas_wipe_guard(ig_wl_backend_t *be, ig_ctx_t *ctx) {
+    /* 1. Unit check: shelf reset increments reset_gen and marks full atlas dirty */
+    ig_text_atlas_t *atlas = &be->atlas;
+    FT_Face face = atlas->faces[IG_ATLAS_SANS_REGULAR];
+    FT_UInt gidx_m = FT_Get_Char_Index(face, 'M');
+    CHECK(gidx_m != 0u, "atlas wipe unit: glyph index for 'M' found");
+
+    uint32_t gen0 = atlas->reset_gen;
+    atlas->pen_x = IG_ATLAS_W - 8;
+    atlas->pen_y = IG_ATLAS_H - 12;
+    atlas->row_h = 16;
+    const ig_atlas_glyph_t *g_after = ig_text_atlas_get(atlas, IG_ATLAS_SANS_REGULAR, 96u, gidx_m, 0u);
+    CHECK(g_after != NULL && g_after->w > 0u && g_after->h > 0u &&
+          g_after->u1 > g_after->u0 && g_after->v1 > g_after->v0,
+          "atlas wipe unit: shelf overflow returns freshly rasterized glyph with valid UVs");
+    CHECK(atlas->reset_gen == gen0 + 1u,
+          "atlas wipe unit: shelf reset increments ig_text_atlas_t.reset_gen");
+    CHECK(atlas->dirty && atlas->dirty_y0 == 0 && atlas->dirty_y1 == IG_ATLAS_H,
+          "atlas wipe unit: shelf reset marks full atlas [0, IG_ATLAS_H) dirty for upload");
+
+    /* 2. Headless Vulkan end-to-end mid-frame wipe guard during ig_vk_render_plan() */
+    uint32_t pw = 480u, ph = 240u;
+    ig_win_t win = ig_win_create(ctx, "Atlas Wipe Guard", (float)pw, (float)ph, 1.0f);
+    CHECK(!ig_win_is_null(win), "atlas wipe e2e: headless window created");
+
+    ig_node_t root       = ig_win_root(ctx, win);
+    ig_node_t early_node = IG_NODE_NULL;
+    ig_node_t late_node  = IG_NODE_NULL;
+    IG_MOUNT(ctx, root) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                        .pad = { ig_px(16.0f), ig_px(16.0f), ig_px(16.0f), ig_px(16.0f) },
+                        .gap = ig_px(20.0f) },
+            .style  = { .bg_color = hex_rgba(0x0b0e14u) },
+        }) {
+            early_node = IG_TEXT("EARLY FRAME TEXT SURVIVES", &(ig_text_t){
+                .role     = IG_TYPE_SMALL,
+                .fg_color = hex_rgba(0xf8fafcu),
+            });
+            late_node  = IG_TEXT("WIPE", &(ig_text_t){
+                .role     = IG_TYPE_DISPLAY,
+                .fg_color = hex_rgba(0xf8fafcu),
+            });
+        }
+    }
+
+    size_t img_bytes = (size_t)pw * (size_t)ph * 4u;
+    uint8_t *buf_wipe   = (uint8_t *)calloc(img_bytes, 1u);
+    uint8_t *buf_steady = (uint8_t *)calloc(img_bytes, 1u);
+    CHECK(buf_wipe != NULL && buf_steady != NULL, "atlas wipe e2e: readback buffers allocated");
+
+    /* Position shelf near bottom so SMALL early_node fits BEFORE reset, while DISPLAY late_node
+     * overflows `pen_y + gh + 2 >= IG_ATLAS_H` and triggers atlas_reset_shelf() MID-FRAME. */
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    int shelf_margin = (int)ceilf(tok->fs_small * 1.5f) + 4;
+    uint32_t gen_before = atlas->reset_gen;
+    atlas->pen_x = 2;
+    atlas->pen_y = IG_ATLAS_H - shelf_margin;
+    atlas->row_h = 2;
+
+    CHECK(ig_wl_backend_render_win(be, win, true, "/tmp/ig_m2_shots/m2_atlas_wipe.png", buf_wipe),
+          "atlas wipe e2e: render frame with mid-frame glyph atlas reset");
+    CHECK(atlas->reset_gen == gen_before + 1u,
+          "atlas wipe e2e: mid-frame atlas reset triggered exactly once during render plan");
+
+    ig_rect_t early_rect = ig_node_rect(ctx, early_node);
+    ig_rect_t late_rect  = ig_node_rect(ctx, late_node);
+    uint32_t u_early = 0u, u_late = 0u;
+    CHECK(region_has_variance(buf_wipe, pw, ph, early_rect, 1.0f, &u_early),
+          "atlas wipe e2e: early-frame text quads survive mid-frame wipe and render visibly");
+    CHECK(region_has_variance(buf_wipe, pw, ph, late_rect, 1.0f, &u_late),
+          "atlas wipe e2e: late-frame trigger text renders visibly");
+
+    /* Render steady-state second frame (zero resets) and verify bit-identical output */
+    uint32_t gen_mid = atlas->reset_gen;
+    CHECK(ig_wl_backend_render_win(be, win, true, NULL, buf_steady),
+          "atlas wipe e2e: render steady-state comparison frame");
+    CHECK(atlas->reset_gen == gen_mid,
+          "atlas wipe e2e: steady-state second frame triggers zero atlas resets");
+
+    uint64_t diff_px = 0u;
+    uint64_t total_px = (uint64_t)pw * (uint64_t)ph;
+    for (uint64_t i = 0u; i < total_px; i++) {
+        if (memcmp(buf_wipe + i * 4u, buf_steady + i * 4u, 4u) != 0) diff_px++;
+    }
+    printf("[M2 Atlas Wipe Guard] early_diff=%u late_diff=%u steady_mismatch=%llu/%llu px\n",
+           u_early, u_late, (unsigned long long)diff_px, (unsigned long long)total_px);
+    CHECK(diff_px == 0u,
+          "atlas wipe e2e: re-flattened mid-frame-wipe render is bit-identical to steady-state frame");
+
+    free(buf_wipe);
+    free(buf_steady);
+    ig_win_destroy(ctx, win);
+}
+
 int main(void) {
     (void)mkdir("/tmp/ig_m2_shots", 0755);
 
     test_vector_engine();
+    test_gsettings_single_pass_parser();
 
     ig_ctx_t *ctx = ig_ctx_create();
     CHECK(ctx != NULL, "ig_ctx_create");
@@ -1621,6 +1786,9 @@ int main(void) {
 
     /* 12. Pin #5 Regression: Click ALL 6 wrapped inline API links across lines 1..3 with real HarfBuzz fonts */
     test_pin5_multiline_wrapped_prose_link_clicks(&be, ctx);
+
+    /* 13. Mid-frame Vulkan glyph atlas wipe guard (reset_gen + bounded 1-retry re-flatten) */
+    test_mid_frame_atlas_wipe_guard(&be, ctx);
 
     free(buf_dark1);
     free(buf_light);
