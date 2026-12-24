@@ -844,7 +844,7 @@ static void home_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 IG_TEXT("UNIFIED CLI & AI WORKFLOW", &(ig_text_t){
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true,
                                 });
-                                ig_node_t h2 = IG_TEXT("One Static Binary. Built for Humans & Fast AI.", &(ig_text_t){
+                                ig_node_t h2 = IG_TEXT("One Binary for Humans & Fast AI", &(ig_text_t){
                                     .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
                                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                                 });
