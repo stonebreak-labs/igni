@@ -3337,8 +3337,8 @@ static void ex_swamp_push_shader_uniforms(ig_ctx_t *ctx, ex_swamp_rt_t *rt,
 
     if (ig_node_is_alive(ctx, rt->ambient_shader)) {
         float amb_alpha = (stage_mode == 1)
-                        ? (th->is_dark ? 0.14f : 0.08f)
-                        : (th->is_dark ? 0.36f : 0.24f);
+                        ? (th->is_dark ? 0.14f : 0.14f)
+                        : (th->is_dark ? 0.36f : 0.40f);
         float p[IG_SHADER_MAX_PARAMS];
         site_viz_pack_params(&rt->sim, mode_eff, false, 0.42f, 1.0f,
                              true, acc, amb_alpha, 0.20f, p);

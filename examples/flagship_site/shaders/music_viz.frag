@@ -178,8 +178,8 @@ void main() {
         ac_hsl.y = clamp(max(ac_hsl.y, 0.62), 0.55, 0.95);
         ac_hsl.z = clamp(ac_hsl.z, 0.52, 0.68);
     } else {
-        ac_hsl.y = clamp(max(ac_hsl.y, 0.60), 0.55, 0.90);
-        ac_hsl.z = clamp(ac_hsl.z, 0.36, 0.48);
+        ac_hsl.y = clamp(max(ac_hsl.y, 0.65), 0.60, 0.92);
+        ac_hsl.z = clamp(ac_hsl.z, 0.30, 0.42);
     }
     vec3 ac_srgb   = hsl_to_rgb(ac_hsl);
     vec3 cool_srgb = shift_hue_srgb(ac_srgb, -36.0, 1.05, is_dark ? -0.04 : -0.02);
@@ -261,7 +261,8 @@ void main() {
             if (off == 0) {
                 /* Crisp solid bar body */
                 float cov = 1.0 - smoothstep(-0.75, 0.75, d_bar);
-                float body_a = cov * (is_showcase ? (0.86 + 0.14 * bv) : (0.58 + 0.34 * bv));
+                float body_a = cov * (is_showcase ? (0.86 + 0.14 * bv)
+                                                  : (is_dark ? (0.58 + 0.34 * bv) : (0.72 + 0.24 * bv)));
                 if (body_a > 0.001) {
                     acc_lin = mix(acc_lin, b_col * (is_dark ? (1.05 + 0.32 * bv) : 0.95), body_a);
                     acc_a   = max(acc_a, body_a);

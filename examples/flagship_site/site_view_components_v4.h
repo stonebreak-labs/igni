@@ -966,47 +966,49 @@ static void cw_mount_playground_desktop_media(ig_ctx_t *ctx, site_app_t *app, bo
                 }
             }
 
-            IG_CARD(&(ig_card_t){
-                .title    = "Avatar (GPU Image, Initials/Icon & Status)",
-                .subtitle = "Auto-computes WCAG >= 4.5:1 initials ink and binds presence status dots reactively.",
-                .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.75f),
-            }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.85f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_AVATAR(&(ig_avatar_t){
-                        .image      = rt->avatar_img,
-                        .name       = "Stonebreak Engineer",
-                        .size       = IG_AVATAR_LG,
-                        .status_sig = rt->avatar_status_sig,
-                    });
-                    IG_AVATAR(&(ig_avatar_t){
-                        .name       = "Ada Lovelace",
-                        .size       = IG_AVATAR_MD,
-                        .tone       = IG_TONE_ACCENT,
-                        .status_sig = rt->avatar_status_sig,
-                    });
-                    IG_AVATAR(&(ig_avatar_t){
-                        .name         = "Grace Hopper",
-                        .size         = IG_AVATAR_MD,
-                        .tone         = IG_TONE_SUCCESS,
-                        .rounded_rect = true,
-                        .status       = IG_AVATAR_STATUS_BUSY,
-                    });
-                    IG_AVATAR(&(ig_avatar_t){
-                        .fallback_icon = IG_ICON_CODE,
-                        .size          = IG_AVATAR_SM,
-                        .tone          = IG_TONE_WARNING,
-                        .status        = IG_AVATAR_STATUS_AWAY,
-                        .a11y_label    = "Icon fallback avatar",
-                    });
-                }
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
-                    IG_TEXT("Reactive Presence Status", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                    });
-                    IG_CHIP_FLOW(&(ig_chip_flow_t){
-                        .labels = k_status_labels, .count = 5u, .active_sig = rt->avatar_status_sig,
-                    });
+            IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.85f) }) {
+                IG_CARD(&(ig_card_t){
+                    .title    = "Avatar (GPU Image, Initials/Icon & Status)",
+                    .subtitle = "Auto-computes WCAG >= 4.5:1 initials ink and binds presence status dots reactively.",
+                    .elev     = IG_ELEV_1,
+                    .gap      = ig_rem(0.75f),
+                }) {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.85f), .align_y = IG_CENTER, .wrap = true }) {
+                        IG_AVATAR(&(ig_avatar_t){
+                            .image      = rt->avatar_img,
+                            .name       = "Stonebreak Engineer",
+                            .size       = IG_AVATAR_LG,
+                            .status_sig = rt->avatar_status_sig,
+                        });
+                        IG_AVATAR(&(ig_avatar_t){
+                            .name       = "Ada Lovelace",
+                            .size       = IG_AVATAR_MD,
+                            .tone       = IG_TONE_ACCENT,
+                            .status_sig = rt->avatar_status_sig,
+                        });
+                        IG_AVATAR(&(ig_avatar_t){
+                            .name         = "Grace Hopper",
+                            .size         = IG_AVATAR_MD,
+                            .tone         = IG_TONE_SUCCESS,
+                            .rounded_rect = true,
+                            .status       = IG_AVATAR_STATUS_BUSY,
+                        });
+                        IG_AVATAR(&(ig_avatar_t){
+                            .fallback_icon = IG_ICON_CODE,
+                            .size          = IG_AVATAR_SM,
+                            .tone          = IG_TONE_WARNING,
+                            .status        = IG_AVATAR_STATUS_AWAY,
+                            .a11y_label    = "Icon fallback avatar",
+                        });
+                    }
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
+                        IG_TEXT("Reactive Presence Status", &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
+                        });
+                        IG_CHIP_FLOW(&(ig_chip_flow_t){
+                            .labels = k_status_labels, .count = 5u, .active_sig = rt->avatar_status_sig,
+                        });
+                    }
                 }
             }
         }

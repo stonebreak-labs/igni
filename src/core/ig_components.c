@@ -1314,11 +1314,8 @@ static void ig_select_sync(ig_ctx_t *ctx, void *ud) {
         ig_rect_t tr = ig_node_rect(ctx, rt->trigger);
         uint32_t midx = 0u;
         if (tr.w > 1.0f && ig_node_resolve(ctx, rt->menu, &midx)) {
-            ig_layout_ext_t *mlx = ig_node_layout_ext_ensure(ctx, midx);
-            if (mlx) {
-                mlx->min_w = ig_px(tr.w);
-                ig_node_mark_dirty(ctx, rt->menu, IG_DIRTY_LAYOUT);
-            }
+            ig_lh_set_w(&ctx->nodes.layout_hot[midx], ig_px(fminf(tr.w, ctx->tokens.rem_px * 24.0f)));
+            ig_node_mark_dirty(ctx, rt->menu, IG_DIRTY_LAYOUT);
         }
     }
     ig_node_set_display(ctx, rt->menu, open ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
@@ -1506,7 +1503,7 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
         li.dir              = IG_DIR_COL;
         li.pad              = ig_pad_rem(0.35f);
         li.gap_y            = ig_rem(0.15f);
-        li.width            = ig_auto();
+        li.width            = ig_rem(16.0f);
         li.min_w            = ig_rem(11.0f);
         li.max_w            = ig_pct(90.0f);
         li.max_h            = ig_rem(16.0f);
