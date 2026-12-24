@@ -724,12 +724,7 @@ static inline ig_node_t site_build_code_card(ig_ctx_t *ctx, site_app_t *app,
     return site_build_code_card_lang(ctx, app, title, code, lname);
 }
 
-/* ==================== Section Heading Permalink Helper (#/route#anchor) ==================== */
-
-typedef struct {
-    site_app_t *app;
-    char        hash[160];
-} site_permalink_ud_t;
+/* ==================== Section Heading Anchor Helper (#/route#anchor) ==================== */
 
 static inline void site_slugify_anchor(const char *src, char *out, size_t cap) {
     if (!out || cap < 2u) return;
@@ -750,48 +745,6 @@ static inline void site_slugify_anchor(const char *src, char *out, size_t cap) {
     }
     while (pos > 0u && out[pos - 1u] == '-') pos--;
     out[pos] = '\0';
-}
-
-static void site_on_copy_permalink(ig_ev_t *ev, void *ud) {
-    site_permalink_ud_t *pu = (site_permalink_ud_t *)ud;
-    if (!ev || !ev->ctx || !pu || !pu->hash[0]) return;
-    ig_router_replace(ev->ctx, pu->hash);
-    char resolved[512];
-    const char *to_copy = pu->hash;
-    if (ig_resolve_url(ev->ctx, pu->hash, resolved, (uint32_t)sizeof(resolved)) && resolved[0]) {
-        to_copy = resolved;
-    }
-    ig_clipboard_set(ev->ctx, to_copy, strlen(to_copy));
-    if (pu->app && pu->app->toasts) {
-        ig_toast_push(pu->app->toasts, "Copied section link to clipboard", IG_TONE_ACCENT, 1800u);
-    }
-}
-
-static inline ig_node_t site_build_permalink_btn(ig_ctx_t *ctx, site_app_t *app,
-                                                  const char *route_path, const char *anchor,
-                                                  const char *section_title) {
-    if (!ctx || !route_path || !anchor || !anchor[0]) return IG_NODE_NULL;
-    site_permalink_ud_t *pu = (site_permalink_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*pu));
-    if (!pu) return IG_NODE_NULL;
-    pu->app = app;
-    snprintf(pu->hash, sizeof(pu->hash), "#%s#%s", route_path, anchor);
-    char a11y[128];
-    snprintf(a11y, sizeof(a11y), "Copy permalink to %s",
-             (section_title && section_title[0]) ? section_title : anchor);
-    ig_node_t btn = ig_build_button(ctx, &(ig_btn_t){
-        .label      = "#",
-        .a11y_label = a11y,
-        .href       = pu->hash,
-        .variant    = IG_BTN_GHOST,
-        .on_click   = site_on_copy_permalink,
-        .ud         = pu,
-    });
-    if (!ig_node_is_null(btn)) {
-        ig_layout_in_t li = *ig_node_get_layout(ctx, btn);
-        li.flex_shrink = 0.0f;
-        ig_node_set_layout(ctx, btn, &li);
-    }
-    return btn;
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_STATE_H */

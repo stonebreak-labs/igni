@@ -124,14 +124,14 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
     ig_ctx_t *_ig_ctx = ctx;
     static const char *const k_shipped[5] = {
         "Linux Wayland + Vulkan and freestanding WebAssembly (WebGPU + WebGL2)",
-        "Zero-bundler lazy WebAssembly route chunks and single-source igni shader compilation",
-        IG_BENCH_COMPONENT_COUNT_STR " retained components, growable UTF-8 editor, 2D vectors, and custom GPU shaders",
+        "Direct-to-metal GPU images, single-source shaders, and lazy WebAssembly route chunks",
+        IG_BENCH_COMPONENT_COUNT_STR " retained components, growable UTF-8 editor, 2D vectors, and native OS portals",
         IG_BENCH_AUDIT_RULE_COUNT_STR " deterministic WCAG 2.2 AA and geometric audit rules built into the runtime",
         "Unified igni CLI (" IG_BENCH_TOOL_COUNT_STR " subcommands in a single " IG_BENCH_IGNI_MUSL_STR " static musl binary)",
     };
     static const char *const k_next[4] = {
         "Direct native macOS (Cocoa + Metal) and Windows (Win32 + D3D12 / Vulkan) backends",
-        "Direct-to-metal GPU raster image pipeline and native OS file open/save portals",
+        "Deterministic session replay, time-travel debugging, and a live signal/frame profiler",
         "Native OS screen-reader bridges (Linux AT-SPI2, Windows UIA, macOS NSAccessibility)",
         "Built-in i18n, BiDi/RTL layout mirroring, CJK/emoji typography, and centralized copy catalogs",
     };
@@ -180,7 +180,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
                         .inner_rim = 0.14f },
         }) {
-            IG_TEXT("Next in v0.4.0+", &(ig_text_t){
+            IG_TEXT("Next in v0.5.0+", &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
             for (int ni = 0; ni < 4; ni++) {

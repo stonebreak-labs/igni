@@ -443,7 +443,7 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
                 if (bp_rt) bp_rt->agents_card = ac;
             }
 
-            site_build_code_card_lang(ctx, app, "Quickstart (Zero Makefile Boilerplate)",
+            site_build_code_card_lang(ctx, app, "Quickstart",
                 "igni init dashboard my_app && igni index my_app --json\n"
                 "igni workbench my_app --live\n"
                 "igni check my_app --stress-text --screenshots-dir /tmp/chk",

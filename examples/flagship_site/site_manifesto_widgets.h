@@ -514,6 +514,7 @@ static void manifesto_build_divider(ig_ctx_t *ctx) {
 static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
                                          const char *anchor, const char *eyebrow, const char *title) {
     ig_ctx_t *_ig_ctx = ctx;
+    (void)app;
     if (anchor && anchor[0]) {
         ig_router_set_anchor(ctx, ig_builder_parent(ctx), anchor);
     }
@@ -532,9 +533,6 @@ static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
         }
         ig_a11y_set_role(ctx, ch, IG_A11Y_ROLE_HEADING);
         ig_a11y_set_heading_level(ctx, ch, 2u);
-        if (anchor && anchor[0]) {
-            (void)site_build_permalink_btn(ctx, app, "/manifesto", anchor, title);
-        }
     }
 }
 

@@ -240,9 +240,6 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
             }
             ig_a11y_set_role(ctx, sh2, IG_A11Y_ROLE_HEADING);
             ig_a11y_set_heading_level(ctx, sh2, 2u);
-            if (h2a_anchor[0]) {
-                (void)site_build_permalink_btn(ctx, app, doc_route, h2a_anchor, guide->steps_heading);
-            }
         }
 
         for (uint32_t si = 0u; si < guide->step_count && si < SITE_DOC_MAX_STEPS; si++) {
@@ -265,9 +262,6 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                             .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
                             .no_shrink = true, .non_selectable = true,
                         });
-                        if (step_anchor[0]) {
-                            (void)site_build_permalink_btn(ctx, app, doc_route, step_anchor, st->title);
-                        }
                     }
                     ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
                     ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
@@ -288,9 +282,6 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                         }
                         ig_a11y_set_role(ctx, sh3, IG_A11Y_ROLE_HEADING);
                         ig_a11y_set_heading_level(ctx, sh3, 3u);
-                        if (step_anchor[0]) {
-                            (void)site_build_permalink_btn(ctx, app, doc_route, step_anchor, st->title);
-                        }
                     }
                 }
                 docs_mount_prose(ctx, st->body, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
@@ -326,15 +317,11 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
             ig_node_t ch2 = docs_mount_prose(ctx, pg->heading_b, IG_TYPE_H2, IG_TOK_FG_PRIMARY);
             if (!ig_node_is_null(ch2)) {
                 ig_layout_in_t hli = *ig_node_get_layout(ctx, ch2);
-                hli.width     = ig_grow(1.0f);
-                hli.flex_grow = 1.0f;
+                hli.flex_shrink = 1.0f;
                 ig_node_set_layout(ctx, ch2, &hli);
             }
             ig_a11y_set_role(ctx, ch2, IG_A11Y_ROLE_HEADING);
             ig_a11y_set_heading_level(ctx, ch2, 2u);
-            if (h2b_anchor[0]) {
-                (void)site_build_permalink_btn(ctx, app, doc_route, h2b_anchor, pg->heading_b);
-            }
         }
         docs_mount_prose(ctx, pg->body_b, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
         site_build_code_card(ctx, app, pg->code_title, pg->code_snippet);
