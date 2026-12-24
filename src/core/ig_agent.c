@@ -57,7 +57,10 @@ typedef enum {
     AG_STREAM_PROBE = 0,
     AG_STREAM_PROSE = 1,
     AG_STREAM_SUPPRESS = 2,
-    AG_STREAM_SUPPRESS_TAG = 3
+    AG_STREAM_SUPPRESS_TAG = 3,
+    AG_STREAM_SUPPRESS_FENCE = 4,
+    AG_STREAM_SUPPRESS_TOOL_TAG = 5,
+    AG_STREAM_SUPPRESS_TOOL_FENCE = 6
 } ag_stream_mode_t;
 
 typedef enum {
@@ -128,6 +131,8 @@ struct ig_agent {
     ag_stream_mode_t      stream_mode;
     uint8_t               suppress_tag_kind;
     size_t                suppress_start;
+    size_t                suppress_body_start;
+    bool                  suppress_fence_has_nl;
     size_t                last_stream_obj_start;
     size_t                last_stream_arg_bytes;
     bool                  has_streamed_tool;
@@ -211,6 +216,8 @@ static void ag_reset_step_buffers(ig_agent_t *ag) {
     ag->stream_mode = AG_STREAM_PROBE;
     ag->suppress_tag_kind = 0u;
     ag->suppress_start = 0u;
+    ag->suppress_body_start = 0u;
+    ag->suppress_fence_has_nl = false;
     ag->last_stream_obj_start = 0u;
     ag->last_stream_arg_bytes = 0u;
     ag->has_streamed_tool = false;

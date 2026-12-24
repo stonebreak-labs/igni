@@ -3,7 +3,7 @@
 
 /* ==================== OpenAI-Compatible Request Builder ==================== */
 
-#define AG_COMPACT_THRESHOLD 384u
+#define AG_COMPACT_THRESHOLD 256u
 
 static const char k_ag_compact_placeholder[] =
     "{\"omitted\":\"earlier tool payload omitted; re-read current state if needed\"}";
@@ -106,9 +106,20 @@ static void ag_build_request_json(ig_agent_t *ag) {
     if (active_start < hist_start)    active_start = hist_start;
     if (active_start > ag->msg_count) active_start = ag->msg_count;
 
-    uint32_t emit_start  = hist_start;
-    bool     compact_old = false;
-    if (ag->max_history_bytes != 0xFFFFFFFFu && active_start > hist_start) {
+    uint32_t latest_step_start = active_start;
+    for (uint32_t i = ag->msg_count; i > active_start + 1u; i--) {
+        uint32_t idx = i - 1u;
+        if (ag->msgs[idx].role && strcmp(ag->msgs[idx].role, "assistant") == 0) {
+            latest_step_start = idx;
+            break;
+        }
+    }
+
+    uint32_t emit_start       = hist_start;
+    bool     compact_old      = false;
+    bool     compact_same_old = false;
+    if (ag->max_history_bytes != 0xFFFFFFFFu &&
+        (active_start > hist_start || latest_step_start > active_start + 1u)) {
         size_t total_raw = 0u;
         for (uint32_t i = hist_start; i < ag->msg_count; i++) {
             total_raw += ag_msg_serialized_bytes(&ag->msgs[i], false);
@@ -118,6 +129,16 @@ static void ag_build_request_json(ig_agent_t *ag) {
             size_t total_comp = 0u;
             for (uint32_t i = hist_start; i < ag->msg_count; i++) {
                 total_comp += ag_msg_serialized_bytes(&ag->msgs[i], i < active_start);
+            }
+            if (total_comp > (size_t)ag->max_history_bytes &&
+                latest_step_start > active_start + 1u) {
+                compact_same_old = true;
+                total_comp = 0u;
+                for (uint32_t i = hist_start; i < ag->msg_count; i++) {
+                    bool should_compact = (i < active_start) ||
+                                          (i > active_start && i < latest_step_start);
+                    total_comp += ag_msg_serialized_bytes(&ag->msgs[i], should_compact);
+                }
             }
             while (total_comp > (size_t)ag->max_history_bytes && emit_start < active_start) {
                 uint32_t next_u = emit_start + 1u;
@@ -141,7 +162,9 @@ static void ag_build_request_json(ig_agent_t *ag) {
     }
     for (uint32_t i = emit_start; i < ag->msg_count; i++) {
         if (emitted_any) ig_str_buf_append_cstr(b, ",");
-        ag_append_msg_json(b, &ag->msgs[i], compact_old && i < active_start);
+        bool should_compact = (compact_old && i < active_start) ||
+                              (compact_same_old && i > active_start && i < latest_step_start);
+        ag_append_msg_json(b, &ag->msgs[i], should_compact);
         emitted_any = true;
     }
     char tail[64];
@@ -250,7 +273,17 @@ void ig_agent_cancel(ig_ctx_t *ctx, ig_agent_t *agent) {
 
 static void ag_emit_live_prose(ig_ctx_t *ctx, ig_agent_t *ag, const char *s, size_t len) {
     if (len == 0u) return;
-    ig_str_buf_append(&ag->live_prose, s, len);
+    for (size_t i = 0u; i < len; i++) {
+        char c = s[i];
+        if (c == '\n') {
+            size_t n = ag->live_prose.len;
+            if (n >= 2u && ag->live_prose.data[n - 1u] == '\n' &&
+                ag->live_prose.data[n - 2u] == '\n') {
+                continue;
+            }
+        }
+        ig_str_buf_append(&ag->live_prose, &c, 1u);
+    }
     if (ag->turn_clean_prose.len > 0u) {
         ig_str_buf_t combined;
         ig_str_buf_init(&combined, ag->alloc);
@@ -387,14 +420,15 @@ static bool ag_extract_partial_inline_tool(const ig_agent_t *ag, const char *s, 
     return has_name && out_name && out_name->len > 0u && ag_is_known_tool(ag, ig_str_buf_cstr(out_name));
 }
 
-static void ag_emit_inline_tool_stream(ig_ctx_t *ctx, ig_agent_t *ag) {
-    if (!ag->on_tool_stream || ag->step_content.len <= ag->suppress_start) return;
+static void ag_emit_inline_tool_stream(ig_ctx_t *ctx, ig_agent_t *ag, size_t limit_len) {
+    if (!ag->on_tool_stream || limit_len <= ag->suppress_start) return;
+    if (limit_len > ag->step_content.len) limit_len = ag->step_content.len;
     ig_str_buf_t tname, pval;
     ig_str_buf_init(&tname, ag->alloc);
     ig_str_buf_init(&pval, ag->alloc);
     const char *arg_key = "";
     size_t arg_bytes = 0u, obj_start = 0u;
-    bool ok = ag_extract_partial_inline_tool(ag, ag->step_content.data, ag->step_content.len,
+    bool ok = ag_extract_partial_inline_tool(ag, ag->step_content.data, limit_len,
                                              ag->suppress_start, &tname, &arg_key, &pval,
                                              &arg_bytes, &obj_start);
     if (ok && (!ag->has_streamed_tool ||
@@ -410,28 +444,67 @@ static void ag_emit_inline_tool_stream(ig_ctx_t *ctx, ig_agent_t *ag) {
     ig_str_buf_free(&pval);
 }
 
+static bool ag_mode_has_bounded_exit(ag_stream_mode_t mode) {
+    return mode == AG_STREAM_SUPPRESS_TAG ||
+           mode == AG_STREAM_SUPPRESS_FENCE ||
+           mode == AG_STREAM_SUPPRESS_TOOL_TAG ||
+           mode == AG_STREAM_SUPPRESS_TOOL_FENCE;
+}
+
 static void ag_enter_suppress(ig_ctx_t *ctx, ig_agent_t *ag, size_t env_start) {
     ig_str_buf_clear(&ag->probe_buf);
     ig_str_buf_clear(&ag->prose_hold);
     size_t olen = 0u;
-    uint8_t ctrl_kind = (env_start < ag->step_content.len)
-        ? ag_match_ctrl_open(ag->step_content.data + env_start,
-                             ag->step_content.len - env_start, &olen)
-        : 0u;
+    const char *env_s = (env_start < ag->step_content.len)
+                      ? (ag->step_content.data + env_start) : NULL;
+    size_t env_len = (env_start < ag->step_content.len)
+                   ? (ag->step_content.len - env_start) : 0u;
+
+    uint8_t ctrl_kind = env_s ? ag_match_ctrl_open(env_s, env_len, &olen) : 0u;
     if (ctrl_kind != 0u) {
-        ag->stream_mode       = AG_STREAM_SUPPRESS_TAG;
-        ag->suppress_tag_kind = ctrl_kind;
-        ag->suppress_start    = env_start + olen;
+        ag->stream_mode         = AG_STREAM_SUPPRESS_TAG;
+        ag->suppress_tag_kind   = ctrl_kind;
+        ag->suppress_start      = env_start;
+        ag->suppress_body_start = env_start + olen;
         if (k_ag_ctrl_tags[ctrl_kind - 1u].is_think) {
             ag_set_status(ctx, ag, "Thinking...");
         }
         return;
     }
-    ag->stream_mode       = AG_STREAM_SUPPRESS;
-    ag->suppress_tag_kind = 0u;
-    ag->suppress_start    = env_start;
+
+    uint8_t tc_kind = env_s ? ag_match_tc_tag_open(env_s, env_len, &olen) : 0u;
+    if (tc_kind != 0u) {
+        ag->stream_mode         = AG_STREAM_SUPPRESS_TOOL_TAG;
+        ag->suppress_tag_kind   = tc_kind;
+        ag->suppress_start      = env_start;
+        ag->suppress_body_start = env_start + olen;
+        ag_set_status(ctx, ag, "Preparing tool call...");
+        return;
+    }
+
+    bool is_tool_fence = false, has_nl = false;
+    size_t body_off = 0u;
+    if (env_s && ag_classify_fence_open(env_s, env_len, &is_tool_fence, &body_off, &has_nl)) {
+        ag->suppress_tag_kind     = 0u;
+        ag->suppress_start        = env_start;
+        ag->suppress_body_start   = env_start + body_off;
+        ag->suppress_fence_has_nl = has_nl;
+        if (is_tool_fence) {
+            ag->stream_mode = AG_STREAM_SUPPRESS_TOOL_FENCE;
+            ag_set_status(ctx, ag, "Preparing tool call...");
+        } else {
+            ag->stream_mode = AG_STREAM_SUPPRESS_FENCE;
+            ag_set_status(ctx, ag, "Drafting code...");
+        }
+        return;
+    }
+
+    ag->stream_mode         = AG_STREAM_SUPPRESS;
+    ag->suppress_tag_kind   = 0u;
+    ag->suppress_start      = env_start;
+    ag->suppress_body_start = env_start;
     ag_set_status(ctx, ag, "Preparing tool call...");
-    ag_emit_inline_tool_stream(ctx, ag);
+    ag_emit_inline_tool_stream(ctx, ag, ag->step_content.len);
 }
 
 static void ag_flush_prose_scan(ig_ctx_t *ctx, ig_agent_t *ag) {
@@ -478,17 +551,52 @@ static void ag_handle_content_delta(ig_ctx_t *ctx, ig_agent_t *ag, const char *d
 
     for (;;) {
         if (ag->stream_mode == AG_STREAM_SUPPRESS) {
-            ag_emit_inline_tool_stream(ctx, ag);
+            ag_emit_inline_tool_stream(ctx, ag, ag->step_content.len);
             return;
         }
         if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) {
             size_t close_end = 0u;
             if (!ag_find_ctrl_close(ag->step_content.data, ag->step_content.len,
-                                    ag->suppress_start, ag->suppress_tag_kind, &close_end)) {
+                                    ag->suppress_body_start, ag->suppress_tag_kind, &close_end)) {
                 return;
             }
             ag->suppress_tag_kind = 0u;
             ag->stream_mode = (ag->live_prose.len == 0u) ? AG_STREAM_PROBE : AG_STREAM_PROSE;
+            ag_set_status(ctx, ag, "Streaming...");
+            slice_off = close_end;
+            if (slice_off >= ag->step_content.len) return;
+        } else if (ag->stream_mode == AG_STREAM_SUPPRESS_FENCE) {
+            size_t close_end = 0u;
+            if (!ag_find_fence_close(ag->step_content.data, ag->step_content.len,
+                                     ag->suppress_body_start, ag->suppress_fence_has_nl,
+                                     NULL, &close_end)) {
+                return;
+            }
+            ag->stream_mode = (ag->live_prose.len == 0u) ? AG_STREAM_PROBE : AG_STREAM_PROSE;
+            ag_set_status(ctx, ag, "Streaming...");
+            slice_off = close_end;
+            if (slice_off >= ag->step_content.len) return;
+        } else if (ag->stream_mode == AG_STREAM_SUPPRESS_TOOL_TAG) {
+            size_t close_start = 0u, close_end = 0u;
+            bool closed = ag_find_tc_tag_close(ag->step_content.data, ag->step_content.len,
+                                               ag->suppress_body_start, ag->suppress_tag_kind,
+                                               &close_start, &close_end);
+            ag_emit_inline_tool_stream(ctx, ag, closed ? close_start : ag->step_content.len);
+            if (!closed) return;
+            ag->suppress_tag_kind = 0u;
+            ag->stream_mode = (ag->live_prose.len == 0u) ? AG_STREAM_PROBE : AG_STREAM_PROSE;
+            ag_set_status(ctx, ag, "Streaming...");
+            slice_off = close_end;
+            if (slice_off >= ag->step_content.len) return;
+        } else if (ag->stream_mode == AG_STREAM_SUPPRESS_TOOL_FENCE) {
+            size_t close_start = 0u, close_end = 0u;
+            bool closed = ag_find_fence_close(ag->step_content.data, ag->step_content.len,
+                                              ag->suppress_body_start, ag->suppress_fence_has_nl,
+                                              &close_start, &close_end);
+            ag_emit_inline_tool_stream(ctx, ag, closed ? close_start : ag->step_content.len);
+            if (!closed) return;
+            ag->stream_mode = (ag->live_prose.len == 0u) ? AG_STREAM_PROBE : AG_STREAM_PROSE;
+            ag_set_status(ctx, ag, "Streaming...");
             slice_off = close_end;
             if (slice_off >= ag->step_content.len) return;
         }
@@ -508,7 +616,7 @@ static void ag_handle_content_delta(ig_ctx_t *ctx, ig_agent_t *ag, const char *d
                 size_t env_start = (ag->step_content.len >= rem_after_ts)
                                  ? (ag->step_content.len - rem_after_ts) : 0u;
                 ag_enter_suppress(ctx, ag, env_start);
-                if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) continue;
+                if (ag_mode_has_bounded_exit(ag->stream_mode)) continue;
                 return;
             }
             if (m == AG_ENV_PREFIX) return;
@@ -520,13 +628,13 @@ static void ag_handle_content_delta(ig_ctx_t *ctx, ig_agent_t *ag, const char *d
             }
             ig_str_buf_clear(&ag->probe_buf);
             ag_flush_prose_scan(ctx, ag);
-            if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) continue;
+            if (ag_mode_has_bounded_exit(ag->stream_mode)) continue;
             return;
         }
 
         ig_str_buf_append(&ag->prose_hold, sp, slen);
         ag_flush_prose_scan(ctx, ag);
-        if (ag->stream_mode == AG_STREAM_SUPPRESS_TAG) continue;
+        if (ag_mode_has_bounded_exit(ag->stream_mode)) continue;
         return;
     }
 }

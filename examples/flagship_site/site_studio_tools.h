@@ -700,21 +700,22 @@ static ig_agent_t *studio_create_agent(ig_ctx_t *ctx, studio_wb_t *st) {
         },
     };
     const ig_agent_desc_t desc = {
-        .system_prompt   = k_studio_ai_system_prompt,
-        .endpoint        = "http://localhost:11434/v1/chat/completions",
-        .model           = "qwen2.5-coder:14b",
-        .temperature     = 0.0f,
-        .has_temperature = true,
-        .max_steps       = 6u,
-        .tools          = tools,
-        .tool_count     = 8u,
-        .send_request   = studio_agent_send_http,
-        .cancel_request = studio_agent_cancel_http,
-        .on_turn_done   = studio_agent_on_turn_done,
-        .on_error       = studio_agent_on_error,
-        .on_status      = studio_agent_on_status,
-        .on_tool_stream = studio_agent_on_tool_stream,
-        .ud             = st,
+        .system_prompt     = k_studio_ai_system_prompt,
+        .endpoint          = "http://localhost:11434/v1/chat/completions",
+        .model             = "qwen2.5-coder:14b",
+        .temperature       = 0.0f,
+        .has_temperature   = true,
+        .max_steps         = 6u,
+        .max_history_bytes = 1400u, /* system+8 tools ~2.8k tok on 4k Ollama ctx; <=1.4KB (~350 tok) keeps ~950+ tok output headroom */
+        .tools             = tools,
+        .tool_count        = 8u,
+        .send_request      = studio_agent_send_http,
+        .cancel_request    = studio_agent_cancel_http,
+        .on_turn_done      = studio_agent_on_turn_done,
+        .on_error          = studio_agent_on_error,
+        .on_status         = studio_agent_on_status,
+        .on_tool_stream    = studio_agent_on_tool_stream,
+        .ud                = st,
     };
     return ig_agent_create(ctx, &desc);
 }

@@ -1327,6 +1327,206 @@ static void test_history_compaction(void) {
           strstr(ig_str_buf_cstr(&m.last_body), "_c_keep1") != NULL,
           "max_history_bytes == 0xFFFFFFFFu disables compaction completely");
 
+    /* 4. Multi-step same-turn compaction: keeps system, active turn user, and latest step verbatim
+     *    while compacting earlier bulky (>256B) steps within the SAME turn under max_history_bytes! */
+    ig_agent_t *ag4 = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .system_prompt     = "PINNED_SYS_SAME_TURN",
+        .endpoint          = "http://localhost:11434/v1/chat/completions",
+        .model             = "qwen2.5-coder:7b",
+        .max_history_bytes = 1800u,
+        .tools             = tools,
+        .tool_count        = 1u,
+        .send_request      = mock_send_req,
+        .on_turn_done      = mock_turn_done,
+        .ud                = &m,
+    });
+    CHECK(ig_agent_send(ctx, ag4, "SAME_TURN_USER_PROMPT", NULL), "same-turn multi-step send");
+
+    /* Step 0: bulky (~300B > 256B threshold, < 384B) tool call + bulky (~600B) tool result */
+    char med_code[310];
+    memset(med_code, 'M', sizeof(med_code));
+    snprintf(med_code + 280, sizeof(med_code) - 280u, "_STEP0_MARK");
+    char sse_s0[768];
+    snprintf(sse_s0, sizeof(sse_s0),
+             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_s0\","
+             "\"function\":{\"name\":\"bulky_tool\",\"arguments\":\"{\\\"code\\\":\\\"%s\\\"}\"}}]}}]}\n"
+             "data: [DONE]\n",
+             med_code);
+    ig_agent_feed_sse(ctx, ag4, m.last_req_token, sse_s0, strlen(sse_s0));
+    ig_agent_feed_eof(ctx, ag4, m.last_req_token);
+
+    /* Step 1 request: Step 0 is still the MOST RECENT step -> stays verbatim! */
+    const char *body_s1 = ig_str_buf_cstr(&m.last_body);
+    CHECK(agt_json_is_valid(body_s1) && agt_messages_have_no_orphans(body_s1, true),
+          "same-turn step 1 POST is valid JSON with zero orphans");
+    CHECK(strstr(body_s1, "_STEP0_MARK") != NULL && strstr(body_s1, "_call_s0") != NULL,
+          "step 0 stays verbatim when it is the most recent step");
+
+    /* Step 1 executes another bulky tool call + bulky result -> triggers Step 2 POST (total > 1800B) */
+    char big_s1[520];
+    memset(big_s1, 'B', sizeof(big_s1));
+    snprintf(big_s1 + 480, sizeof(big_s1) - 480u, "_STEP1_MARK");
+    char sse_s1[1024];
+    snprintf(sse_s1, sizeof(sse_s1),
+             "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"call_s1\","
+             "\"function\":{\"name\":\"bulky_tool\",\"arguments\":\"{\\\"code\\\":\\\"%s\\\"}\"}}]}}]}\n"
+             "data: [DONE]\n",
+             big_s1);
+    ig_agent_feed_sse(ctx, ag4, m.last_req_token, sse_s1, strlen(sse_s1));
+    ig_agent_feed_eof(ctx, ag4, m.last_req_token);
+
+    const char *body_s2 = ig_str_buf_cstr(&m.last_body);
+    CHECK(agt_json_is_valid(body_s2) && agt_messages_have_no_orphans(body_s2, true),
+          "same-turn step 2 POST is valid RFC 8259 JSON with zero orphaned tool messages");
+    CHECK(strstr(body_s2, "PINNED_SYS_SAME_TURN") != NULL,
+          "same-turn compaction preserves msgs[0] system prompt verbatim");
+    CHECK(strstr(body_s2, "SAME_TURN_USER_PROMPT") != NULL,
+          "same-turn compaction preserves active turn user prompt verbatim");
+    CHECK(strstr(body_s2, "_STEP1_MARK") != NULL && strstr(body_s2, "_call_s1") != NULL,
+          "same-turn compaction preserves latest step tool call and tool result verbatim");
+    CHECK(strstr(body_s2, "_STEP0_MARK") == NULL && strstr(body_s2, "_call_s0") == NULL &&
+          strstr(body_s2, "\\\"omitted\\\":") != NULL,
+          "same-turn compaction compacts earlier (>256B) same-turn step args & result cleanly");
+
+    const char *fin_s2 = "data: {\"choices\":[{\"delta\":{\"content\":\"All steps done.\"}}]}\ndata: [DONE]\n";
+    ig_agent_feed_sse(ctx, ag4, m.last_req_token, fin_s2, strlen(fin_s2));
+    ig_agent_feed_eof(ctx, ag4, m.last_req_token);
+
+    mock_free(&m);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== H. Bounded Suppression Exit (Code Fences & Inline Tool Envelopes) ==================== */
+
+static void test_bounded_suppression_exit(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_transport_t m;
+    mock_init(&m);
+
+    ig_agent_tool_t tools[2] = {
+        { .name = "write_studio_code", .description = "Write code", .execute = tool_write_code, .ud = &m },
+        { .name = "workbench_resolve_pin", .description = "Resolve pin", .execute = tool_resolve_pin, .ud = &m },
+    };
+    ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){
+        .endpoint = "http://localhost:11434/v1/chat/completions",
+        .model = "qwen2.5-coder:7b",
+        .tools = tools, .tool_count = 2u,
+        .send_request = mock_send_req, .on_turn_done = mock_turn_done, .ud = &m,
+    });
+
+    /* (a) Prose -> ```c ... ``` -> follow-up prose (after a tool call so ag_strip_redundant_fences runs at EOF):
+     *     status = "Drafting code..." during fence (NOT "Preparing tool call..."),
+     *     exits cleanly on closing ``` line, streams follow-up prose LIVE before EOF, 0 leaked fence at EOF! */
+    CHECK(ig_agent_send(ctx, ag, "Update mixer", NULL), "bounded fence test send");
+    uint32_t t_a = ig_agent_turn_count(ag) - 1u;
+
+    const char *step0_tc =
+        "data: {\"choices\":[{\"delta\":{\"tool_calls\":[{\"index\":0,\"id\":\"c_f0\","
+        "\"function\":{\"name\":\"write_studio_code\",\"arguments\":\"{\\\"code\\\":\\\"void on_mount(void){}\\\"}\"}}]}}]}\n"
+        "data: [DONE]\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, step0_tc, strlen(step0_tc));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u, "step 0 tool executed before post-tool fenced step");
+
+    const char *fence_part1 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"Updated the mixer.\\n\\n```c\\nvoid on_mount(void) { /* hidden */ }\\n\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, fence_part1, 1u);
+
+    const char *st_mid = ig_sig_get_str(ctx, ig_agent_status_sig(ag));
+    CHECK(st_mid != NULL && strcmp(st_mid, "Drafting code...") == 0,
+          "non-tool ```c fence sets status to 'Drafting code...' (NOT 'Preparing tool call...')");
+    ig_agent_turn_info_t ti_mid;
+    CHECK(ig_agent_turn_info(ag, t_a, &ti_mid) &&
+          strstr(ti_mid.text, "Updated the mixer.") != NULL &&
+          strstr(ti_mid.text, "```") == NULL &&
+          strstr(ti_mid.text, "hidden") == NULL,
+          "during ```c fence, prior prose visible and ZERO code fence leaked");
+
+    /* Feed closing fence line (with leading spaces) + follow-up prose BEFORE EOF */
+    const char *fence_part2 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"  ```\\n\\nAll controls now reset to 50.\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, fence_part2, 1u);
+
+    const char *st_after = ig_sig_get_str(ctx, ig_agent_status_sig(ag));
+    CHECK(st_after != NULL && strcmp(st_after, "Streaming...") == 0,
+          "closing ``` fence line exits Drafting code... cleanly back to Streaming...");
+    CHECK(ig_agent_turn_info(ag, t_a, &ti_mid) &&
+          strstr(ti_mid.text, "All controls now reset to 50.") != NULL &&
+          strstr(ti_mid.text, "```") == NULL &&
+          strstr(ti_mid.text, "hidden") == NULL,
+          "follow-up prose streams LIVE BEFORE EOF with zero leaked fence");
+
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(ig_agent_turn_info(ag, t_a, &ti_mid) &&
+          strcmp(ti_mid.text, "Updated the mixer.\n\nAll controls now reset to 50.") == 0,
+          "EOF clean prose has both pre- and post-fence prose and zero leaked fence");
+
+    /* (a2) Also verify ```c11 fence fed 1 byte at a time (prefix handling) */
+    CHECK(ig_agent_send(ctx, ag, "Show C11", NULL), "c11 fence send");
+    uint32_t t_a2 = ig_agent_turn_count(ag) - 1u;
+    const char *c11_p1 = "data: {\"choices\":[{\"delta\":{\"content\":\"```c11\\nint k = 1;\\n\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, c11_p1, 1u);
+    CHECK(strcmp(ig_sig_get_str(ctx, ig_agent_status_sig(ag)), "Drafting code...") == 0,
+          "1-byte ```c11 fence enters Drafting code... cleanly");
+    const char *c11_p2 = "data: {\"choices\":[{\"delta\":{\"content\":\"```\\nReady to compile.\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, c11_p2, 1u);
+    CHECK(ig_agent_turn_info(ag, t_a2, &ti_mid) &&
+          strcmp(ti_mid.text, "Ready to compile.") == 0,
+          "closing ```c11 fence with no prior prose resumes PROBE and streams follow-up live before EOF");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
+    /* (b) <tool_call>...</tool_call> followed by prose: exits at </tool_call>,
+     *     streams prose LIVE before EOF, AND executes the tool call cleanly on EOF! */
+    m.tool_exec_count = 0u;
+    CHECK(ig_agent_send(ctx, ag, "Call tool then explain", NULL), "bounded tool_call test send");
+    uint32_t t_b = ig_agent_turn_count(ag) - 1u;
+
+    const char *tc_p1 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"<tool_call>{\\\"name\\\":\\\"write_studio_code\\\",\\\"arguments\\\":{\\\"code\\\":\\\"void on_mount(void){}\\\"}}</tool_call>\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, tc_p1, 1u);
+    CHECK(ig_agent_turn_info(ag, t_b, &ti_mid) && ti_mid.text[0] == '\0',
+          "ZERO <tool_call> JSON leaked during 1-byte streaming");
+
+    const char *tc_p2 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"\\nApplying your reset button now.\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, tc_p2, 1u);
+    CHECK(ig_agent_turn_info(ag, t_b, &ti_mid) &&
+          strcmp(ti_mid.text, "Applying your reset button now.") == 0,
+          "prose after </tool_call> streams LIVE BEFORE EOF");
+    CHECK(strcmp(ig_sig_get_str(ctx, ig_agent_status_sig(ag)), "Streaming...") == 0,
+          "status exits Preparing tool call... cleanly after </tool_call>");
+
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "write_studio_code") == 0,
+          "<tool_call> still extracted and executed cleanly on EOF");
+    const char *tc_fin = "data: {\"choices\":[{\"delta\":{\"content\":\"Compiled cleanly.\"}}]}\ndata: [DONE]\n";
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, tc_fin, strlen(tc_fin));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(ig_agent_turn_info(ag, t_b, &ti_mid) &&
+          strcmp(ti_mid.text, "Applying your reset button now.\n\nCompiled cleanly.") == 0,
+          "final multi-step prose clean after bounded <tool_call> exit");
+
+    /* (b2) ```json ... ``` inline tool fence followed by prose -> exits on closing ``` before EOF, executes tool on EOF */
+    m.tool_exec_count = 0u;
+    CHECK(ig_agent_send(ctx, ag, "Fenced json tool then prose", NULL), "bounded ```json test send");
+    uint32_t t_b2 = ig_agent_turn_count(ag) - 1u;
+    const char *jf_p1 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"```json\\n{\\\"name\\\":\\\"workbench_resolve_pin\\\",\\\"arguments\\\":{\\\"id\\\":7}}\\n\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, jf_p1, 1u);
+    CHECK(strcmp(ig_sig_get_str(ctx, ig_agent_status_sig(ag)), "Preparing tool call...") == 0,
+          "```json tool fence sets status to 'Preparing tool call...'");
+    const char *jf_p2 =
+        "data: {\"choices\":[{\"delta\":{\"content\":\"```\\nResolving pin 7.\"}}]}\n";
+    feed_by_stride(ctx, ag, m.last_req_token, jf_p2, 1u);
+    CHECK(ig_agent_turn_info(ag, t_b2, &ti_mid) &&
+          strcmp(ti_mid.text, "Resolving pin 7.") == 0,
+          "prose after ```json...``` streams LIVE BEFORE EOF");
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+    CHECK(m.tool_exec_count == 1u && strcmp(m.tool_names[0], "workbench_resolve_pin") == 0,
+          "```json tool call still extracted and executed cleanly on EOF");
+    ig_agent_feed_sse(ctx, ag, m.last_req_token, tc_fin, strlen(tc_fin));
+    ig_agent_feed_eof(ctx, ag, m.last_req_token);
+
     mock_free(&m);
     ig_ctx_destroy(ctx);
 }
@@ -1340,6 +1540,7 @@ int main(void) {
     test_partial_tool_call_streaming();
     test_control_tag_suppression();
     test_history_compaction();
+    test_bounded_suppression_exit();
     test_ui_components_and_wcag_audit_matrix();
 
     printf("test_agent: %d passed, %d failed\n", g_pass, g_fail);

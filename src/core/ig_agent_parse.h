@@ -488,6 +488,9 @@ static ag_env_match_t ag_match_stream_envelope(const char *s, size_t len, bool i
                 while (q < alen && (after[q] == ' ' || after[q] == '\t')) q++;
                 if (q < alen && (after[q] == '\n' || after[q] == '\r')) return AG_ENV_MATCH;
                 if (q == alen && len < 16u) return AG_ENV_PREFIX;
+            } else if (p == alen && p < 3u &&
+                       (ag_ieq_n(after, "c11", p) || ag_ieq_n(after, "cpp", p))) {
+                return AG_ENV_PREFIX;
             }
         }
         return AG_ENV_NO;
@@ -509,6 +512,128 @@ static ag_env_match_t ag_match_stream_envelope(const char *s, size_t len, bool i
         return km;
     }
     return AG_ENV_NO;
+}
+
+static uint8_t ag_match_tc_tag_open(const char *s, size_t len, size_t *out_olen) {
+    if (!s || len == 0u || s[0] != '<') return 0u;
+    static const char *const k_tc_open[2] = { "<tool_call>", "<|tool_call|>" };
+    for (uint8_t i = 0u; i < 2u; i++) {
+        size_t ol = strlen(k_tc_open[i]);
+        if (len >= ol && ag_ieq_n(s, k_tc_open[i], ol)) {
+            if (out_olen) *out_olen = ol;
+            return (uint8_t)(i + 1u);
+        }
+    }
+    return 0u;
+}
+
+static bool ag_find_tc_tag_close(const char *s, size_t len, size_t start, uint8_t kind,
+                                 size_t *out_close_start, size_t *out_close_end) {
+    if (!s || kind == 0u || kind > 2u || start >= len) return false;
+    const char *cs[2] = {
+        (kind == 1u) ? "</tool_call>" : "</|tool_call|>",
+        (kind == 1u) ? NULL           : "<|/tool_call|>"
+    };
+    for (size_t j = start; j < len; j++) {
+        if (s[j] != '<') continue;
+        for (uint8_t k = 0u; k < 2u; k++) {
+            if (!cs[k]) continue;
+            size_t cl = strlen(cs[k]);
+            if (j + cl <= len && ag_ieq_n(s + j, cs[k], cl)) {
+                if (out_close_start) *out_close_start = j;
+                if (out_close_end)   *out_close_end   = j + cl;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool ag_classify_fence_open(const char *s, size_t len,
+                                   bool *out_is_tool_fence, size_t *out_body_off,
+                                   bool *out_has_nl) {
+    if (!s || len < 3u || s[0] != '`' || s[1] != '`' || s[2] != '`') return false;
+    size_t p = 3u;
+    while (p < len && (isalnum((unsigned char)s[p]) || s[p] == '_' || s[p] == '-')) p++;
+    size_t ll = p - 3u;
+    bool is_tool = (ll == 4u && ag_ieq_n(s + 3u, "json", 4u)) ||
+                   (ll == 9u && ag_ieq_n(s + 3u, "tool_call", 9u));
+    size_t q = p;
+    while (q < len && (s[q] == ' ' || s[q] == '\t')) q++;
+    bool has_nl = false;
+    if (q < len && s[q] == '\r') {
+        has_nl = true;
+        q++;
+        if (q < len && s[q] == '\n') q++;
+    } else if (q < len && s[q] == '\n') {
+        has_nl = true;
+        q++;
+    }
+    if (out_is_tool_fence) *out_is_tool_fence = is_tool;
+    if (out_body_off)      *out_body_off      = q;
+    if (out_has_nl)        *out_has_nl        = has_nl;
+    return true;
+}
+
+static bool ag_find_fence_close(const char *s, size_t len, size_t body_start,
+                                bool has_open_nl, size_t *out_close_start,
+                                size_t *out_close_end) {
+    if (!s || body_start >= len) return false;
+    if (has_open_nl) {
+        size_t ls = body_start;
+        while (ls < len) {
+            size_t k = ls;
+            while (k < len && (s[k] == ' ' || s[k] == '\t')) k++;
+            if (k + 3u <= len && s[k] == '`' && s[k + 1u] == '`' && s[k + 2u] == '`') {
+                size_t q = k + 3u;
+                while (q < len && s[q] == '`') q++;
+                while (q < len && (s[q] == ' ' || s[q] == '\t')) q++;
+                if (q < len && s[q] == '\n') {
+                    if (out_close_start) *out_close_start = k;
+                    if (out_close_end)   *out_close_end   = q + 1u;
+                    return true;
+                }
+                if (q < len && s[q] == '\r') {
+                    if (q + 1u >= len) return false;
+                    if (out_close_start) *out_close_start = k;
+                    if (out_close_end)   *out_close_end   = (s[q + 1u] == '\n') ? (q + 2u) : (q + 1u);
+                    return true;
+                }
+            }
+            const char *nl = (const char *)memchr(s + ls, '\n', len - ls);
+            if (!nl) return false;
+            ls = (size_t)(nl - s) + 1u;
+        }
+        return false;
+    }
+
+    bool in_str = false, esc = false;
+    for (size_t j = body_start; j < len; j++) {
+        char c = s[j];
+        if (in_str) {
+            if (esc) esc = false;
+            else if (c == '\\') esc = true;
+            else if (c == '"') in_str = false;
+            continue;
+        }
+        if (c == '"') { in_str = true; continue; }
+        if (j + 3u <= len && s[j] == '`' && s[j + 1u] == '`' && s[j + 2u] == '`') {
+            size_t q = j + 3u;
+            while (q < len && s[q] == '`') q++;
+            if (q < len && (s[q] == ' ' || s[q] == '\t' || s[q] == '\n' || s[q] == '\r')) {
+                if (s[q] == '\r') {
+                    if (q + 1u >= len) return false;
+                    q += (s[q + 1u] == '\n') ? 2u : 1u;
+                } else if (s[q] == '\n') {
+                    q += 1u;
+                }
+                if (out_close_start) *out_close_start = j;
+                if (out_close_end)   *out_close_end   = q;
+                return true;
+            }
+        }
+    }
+    return false;
 }
 
 static bool ag_is_known_tool(const ig_agent_t *ag, const char *name) {
