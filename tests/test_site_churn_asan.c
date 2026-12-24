@@ -436,9 +436,10 @@ int main(void) {
                 }
 
                 studio_on_replay_click(&ev0, st);
-                CHECK(ig_agent_turn_count(st->agent) == 0u && !st->streamer.streaming &&
-                      !ig_sig_get_bool(ctx, st->stream_active_sig) && ig_timer_is_null(st->step_timer),
-                      "Replay button resets guided demo cleanly back to fresh ready state with 0% idle CPU");
+                CHECK(ig_agent_turn_count(st->agent) == 2u && st->streamer.streaming &&
+                      st->guided_auto && st->guided_step == 1u &&
+                      ig_sig_get_bool(ctx, st->stream_active_sig) && ig_timer_is_null(st->step_timer),
+                      "Replay button immediately replays active guided demo cleanly from step 0");
 
                 /* 3. Stale async compile callback discarded after rapid session switch */
                 uint32_t stale_gen = st->compile_gen;
@@ -532,19 +533,29 @@ int main(void) {
                             (int)p1.done, (int)p1.ok, p1.diag);
                 }
 
-                /* 10b: Rapid superseding compile cancels stale generation & dlcloses stale .so cleanly */
-                async_compile_probe_t p_stale, p_fresh;
-                memset(&p_stale, 0, sizeof(p_stale));
+                /* 10b: Rapid burst coalesces into single-flight pending slot; only latest generation mounts */
+                async_compile_probe_t p_s1, p_s2, p_s3, p_fresh;
+                memset(&p_s1, 0, sizeof(p_s1));
+                memset(&p_s2, 0, sizeof(p_s2));
+                memset(&p_s3, 0, sizeof(p_s3));
                 memset(&p_fresh, 0, sizeof(p_fresh));
                 site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
                                               k_async_src_v1, strlen(k_async_src_v1),
-                                              test_async_compile_cb, &p_stale);
+                                              test_async_compile_cb, &p_s1);
+                site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
+                                              k_async_src_v2, strlen(k_async_src_v2),
+                                              test_async_compile_cb, &p_s2);
+                site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
+                                              k_async_src_v1, strlen(k_async_src_v1),
+                                              test_async_compile_cb, &p_s3);
                 site_studio_compile_and_mount(ctx, &app, app.studio_host_scope, stage,
                                               k_async_src_v2, strlen(k_async_src_v2),
                                               test_async_compile_cb, &p_fresh);
-                bool got_fresh = test_pump_async_until(ctx, &p_fresh.done, 10000u);
-                CHECK(got_fresh && p_fresh.ok && p_fresh.calls == 1u && p_stale.calls == 0u,
-                      "superseded async native compile is discarded cleanly while latest generation mounts");
+                bool got_fresh = test_pump_async_until(ctx, &p_fresh.done, 15000u);
+                CHECK(got_fresh && p_fresh.ok && p_fresh.calls == 1u &&
+                      p_s1.calls == 0u && p_s2.calls == 0u && p_s3.calls == 0u &&
+                      site_studio_async_max_workers(&app) == 1u,
+                      "4x rapid async compiles coalesce single-flight (max_workers==1) and only latest generation mounts");
 
                 /* 10c: Route unmount / detach while a compile is in flight cancels cleanly with 0 UAF/leaks */
                 async_compile_probe_t p_cancel;

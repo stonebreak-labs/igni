@@ -113,6 +113,28 @@ static void sleep_ms(int ms) {
     (void)nanosleep(&ts, NULL);
 }
 
+static proc_res_t ctl_wait_tree(const char *sock, const char *needle1, const char *needle2,
+                                int sim_step_ms, int timeout_ms) {
+    proc_res_t last = { -1, NULL, 0 };
+    char sim_buf[24];
+    snprintf(sim_buf, sizeof(sim_buf), "%d", sim_step_ms > 0 ? sim_step_ms : 20);
+    int waited = 0;
+    for (;;) {
+        proc_res_free(&last);
+        last = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+        if (last.rc == 0 && last.out &&
+            (!needle1 || strstr(last.out, needle1) != NULL) &&
+            (!needle2 || strstr(last.out, needle2) != NULL)) {
+            return last;
+        }
+        if (waited >= timeout_ms) return last;
+        sleep_ms(40);
+        waited += 40;
+        proc_res_t wr = ctl_va(sock, "wait", sim_buf, NULL, NULL, NULL);
+        proc_res_free(&wr);
+    }
+}
+
 static bool extract_json_str(const char *json, const char *key, char *out, size_t cap) {
     if (!json || !key || !out || cap == 0u) return false;
     char pat[128];
@@ -480,7 +502,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Compile and run Home C11 playground (Ctrl+Enter)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Home: click Compile & Run on inline C11 playground");
     proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    r = ctl_wait_tree(sock, "0 WCAG issues", "WCAG 2.2 AA", 20, 10000);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\xE2\x9C\x93 ") && strstr(r.out, " ms") &&
           strstr(r.out, "0 WCAG issues") && strstr(r.out, "WCAG 2.2 AA"),
           "Home: inline Compile & Run succeeded cleanly with 0 WCAG issues");
@@ -737,16 +759,17 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Compare Igni against GPUI", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* F. Navigate to Agentic UI Studio (#/studio) — Fresh Guided Demos + Stream (tok/s) 10|100|1k + Real Workbench */
+    /* F. Navigate to Agentic UI Studio (#/studio) — Fresh Guided Demos + Speed 10/s|100/s|1k/s + Real Workbench */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Igni Agentic UI Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Build & Audit (Demo)") &&
           strstr(r.out, "WORKBENCH") && strstr(r.out, "GPU Telemetry Card") &&
-          strstr(r.out, "Start Demo") && strstr(r.out, "Stream (tok/s)") &&
-          strstr(r.out, "\"1k\"") != NULL && strstr(r.out, "\"10k\"") == NULL &&
+          strstr(r.out, "Start Demo") && strstr(r.out, "Speed") &&
+          strstr(r.out, "\"10/s\"") != NULL && strstr(r.out, "\"100/s\"") != NULL &&
+          strstr(r.out, "\"1k/s\"") != NULL && strstr(r.out, "\"10k\"") == NULL &&
           strstr(r.out, "Shaders (") == NULL,
-          "Studio: fresh guided ready state (Start Demo, zero auto-play), Stream (tok/s) 10|100|1k (no 10k) & real Workbench");
+          "Studio: fresh guided ready state (Start Demo, zero auto-play), Speed 10/s|100/s|1k/s (no 10k) & real Workbench");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Boost +10%", NULL, NULL, NULL);
@@ -756,40 +779,41 @@ static void test_m4_live_journey(void) {
           "Studio: default Workbench guest responds to Boost +10% (Events: 2 -> Events: 3)");
     proc_res_free(&r);
 
-    /* Token Streamer @ 10 | 100 | 1k + Start Demo live Build & Audit XS->Fix->Full walkthrough */
-    r = ctl_va(sock, "click-label", "10", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10 tok/s baseline preset"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "1k", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 1,000 tok/s (1k) streaming preset"); proc_res_free(&r);
+    /* Token Streamer @ 10/s | 100/s | 1k/s + Start Demo live Build & Audit XS->Fix->Full walkthrough */
+    r = ctl_va(sock, "click-label", "10/s", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10/s baseline preset"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "1k/s", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 1,000 tok/s (1k/s) streaming preset"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Start Demo on Build & Audit"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "950", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "tok/s") && strstr(r.out, "Workbench: Breakpoint -> XS") &&
-          strstr(r.out, "Workbench: Breakpoint -> Full") && strstr(r.out, "0 issues"),
+    r = ctl_wait_tree(sock, "igni ctl resize 1280 720", "0 issues", 160, 12000);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "tok/s") && strstr(r.out, "igni ctl resize 310 620") &&
+          strstr(r.out, "igni ctl resize 1280 720") && strstr(r.out, "0 issues"),
           "Studio: Build & Audit visibly narrows to XS, catches WCAG defects, patches, and restores Full (0 issues)");
     proc_res_free(&r);
 
     /* Collapsible inline read-only C11 tool-step row (zero permanent editor!) */
-    r = ctl_va(sock, "click-label", "Toggle C11 code for Write studio.c", NULL, NULL, NULL);
+    r = ctl_va(sock, "scroll-to-label", "Write studio.c", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Write studio.c", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: expand clickable Write studio.c tool-step row"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "void on_mount"),
           "Studio: expandable tool-step row displays read-only syntax-highlighted C11 source");
     proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Toggle C11 code for Write studio.c", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Write studio.c", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* Clicking Replay resets guided demo cleanly back to fresh Start Demo state */
+    /* Clicking Replay restarts the active guided demo immediately from a clean start */
     r = ctl_va(sock, "click-label", "Replay demo", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Replay demo to reset"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Replay demo to restart immediately"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start Demo") && strstr(r.out, "Workbench: Breakpoint -> XS") == NULL,
-          "Studio: Replay resets Build & Audit cleanly back to fresh Start Demo ready state");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Build a GPU telemetry card") != NULL &&
+          strstr(r.out, "igni ctl resize 1280 720") == NULL,
+          "Studio: Replay immediately restarts Build & Audit cleanly from step 0");
     proc_res_free(&r);
 
-    /* Guided Session 2 via Thread Dropdown: Starts FRESH (no auto-play!) -> Start Demo -> A/B Review + Bake Winner */
-    r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Chat thread dropdown"); proc_res_free(&r);
+    /* Guided Session 2 via Demo selector: Starts FRESH (no auto-play!) -> Start Demo -> A/B Review + Bake Winner */
+    r = ctl_va(sock, "click-label", "Demo selector", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Demo selector dropdown"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select A/B Review (Demo) thread"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
@@ -800,7 +824,7 @@ static void test_m4_live_journey(void) {
 
     r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Start Demo on A/B Review"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "950", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_wait_tree(sock, "Option A: Metrics", "Bake Option B into C11", 160, 12000); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Option A: Metrics", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Option A inside real Workbench A/B sidebar"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "60", NULL, NULL, NULL); proc_res_free(&r);
@@ -812,14 +836,13 @@ static void test_m4_live_journey(void) {
 
     r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Bake Option A into C11"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "220", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    r = ctl_wait_tree(sock, "Edge Node Telemetry Strip", "0 issues", 160, 12000);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Edge Node Telemetry Strip") && strstr(r.out, "0 issues"),
           "Studio: Bake Option A compiles clean production C11 without ig_ab_register");
     proc_res_free(&r);
 
-    /* Guided Session 3 via Thread Dropdown: Starts FRESH (no auto-play!) -> Start Demo -> Review Pins + Fix 2 open pins */
-    r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
+    /* Guided Session 3 via Demo selector: Starts FRESH (no auto-play!) -> Start Demo -> Review Pins + Fix 2 open pins */
+    r = ctl_va(sock, "click-label", "Demo selector", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Review Pins (Demo)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Review Pins (Demo) thread"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
@@ -830,31 +853,31 @@ static void test_m4_live_journey(void) {
 
     r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Start Demo on Review Pins"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "420", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    r = ctl_wait_tree(sock, "Comments (2 open)", "Fix 2 open pins", 160, 12000);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (2 open)") && strstr(r.out, "Fix 2 open pins"),
           "Studio: Review Pins pauses at checkpoint with 2 real pins & Fix 2 open pins CTA");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Fix 2 open pins"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "520", NULL, NULL, NULL); proc_res_free(&r);
-    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    r = ctl_wait_tree(sock, "Comments (0 open)", "Deployment Progress", 160, 12000);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (0 open)") && strstr(r.out, "Deployment Progress"),
           "Studio: Fix 2 open pins patches Deploy Pipeline, checks XS, and resolves both Workbench pins");
     proc_res_free(&r);
 
-    /* Rapid thread switching race stress (A/B Start -> Replay / Build & Audit) */
-    r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
+    /* Rapid thread switching race stress (A/B Start -> Replay -> switch to Build & Audit) */
+    r = ctl_va(sock, "click-label", "Demo selector", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Replay demo", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: rapidly interrupt demo and reset cleanly via Replay"); proc_res_free(&r);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: rapidly interrupt demo and replay cleanly via Replay"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Demo selector", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Build & Audit (Demo)", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Start Demo") &&
           strstr(r.out, "Edge Node Hero Card") == NULL,
-          "Studio: rapid reset cancels stale demo timers/compiles & renders clean A/B Review ready state");
+          "Studio: rapid Replay + demo switch cancels stale demo timers/compiles & renders clean ready state");
     proc_res_free(&r);
     r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"issue_count\":0"),
@@ -1385,21 +1408,21 @@ static void test_keyboard_wcag_live_journeys(void) {
         proc_res_free(&r);
     }
 
-    /* 3. Studio: Guided Demo keyboard focus + Tab from Chat thread to Replay demo + 0 audit issues */
+    /* 3. Studio: Guided Demo keyboard focus + Tab from Demo selector to Replay demo + 0 audit issues */
     {
         char *argv[] = {
             "./bin/igni", "ctl", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/studio",
             "--cmd",
-            "focus-label \"Chat thread\"; key Tab; focus; assert-audit",
+            "focus-label \"Demo selector\"; key Tab; focus; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
         CHECK(r.rc == 0 && r.out &&
               strstr(r.out, "\"failures\":0") != NULL &&
               strstr(r.out, "\"label\":\"Replay demo\"") != NULL,
-              "kb_live: Studio Chat thread Tab moves cleanly to Replay demo with 0 audit issues");
+              "kb_live: Studio Demo selector Tab moves cleanly to Replay demo with 0 audit issues");
         if (r.rc != 0 && r.out) fprintf(stderr, "%s\n", r.out);
         proc_res_free(&r);
     }

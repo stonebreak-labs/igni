@@ -501,7 +501,7 @@ static void studio_stream_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, 
         sm->last_ms = now_ms;
     }
     if (step_s < 0.001) step_s = 0.016;
-    if (step_s > 0.250) step_s = 0.250;
+    if (step_s > 0.050) step_s = 0.050;
     double target = studio_rate_target_tok_s(rate);
     sm->token_accum += step_s * target;
     uint32_t emit_toks = (uint32_t)sm->token_accum;

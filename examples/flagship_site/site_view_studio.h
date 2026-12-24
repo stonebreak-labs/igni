@@ -13,6 +13,7 @@
  */
 
 static void studio_compile_source(studio_wb_t *st, const char *src, uint32_t turn_idx, uint32_t step_idx);
+static void studio_mount_default_guest(studio_wb_t *st);
 static void studio_cancel_step_timer(studio_wb_t *st);
 static void studio_sync_panes_visibility(studio_wb_t *st);
 static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool auto_play, bool preserve_stage);
@@ -49,6 +50,10 @@ static bool studio_wb_on_reload_req(void *ud) {
     if (!st || !st->ctx) return false;
     const char *src = ig_str_buf_cstr(&st->current_src);
     if (!src || !src[0]) src = k_studio_build_clean;
+    if (!st->wb_stage_updated && strcmp(src, k_studio_build_clean) == 0) {
+        studio_mount_default_guest(st);
+        return true;
+    }
     uint32_t n = st->agent ? ig_agent_turn_count(st->agent) : 0u;
     uint32_t tidx = n > 0u ? (n - 1u) : STUDIO_STEP_NONE;
     studio_compile_source(st, src, tidx, STUDIO_STEP_NONE);
@@ -348,7 +353,7 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
                         .clip_overflow = true },
             .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.75f,
                         .elev = IG_ELEV_1, .inner_rim = 0.145f },
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Agentic Harness Chat",
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Guided Workbench Demo",
         }) {
             IG_BOX(&(ig_box_t){
                 .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .align_y = IG_CENTER,
@@ -363,7 +368,7 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
                         .on_change = studio_on_thread_select_change, .ud = st,
                     });
                     if (!ig_node_is_null(sel)) {
-                        ig_a11y_set_label(ctx, sel, "Chat thread");
+                        ig_a11y_set_label(ctx, sel, "Demo selector");
                         ig_layout_in_t sli = *ig_node_get_layout(ctx, sel);
                         sli.pad = ig_pad_xy_rem(0.60f, 0.28f); sli.min_h = ig_rem(2.10f);
                         ig_node_set_layout(ctx, sel, &sli);
@@ -371,7 +376,7 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
                 }
                 IG_ICON_BUTTON(&(ig_icon_btn_t){
                     .icon = IG_ICON_PLAY, .a11y_label = "Replay demo",
-                    .tooltip = "Reset demo to clean start", .variant = IG_BTN_GHOST,
+                    .tooltip = "Replay demo from clean start", .variant = IG_BTN_GHOST,
                     .on_click = studio_on_replay_click, .ud = st,
                 });
             }

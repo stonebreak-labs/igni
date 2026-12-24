@@ -259,7 +259,7 @@ static void test_audit_overlays_and_contact_sheet(void) {
           "captured Combobox overlay");
     CHECK(out && strstr(out, "Deploy Timestamp") != NULL,
           "captured DatePicker overlay");
-    CHECK(out && strstr(out, "Chat thread") != NULL,
+    CHECK(out && strstr(out, "Demo selector") != NULL,
           "captured Studio popover/dropdown overlay");
 
     uint32_t w = 0u, h = 0u;

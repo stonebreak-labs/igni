@@ -29,7 +29,7 @@ static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !st) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) sid = 0;
-    studio_select_session(st, (uint32_t)sid, false, false);
+    studio_select_session(st, (uint32_t)sid, true, false);
 }
 
 static void studio_on_rate_change(ig_ctx_t *ctx, int32_t idx, void *ud) {

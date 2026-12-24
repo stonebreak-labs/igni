@@ -138,14 +138,19 @@ static uint32_t studio_parse_lint_summary(const char *json, char *out, size_t ca
     return count;
 }
 
-static site_studio_native_res_t site_studio_compile_native(const char *src, size_t src_len, uint32_t gen) {
-    (void)gen;
+struct studio_async_state;
+
+static bool studio_async_is_stale(struct studio_async_state *st, uint32_t gen);
+
+static site_studio_native_res_t site_studio_compile_native_checked(
+    struct studio_async_state *st, const char *src, size_t src_len, uint32_t gen) {
     site_studio_native_res_t res;
     memset(&res, 0, sizeof(res));
     if (!src || src_len == 0u) {
         snprintf(res.diagnostics, sizeof(res.diagnostics), "Empty source buffer.");
         return res;
     }
+    if (studio_async_is_stale(st, gen)) return res;
 
     double t0 = studio_native_now_ms();
     char tmp_dir[64] = "/tmp/ig_studio_XXXXXX";
@@ -211,6 +216,14 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     int rc = studio_exec_capture(cc_argv, cc_diag, sizeof(cc_diag));
     studio_strip_tmp_path(cc_diag, c_path);
 
+    /* Discard superseded / cancelled generations immediately before lint or dlopen */
+    if (studio_async_is_stale(st, gen)) {
+        (void)unlink(c_path);
+        (void)unlink(so_path);
+        (void)rmdir(tmp_dir);
+        return res;
+    }
+
     /* Optionally run pure-C11 `igni lint --json` on the snippet (0 /bin/sh!) */
     char lint_summary[1024];
     lint_summary[0] = '\0';
@@ -243,6 +256,13 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     struct stat so_st;
     if (stat(so_path, &so_st) == 0 && so_st.st_size > 0) {
         res.binary_bytes = (uint32_t)so_st.st_size;
+    }
+
+    /* Re-check staleness right before dlopen() so superseded .so files are never loaded */
+    if (studio_async_is_stale(st, gen)) {
+        (void)unlink(so_path);
+        (void)rmdir(tmp_dir);
+        return res;
     }
 
     void *dl = dlopen(so_path, RTLD_NOW | RTLD_LOCAL);
@@ -278,9 +298,7 @@ static site_studio_native_res_t site_studio_compile_native(const char *src, size
     return res;
 }
 
-/* ==================== Non-Blocking Native Compiler Worker (Matches studio_worker.js) ==================== */
-
-struct studio_async_state;
+/* ==================== Non-Blocking Single-Flight Native Compiler Worker ==================== */
 
 typedef struct studio_compile_msg {
     struct studio_compile_msg *next;
@@ -293,19 +311,7 @@ typedef struct studio_compile_msg {
     site_studio_native_res_t   res;
 } studio_compile_msg_t;
 
-typedef struct studio_async_state {
-    pthread_mutex_t       mu;
-    pthread_cond_t        done_cv;
-    ig_ctx_t             *ctx;
-    site_app_t           *app;
-    bool                  alive;
-    uint32_t              active_gen;
-    uint32_t              in_flight;
-    studio_compile_msg_t *pending_msgs;
-} studio_async_state_t;
-
 typedef struct {
-    studio_async_state_t *state;
     uint32_t              gen;
     ig_scope_t            host_scope;
     ig_node_t             preview_root;
@@ -313,9 +319,41 @@ typedef struct {
     void                 *ud;
     char                 *src;
     size_t                src_len;
-} studio_compile_job_t;
+} studio_compile_req_t;
+
+typedef struct studio_async_state {
+    pthread_mutex_t       mu;
+    pthread_cond_t        done_cv;
+    ig_ctx_t             *ctx;
+    site_app_t           *app;
+    bool                  alive;
+    uint32_t              active_gen;
+    bool                  worker_running;
+    uint32_t              active_workers;
+    uint32_t              max_active_workers;
+    bool                  has_pending;
+    studio_compile_req_t  pending;
+    studio_compile_msg_t *pending_msgs;
+} studio_async_state_t;
 
 static void site_studio_dispose_guest(ig_ctx_t *ctx, site_app_t *app);
+
+static bool studio_async_is_stale(studio_async_state_t *st, uint32_t gen) {
+    if (!st) return false;
+    pthread_mutex_lock(&st->mu);
+    bool stale = !st->alive || st->has_pending || (gen != st->active_gen);
+    pthread_mutex_unlock(&st->mu);
+    return stale;
+}
+
+static inline uint32_t site_studio_async_max_workers(const site_app_t *app) {
+    if (!app || !app->studio_async) return 0u;
+    studio_async_state_t *st = (studio_async_state_t *)app->studio_async;
+    pthread_mutex_lock(&st->mu);
+    uint32_t m = st->max_active_workers;
+    pthread_mutex_unlock(&st->mu);
+    return m;
+}
 
 static studio_async_state_t *studio_async_ensure(site_app_t *app) {
     if (!app) return NULL;
@@ -341,11 +379,18 @@ static studio_async_state_t *studio_async_ensure(site_app_t *app) {
 
 static void site_studio_invalidate_async(site_app_t *app) {
     if (!app) return;
-    app->studio_compile_gen++;
     studio_async_state_t *st = (studio_async_state_t *)app->studio_async;
-    if (!st) return;
+    if (!st) {
+        app->studio_compile_gen++;
+        return;
+    }
     pthread_mutex_lock(&st->mu);
-    st->active_gen = app->studio_compile_gen;
+    st->active_gen = ++app->studio_compile_gen;
+    if (st->has_pending) {
+        free(st->pending.src);
+        memset(&st->pending, 0, sizeof(st->pending));
+        st->has_pending = false;
+    }
     pthread_mutex_unlock(&st->mu);
 }
 
@@ -366,7 +411,7 @@ static void studio_compile_async_deliver(ig_ctx_t *ctx, void *payload, void *ud)
         if (*pp == msg) { *pp = msg->next; break; }
         pp = &(*pp)->next;
     }
-    bool valid = st->alive && (msg->gen == st->active_gen);
+    bool valid = st->alive && !st->has_pending && (msg->gen == st->active_gen);
     site_app_t *app = st->app;
     pthread_mutex_unlock(&st->mu);
 
@@ -410,47 +455,76 @@ static void studio_compile_async_deliver(ig_ctx_t *ctx, void *payload, void *ud)
 }
 
 static void *studio_compile_worker(void *arg) {
-    studio_compile_job_t *job = (studio_compile_job_t *)arg;
-    studio_async_state_t *st  = job->state;
+    studio_async_state_t *st = (studio_async_state_t *)arg;
 
-    site_studio_native_res_t res = site_studio_compile_native(job->src, job->src_len, job->gen);
-    free(job->src);
-    job->src = NULL;
-
-    void *stale_dl = NULL;
     pthread_mutex_lock(&st->mu);
-    bool current = st->alive && (job->gen == st->active_gen) && st->ctx != NULL;
-    bool posted  = false;
-    if (current) {
-        studio_compile_msg_t *msg = (studio_compile_msg_t *)calloc(1u, sizeof(*msg));
-        if (msg) {
-            msg->state        = st;
-            msg->gen          = job->gen;
-            msg->host_scope   = job->host_scope;
-            msg->preview_root = job->preview_root;
-            msg->on_result    = job->on_result;
-            msg->ud           = job->ud;
-            msg->res          = res;
-            msg->next         = st->pending_msgs;
-            st->pending_msgs  = msg;
-            posted = ig_async_post(st->ctx, studio_compile_async_deliver, msg, NULL);
-            if (!posted) {
-                st->pending_msgs = msg->next;
-                free(msg);
+    st->active_workers++;
+    if (st->active_workers > st->max_active_workers) {
+        st->max_active_workers = st->active_workers;
+    }
+    pthread_mutex_unlock(&st->mu);
+
+    for (;;) {
+        studio_compile_req_t req;
+        memset(&req, 0, sizeof(req));
+
+        pthread_mutex_lock(&st->mu);
+        if (!st->alive || !st->has_pending) {
+            if (st->has_pending) {
+                free(st->pending.src);
+                memset(&st->pending, 0, sizeof(st->pending));
+                st->has_pending = false;
+            }
+            if (st->active_workers > 0u) st->active_workers--;
+            st->worker_running = false;
+            pthread_cond_broadcast(&st->done_cv);
+            pthread_mutex_unlock(&st->mu);
+            return NULL;
+        }
+        req = st->pending;
+        memset(&st->pending, 0, sizeof(st->pending));
+        st->has_pending = false;
+        bool stale_already = (req.gen != st->active_gen);
+        pthread_mutex_unlock(&st->mu);
+
+        if (stale_already) {
+            free(req.src);
+            continue;
+        }
+
+        site_studio_native_res_t res =
+            site_studio_compile_native_checked(st, req.src, req.src_len, req.gen);
+        free(req.src);
+        req.src = NULL;
+
+        void *stale_dl = NULL;
+        pthread_mutex_lock(&st->mu);
+        bool current = st->alive && !st->has_pending && (req.gen == st->active_gen) && st->ctx != NULL;
+        bool posted  = false;
+        if (current) {
+            studio_compile_msg_t *msg = (studio_compile_msg_t *)calloc(1u, sizeof(*msg));
+            if (msg) {
+                msg->state        = st;
+                msg->gen          = req.gen;
+                msg->host_scope   = req.host_scope;
+                msg->preview_root = req.preview_root;
+                msg->on_result    = req.on_result;
+                msg->ud           = req.ud;
+                msg->res          = res;
+                msg->next         = st->pending_msgs;
+                st->pending_msgs  = msg;
+                posted = ig_async_post(st->ctx, studio_compile_async_deliver, msg, NULL);
+                if (!posted) {
+                    st->pending_msgs = msg->next;
+                    free(msg);
+                }
             }
         }
+        if (!posted) stale_dl = res.dl_handle;
+        pthread_mutex_unlock(&st->mu);
+
+        if (stale_dl) dlclose(stale_dl);
     }
-    if (!posted) stale_dl = res.dl_handle;
-    pthread_mutex_unlock(&st->mu);
-
-    if (stale_dl) dlclose(stale_dl);
-    free(job);
-
-    pthread_mutex_lock(&st->mu);
-    if (st->in_flight > 0u) st->in_flight--;
-    if (st->in_flight == 0u) pthread_cond_broadcast(&st->done_cv);
-    pthread_mutex_unlock(&st->mu);
-    return NULL;
 }
 
 static void site_studio_shutdown_async(ig_ctx_t *ctx, site_app_t *app) {
@@ -460,7 +534,12 @@ static void site_studio_shutdown_async(ig_ctx_t *ctx, site_app_t *app) {
         pthread_mutex_lock(&st->mu);
         st->alive      = false;
         st->active_gen = ++app->studio_compile_gen;
-        while (st->in_flight > 0u) {
+        if (st->has_pending) {
+            free(st->pending.src);
+            memset(&st->pending, 0, sizeof(st->pending));
+            st->has_pending = false;
+        }
+        while (st->worker_running) {
             pthread_cond_wait(&st->done_cv, &st->mu);
         }
         pthread_mutex_unlock(&st->mu);
@@ -647,7 +726,6 @@ static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
     ig_wasm_studio_compile_run(src, (uint32_t)src_len);
 #else
     studio_async_state_t *ast = studio_async_ensure(app);
-    uint32_t gen = ++app->studio_compile_gen;
     if (!ast) {
         if (on_result) {
             on_result(ctx, app, false, 0.0, 0u, 0u, "Failed to initialize async compiler state.", ud);
@@ -655,16 +733,8 @@ static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
         return;
     }
 
-    pthread_mutex_lock(&ast->mu);
-    ast->ctx        = ctx;
-    ast->active_gen = gen;
-    pthread_mutex_unlock(&ast->mu);
-
-    studio_compile_job_t *job = (studio_compile_job_t *)calloc(1u, sizeof(*job));
     char *src_copy = (char *)malloc(src_len + 1u);
-    if (!job || !src_copy) {
-        free(src_copy);
-        free(job);
+    if (!src_copy) {
         if (on_result) {
             on_result(ctx, app, false, 0.0, 0u, 0u, "Out of memory starting native compile.", ud);
         }
@@ -673,37 +743,52 @@ static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
     memcpy(src_copy, src, src_len);
     src_copy[src_len] = '\0';
 
-    job->state        = ast;
-    job->gen          = gen;
-    job->host_scope   = host_scope;
-    job->preview_root = preview_root;
-    job->on_result    = on_result;
-    job->ud           = ud;
-    job->src          = src_copy;
-    job->src_len      = src_len;
-
+    bool spawn_failed = false;
     pthread_mutex_lock(&ast->mu);
-    ast->in_flight++;
-    pthread_mutex_unlock(&ast->mu);
-
-    pthread_t th;
-    pthread_attr_t attr;
-    pthread_attr_init(&attr);
-    pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
-    if (pthread_create(&th, &attr, studio_compile_worker, job) != 0) {
-        pthread_attr_destroy(&attr);
-        free(job->src);
-        free(job);
-        pthread_mutex_lock(&ast->mu);
-        if (ast->in_flight > 0u) ast->in_flight--;
-        if (ast->in_flight == 0u) pthread_cond_broadcast(&ast->done_cv);
+    if (!ast->alive) {
         pthread_mutex_unlock(&ast->mu);
-        if (on_result) {
-            on_result(ctx, app, false, 0.0, 0u, 0u, "Failed to spawn native compiler thread.", ud);
-        }
+        free(src_copy);
         return;
     }
-    pthread_attr_destroy(&attr);
+    uint32_t gen = ++app->studio_compile_gen;
+    ast->ctx        = ctx;
+    ast->active_gen = gen;
+
+    /* Single-flight coalescing: replace any queued pending compile with the latest request */
+    if (ast->has_pending) {
+        free(ast->pending.src);
+        memset(&ast->pending, 0, sizeof(ast->pending));
+    }
+    ast->pending.gen          = gen;
+    ast->pending.host_scope   = host_scope;
+    ast->pending.preview_root = preview_root;
+    ast->pending.on_result    = on_result;
+    ast->pending.ud           = ud;
+    ast->pending.src          = src_copy;
+    ast->pending.src_len      = src_len;
+    ast->has_pending          = true;
+
+    if (!ast->worker_running) {
+        ast->worker_running = true;
+        pthread_t th;
+        pthread_attr_t attr;
+        pthread_attr_init(&attr);
+        pthread_attr_setdetachstate(&attr, PTHREAD_CREATE_DETACHED);
+        if (pthread_create(&th, &attr, studio_compile_worker, ast) != 0) {
+            ast->worker_running = false;
+            free(ast->pending.src);
+            memset(&ast->pending, 0, sizeof(ast->pending));
+            ast->has_pending = false;
+            pthread_cond_broadcast(&ast->done_cv);
+            spawn_failed = true;
+        }
+        pthread_attr_destroy(&attr);
+    }
+    pthread_mutex_unlock(&ast->mu);
+
+    if (spawn_failed && on_result) {
+        on_result(ctx, app, false, 0.0, 0u, 0u, "Failed to spawn native compiler thread.", ud);
+    }
 #endif
 }
 
