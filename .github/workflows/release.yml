@@ -218,7 +218,7 @@ jobs:
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
           cat > release_notes.md <<EOF
-          **Zero runtime native & web UI.** Compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
+          **Modern UI. Native speed. Zero deps.** Compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
 
           ### Live WebAssembly Site (GitHub Pages)
           - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[15-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
