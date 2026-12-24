@@ -341,6 +341,7 @@ typedef struct {
     bool        headless;
     bool        show_help;
     bool        audit_json;
+    bool        stress_text;
     bool        dump_tree;
     bool        trace_json;
     const char *render_png;

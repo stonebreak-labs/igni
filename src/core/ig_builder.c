@@ -314,13 +314,16 @@ ig_node_t ig_build_text(ig_ctx_t *ctx, const char *str, const ig_text_t *spec) {
     if (spec && spec->overflow != IG_TEXT_OVERFLOW_DEFAULT) {
         ig_node_set_text_overflow(ctx, node, spec->overflow);
     }
+    if (spec && spec->max_lines > 0u) {
+        ig_node_set_text_max_lines(ctx, node, spec->max_lines);
+    }
     if (spec && spec->align != IG_TEXT_LEFT) {
         ig_node_set_text_align(ctx, node, spec->align);
     }
     if (spec && !ig_sig_is_null(spec->fg_sig)) {
         ig_bind_fg_color(ctx, node, spec->fg_sig);
     }
-    ig_node_set_text(ctx, node, str ? str : "");
+    ig_node_set_text_initial_(ctx, node, str ? str : "");
     return node;
 }
 
@@ -498,6 +501,7 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     li.pad         = ig_pad_xy_rem(0.90f, 0.45f);
     li.min_w       = ig_rem(2.35f);
     li.min_h       = ig_rem(2.35f); /* WCAG 2.5.8 >= 24px target size */
+    li.max_w       = ig_pct(100.0f);
     if (spec) {
         li.show_from_bp  = spec->show_from_bp;
         li.show_until_bp = spec->show_until_bp;
@@ -527,6 +531,8 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_builder_push(ctx, node);
     if (spec && spec->icon != IG_ICON_NONE) {
         icon_node = ig_build_icon(ctx, spec->icon, &(ig_icon_spec_t){ .size_rem = 1.05f, .fg_tok = fg_tok });
+        uint32_t iidx = 0u;
+        if (ig_node_resolve(ctx, icon_node, &iidx)) ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
     }
     if (has_label_sig) {
         text_node = ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });

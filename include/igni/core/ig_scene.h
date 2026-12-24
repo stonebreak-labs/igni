@@ -433,6 +433,7 @@ void        ig_node_set_text_style(ig_ctx_t *ctx, ig_node_t node, ig_type_role_t
 void        ig_node_set_fg_color(ig_ctx_t *ctx, ig_node_t node, ig_rgba_t color);
 void        ig_node_set_fg_tok(ig_ctx_t *ctx, ig_node_t node, ig_color_tok_t tok);
 void        ig_node_set_text_overflow(ig_ctx_t *ctx, ig_node_t node, ig_text_overflow_t overflow);
+void        ig_node_set_text_max_lines(ig_ctx_t *ctx, ig_node_t node, uint16_t max_lines);
 void        ig_node_set_text_align(ig_ctx_t *ctx, ig_node_t node, ig_text_align_t align);
 bool        ig_node_is_text_truncated(const ig_ctx_t *ctx, ig_node_t node);
 void        ig_node_set_text_spans(ig_ctx_t *ctx, ig_node_t node, const ig_text_span_t *spans, uint32_t count);

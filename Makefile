@@ -145,7 +145,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-workbench-shared \
-        test-m4 test-m10 test-build-transforms pkgconfig install check clean clean-core
+        test-m4 test-m10 test-build-transforms test-text-stress pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -1492,6 +1492,30 @@ $(TEST_P2B_BIN): tests/test_build_and_transforms.c $(CORE_LIB) $(NATIVE_LIB) $(C
 test-build-transforms: tools musl-tools $(FULL_LIB) $(FLAGSHIP_MOD_SO) wasm-sdk-objs $(TEST_P2B_BIN)
 	./$(TEST_P2B_BIN)
 
+# ── Break-Word, .max_lines, IG_ICON_BUTTON Tooltips, Stress-Text & Lint Hygiene ─
+TEST_TXT_BIN   := $(BIN_DIR)/test_text_stress_and_lint
+TEST_TXT_CLANG := $(BIN_DIR)/test_text_stress_and_lint_clang
+TEST_TXT_MUSL  := $(BIN_DIR)/test_text_stress_and_lint_musl
+TEST_TXT_ASAN  := $(BIN_DIR)/test_text_stress_and_lint_asan
+
+$(TEST_TXT_BIN): tests/test_text_stress_and_lint.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_TXT_CLANG): tests/test_text_stress_and_lint.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_TXT_MUSL): tests/test_text_stress_and_lint.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_TXT_ASAN): tests/test_text_stress_and_lint.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-text-stress: tools $(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
+	./$(TEST_TXT_BIN)
+	./$(TEST_TXT_CLANG)
+	./$(TEST_TXT_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_TXT_ASAN)
+
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
 	$(CORE_HEADERS) $(CORE_SRCS) \
@@ -1544,7 +1568,8 @@ clean-core:
 		$(TEST_IMAGES_BIN) $(TEST_IMAGES_CLANG) $(TEST_IMAGES_MUSL) $(TEST_IMAGES_ASAN) $(TEST_IMAGES_VK_BIN) \
 		$(TEST_BP_BIN) $(TEST_BP_CLANG) $(TEST_BP_MUSL) $(TEST_BP_ASAN) \
 		$(TEST_DG_BIN) $(TEST_DG_CLANG) $(TEST_DG_MUSL) $(TEST_DG_ASAN) \
-		$(TEST_W4_BIN) $(TEST_W4_CLANG) $(TEST_W4_MUSL) $(TEST_W4_ASAN)
+		$(TEST_W4_BIN) $(TEST_W4_CLANG) $(TEST_W4_MUSL) $(TEST_W4_ASAN) \
+		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

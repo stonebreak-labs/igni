@@ -139,6 +139,7 @@ typedef struct {
     ig_text_overflow_t overflow;
     ig_text_align_t    align;
     ig_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
+    uint16_t           max_lines; /* 0 = unlimited; with .wrap=true clamps & ellipsizes final line + auto-tooltip */
     bool               wrap;
     bool               monospace;
     bool               selectable;

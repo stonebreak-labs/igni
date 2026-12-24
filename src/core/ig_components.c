@@ -129,9 +129,17 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
             ilx->min_w = ig_rem(2.35f);
             ilx->min_h = ig_rem(2.35f);
         }
-        if (spec && spec->tooltip) ig_a11y_set_description(ctx, btn, spec->tooltip);
+        if (spec && spec->tooltip && spec->tooltip[0]) {
+            ig_a11y_set_description(ctx, btn, spec->tooltip);
+            ig_win_t win = find_win_handle_for_node(ctx, btn);
+            if (!ig_win_is_null(win)) {
+                ig_tooltip_mgr_t *tips = ig_win_tooltips(ctx, win);
+                if (tips) ig_tooltip_attach(tips, btn, spec->tooltip);
+            }
+        }
         ig_node_mark_dirty(ctx, btn, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
+    ctx->build_last = btn;
     return btn;
 }
 
@@ -170,7 +178,7 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     }
     ig_node_t pill = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                    .pad = ig_pad_xy_rem(0.26f, 0.12f), .no_shrink = true,
+                    .pad = ig_pad_xy_rem(0.26f, 0.12f), .max_w = ig_pct(100.0f), .no_shrink = true,
                     .show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY,
                     .show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY },
         .style  = { .bg_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED,
@@ -185,7 +193,7 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     else if (spec && !ig_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
     if (!ig_sig_is_null(lbl_sig)) {
         btxt = ig_build_text_bind(ctx, lbl_sig, &(ig_text_t){
-            .role = IG_TYPE_SMALL, .fg_tok = ftok, .no_shrink = true, .non_selectable = true
+            .role = IG_TYPE_SMALL, .fg_tok = ftok, .wrap = true, .non_selectable = true
         });
     } else {
         btxt = ig_build_text(ctx, (spec && spec->text) ? spec->text : "", &(ig_text_t){
@@ -5807,7 +5815,7 @@ static void ellipsis_tip_enter(ig_ev_t *ev, void *ud) {
     uint32_t idx = 0u;
     if (!ig_node_resolve(ctx, node, &idx)) return;
     const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
-    if (!cn || cn->overflow != IG_TEXT_ELLIPSIS) return;
+    if (!cn || (cn->overflow != IG_TEXT_ELLIPSIS && !(cn->wrap && cn->max_lines > 0u))) return;
     if (ev->type == IG_EV_FOCUS && !ctx->keyboard_mode) return;
     if (!ig_text_node_is_truncated(ctx, idx)) return;
     ig_win_t win = !ig_win_is_null(ev->win) ? ev->win : find_win_handle_for_node(ctx, node);

@@ -157,74 +157,7 @@ static bool find_ovl_higher_open(const ig_ctx_t *ctx) {
     return false;
 }
 
-static uint8_t find_role_weight(ig_type_role_t role) {
-    switch (role) {
-        case IG_TYPE_DISPLAY:
-        case IG_TYPE_H1: return 3u;
-        case IG_TYPE_H2: return 2u;
-        case IG_TYPE_H3: return 1u;
-        default:         return 0u;
-    }
-}
-
-static float find_weight_scale(uint8_t wt, bool mono) {
-    if (mono || wt == 0u) return 1.0f;
-    if (wt >= 3u) return 1.06f;
-    if (wt == 2u) return 1.04f;
-    return 1.02f;
-}
-
-static float find_measure_run_exact(const ig_ctx_t *ctx, const char *s, size_t len,
-                                    float fpx, bool mono, uint8_t wt) {
-    if (!s || len == 0u) return 0.0f;
-    if (wt == 0u || mono) {
-        return ig_measure_advance_px(ctx, s, len, fpx, mono);
-    }
-    if (ctx && ctx->measure_text_w) {
-        float w = ctx->measure_text_w(s, len, fpx, mono, wt, false, 1e6f, ctx->measure_text_ud).x;
-        return w > 1.0f ? (w - 1.0f) : w;
-    }
-    return ig_measure_advance_px(ctx, s, len, fpx, mono) * find_weight_scale(wt, mono);
-}
-
-static const ig_text_span_t *find_span_at(const ig_text_span_t *spans, uint32_t span_count,
-                                          uint32_t pos, uint32_t limit, uint32_t *out_end) {
-    uint32_t next_start = limit;
-    for (uint32_t si = 0u; si < span_count; si++) {
-        uint32_t s0 = spans[si].start;
-        uint32_t s1 = s0 + spans[si].len;
-        if (s1 <= s0) continue;
-        if (pos >= s0 && pos < s1) {
-            *out_end = (s1 < limit) ? s1 : limit;
-            return &spans[si];
-        }
-        if (s0 > pos && s0 < next_start) next_start = s0;
-    }
-    *out_end = next_start;
-    return NULL;
-}
-
-/* Exact spanned text measurement matching ig_layout.c / Vulkan / WASM (including inline code pills) */
-static float find_measure_spanned_range(const ig_ctx_t *ctx, const char *txt,
-                                        const ig_text_span_t *spans, uint32_t span_count,
-                                        float fpx, bool base_mono, uint8_t base_wt,
-                                        uint32_t r0, uint32_t r1) {
-    float total = 0.0f;
-    uint32_t p = r0;
-    while (p < r1) {
-        uint32_t run_end = r1;
-        const ig_text_span_t *sp = find_span_at(spans, span_count, p, r1, &run_end);
-        bool rmono = base_mono || (sp != NULL && sp->monospace);
-        uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
-        float rfpx = ig_span_font_px(sp, fpx, base_mono);
-        ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
-        total += ins.left_outer + ins.left_inner
-               + find_measure_run_exact(ctx, txt + p, (size_t)(run_end - p), rfpx, rmono, rwt)
-               + ins.right_inner + ins.right_outer;
-        p = run_end;
-    }
-    return total;
-}
+/* Exact text & spanned measurement via shared core ig_layout.c helpers */
 
 /* ==================== Node Range Index (O(log N) Lookup) ==================== */
 
@@ -437,7 +370,7 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
-    uint8_t wt = find_role_weight(cn->type_role);
+    uint8_t wt = ig_type_role_weight(cn->type_role);
     float line_h = ceilf(fpx * 1.38f);
     float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
 
@@ -450,130 +383,37 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
         ? ig_rgba_a(ctx->tokens.accent_fg, ctx->tokens.is_dark ? 0.85f : 0.78f)
         : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
 
-    if (cn->spans && cn->span_count > 0u) {
-        /* Exact spanned word-wrap matching ig_layout.c / Vulkan / WASM (IG_PROSE inline pills) */
-        float ly = lo->rect.y;
-        uint32_t pos = 0u;
-        while (pos < cn->text_len) {
-            if (cn->text[pos] == '\n') {
-                ly += line_h;
-                pos++;
-                continue;
-            }
-            uint32_t ls = pos, le = pos;
-            if (!cn->wrap) {
-                while (pos < cn->text_len && cn->text[pos] != '\n') pos++;
-                le = pos;
-                if (le > ls && cn->text[le - 1u] == '\r') le--;
-            } else {
-                while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
-                ls = pos;
-                le = pos;
-                float line_w = 0.0f, pending_sp_w = 0.0f;
-                while (pos < cn->text_len && cn->text[pos] != '\n') {
-                    if (cn->text[pos] == ' ') {
-                        uint32_t sp0 = pos;
-                        while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
-                        if (line_w > 0.0f) {
-                            pending_sp_w += find_measure_spanned_range(
-                                ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, sp0, pos);
-                        }
-                        continue;
-                    }
-                    uint32_t ws = pos;
-                    while (pos < cn->text_len && cn->text[pos] != ' ' && cn->text[pos] != '\n') pos++;
-                    float ww = find_measure_spanned_range(
-                        ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ws, pos);
-                    float need = line_w + pending_sp_w + ww;
-                    if (line_w > 0.0f && max_w > fpx * 1.5f && need > max_w + 0.5f) {
-                        pos = ws;
-                        break;
-                    }
-                    line_w = need;
-                    pending_sp_w = 0.0f;
-                    le = pos;
-                }
-            }
-
-            if (shi > ls && slo < le) {
-                uint32_t r0 = slo > ls ? slo : ls;
-                uint32_t r1 = shi < le ? shi : le;
-                float align_dx = 0.0f;
-                if (cn->text_align != 0u && le > ls) {
-                    float lw = find_measure_spanned_range(
-                        ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ls, le);
-                    if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
-                        align_dx = fmaxf(0.0f, (lo->rect.w - lw) * 0.5f);
-                    } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
-                        align_dx = fmaxf(0.0f, lo->rect.w - lw);
-                    }
-                }
-                float x0 = (r0 > ls)
-                    ? find_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ls, r0)
-                    : 0.0f;
-                float x1 = (r1 > ls)
-                    ? find_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ls, r1)
-                    : 0.0f;
-                if (x1 > x0 + 0.5f) {
-                    ig_rect_t qr = { lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
-                    ig_render_plan_push_highlight_rect(plan, h, qr, 3.0f, fill_col, bd_w, bd_col);
-                }
-            }
-            ly += line_h;
-            if (pos < cn->text_len && cn->text[pos] == '\n') pos++;
-        }
-        (void)idx;
-        return;
-    }
-
-    /* Plain / wrapped IG_NODE_TEXT (matches ig_render_plan.c sel_anchor/sel_cursor loop 1:1) */
-    float space_w = find_measure_run_exact(ctx, " ", 1u, fpx, mono, wt);
     float ly = lo->rect.y;
-    uint32_t i = 0u;
-    while (i < cn->text_len) {
-        uint32_t ls = i, le = i;
-        if (cn->text[i] == '\n') {
-            i++;
-        } else if (!cn->wrap) {
-            while (i < cn->text_len && cn->text[i] != '\n') i++;
-            le = i;
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        } else {
-            float cur_w = 0.0f;
-            while (i < cn->text_len && cn->text[i] != '\n') {
-                uint32_t ws = i;
-                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
-                uint32_t wl = i - ws;
-                float ww = wl > 0u ? find_measure_run_exact(ctx, cn->text + ws, wl, fpx, mono, wt) : 0.0f;
-                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
-                cur_w += ww;
-                le = i;
-                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
-            }
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        }
-
-        if (shi > ls && slo < le) {
-            uint32_t r0 = slo > ls ? (slo - ls) : 0u;
-            uint32_t r1 = shi < le ? (shi - ls) : (le - ls);
+    uint32_t pos = 0u, lnum = 0u;
+    ig_text_line_t ln;
+    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                             fpx, mono, wt, cn->wrap, max_w, pos, &ln)) {
+        if (shi > ln.start && slo < ln.end) {
+            uint32_t r0 = slo > ln.start ? slo : ln.start;
+            uint32_t r1 = shi < ln.end ? shi : ln.end;
             float align_dx = 0.0f;
-            if (cn->text_align != 0u && le > ls) {
-                float lw = find_measure_run_exact(ctx, cn->text + ls, le - ls, fpx, mono, wt);
-                if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
-                    align_dx = fmaxf(0.0f, (lo->rect.w - lw) * 0.5f);
-                } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
-                    align_dx = fmaxf(0.0f, lo->rect.w - lw);
-                }
+            if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
+                align_dx = fmaxf(0.0f, (lo->rect.w - ln.width) * 0.5f);
+            } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
+                align_dx = fmaxf(0.0f, lo->rect.w - ln.width);
             }
-            float x0 = r0 > 0u ? find_measure_run_exact(ctx, cn->text + ls, r0, fpx, mono, wt) : 0.0f;
-            float x1 = r1 > 0u ? find_measure_run_exact(ctx, cn->text + ls, r1, fpx, mono, wt) : 0.0f;
+            float x0 = (r0 > ln.start)
+                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r0)
+                : 0.0f;
+            float x1 = (r1 > ln.start)
+                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r1)
+                : 0.0f;
             if (x1 > x0 + 0.5f) {
                 ig_rect_t qr = { lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
                 ig_render_plan_push_highlight_rect(plan, h, qr, 3.0f, fill_col, bd_w, bd_col);
             }
         }
         ly += line_h;
+        pos = ln.next_pos;
+        lnum++;
+        if (cn->wrap && cn->max_lines > 0u && lnum >= (uint32_t)cn->max_lines) break;
     }
+    (void)idx;
 }
 
 static void ig_find_emit_highlights_hook(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan) {
@@ -703,101 +543,31 @@ static bool find_compute_text_match_rect(const ig_ctx_t *ctx, uint32_t idx,
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
-    uint8_t wt = find_role_weight(cn->type_role);
+    uint8_t wt = ig_type_role_weight(cn->type_role);
     float line_h = ceilf(fpx * 1.38f);
     float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
 
-    if (cn->spans && cn->span_count > 0u) {
-        float ly = lo->rect.y;
-        uint32_t pos = 0u;
-        while (pos < cn->text_len) {
-            if (cn->text[pos] == '\n') { ly += line_h; pos++; continue; }
-            uint32_t ls = pos, le = pos;
-            if (!cn->wrap) {
-                while (pos < cn->text_len && cn->text[pos] != '\n') pos++;
-                le = pos;
-                if (le > ls && cn->text[le - 1u] == '\r') le--;
-            } else {
-                while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
-                ls = pos; le = pos;
-                float line_w = 0.0f, pending_sp_w = 0.0f;
-                while (pos < cn->text_len && cn->text[pos] != '\n') {
-                    if (cn->text[pos] == ' ') {
-                        uint32_t sp0 = pos;
-                        while (pos < cn->text_len && cn->text[pos] == ' ') pos++;
-                        if (line_w > 0.0f) {
-                            pending_sp_w += find_measure_spanned_range(
-                                ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, sp0, pos);
-                        }
-                        continue;
-                    }
-                    uint32_t ws = pos;
-                    while (pos < cn->text_len && cn->text[pos] != ' ' && cn->text[pos] != '\n') pos++;
-                    float ww = find_measure_spanned_range(
-                        ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ws, pos);
-                    float need = line_w + pending_sp_w + ww;
-                    if (line_w > 0.0f && max_w > fpx * 1.5f && need > max_w + 0.5f) {
-                        pos = ws;
-                        break;
-                    }
-                    line_w = need;
-                    pending_sp_w = 0.0f;
-                    le = pos;
-                }
-            }
-            if (shi > ls && slo < le) {
-                uint32_t r0 = slo > ls ? slo : ls;
-                uint32_t r1 = shi < le ? shi : le;
-                float x0 = (r0 > ls)
-                    ? find_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ls, r0)
-                    : 0.0f;
-                float x1 = (r1 > ls)
-                    ? find_measure_spanned_range(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ls, r1)
-                    : 0.0f;
-                *out_rect = (ig_rect_t){ lo->rect.x + x0, ly, fmaxf(8.0f, x1 - x0), line_h };
-                return true;
-            }
-            ly += line_h;
-            if (pos < cn->text_len && cn->text[pos] == '\n') pos++;
-        }
-        *out_rect = lo->rect;
-        return true;
-    }
-
-    float space_w = find_measure_run_exact(ctx, " ", 1u, fpx, mono, wt);
     float ly = lo->rect.y;
-    uint32_t i = 0u;
-    while (i < cn->text_len) {
-        uint32_t ls = i, le = i;
-        if (cn->text[i] == '\n') {
-            i++;
-        } else if (!cn->wrap) {
-            while (i < cn->text_len && cn->text[i] != '\n') i++;
-            le = i;
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        } else {
-            float cur_w = 0.0f;
-            while (i < cn->text_len && cn->text[i] != '\n') {
-                uint32_t ws = i;
-                while (i < cn->text_len && cn->text[i] != ' ' && cn->text[i] != '\n') i++;
-                uint32_t wl = i - ws;
-                float ww = wl > 0u ? find_measure_run_exact(ctx, cn->text + ws, wl, fpx, mono, wt) : 0.0f;
-                if (cur_w > 0.0f && cur_w + ww > max_w + 1.5f) { i = ws; break; }
-                cur_w += ww;
-                le = i;
-                if (i < cn->text_len && cn->text[i] == ' ') { cur_w += space_w; i++; }
-            }
-            if (i < cn->text_len && cn->text[i] == '\n') i++;
-        }
-        if (shi > ls && slo < le) {
-            uint32_t r0 = slo > ls ? (slo - ls) : 0u;
-            uint32_t r1 = shi < le ? (shi - ls) : (le - ls);
-            float x0 = r0 > 0u ? find_measure_run_exact(ctx, cn->text + ls, r0, fpx, mono, wt) : 0.0f;
-            float x1 = r1 > 0u ? find_measure_run_exact(ctx, cn->text + ls, r1, fpx, mono, wt) : 0.0f;
+    uint32_t pos = 0u, lnum = 0u;
+    ig_text_line_t ln;
+    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                             fpx, mono, wt, cn->wrap, max_w, pos, &ln)) {
+        if (shi > ln.start && slo < ln.end) {
+            uint32_t r0 = slo > ln.start ? slo : ln.start;
+            uint32_t r1 = shi < ln.end ? shi : ln.end;
+            float x0 = (r0 > ln.start)
+                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r0)
+                : 0.0f;
+            float x1 = (r1 > ln.start)
+                ? ig_layout_measure_range_exact(ctx, cn->text, cn->spans, cn->span_count, fpx, mono, wt, ln.start, r1)
+                : 0.0f;
             *out_rect = (ig_rect_t){ lo->rect.x + x0, ly, fmaxf(8.0f, x1 - x0), line_h };
             return true;
         }
         ly += line_h;
+        pos = ln.next_pos;
+        lnum++;
+        if (cn->wrap && cn->max_lines > 0u && lnum >= (uint32_t)cn->max_lines) break;
     }
     *out_rect = lo->rect;
     return true;

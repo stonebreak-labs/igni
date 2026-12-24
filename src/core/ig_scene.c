@@ -2096,9 +2096,25 @@ static bool ig_node_set_text_buf(ig_ctx_t *ctx, uint32_t idx, const char *text, 
     return true;
 }
 
+void ig_node_set_text_raw_n_(ig_ctx_t *ctx, uint32_t idx, const char *text, size_t len) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return;
+    if (!ig_node_set_text_buf(ctx, idx, text, len)) return;
+    ig_node_mark_dirty(ctx, ig_node_from_idx(ctx, idx), IG_DIRTY_LAYOUT | IG_DIRTY_PAINT | IG_DIRTY_A11Y);
+}
+
+void ig_node_set_text_initial_(ig_ctx_t *ctx, ig_node_t node, const char *text) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    size_t len = text ? strlen(text) : 0u;
+    if (!ig_node_set_text_buf(ctx, idx, text, len)) return;
+    ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT | IG_DIRTY_A11Y);
+}
+
 void ig_node_set_text_n(ig_ctx_t *ctx, ig_node_t node, const char *text, size_t len) {
     uint32_t idx = 0u;
     if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *cm = ig_node_content_ensure(ctx, idx);
+    if (cm) cm->text_dyn_flags |= IG_TEXT_DYN_RUNTIME;
     if (!ig_node_set_text_buf(ctx, idx, text, len)) return;
 
     const ig_node_content_t *c  = ig_node_content_ro(ctx, idx);
@@ -2214,6 +2230,21 @@ void ig_node_set_text_overflow(ig_ctx_t *ctx, ig_node_t node, ig_text_overflow_t
         ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
     if (overflow == IG_TEXT_ELLIPSIS && !c->ellipsis_tip_wired) {
+        c->ellipsis_tip_wired = true;
+        ig_ellipsis_wire_tooltip(ctx, node);
+    }
+}
+
+void ig_node_set_text_max_lines(ig_ctx_t *ctx, ig_node_t node, uint16_t max_lines) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    if (c->max_lines != max_lines) {
+        c->max_lines = max_lines;
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
+    }
+    if (max_lines > 0u && !c->ellipsis_tip_wired) {
         c->ellipsis_tip_wired = true;
         ig_ellipsis_wire_tooltip(ctx, node);
     }

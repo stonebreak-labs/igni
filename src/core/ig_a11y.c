@@ -1576,6 +1576,135 @@ bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) 
     return rep->count == 0u;
 }
 
+/* ==================== Hostile Dynamic-Text Stress Auditor ==================== */
+
+typedef struct {
+    uint32_t idx;
+    char    *orig_text;
+    uint32_t orig_len;
+} ig_stress_saved_t;
+
+static bool ig_audit_is_dynamic_text(const ig_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
+    if (ctx->nodes.kind[idx] != IG_NODE_TEXT) return false;
+    const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
+    if (!cn || cn->fixed_box) return false;
+    return (cn->text_dyn_flags & (IG_TEXT_DYN_BOUND | IG_TEXT_DYN_RUNTIME)) != 0u;
+}
+
+static bool ig_audit_subtree_has_dynamic_text(const ig_ctx_t *ctx, uint32_t idx) {
+    if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;
+    if (ig_audit_is_dynamic_text(ctx, idx)) return true;
+    for (uint32_t c = ctx->nodes.first_child[idx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
+        if (ig_audit_subtree_has_dynamic_text(ctx, c)) return true;
+    }
+    return false;
+}
+
+static void ig_audit_collect_vis_dyn_text(const ig_ctx_t *ctx, uint32_t idx,
+                                          ig_stress_saved_t **arr, uint32_t *cnt, uint32_t *cap) {
+    const ig_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return;
+    if (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN) return;
+    if (n->style_hot[idx].opacity <= 0.01f) return;
+
+    if (ig_audit_is_dynamic_text(ctx, idx)) {
+        const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
+        if (*cnt >= *cap) {
+            uint32_t ncap = *cap ? (*cap * 2u) : 32u;
+            ig_stress_saved_t *na = (ig_stress_saved_t *)ig_mem_realloc(
+                &ctx->alloc, *arr, (size_t)ncap * sizeof(ig_stress_saved_t));
+            if (!na) return;
+            *arr = na;
+            *cap = ncap;
+        }
+        ig_stress_saved_t *sv = &(*arr)[(*cnt)++];
+        sv->idx       = idx;
+        sv->orig_len  = (cn && cn->text) ? cn->text_len : 0u;
+        sv->orig_text = (cn && cn->text && sv->orig_len > 0u)
+                      ? ig_strndup_alloc(&ctx->alloc, cn->text, sv->orig_len)
+                      : NULL;
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
+        ig_audit_collect_vis_dyn_text(ctx, c, arr, cnt, cap);
+    }
+}
+
+static void ig_audit_check_unbounded_overlays(const ig_ctx_t *ctx, uint32_t idx,
+                                              ig_audit_report_t *rep) {
+    const ig_nodes_soa_t *n = &ctx->nodes;
+    if (!n->alive[idx]) return;
+
+    const ig_layout_hot_t *li = &n->layout_hot[idx];
+    ig_a11y_role_t role = ig_node_a11y_role(ctx, idx);
+    bool is_floating = (li->pos == (uint8_t)IG_POS_ANCHORED) ||
+                       (role == IG_A11Y_ROLE_DIALOG) ||
+                       (role == IG_A11Y_ROLE_MENU);
+    if (is_floating && ig_audit_subtree_has_dynamic_text(ctx, idx)) {
+        const ig_layout_ext_t *lx = ig_node_layout_ext_ro(ctx, idx);
+        bool def_w = (li->width_u == (uint8_t)IG_LEN_PX ||
+                      li->width_u == (uint8_t)IG_LEN_REM ||
+                      li->width_u == (uint8_t)IG_LEN_PCT);
+        bool def_mw = (lx != NULL && (lx->max_w.unit == IG_LEN_PX ||
+                                      lx->max_w.unit == IG_LEN_REM ||
+                                      lx->max_w.unit == IG_LEN_PCT));
+        if (!def_w && !def_mw) {
+            char tag[32], msg[128];
+            ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+            snprintf(msg, sizeof(msg),
+                     "Floating overlay '%s' has dynamic text descendant without explicit max_w or width cap",
+                     tag);
+            ig_audit_push(rep, IG_AUDIT_OVERLAY_UNBOUNDED, ig_node_from_idx(ctx, idx),
+                          n->layout_out[idx].rect.w, 1.0f, msg);
+        }
+    }
+
+    for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
+        ig_audit_check_unbounded_overlays(ctx, c, rep);
+    }
+}
+
+bool ig_audit_stress_text_window(ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) {
+    if (!ctx || !rep) return false;
+    rep->count         = 0u;
+    rep->nodes_checked = 0u;
+    uint32_t widx = 0u, ridx = 0u;
+    if (!ig_win_resolve(ctx, win, &widx)) return false;
+    if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
+
+    static const char k_stress_text[] =
+        "https://stonebreak.dev/orgs/stonebreak-labs/repos/multicast-chromium-extremely-long-unbroken-tab-title-segment"
+        " \xE2\x80\x94 Live telemetry stream status update exceeding narrow drawer bounds";
+    const size_t stress_len = sizeof(k_stress_text) - 1u;
+
+    ig_stress_saved_t *saved = NULL;
+    uint32_t saved_cnt = 0u, saved_cap = 0u;
+    ig_audit_collect_vis_dyn_text(ctx, ridx, &saved, &saved_cnt, &saved_cap);
+
+    for (uint32_t i = 0u; i < saved_cnt; i++) {
+        ig_node_set_text_raw_n_(ctx, saved[i].idx, k_stress_text, stress_len);
+    }
+    if (saved_cnt > 0u) {
+        ig_layout_solve(ctx, win);
+    }
+
+    (void)ig_audit_window(ctx, win, rep);
+    ig_audit_check_unbounded_overlays(ctx, ridx, rep);
+
+    for (uint32_t i = 0u; i < saved_cnt; i++) {
+        ig_node_set_text_raw_n_(ctx, saved[i].idx,
+                                saved[i].orig_text ? saved[i].orig_text : "",
+                                saved[i].orig_len);
+        ig_mem_free(&ctx->alloc, saved[i].orig_text);
+    }
+    ig_mem_free(&ctx->alloc, saved);
+    if (saved_cnt > 0u) {
+        ig_layout_solve(ctx, win);
+    }
+    return rep->count == 0u;
+}
+
 const char *ig_audit_code_name(ig_audit_code_t code) {
     switch (code) {
         case IG_AUDIT_OVERFLOW_X:          return "OVERFLOW_X";
@@ -1598,6 +1727,7 @@ const char *ig_audit_code_name(ig_audit_code_t code) {
         case IG_AUDIT_THEME_LADDER:        return "THEME_LADDER";
         case IG_AUDIT_FORM_LABEL_UNBOUND:  return "FORM_LABEL_UNBOUND";
         case IG_AUDIT_IMAGE_ALT_MISSING:   return "IMAGE_ALT_MISSING";
+        case IG_AUDIT_OVERLAY_UNBOUNDED:   return "OVERLAY_UNBOUNDED";
         default:                            return "UNKNOWN";
     }
 }

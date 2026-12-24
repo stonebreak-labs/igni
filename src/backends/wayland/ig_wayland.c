@@ -3490,11 +3490,13 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
             ctl_json_append_escaped(&resp, be->current_route);
             ig_str_buf_append_cstr(&resp, "}\n");
         }
-    } else if (strcmp(line, "audit") == 0) {
+    } else if (strcmp(line, "audit") == 0 || strcmp(line, "audit-stress") == 0 ||
+               strcmp(line, "audit --stress-text") == 0) {
         ctl_settle_frame(be);
         ig_audit_report_t rep;
         ig_audit_report_init(&rep, ig_alloc_default());
-        (void)ig_audit_window(ctx, win, &rep);
+        if (strcmp(line, "audit") == 0) (void)ig_audit_window(ctx, win, &rep);
+        else                            (void)ig_audit_stress_text_window(ctx, win, &rep);
         ig_audit_write_json(&rep, &resp);
         ig_str_buf_append_cstr(&resp, "\n");
         ig_audit_report_free(&rep);
@@ -4706,6 +4708,10 @@ void ig_wl_cli_parse(ig_wl_cli_t *cli, int argc, char **argv) {
         } else if (strcmp(argv[i], "--audit-json") == 0) {
             cli->audit_json = true;
             cli->headless   = true;
+        } else if (strcmp(argv[i], "--stress-text") == 0) {
+            cli->stress_text = true;
+            cli->audit_json  = true;
+            cli->headless    = true;
         } else if (strcmp(argv[i], "--dump-tree") == 0) {
             cli->dump_tree = true;
             cli->headless  = true;
@@ -4737,6 +4743,7 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
 #ifndef IG_NO_CTL
                "  --headless         Run headless Vulkan mode\n"
                "  --audit-json       Run WCAG/layout audit and print JSON\n"
+               "  --stress-text      Substitute hostile dynamic text & audit overflow/caps\n"
                "  --dump-tree        Dump accessibility tree JSON\n"
                "  --trace-json       Dump causal signal/layout trace JSON\n"
                "  --render-png PATH  Render frame to PNG\n"
@@ -4830,7 +4837,9 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
         if (cli.audit_json) {
             ig_audit_report_t rep;
             ig_audit_report_init(&rep, ig_alloc_default());
-            bool ok = ig_audit_window(ctx, win, &rep);
+            bool ok = cli.stress_text
+                    ? ig_audit_stress_text_window(ctx, win, &rep)
+                    : ig_audit_window(ctx, win, &rep);
             ig_str_buf_t out;
             ig_str_buf_init(&out, ig_alloc_default());
             ig_audit_write_json(&rep, &out);

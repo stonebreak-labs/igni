@@ -1615,7 +1615,14 @@ static ig_effect_t ig_bind_create(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig, i
     return ig_effect_create(ctx, ig_prop_bind_run, b);
 }
 
-ig_effect_t ig_bind_text(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)        { return ig_bind_create(ctx, node, sig, IG_BIND_TEXT); }
+ig_effect_t ig_bind_text(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig) {
+    uint32_t nidx = 0u;
+    if (ctx && ig_node_resolve(ctx, node, &nidx)) {
+        ig_node_content_t *c = ig_node_content_ensure(ctx, nidx);
+        if (c) c->text_dyn_flags |= IG_TEXT_DYN_BOUND;
+    }
+    return ig_bind_create(ctx, node, sig, IG_BIND_TEXT);
+}
 ig_effect_t ig_bind_bg_color(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)    { return ig_bind_create(ctx, node, sig, IG_BIND_BG_COLOR); }
 ig_effect_t ig_bind_fg_color(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)    { return ig_bind_create(ctx, node, sig, IG_BIND_FG_COLOR); }
 ig_effect_t ig_bind_opacity(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)     { return ig_bind_create(ctx, node, sig, IG_BIND_OPACITY); }
