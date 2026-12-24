@@ -70,6 +70,28 @@ static double wl_now_ms_f64(void *ud) {
     return base + (be ? (double)be->sim_clock_offset_ms : 0.0);
 }
 
+static bool wl_now_wall_clock(void *ud, int64_t *out_epoch_ms, int32_t *out_utc_offset_min) {
+    (void)ud;
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return false;
+    if (out_epoch_ms) {
+        *out_epoch_ms = (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+    }
+    if (out_utc_offset_min) {
+        time_t sec = ts.tv_sec;
+        struct tm lt, gt;
+        if (localtime_r(&sec, &lt) && gmtime_r(&sec, &gt)) {
+            int32_t day_diff = (int32_t)(lt.tm_yday - gt.tm_yday);
+            if (lt.tm_year > gt.tm_year) day_diff = 1;
+            else if (lt.tm_year < gt.tm_year) day_diff = -1;
+            *out_utc_offset_min = day_diff * 1440 + (lt.tm_hour - gt.tm_hour) * 60 + (lt.tm_min - gt.tm_min);
+        } else {
+            *out_utc_offset_min = 0;
+        }
+    }
+    return true;
+}
+
 static ig_wl_win_t *find_win_by_handle(ig_wl_backend_t *be, ig_win_t h) {
     if (!be || ig_win_is_null(h)) return NULL;
     for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
@@ -2343,6 +2365,7 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
         .ud                 = be,
         .now_ms             = wl_now_ms,
         .now_ms_f64         = wl_now_ms_f64,
+        .now_wall_clock     = wl_now_wall_clock,
         .wake               = wl_wake,
         .win_create         = wl_vtable_win_create,
         .popup_create       = wl_vtable_popup_create,

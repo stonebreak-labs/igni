@@ -102,6 +102,9 @@ typedef struct ig_backend_vtable {
                                uint32_t w, uint32_t h);
     bool (*image_create_external)(void *ud, ig_image_t img, const ig_external_image_desc_t *desc);
     void (*image_destroy)(void *ud, ig_image_t img);
+
+    /* Optional wall-clock epoch milliseconds (UTC) & local UTC offset in minutes (ig_temporal.h) */
+    bool (*now_wall_clock)(void *ud, int64_t *out_epoch_ms, int32_t *out_utc_offset_min);
 } ig_backend_vtable_t;
 
 void                        ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend);

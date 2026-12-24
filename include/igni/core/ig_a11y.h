@@ -61,6 +61,8 @@ typedef enum {
 #define IG_A11Y_STATE_HIDDEN      (1u << 7)
 #define IG_A11Y_STATE_PRESSED     (1u << 8)
 #define IG_A11Y_STATE_ROVING_SKIP (1u << 9)
+#define IG_A11Y_STATE_INVALID     (1u << 10)
+#define IG_A11Y_STATE_REQUIRED    (1u << 11)
 
 typedef struct {
     ig_a11y_role_t role;
@@ -138,7 +140,8 @@ typedef enum {
     IG_AUDIT_DUPLICATE_LABEL,
     IG_AUDIT_SURFACE_UNSEPARATED,
     IG_AUDIT_CARD_CRAFT,
-    IG_AUDIT_THEME_LADDER
+    IG_AUDIT_THEME_LADDER,
+    IG_AUDIT_FORM_LABEL_UNBOUND
 } ig_audit_code_t;
 
 typedef struct {

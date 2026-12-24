@@ -193,9 +193,12 @@ typedef struct {
 
 typedef struct {
     const char     *a11y_label;
+    const char     *alt;            /* accessible alt text (takes precedence over a11y_label when set) */
+    ig_sig_t        image_sig;      /* optional reactive i32 signal storing an ig_image_t handle */
     ig_rgba_t       tint;
     ig_len_t        w;
     ig_len_t        h;
+    float           aspect_ratio;   /* optional width/height ratio (e.g. 16.0f/9.0f) when one dim is AUTO */
     float           radius_rem;
     ig_image_fit_t  fit;
     bool            dimmed;

@@ -24,4 +24,8 @@
 #include "../../core/ig_shader_playground.c"
 #include "../../core/ig_router.c"
 #include "../../core/ig_image.c"
+#ifndef __wasm__
+#include "../../core/ig_temporal.c"
+#include "../../core/ig_widgets_v4.c"
+#endif
 #include "../../core/ig_trace.c"
