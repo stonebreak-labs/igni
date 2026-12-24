@@ -1,0 +1,707 @@
+/*
+ * tests/test_build_and_transforms.c — Phase 2B Comprehensive Verification Suite
+ *
+ * Covers:
+ *   1. Pure-C11 shader enumeration & metadata API (ig_shader_count / ig_shader_get_info / status / frame_time_us)
+ *   2. Unified CLI `igni build` (default, incremental skip, --release, --mod, --wasm, auto .frag shaders)
+ *      & `igni run` (native headless execution + static bin/musl/igni parity)
+ *   3. Workbench Module Mode Shaders tab + `igni ctl shaders` / `shader-isolate` / `shader-param` / `shader-drs`
+ *   4. Native Headless Vulkan 2D affine transform parity (translate + rotate + scale) through BOTH
+ *      `IG_CMD_SHADER` (exact v_uv & v_local_px in shader-local coords) AND `IG_CMD_CLIP_PUSH`
+ *      (exact translated/scaled AND 45-deg rotated oriented clipping on SDF rects & custom shaders).
+ */
+#define _POSIX_C_SOURCE 200809L
+
+#include <igni/igni.h>
+#include <igni/core/ig_shader_transpile.h>
+#include <igni/backends/vulkan/ig_vk.h>
+#include <igni/backends/vulkan/ig_text_atlas.h>
+
+#include <errno.h>
+#include <fcntl.h>
+#include <math.h>
+#include <signal.h>
+#include <stdbool.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <time.h>
+#include <unistd.h>
+
+static int g_pass = 0;
+static int g_fail = 0;
+
+#define CHECK(cond, msg) do { \
+    if (cond) { g_pass++; } \
+    else { \
+        g_fail++; \
+        fprintf(stderr, "FAIL [%s:%d]: %s\n", __FILE__, __LINE__, (msg)); \
+    } \
+} while (0)
+
+/* ==================== Direct fork/exec Helper (Zero /bin/sh) ==================== */
+
+static int run_cmd_capture(char *const argv[], char *out, size_t out_cap) {
+    if (out && out_cap > 0u) out[0] = '\0';
+    int pfd[2] = { -1, -1 };
+    if (pipe(pfd) != 0) return -1;
+    pid_t pid = fork();
+    if (pid < 0) { close(pfd[0]); close(pfd[1]); return -1; }
+    if (pid == 0) {
+        close(pfd[0]);
+        dup2(pfd[1], STDOUT_FILENO);
+        dup2(pfd[1], STDERR_FILENO);
+        close(pfd[1]);
+        execvp(argv[0], argv);
+        _exit(127);
+    }
+    close(pfd[1]);
+    size_t len = 0u;
+    char buf[512];
+    ssize_t rd;
+    while ((rd = read(pfd[0], buf, sizeof(buf))) > 0) {
+        if (out && len + 1u < out_cap) {
+            size_t take = (size_t)rd;
+            if (len + take >= out_cap) take = out_cap - 1u - len;
+            memcpy(out + len, buf, take);
+            len += take;
+            out[len] = '\0';
+        }
+    }
+    close(pfd[0]);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    return WIFEXITED(st) ? WEXITSTATUS(st) : 128;
+}
+
+static bool file_exists(const char *p) {
+    struct stat st;
+    return stat(p, &st) == 0 && S_ISREG(st.st_mode);
+}
+
+static long long file_size(const char *p) {
+    struct stat st;
+    return (stat(p, &st) == 0) ? (long long)st.st_size : -1LL;
+}
+
+static void rm_rf_tmp(const char *dir) {
+    char *av[4] = { (char *)"rm", (char *)"-rf", (char *)dir, NULL };
+    (void)run_cmd_capture(av, NULL, 0u);
+}
+
+/* ==================== 1. Pure-C11 Shader Enumeration API ==================== */
+
+static void test_shader_enum_api(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    CHECK(ctx != NULL, "ctx create");
+    CHECK(ig_shader_count(ctx) == 0u, "initial shader count == 0");
+
+    ig_win_t win = ig_win_create(ctx, "sh-enum", 400.0f, 300.0f, 1.0f);
+    static const uint32_t k_dummy_spv[4] = { 0x07230203u, 0x00010000u, 0u, 0u };
+    ig_shader_t s0 = ig_shader_register(ctx, &(ig_shader_desc_t){
+        .name = "test.alpha",
+        .spirv_words = k_dummy_spv, .spirv_word_count = 4u,
+        .wgsl_src = "// wgsl", .glsl_es300_src = "// gl2", .glsl450_src = "#version 450\n",
+    });
+    ig_shader_t s1 = ig_shader_register(ctx, &(ig_shader_desc_t){
+        .name = "test.beta",
+        .spirv_words = k_dummy_spv, .spirv_word_count = 4u,
+    });
+    CHECK(!ig_shader_is_null(s0) && !ig_shader_is_null(s1), "registered 2 shaders");
+    CHECK(ig_shader_count(ctx) == 2u, "shader_count == 2");
+
+    ig_shader_set_source_path(ctx, s0, "shaders/alpha.frag");
+    ig_shader_set_frame_time_us(ctx, s0, 420u);
+    ig_shader_set_status(ctx, s1, false, "SH004 syntax error");
+
+    const float p0[4] = { 0.25f, 0.50f, 0.75f, 1.0f };
+    ig_node_t canvas = ig_build_shader_canvas(ctx, ig_win_root(ctx, win), &(ig_shader_canvas_spec_t){
+        .shader = s0, .initial_params = p0, .initial_param_count = 4u,
+        .w = ig_px(100.0f), .h = ig_px(100.0f),
+    });
+    CHECK(!ig_node_is_null(canvas), "shader canvas created");
+
+    ig_shader_info_t i0, i1, i2;
+    CHECK(ig_shader_get_info(ctx, 0u, &i0), "get_info(0) succeeds");
+    CHECK(ig_shader_get_info(ctx, 1u, &i1), "get_info(1) succeeds");
+    CHECK(!ig_shader_get_info(ctx, 2u, &i2), "get_info(2) returns false");
+
+    CHECK(strcmp(i0.name, "test.alpha") == 0, "i0 name");
+    CHECK(strcmp(i0.source_path, "shaders/alpha.frag") == 0, "i0 source_path");
+    CHECK(i0.has_spirv && i0.has_wgsl && i0.has_webgl2, "i0 payload flags");
+    CHECK(i0.compile_ok && i0.last_error[0] == '\0', "i0 compile_ok");
+    CHECK(i0.node_count == 1u && ig_node_eq(i0.primary_node, canvas), "i0 bound node");
+    CHECK(i0.param_count == 4u && fabsf(i0.params[2] - 0.75f) < 1e-4f, "i0 params match");
+    CHECK(i0.frame_time_us == 420u, "i0 frame_time_us == 420");
+
+    CHECK(strcmp(i1.name, "test.beta") == 0, "i1 name");
+    CHECK(!i1.compile_ok && strstr(i1.last_error, "SH004") != NULL, "i1 error status");
+    CHECK(i1.node_count == 0u, "i1 unbound node_count == 0");
+
+    ig_shader_unregister(ctx, s0);
+    CHECK(ig_shader_count(ctx) == 1u, "after unregister shader_count == 1");
+    CHECK(ig_shader_get_info(ctx, 0u, &i0) && strcmp(i0.name, "test.beta") == 0,
+          "alive_idx 0 shifts to test.beta");
+
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== 2. Unified CLI `igni build` & `igni run` ==================== */
+
+static void test_cli_build_and_run(void) {
+    char tmpdir[] = "/tmp/igni-p2b-XXXXXX";
+    CHECK(mkdtemp(tmpdir) != NULL, "mkdtemp for igni build test");
+    if (!tmpdir[0]) return;
+
+    char app_dir[256];
+    snprintf(app_dir, sizeof(app_dir), "%s/myapp", tmpdir);
+
+    char out[8192];
+    /* 1. Scaffold via `igni init` */
+    {
+        char *av[] = { (char *)"./bin/igni", (char *)"init", (char *)"hello", app_dir, NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0, "igni init hello exits 0");
+    }
+
+    /* 2. Add a custom shader in shaders/ to verify auto-compile by `igni build` */
+    char sh_dir[300], sh_file[340], sh_hdr[340];
+    snprintf(sh_dir, sizeof(sh_dir), "%s/shaders", app_dir);
+    mkdir(sh_dir, 0755);
+    snprintf(sh_file, sizeof(sh_file), "%s/pulse_fx.frag", sh_dir);
+    snprintf(sh_hdr, sizeof(sh_hdr), "%s/build/shaders/pulse_fx.h", app_dir);
+    {
+        char *av[] = { (char *)"./bin/igni", (char *)"shader", (char *)"init", sh_file, NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && file_exists(sh_file), "igni shader init creates shaders/pulse_fx.frag");
+    }
+
+    /* 3. Build default native target (auto-compiles shader!) */
+    char bin_path[300], rel_path[300], wasm_path[300], mod_path[300];
+    snprintf(bin_path,  sizeof(bin_path),  "%s/myapp", app_dir);
+    snprintf(rel_path,  sizeof(rel_path),  "%s/myapp-release", app_dir);
+    snprintf(wasm_path, sizeof(wasm_path), "%s/myapp.wasm", app_dir);
+    snprintf(mod_path,  sizeof(mod_path),  "%s/demo_mod.so", tmpdir);
+    {
+        char *av[] = { (char *)"./bin/igni", (char *)"build", app_dir, (char *)"--verbose", (char *)"--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0, "igni build default exits 0");
+        CHECK(strstr(out, "\"ok\":true") != NULL, "igni build default json ok:true");
+        CHECK(strstr(out, "\"shaders_compiled\":1") != NULL, "igni build auto-compiled 1 shader");
+        CHECK(file_exists(sh_hdr), "igni build emitted build/shaders/pulse_fx.h");
+        CHECK(file_exists(bin_path), "igni build created native binary");
+    }
+
+    /* 4. Incremental rebuild skips cleanly */
+    {
+        char *av[] = { (char *)"./bin/igni", (char *)"build", app_dir, (char *)"--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"skipped\":true") != NULL, "igni build skips up-to-date binary");
+    }
+
+    /* 5. Build --release */
+    {
+        char *av[] = { (char *)"./bin/igni", (char *)"build", app_dir, (char *)"--release", (char *)"--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && file_exists(rel_path), "igni build --release exits 0 and creates binary");
+        CHECK(file_size(rel_path) > 0 && file_size(rel_path) < file_size(bin_path),
+              "igni build --release binary is smaller than debug binary");
+    }
+
+    /* 6. Build --mod (.so for igni workbench) */
+    {
+        char *av[] = {
+            (char *)"./bin/igni", (char *)"build", (char *)"examples/workbench_demo/demo_mod.c",
+            (char *)"--mod", (char *)"--out", mod_path, (char *)"--json", NULL
+        };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && file_exists(mod_path), "igni build --mod compiles workbench .so");
+    }
+
+    /* 7. Build --wasm */
+    {
+        char *av[] = { (char *)"./bin/igni", (char *)"build", app_dir, (char *)"--wasm", (char *)"--json", NULL };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        char host_js[320], wgsl_f[340];
+        snprintf(host_js, sizeof(host_js), "%s/igni_host.js", app_dir);
+        snprintf(wgsl_f, sizeof(wgsl_f), "%s/shaders/webgpu/ui_sdf.wgsl", app_dir);
+        CHECK(rc == 0 && file_exists(wasm_path), "igni build --wasm exits 0 and creates .wasm");
+        CHECK(file_exists(host_js) && file_exists(wgsl_f), "igni build --wasm stages igni_host.js & shaders");
+    }
+
+    /* 8. Execute via `igni run` (native headless audit) */
+    {
+        char *av[] = {
+            (char *)"./bin/igni", (char *)"run", app_dir, (char *)"--",
+            (char *)"--headless", (char *)"--audit-json", NULL
+        };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"issue_count\":0") != NULL,
+              "igni run executes built native app cleanly with 0 audit issues");
+    }
+
+    /* 9. Verify static bin/musl/igni build works identically */
+    if (access("./bin/musl/igni", X_OK) == 0) {
+        char musl_out[300];
+        snprintf(musl_out, sizeof(musl_out), "%s/myapp-musl-cli", app_dir);
+        char *av[] = {
+            (char *)"./bin/musl/igni", (char *)"build", app_dir,
+            (char *)"--out", musl_out, (char *)"--force", (char *)"--json", NULL
+        };
+        int rc = run_cmd_capture(av, out, sizeof(out));
+        CHECK(rc == 0 && file_exists(musl_out), "static bin/musl/igni build succeeds");
+    }
+
+    rm_rf_tmp(tmpdir);
+}
+
+/* ==================== 3. Workbench Shaders Tab & `igni ctl shaders` ==================== */
+
+static void test_workbench_shaders_tab(void) {
+    if (!file_exists("build/flagship_site_mod.so")) {
+        fprintf(stderr, "NOTE: build/flagship_site_mod.so missing, skipping workbench shader test\n");
+        return;
+    }
+
+    char sock[128];
+    snprintf(sock, sizeof(sock), "/tmp/igni-wb-sh-%d.sock", (int)getpid());
+    unlink(sock);
+
+    pid_t wb_pid = fork();
+    CHECK(wb_pid >= 0, "fork igni workbench");
+    if (wb_pid == 0) {
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
+        char *av[] = {
+            (char *)"./bin/igni", (char *)"workbench",
+            (char *)"--module", (char *)"build/flagship_site_mod.so",
+            (char *)"--headless", (char *)"--size", (char *)"1280x760",
+            (char *)"--ctl-sock", sock, NULL
+        };
+        execv("./bin/igni", av);
+        _exit(127);
+    }
+
+    /* Wait up to 4s for workbench ctl socket */
+    bool ready = false;
+    char out[16384];
+    for (int i = 0; i < 80; i++) {
+        if (access(sock, F_OK) == 0) {
+            char *pav[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"ping", NULL };
+            if (run_cmd_capture(pav, out, sizeof(out)) == 0 && strstr(out, "\"ok\":true") != NULL) {
+                ready = true;
+                break;
+            }
+        }
+        struct timespec ts = { 0, 50000000L };
+        nanosleep(&ts, NULL);
+    }
+    CHECK(ready, "workbench headless ctl socket ready");
+
+    if (ready) {
+        /* 1. List registered shaders */
+        char *av_list[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"shaders", NULL };
+        int rc = run_cmd_capture(av_list, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL, "ctl shaders returns ok:true");
+        CHECK(strstr(out, "\"count\":0") == NULL && strstr(out, "\"shaders\":[{") != NULL,
+              "ctl shaders discovers flagship custom shaders");
+        CHECK(strstr(out, "\"isolated\":false") != NULL, "initial isolated == false");
+
+        /* 2. Isolate shader 0 (opens Shaders tab + Isolated Stage) */
+        char *av_iso[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"shader-isolate", (char *)"0", NULL };
+        rc = run_cmd_capture(av_iso, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"isolated\":true") != NULL,
+              "ctl shader-isolate 0 switches to Isolated Stage");
+
+        /* 3. Verify `shaders` now reports isolated:true */
+        rc = run_cmd_capture(av_list, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"isolated\":true") != NULL, "ctl shaders reflects isolated:true");
+
+        /* 4. Live uniform parameter update */
+        char *av_param[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                             (char *)"shader-param", (char *)"0", (char *)"0", (char *)"0.75", NULL };
+        rc = run_cmd_capture(av_param, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "0.75") != NULL,
+              "ctl shader-param updates uniform live");
+
+        /* 5. DRS scale adjustment & reset */
+        char *av_drs1[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                            (char *)"shader-drs", (char *)"0.50", NULL };
+        rc = run_cmd_capture(av_drs1, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"drs_scale\":0.50") != NULL, "ctl shader-drs 0.50 updates scale");
+
+        char *av_drs0[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                            (char *)"shader-drs", (char *)"off", NULL };
+        rc = run_cmd_capture(av_drs0, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"drs_scale\":1.00") != NULL, "ctl shader-drs off restores 1.00");
+
+        /* 6. Return to In-Context */
+        char *av_off[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+                           (char *)"shader-isolate", (char *)"off", NULL };
+        rc = run_cmd_capture(av_off, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"isolated\":false") != NULL, "ctl shader-isolate off restores In-Context");
+
+        char *av_q[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"quit", NULL };
+        (void)run_cmd_capture(av_q, out, sizeof(out));
+    }
+
+    int st = 0;
+    for (int i = 0; i < 40; i++) {
+        if (waitpid(wb_pid, &st, WNOHANG) == wb_pid) break;
+        struct timespec ts = { 0, 25000000L };
+        nanosleep(&ts, NULL);
+    }
+    kill(wb_pid, SIGTERM);
+    while (waitpid(wb_pid, &st, 0) < 0 && errno == EINTR) {}
+    unlink(sock);
+}
+
+/* ==================== 4. Headless Vulkan 2D Affine Transform Parity ==================== */
+
+static bool compile_frag_spv_glslc(const char *glsl_src, uint32_t **out_words, uint32_t *out_count) {
+    *out_words = NULL;
+    *out_count = 0u;
+    char in_f[]  = "/tmp/igni-tf-sh-XXXXXX";
+    char spv_f[] = "/tmp/igni-tf-spv-XXXXXX";
+    int fd1 = mkstemp(in_f);
+    int fd2 = mkstemp(spv_f);
+    if (fd1 < 0 || fd2 < 0) {
+        if (fd1 >= 0) { close(fd1); unlink(in_f); }
+        if (fd2 >= 0) { close(fd2); unlink(spv_f); }
+        return false;
+    }
+    size_t len = strlen(glsl_src);
+    bool wok = (write(fd1, glsl_src, len) == (ssize_t)len);
+    close(fd1);
+    close(fd2);
+    if (!wok) { unlink(in_f); unlink(spv_f); return false; }
+
+    char *av[] = { (char *)"glslc", (char *)"-Os", (char *)"-fshader-stage=frag", in_f, (char *)"-o", spv_f, NULL };
+    char err[512];
+    int rc = run_cmd_capture(av, err, sizeof(err));
+    unlink(in_f);
+    if (rc != 0) {
+        fprintf(stderr, "glslc failed: %s\n", err);
+        unlink(spv_f);
+        return false;
+    }
+    FILE *fp = fopen(spv_f, "rb");
+    unlink(spv_f);
+    if (!fp) return false;
+    fseek(fp, 0, SEEK_END);
+    long sz = ftell(fp);
+    rewind(fp);
+    if (sz <= 0 || (sz & 3L) != 0) { fclose(fp); return false; }
+    uint32_t *w = (uint32_t *)malloc((size_t)sz);
+    if (!w) { fclose(fp); return false; }
+    bool rok = (fread(w, 1u, (size_t)sz, fp) == (size_t)sz);
+    fclose(fp);
+    if (!rok) { free(w); return false; }
+    *out_words = w;
+    *out_count = (uint32_t)((size_t)sz / 4u);
+    return true;
+}
+
+static void px_at(const uint8_t *rgba, uint32_t w, uint32_t x, uint32_t y, uint8_t out[4]) {
+    const uint8_t *p = rgba + ((size_t)y * (size_t)w + (size_t)x) * 4u;
+    out[0] = p[0]; out[1] = p[1]; out[2] = p[2]; out[3] = p[3];
+}
+
+static bool is_bg_px(const uint8_t px[4]) {
+    /* Dark Stonebreak base (#0b0e13 -> R<=25, G<=28, B<=35) */
+    return px[0] < 35 && px[1] < 38 && px[2] < 45;
+}
+
+static void test_vulkan_affine_shader_and_clip(void) {
+    /* Portable GLSL 450 shader encoding v_uv in RG and exact v_local_px parity check in B! */
+    static const char *const k_diag_frag =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px;\n"
+        "    vec4 u_clip_rect;\n"
+        "    vec4 u_clip_radii;\n"
+        "    vec4 u_radii;\n"
+        "    vec4 u_time_dpi;\n"
+        "    vec4 u_flags;\n"
+        "    vec4 u_theme_bg;\n"
+        "    vec4 u_theme_accent;\n"
+        "    vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "vec3 srgb_to_lin(vec3 c) {\n"
+        "    vec3 lo = c / 12.92;\n"
+        "    vec3 hi = pow(max((c + 0.055) / 1.055, vec3(0.0)), vec3(2.4));\n"
+        "    return mix(lo, hi, step(vec3(0.04045), c));\n"
+        "}\n"
+        "void main() {\n"
+        "    if (v_screen_px.x < u_clip_rect.x || v_screen_px.y < u_clip_rect.y ||\n"
+        "        v_screen_px.x > u_clip_rect.z || v_screen_px.y > u_clip_rect.w) {\n"
+        "        discard;\n"
+        "    }\n"
+        "    vec2 expect_local = v_uv * u_rect_px.zw;\n"
+        "    float local_ok = (length(v_local_px - expect_local) < 1.0) ? 1.0 : 0.0;\n"
+        "    vec3 srgb = vec3(clamp(v_uv.x, 0.0, 1.0), clamp(v_uv.y, 0.0, 1.0), local_ok);\n"
+        "    out_color = vec4(srgb_to_lin(srgb), 1.0);\n"
+        "}\n";
+
+    /* Also validate the diagnostic shader passes the portable transpiler for WebGPU & WebGL2! */
+    ig_shader_transpile_result_t tres;
+    bool trans_ok = ig_shader_transpile_glsl(k_diag_frag, strlen(k_diag_frag), "diag.frag", true, &tres);
+    CHECK(trans_ok && tres.error_count == 0u && tres.wgsl != NULL && tres.webgl2 != NULL,
+          "diagnostic shader transpiles cleanly to WGSL & WebGL2");
+    ig_shader_transpile_result_free(&tres);
+
+    uint32_t *spv_words = NULL;
+    uint32_t  spv_count = 0u;
+    CHECK(compile_frag_spv_glslc(k_diag_frag, &spv_words, &spv_count), "compile diagnostic SPIR-V");
+    if (!spv_words) return;
+
+    ig_vk_t vk;
+    memset(&vk, 0, sizeof(vk));
+    CHECK(ig_vk_init_device(&vk, false, "test_p2b"), "ig_vk_init_device headless");
+    ig_text_atlas_t atlas;
+    memset(&atlas, 0, sizeof(atlas));
+    CHECK(ig_text_atlas_init(&atlas), "ig_text_atlas_init");
+    ig_vk_set_text_atlas(&vk, &atlas);
+
+    const uint32_t W = 480u, H = 360u;
+    ig_vk_surf_t surf;
+    memset(&surf, 0, sizeof(surf));
+    CHECK(ig_vk_surf_init_headless(&vk, &surf, W, H), "offscreen 480x360 surface");
+
+    uint8_t *rgba = (uint8_t *)malloc((size_t)W * (size_t)H * 4u);
+    CHECK(rgba != NULL, "alloc rgba readback");
+
+    /* ── 4A: IG_CMD_SHADER with translate(+160, +80) + rotate(45 deg) + scale(1.5) ── */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "tf-sh", (float)W, (float)H, 1.0f);
+        ig_shader_t sh = ig_shader_register(ctx, &(ig_shader_desc_t){
+            .name = "diag.tf", .spirv_words = spv_words, .spirv_word_count = spv_count,
+        });
+
+        ig_node_t root = ig_win_root(ctx, win);
+        ig_style_t rst = *ig_node_get_style(ctx, root);
+        rst.bg_tok = IG_TOK_SURFACE_BASE;
+        ig_node_set_style(ctx, root, &rst);
+
+        ig_node_t canvas = ig_build_shader_canvas(ctx, root, &(ig_shader_canvas_spec_t){
+            .shader = sh, .position = IG_POS_ABSOLUTE,
+            .inset_left = ig_px(60.0f), .inset_top = ig_px(60.0f),
+            .w = ig_px(120.0f), .h = ig_px(80.0f),
+        });
+        /* Center before transform = (120, 100). After translate(160,80) = (280, 180).
+         * Scaled size = 180x120 rotated +45 deg around center! */
+        ig_affine2d_t tf = ig_affine_identity();
+        tf.tx = 160.0f; tf.ty = 80.0f;
+        tf.sx = 1.5f;   tf.sy = 1.5f;
+        tf.rot_rad = 3.1415926535f * 0.25f;
+        tf.ox = 0.5f;   tf.oy = 0.5f;
+        ig_node_set_transform(ctx, canvas, tf);
+
+        ig_frame_begin(ctx);
+        ig_layout_solve(ctx, win);
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        ig_frame_end(ctx);
+
+        const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+        const float clr[4] = { tok->surface_base.r, tok->surface_base.g, tok->surface_base.b, 1.0f };
+        CHECK(ig_vk_render_plan(&vk, &surf, &plan, 1.0f, true, 0.0f, clr, NULL, rgba),
+              "render & readback 4A rotated+scaled shader");
+
+        uint8_t p_old[4], p_ctr[4], p_pos_x[4], p_neg_x[4], p_out[4];
+        px_at(rgba, W, 120u, 100u, p_old);
+        px_at(rgba, W, 280u, 180u, p_ctr);
+        px_at(rgba, W, 319u, 219u, p_pos_x); /* along rotated +X (u ~ 0.80, v ~ 0.50) */
+        px_at(rgba, W, 241u, 141u, p_neg_x); /* along rotated -X (u ~ 0.20, v ~ 0.50) */
+        px_at(rgba, W, 345u, 115u, p_out);   /* outside rotated rect along -Y */
+
+        printf("[4A Shader Affine] old=(%u,%u,%u) ctr=(%u,%u,%u) +X=(%u,%u,%u) -X=(%u,%u,%u) out=(%u,%u,%u)\n",
+               p_old[0], p_old[1], p_old[2], p_ctr[0], p_ctr[1], p_ctr[2],
+               p_pos_x[0], p_pos_x[1], p_pos_x[2], p_neg_x[0], p_neg_x[1], p_neg_x[2],
+               p_out[0], p_out[1], p_out[2]);
+
+        CHECK(is_bg_px(p_old), "4A: untransformed origin (120,100) is pure background");
+        CHECK(p_ctr[0] >= 110 && p_ctr[0] <= 145 && p_ctr[1] >= 110 && p_ctr[1] <= 145 && p_ctr[2] >= 240,
+              "4A: transformed center (280,180) has v_uv=(0.5,0.5) & exact v_local_px (B>=240)");
+        CHECK(p_pos_x[0] >= 180 && p_pos_x[2] >= 240,
+              "4A: rotated+scaled +X tip has high v_uv.x & exact v_local_px");
+        CHECK(p_neg_x[0] <= 75 && p_neg_x[2] >= 240,
+              "4A: rotated+scaled -X tip has low v_uv.x & exact v_local_px");
+        CHECK(is_bg_px(p_out), "4A: point outside rotated shader quad is pure background");
+
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* ── 4B: IG_CMD_CLIP_PUSH with translate(+180,+60) + scale(1.5) clipping child rect ── */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "tf-clip-ts", (float)W, (float)H, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
+        ig_style_t rst = *ig_node_get_style(ctx, root);
+        rst.bg_tok = IG_TOK_SURFACE_BASE;
+        ig_node_set_style(ctx, root, &rst);
+
+        /* Container: 100x100 at (20,20), center (70,70).
+         * Transform: translate(180,60), scale(1.5) around center -> screen rect [175..325, 55..205]. */
+        ig_node_t clip_box = ig_node_create(ctx, IG_NODE_BOX);
+        ig_node_append(ctx, root, clip_box);
+        ig_layout_in_t li = ig_layout_in_default();
+        li.pos = IG_POS_ABSOLUTE;
+        li.inset_x = ig_px(20.0f); li.inset_y = ig_px(20.0f);
+        li.width = ig_px(100.0f);  li.height = ig_px(100.0f);
+        li.clip_overflow = true;
+        ig_node_set_layout(ctx, clip_box, &li);
+        ig_affine2d_t tf = ig_affine_identity();
+        tf.tx = 180.0f; tf.ty = 60.0f; tf.sx = 1.5f; tf.sy = 1.5f;
+        tf.ox = 0.5f;   tf.oy = 0.5f;
+        ig_node_set_transform(ctx, clip_box, tf);
+
+        /* Huge green child overflowing in all directions */
+        ig_node_t child = ig_node_create(ctx, IG_NODE_BOX);
+        ig_node_append(ctx, clip_box, child);
+        ig_layout_in_t cli = ig_layout_in_default();
+        cli.pos = IG_POS_ABSOLUTE;
+        cli.inset_x = ig_px(-60.0f); cli.inset_y = ig_px(-60.0f);
+        cli.width = ig_px(220.0f);   cli.height = ig_px(220.0f);
+        ig_node_set_layout(ctx, child, &cli);
+        ig_style_t cst = ig_style_default();
+        cst.bg_kind  = IG_BG_SOLID;
+        cst.bg_color = ig_rgba(0.10f, 0.90f, 0.25f, 1.0f);
+        ig_node_set_style(ctx, child, &cst);
+
+        ig_frame_begin(ctx);
+        ig_layout_solve(ctx, win);
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        ig_frame_end(ctx);
+
+        const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+        const float clr[4] = { tok->surface_base.r, tok->surface_base.g, tok->surface_base.b, 1.0f };
+        CHECK(ig_vk_render_plan(&vk, &surf, &plan, 1.0f, true, 0.0f, clr, NULL, rgba),
+              "render & readback 4B translated+scaled clip");
+
+        uint8_t p_old[4], p_in[4], p_edge_in[4], p_edge_out[4];
+        px_at(rgba, W, 70u, 70u, p_old);       /* untransformed center */
+        px_at(rgba, W, 250u, 130u, p_in);      /* transformed center */
+        px_at(rgba, W, 315u, 195u, p_edge_in); /* inside scaled clip [175..325, 55..205] */
+        px_at(rgba, W, 335u, 130u, p_edge_out);/* just outside right edge of scaled clip */
+
+        printf("[4B Clip Translate+Scale] old=(%u,%u,%u) in=(%u,%u,%u) ein=(%u,%u,%u) eout=(%u,%u,%u)\n",
+               p_old[0], p_old[1], p_old[2], p_in[0], p_in[1], p_in[2],
+               p_edge_in[0], p_edge_in[1], p_edge_in[2], p_edge_out[0], p_edge_out[1], p_edge_out[2]);
+
+        CHECK(is_bg_px(p_old), "4B: untransformed rect (70,70) is background");
+        CHECK(p_in[1] > 200 && p_in[0] < 60, "4B: transformed center (250,130) is green");
+        CHECK(p_edge_in[1] > 200, "4B: inside scaled clip (315,195) is green");
+        CHECK(is_bg_px(p_edge_out), "4B: overflowing child outside scaled clip (335,130) is clipped");
+
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* ── 4C: 45-deg Rotated IG_CMD_CLIP_PUSH clipping BOTH overflowing SDF Rect & IG_CMD_SHADER ── */
+    for (int use_shader = 0; use_shader < 2; use_shader++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "tf-clip-rot", (float)W, (float)H, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
+        ig_style_t rst = *ig_node_get_style(ctx, root);
+        rst.bg_tok = IG_TOK_SURFACE_BASE;
+        ig_node_set_style(ctx, root, &rst);
+
+        /* Container: 120x120 at (180, 120) -> center (240, 180), rotated +45 deg, clip_overflow = true.
+         * Diamond tips at (240, 180 +- 84.85) and (240 +- 84.85, 180).
+         * AABB corners like (305, 245) are INSIDE screen AABB [155..325, 95..265] but OUTSIDE rotated box! */
+        ig_node_t clip_box = ig_node_create(ctx, IG_NODE_BOX);
+        ig_node_append(ctx, root, clip_box);
+        ig_layout_in_t li = ig_layout_in_default();
+        li.pos = IG_POS_ABSOLUTE;
+        li.inset_x = ig_px(180.0f); li.inset_y = ig_px(120.0f);
+        li.width = ig_px(120.0f);   li.height = ig_px(120.0f);
+        li.clip_overflow = true;
+        ig_node_set_layout(ctx, clip_box, &li);
+        ig_affine2d_t tf = ig_affine_identity();
+        tf.rot_rad = 3.1415926535f * 0.25f;
+        tf.ox = 0.5f; tf.oy = 0.5f;
+        ig_node_set_transform(ctx, clip_box, tf);
+
+        if (!use_shader) {
+            ig_node_t child = ig_node_create(ctx, IG_NODE_BOX);
+            ig_node_append(ctx, clip_box, child);
+            ig_layout_in_t cli = ig_layout_in_default();
+            cli.pos = IG_POS_ABSOLUTE;
+            cli.inset_x = ig_px(-80.0f); cli.inset_y = ig_px(-80.0f);
+            cli.width = ig_px(280.0f);   cli.height = ig_px(280.0f);
+            ig_node_set_layout(ctx, child, &cli);
+            ig_style_t cst = ig_style_default();
+            cst.bg_kind  = IG_BG_SOLID;
+            cst.bg_color = ig_rgba(0.05f, 0.85f, 0.95f, 1.0f);
+            ig_node_set_style(ctx, child, &cst);
+        } else {
+            ig_shader_t sh = ig_shader_register(ctx, &(ig_shader_desc_t){
+                .name = "diag.rotclip", .spirv_words = spv_words, .spirv_word_count = spv_count,
+            });
+            (void)ig_build_shader_canvas(ctx, clip_box, &(ig_shader_canvas_spec_t){
+                .shader = sh, .position = IG_POS_ABSOLUTE,
+                .inset_left = ig_px(-80.0f), .inset_top = ig_px(-80.0f),
+                .w = ig_px(280.0f), .h = ig_px(280.0f),
+            });
+        }
+
+        ig_frame_begin(ctx);
+        ig_layout_solve(ctx, win);
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        ig_render_plan_compile(ctx, win, &plan, true);
+        ig_frame_end(ctx);
+
+        const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+        const float clr[4] = { tok->surface_base.r, tok->surface_base.g, tok->surface_base.b, 1.0f };
+        CHECK(ig_vk_render_plan(&vk, &surf, &plan, 1.0f, true, 0.0f, clr, NULL, rgba),
+              use_shader ? "render & readback 4C rotated clip + shader" : "render & readback 4C rotated clip + rect");
+
+        uint8_t p_ctr[4], p_tip[4], p_aabb_corner[4];
+        px_at(rgba, W, 240u, 180u, p_ctr);         /* center */
+        px_at(rgba, W, 240u, 108u, p_tip);         /* inside top rotated tip (outside upright box [120..240]!) */
+        px_at(rgba, W, 305u, 245u, p_aabb_corner); /* inside screen AABB, OUTSIDE rotated clip! */
+
+        printf("[4C Rotated Clip %s] ctr=(%u,%u,%u) tip=(%u,%u,%u) aabb_corner=(%u,%u,%u)\n",
+               use_shader ? "SHADER" : "RECT",
+               p_ctr[0], p_ctr[1], p_ctr[2], p_tip[0], p_tip[1], p_tip[2],
+               p_aabb_corner[0], p_aabb_corner[1], p_aabb_corner[2]);
+
+        CHECK(!is_bg_px(p_ctr) && p_ctr[2] > 200, "4C: center is visible");
+        CHECK(!is_bg_px(p_tip) && p_tip[2] > 200, "4C: rotated diamond tip (240,108) is visible");
+        CHECK(is_bg_px(p_aabb_corner), "4C: AABB corner (305,245) outside 45-deg rotated box is CLIPPED!");
+
+        ig_render_plan_free(&plan);
+        ig_ctx_destroy(ctx);
+    }
+
+    free(rgba);
+    free(spv_words);
+    ig_vk_surf_destroy(&vk, &surf);
+    ig_text_atlas_destroy(&atlas);
+    ig_vk_destroy(&vk);
+}
+
+int main(void) {
+    (void)signal(SIGPIPE, SIG_IGN);
+    test_shader_enum_api();
+    test_cli_build_and_run();
+    test_workbench_shaders_tab();
+    test_vulkan_affine_shader_and_clip();
+    printf("test_build_and_transforms: %d passed, %d failed\n", g_pass, g_fail);
+    return g_fail == 0 ? 0 : 1;
+}

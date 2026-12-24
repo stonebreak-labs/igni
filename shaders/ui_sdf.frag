@@ -50,6 +50,7 @@ layout(location = 1) in vec2      v_size;
 layout(location = 2) in vec2      v_uv;
 layout(location = 3) in vec2      v_frag_px;
 layout(location = 4) flat in uint v_idx;
+layout(location = 5) in vec2      v_world_px;
 
 layout(location = 0) out vec4 o_color;
 
@@ -161,21 +162,27 @@ vec4 evalGradient(UiQuad q, float t) {
 
 void main() {
     UiQuad q = quads[v_idx];
-    if (v_frag_px.x < q.clip_rect.x - 1.0 || v_frag_px.y < q.clip_rect.y - 1.0 ||
-        v_frag_px.x > q.clip_rect.z + 1.0 || v_frag_px.y > q.clip_rect.w + 1.0) {
+    bool oriented_clip = (q.extra0.x < -0.5);
+    vec2 clip_pt  = oriented_clip ? v_world_px : v_frag_px;
+    vec4 clip_rad = oriented_clip ? max(-q.extra0 - vec4(1.0), vec4(0.0)) : q.extra0;
+    float det_c   = abs(q.xform_mat.x * q.xform_mat.w - q.xform_mat.y * q.xform_mat.z);
+    float clip_aa = oriented_clip ? inversesqrt(max(det_c, 1e-4)) : 1.0;
+
+    if (clip_pt.x < q.clip_rect.x - clip_aa || clip_pt.y < q.clip_rect.y - clip_aa ||
+        clip_pt.x > q.clip_rect.z + clip_aa || clip_pt.y > q.clip_rect.w + clip_aa) {
         discard;
     }
 
     float clip_mask = 1.0;
-    float max_cr = max(max(q.extra0.x, q.extra0.y), max(q.extra0.z, q.extra0.w));
-    if (max_cr > 0.5) {
+    float max_cr = max(max(clip_rad.x, clip_rad.y), max(clip_rad.z, clip_rad.w));
+    if (max_cr > 0.5 || oriented_clip) {
         vec2 c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2(0.5));
-        vec2 c_pt   = v_frag_px - (q.clip_rect.xy + c_half);
-        float d_clip = sdRoundBox4(c_pt, c_half, q.extra0);
-        clip_mask = smoothstep(0.5, -0.5, d_clip);
+        vec2 c_pt   = clip_pt - (q.clip_rect.xy + c_half);
+        float d_clip = sdRoundBox4(c_pt, c_half, clip_rad);
+        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
         if (clip_mask <= 0.001) discard;
-    } else if (v_frag_px.x < q.clip_rect.x || v_frag_px.y < q.clip_rect.y ||
-               v_frag_px.x > q.clip_rect.z || v_frag_px.y > q.clip_rect.w) {
+    } else if (clip_pt.x < q.clip_rect.x || clip_pt.y < q.clip_rect.y ||
+               clip_pt.x > q.clip_rect.z || clip_pt.y > q.clip_rect.w) {
         discard;
     }
 

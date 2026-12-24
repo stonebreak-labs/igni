@@ -30,6 +30,14 @@
       "init <hello|dashboard|editor> <dir>", \
       "Scaffold a pure-C11 Igni project (hello, dashboard, or editor)", \
       "Scaffold a hello, dashboard, or editor project") \
+    X(build, \
+      "build [path] [--release|--mod|--wasm] [--out <path>] [--sdk <dir>] [--verbose] [--json]", \
+      "Build pure-C11 native, release, workbench .so, or freestanding wasm32 projects (auto-compiles shaders/*.frag)", \
+      "Build native, release, .so module, or freestanding WASM") \
+    X(run, \
+      "run [path] [--release|--wasm] [--port <N>] [-- app_args...]", \
+      "Incrementally build and run a native app directly (or serve --wasm locally)", \
+      "Incrementally build and launch native or WASM app") \
     X(workbench, \
       "workbench (--module <mod.so> | --shader <file.frag>) [--watch <dir>]", \
       "Sub-second .so & live GLSL 450 shader hot-reload studio with Inspector, pins & A/B review", \

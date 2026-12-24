@@ -852,7 +852,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             }
             vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
         }
-    } else if (cn && n->kind[idx] == IG_NODE_SHADER && !ig_shader_is_null(cn->shader) &&
+    } else if (g_ig_shader_hooks_registered && cn && n->kind[idx] == IG_NODE_SHADER && !ig_shader_is_null(cn->shader) &&
                self_vis && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
         ig_render_cmd_t *shc = ig_plan_push_cmd(plan, IG_CMD_SHADER, h);
         if (shc) {
@@ -887,17 +887,19 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             clip_rad.br = eff_rad.br > bw ? (eff_rad.br - bw) : 0.0f;
             clip_rad.bl = eff_rad.bl > bw ? (eff_rad.bl - bw) : 0.0f;
         }
-        ig_rect_t clipped = ig_rect_intersect(lo->clip_rect, clip_box);
+        ig_rect_t clipped = child_xform ? clip_box : ig_rect_intersect(lo->clip_rect, clip_box);
         clip_empty = (!child_xform && (clipped.w <= 0.0f || clipped.h <= 0.0f));
         if (!clip_empty) {
             ig_render_cmd_t *cp = ig_plan_push_cmd(plan, IG_CMD_CLIP_PUSH, h);
             if (cp) {
                 did_clip = true;
                 if (split_bd) cp->border_w = eff_bw;
-                if (clipped.x > clip_box.x + 0.5f) { clip_rad.tl = 0.0f; clip_rad.bl = 0.0f; }
-                if (clipped.y > clip_box.y + 0.5f) { clip_rad.tl = 0.0f; clip_rad.tr = 0.0f; }
-                if (clipped.x + clipped.w < clip_box.x + clip_box.w - 0.5f) { clip_rad.tr = 0.0f; clip_rad.br = 0.0f; }
-                if (clipped.y + clipped.h < clip_box.y + clip_box.h - 0.5f) { clip_rad.bl = 0.0f; clip_rad.br = 0.0f; }
+                if (!child_xform) {
+                    if (clipped.x > clip_box.x + 0.5f) { clip_rad.tl = 0.0f; clip_rad.bl = 0.0f; }
+                    if (clipped.y > clip_box.y + 0.5f) { clip_rad.tl = 0.0f; clip_rad.tr = 0.0f; }
+                    if (clipped.x + clipped.w < clip_box.x + clip_box.w - 0.5f) { clip_rad.tr = 0.0f; clip_rad.br = 0.0f; }
+                    if (clipped.y + clipped.h < clip_box.y + clip_box.h - 0.5f) { clip_rad.bl = 0.0f; clip_rad.br = 0.0f; }
+                }
                 cp->rect   = clipped;
                 cp->radius = clip_rad;
             }

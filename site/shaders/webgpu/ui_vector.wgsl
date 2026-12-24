@@ -27,7 +27,7 @@ fn vs_main(@location(0) a_pos : vec2<f32>, @location(1) a_color : vec4<f32>) -> 
     var out : VsOut;
     out.clip_pos  = vec4<f32>(ndc, 0.0, 1.0);
     out.v_color   = vec4<f32>(a_color.rgb, a_color.a * pc.viewport_scale_op.w);
-    out.v_frag_px = screen_px;
+    out.v_frag_px = select(screen_px, p, pc.xform_t.z > 0.5);
     return out;
 }
 

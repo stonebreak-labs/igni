@@ -1367,6 +1367,10 @@ static void print_help(void) {
         "  ab-select <id_or_idx> [opt_idx]   Open Review tab, jump to item/route/scroll target & switch option\n"
         "  ab-pick <id_or_idx> [opt_idx]     Record winning option pick & save .igni-ab.json\n"
         "  ab-clear                          Clear all saved A/B review picks\n"
+        "  shaders                           List registered custom shaders, status, DRS & frame-time\n"
+        "  shader-isolate <id|name|off>      Toggle Isolated Stage vs In-Context for a custom shader\n"
+        "  shader-param <id|name> <idx> <v>  Update custom shader uniform u_params float live\n"
+        "  shader-drs <on|off|scale>         Toggle Dynamic Resolution Scaling or set render scale\n"
     );
 }
 

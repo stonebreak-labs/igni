@@ -68,6 +68,36 @@ ig_shader_t             ig_shader_find(const ig_ctx_t *ctx, const char *name);
 const ig_shader_desc_t *ig_shader_get_desc(const ig_ctx_t *ctx, ig_shader_t sh);
 uint32_t                 ig_shader_get_version(const ig_ctx_t *ctx, ig_shader_t sh);
 
+/* Pure-C11 Shader Introspection & Enumeration (for Workbench Shader Studio & DevTools).
+ * Dead-code-strips cleanly to 0 bytes in apps that do not call these functions. */
+typedef struct {
+    ig_shader_t handle;
+    uint32_t    id;              /* handle.raw */
+    uint32_t    version;
+    const char *name;
+    const char *source_path;     /* optional .frag path ("" if unset) */
+    const char *glsl450_src;     /* optional canonical GLSL 450 source (NULL if unset) */
+    bool        has_spirv;
+    bool        has_wgsl;
+    bool        has_webgl2;
+    bool        compile_ok;      /* last compile status (true by default) */
+    const char *last_error;      /* "" when compile_ok is true */
+    uint32_t    node_count;      /* live IG_NODE_SHADER nodes bound to this shader */
+    ig_node_t   primary_node;    /* first live bound IG_NODE_SHADER node (or IG_NODE_NULL) */
+    uint32_t    param_count;     /* active uniform float count on primary_node (0..IG_SHADER_MAX_PARAMS) */
+    float       params[IG_SHADER_MAX_PARAMS];
+    float       drs_scale;       /* active context DRS scale [0.25..1.0] */
+    bool        drs_enabled;
+    uint32_t    frame_time_us;   /* latest recorded frame time in microseconds */
+} ig_shader_info_t;
+
+uint32_t ig_shader_count(const ig_ctx_t *ctx);
+bool     ig_shader_get_info(const ig_ctx_t *ctx, uint32_t alive_idx, ig_shader_info_t *out);
+void     ig_shader_set_source_path(ig_ctx_t *ctx, ig_shader_t sh, const char *path);
+void     ig_shader_set_status(ig_ctx_t *ctx, ig_shader_t sh, bool ok, const char *err_msg);
+void     ig_shader_set_frame_time_us(ig_ctx_t *ctx, ig_shader_t sh, uint32_t frame_time_us);
+bool     ig_ctx_has_shaders(const ig_ctx_t *ctx);
+
 /* Per-node shader binding & paint-only uniform parameter updates (0 layout passes!). */
 void ig_shader_canvas_set_shader(ig_ctx_t *ctx, ig_node_t node, ig_shader_t shader);
 void ig_shader_canvas_set_params(ig_ctx_t *ctx, ig_node_t node,

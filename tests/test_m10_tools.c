@@ -1034,10 +1034,12 @@ static void test_schema_cli(void) {
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"cli\": \"igni\"") != NULL &&
-              strstr(r.out, "\"tool_count\": 11") != NULL &&
+              strstr(r.out, "\"tool_count\": 13") != NULL &&
+              strstr(r.out, "\"igni build\"") != NULL &&
+              strstr(r.out, "\"igni run\"") != NULL &&
               strstr(r.out, "\"igni shader\"") != NULL &&
               strstr(r.out, "--trace-json") != NULL,
-              "igni schema --cli returns unified igni CLI + all 11 subcommands & flags");
+              "igni schema --cli returns unified igni CLI + all 13 subcommands & flags");
         proc_free(&r);
     }
     {

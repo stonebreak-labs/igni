@@ -73,75 +73,7 @@ static const schema_comp_t k_catalog[42] = {
     { "Shader Playground", "IG_SHADER_PLAYGROUND",   "GPU Shaders",  "shader-playground", "region",      "Interactive live GLSL 450 shader playground (or lean IG_SHADER_PLAYGROUND_EDITOR drawer variant) with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode" }
 };
 
-static const char *const k_tokens_json =
-    "{\n"
-    "  \"version\": \"" IGNI_VERSION "\",\n"
-    "  \"color_tokens\": [\n"
-    "    \"IG_TOK_SURFACE_BASE\", \"IG_TOK_SURFACE_CARD\", \"IG_TOK_SURFACE_ELEVATED\",\n"
-    "    \"IG_TOK_SURFACE_HIGHEST\", \"IG_TOK_SURFACE_POPOVER\", \"IG_TOK_SURFACE_HOVER\", \"IG_TOK_SURFACE_TINTED\",\n"
-    "    \"IG_TOK_SURFACE_SCRIM\", \"IG_TOK_FG_PRIMARY\", \"IG_TOK_FG_SECONDARY\",\n"
-    "    \"IG_TOK_FG_TERTIARY\", \"IG_TOK_BORDER_SUBTLE\", \"IG_TOK_BORDER_STRONG\",\n"
-    "    \"IG_TOK_ACCENT\", \"IG_TOK_ACCENT_FG\", \"IG_TOK_ACCENT_ON\",\n"
-    "    \"IG_TOK_SUCCESS_FG\", \"IG_TOK_WARNING_FG\", \"IG_TOK_WARNING_BG\", \"IG_TOK_WARNING_ON\",\n"
-    "    \"IG_TOK_DANGER_FG\", \"IG_TOK_DANGER_BG\", \"IG_TOK_DANGER_ON\", \"IG_TOK_FOCUS_RING\"\n"
-    "  ],\n"
-    "  \"type_roles\": [\"IG_TYPE_DISPLAY\", \"IG_TYPE_H1\", \"IG_TYPE_H2\", \"IG_TYPE_H3\", \"IG_TYPE_BODY\", \"IG_TYPE_SMALL\", \"IG_TYPE_CODE\", \"IG_TYPE_CODE_SM\"],\n"
-    "  \"tones\": [\"IG_TONE_DEFAULT\", \"IG_TONE_ACCENT\", \"IG_TONE_SUCCESS\", \"IG_TONE_WARNING\", \"IG_TONE_DANGER\", \"IG_TONE_MUTED\"],\n"
-    "  \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
-    "  \"theme_presets\": [\n"
-    "    {\"id\": \"IG_PRESET_STONEBREAK_DARK\", \"name\": \"Stonebreak Dark\", \"mode\": \"dark\", \"base\": \"#0b0e13\", \"card\": \"#191c21\", \"elevated\": \"#272a2f\", \"accent\": \"#00a3d9\", \"description\": \"Basalt Obsidian with Electric Cyan & Molten Amber accents (default dark)\"},\n"
-    "    {\"id\": \"IG_PRESET_STUDIO_INDIGO\", \"name\": \"Studio Indigo\", \"mode\": \"dark\", \"base\": \"#0b0c10\", \"card\": \"#13151d\", \"elevated\": \"#1b1e29\", \"accent\": \"#818cf8\", \"description\": \"Refined cool graphite with crisp Indigo accent\"},\n"
-    "    {\"id\": \"IG_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IG_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
-    "    {\"id\": \"IG_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
-    "  ]\n"
-    "}\n";
 
-static const char *const k_audit_rules_json =
-    "{\n"
-    "  \"version\": \"" IGNI_VERSION "\",\n"
-    "  \"audit_rule_count\": 18,\n"
-    "  \"audit_rules\": [\n"
-    "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
-    "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
-    "    {\"code\": \"CHILD_OVERFLOW_Y\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent vertical bounds\"},\n"
-    "    {\"code\": \"TEXT_OVERFLOW\", \"category\": \"typography\", \"description\": \"Measured text width or wrapped height overflows its allocated text box\"},\n"
-    "    {\"code\": \"SIBLING_OVERLAP\", \"category\": \"geometry\", \"description\": \"Two flow-positioned siblings intersect with > 2px overlap\"},\n"
-    "    {\"code\": \"CONTRAST_LOW\", \"category\": \"wcag\", \"description\": \"Linearized IEC 61966-2-1 contrast ratio below WCAG 2.2 AA floor (4.5:1 / 3.0:1)\"},\n"
-    "    {\"code\": \"HIT_TARGET_SMALL\", \"category\": \"wcag\", \"description\": \"Interactive focusable control smaller than WCAG 2.5.8 24x24 px floor\"},\n"
-    "    {\"code\": \"A11Y_LABEL_EMPTY\", \"category\": \"wcag\", \"description\": \"Interactive or form control lacks programmatic accessible label (WCAG 3.3.2 / 4.1.2)\"},\n"
-    "    {\"code\": \"ARTWORK_DIMMED\", \"category\": \"visual\", \"description\": \"Image/artwork rendered with tint.a < 0.90 without explicit dim flag\"},\n"
-    "    {\"code\": \"FOCUS_OUT_OF_VIEW\", \"category\": \"wcag\", \"description\": \"Currently focused element lies outside visible viewport bounds\"},\n"
-    "    {\"code\": \"NON_TEXT_CONTRAST\", \"category\": \"wcag\", \"description\": \"Interactive control border/fill or icon contrast below WCAG 1.4.11 3.0:1 floor\"},\n"
-    "    {\"code\": \"FOCUS_RING_CONTRAST\", \"category\": \"wcag\", \"description\": \"Keyboard focus ring contrast against resolved background below WCAG 2.4.13 3.0:1 floor\"},\n"
-    "    {\"code\": \"FOCUS_OBSCURED\", \"category\": \"wcag\", \"description\": \"Focused control completely covered by unrelated higher-z bar or overlay (WCAG 2.4.11)\"},\n"
-    "    {\"code\": \"HEADING_ORDER\", \"category\": \"wcag\", \"description\": \"Empty heading text or dramatic heading level skip (WCAG 1.3.1 / 2.4.6)\"},\n"
-    "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
-    "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
-    "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
-    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
-    "  ]\n"
-    "}\n";
-
-static const char *const k_cli_json =
-    "{\n"
-    "  \"version\": \"" IGNI_VERSION "\",\n"
-    "  \"cli\": \"igni\",\n"
-    "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
-    "  \"tool_count\": 11,\n"
-    "  \"tools\": [\n"
-    "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<hello|dashboard|editor> <dir>)\"},\n"
-    "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system & core-isolation linter (--json)\"},\n"
-    "    {\"name\": \"igni shader\", \"summary\": \"Single-source GLSL 450 fragment shader scaffolder, portable-subset linter, WGSL/WebGL2/SPIR-V transpiler, minifier & DEFLATE C11 header packer (init, check, compile, --json)\"},\n"
-    "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --json) plus pure-C11 Native-vs-Browser mechanical parity gate (--wasm <site_dir>, --routes, --browser auto|chromium|zen|all, --settled-hash, --max-rect-delta, --max-mae, --max-region-mae, --no-zoom-out, --require-webgpu, --require-zen)\"},\n"
-    "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
-    "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, route, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, ab, ab-select, ab-pick, ab-clear, assertions, trace, PNG diff/filmstrip)\"},\n"
-    "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, --shader live GLSL 450 playground, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments, native A/B review & live --ctl-sock collaboration)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 42 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 42-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
-    "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor, --check-wasm-chunks binary chunk contract checker & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
-    "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
-    "  ]\n"
-    "}\n";
 
 static const char *const k_full_head_parts[] = {
     "{\n"
@@ -188,14 +120,11 @@ static const char *const k_full_head_parts[] = {
     "    \"storage\": \"Dynamic growable UTF-8 gap buffer + incremental line-offset index\",\n"
     "    \"features\": [\"utf8_nav\", \"word_line_selection\", \"ime_preedit\", \"clipboard\", \"coalesced_undo_redo\", \"c11_syntax_highlighter\", \"json_syntax_highlighter\", \"sh_syntax_highlighter\", \"ig_syntax_register_lang\", \"selectable_static_text\", \"IG_TEXT_ELLIPSIS\", \"inline_code_chips_88pct\", \"soft_wrap_textarea\", \"soft_wrap_code_editor\", \"compact_code_editor\", \"flush_code_editor\", \"IG_TYPE_CODE_SM\"],\n"
     "    \"widgets\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"]\n"
-    "  },\n",
+    "  },\n"
+};
 
-    "  \"theme_presets\": [\n"
-    "    {\"id\": \"IG_PRESET_STONEBREAK_DARK\", \"name\": \"Stonebreak Dark\", \"mode\": \"dark\", \"base\": \"#0b0e13\", \"card\": \"#191c21\", \"elevated\": \"#272a2f\", \"accent\": \"#00a3d9\", \"description\": \"Basalt Obsidian with Electric Cyan & Molten Amber accents (default dark)\"},\n"
-    "    {\"id\": \"IG_PRESET_STUDIO_INDIGO\", \"name\": \"Studio Indigo\", \"mode\": \"dark\", \"base\": \"#0b0c10\", \"card\": \"#13151d\", \"elevated\": \"#1b1e29\", \"accent\": \"#818cf8\", \"description\": \"Refined cool graphite with crisp Indigo accent\"},\n"
-    "    {\"id\": \"IG_PRESET_STONEBREAK_LIGHT\", \"alias\": \"IG_PRESET_ALABASTER_LIGHT\", \"name\": \"Stonebreak Light\", \"mode\": \"light\", \"base\": \"#f8f9ff\", \"card\": \"#ffffff\", \"elevated\": \"#e6e8ef\", \"accent\": \"#006689\", \"description\": \"Cool Alabaster surfaces with Deep Cyan & Burnt Amber accents (default light)\"},\n"
-    "    {\"id\": \"IG_PRESET_WARM_PAPER\", \"name\": \"Warm Paper\", \"mode\": \"light\", \"base\": \"#f5f2eb\", \"card\": \"#fffdf9\", \"elevated\": \"#ede8de\", \"accent\": \"#b43e14\", \"description\": \"Editorial warm ivory surfaces with terracotta ink\"}\n"
-    "  ],\n"
+static const char *const k_full_mid =
+    ",\n"
     "  \"component_count\": 42,\n"
     "  \"components\": {\n"
     "    \"containers\": [\"IG_BOX\", \"IG_ROW\", \"IG_COL\", \"IG_GRID\", \"IG_SCROLL\", \"IG_CARD\", \"IG_ACCORDION\", \"IG_SPLIT_PANE\"],\n"
@@ -205,35 +134,13 @@ static const char *const k_full_head_parts[] = {
     "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
     "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"IG_SHADER_PLAYGROUND_EDITOR\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
     "  },\n"
-    "  \"catalog\": [\n"
-};
+    "  \"catalog\": [\n";
 
 static const char *const k_full_tail =
-    "  ],\n"
-    "  \"audit_rule_count\": 18,\n"
-    "  \"audit_rules\": [\n"
-    "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
-    "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
-    "    {\"code\": \"CHILD_OVERFLOW_Y\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent vertical bounds\"},\n"
-    "    {\"code\": \"TEXT_OVERFLOW\", \"category\": \"typography\", \"description\": \"Measured text width or wrapped height overflows its allocated text box\"},\n"
-    "    {\"code\": \"SIBLING_OVERLAP\", \"category\": \"geometry\", \"description\": \"Two flow-positioned siblings intersect with > 2px overlap\"},\n"
-    "    {\"code\": \"CONTRAST_LOW\", \"category\": \"wcag\", \"description\": \"Linearized IEC 61966-2-1 contrast ratio below WCAG 2.2 AA floor (4.5:1 / 3.0:1)\"},\n"
-    "    {\"code\": \"HIT_TARGET_SMALL\", \"category\": \"wcag\", \"description\": \"Interactive focusable control smaller than WCAG 2.5.8 24x24 px floor\"},\n"
-    "    {\"code\": \"A11Y_LABEL_EMPTY\", \"category\": \"wcag\", \"description\": \"Interactive or form control lacks programmatic accessible label (WCAG 3.3.2 / 4.1.2)\"},\n"
-    "    {\"code\": \"ARTWORK_DIMMED\", \"category\": \"visual\", \"description\": \"Image/artwork rendered with tint.a < 0.90 without explicit dim flag\"},\n"
-    "    {\"code\": \"FOCUS_OUT_OF_VIEW\", \"category\": \"wcag\", \"description\": \"Currently focused element lies outside visible viewport bounds\"},\n"
-    "    {\"code\": \"NON_TEXT_CONTRAST\", \"category\": \"wcag\", \"description\": \"Interactive control border/fill or icon contrast below WCAG 1.4.11 3.0:1 floor\"},\n"
-    "    {\"code\": \"FOCUS_RING_CONTRAST\", \"category\": \"wcag\", \"description\": \"Keyboard focus ring contrast against resolved background below WCAG 2.4.13 3.0:1 floor\"},\n"
-    "    {\"code\": \"FOCUS_OBSCURED\", \"category\": \"wcag\", \"description\": \"Focused control completely covered by unrelated higher-z bar or overlay (WCAG 2.4.11)\"},\n"
-    "    {\"code\": \"HEADING_ORDER\", \"category\": \"wcag\", \"description\": \"Empty heading text or dramatic heading level skip (WCAG 1.3.1 / 2.4.6)\"},\n"
-    "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
-    "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
-    "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
-    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
-    "  ],\n"
+    ",\n"
     "  \"cli\": \"igni\",\n"
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
-    "  \"tools\": [\"igni init\", \"igni lint\", \"igni shader\", \"igni verify\", \"igni audit\", \"igni ctl\", \"igni workbench\", \"igni doc\", \"igni schema\", \"igni doctor\", \"igni learn\"]\n"
+    "  \"tools\": [\"igni init\", \"igni build\", \"igni run\", \"igni lint\", \"igni shader\", \"igni verify\", \"igni audit\", \"igni ctl\", \"igni workbench\", \"igni doc\", \"igni schema\", \"igni doctor\", \"igni learn\"]\n"
     "}\n";
 
 static bool str_icontains(const char *hay, const char *needle) {
@@ -310,18 +217,22 @@ int igni_cmd_schema(int argc, char **argv) {
         }
     }
 
-    if (only_tokens) {
-        emit_text(k_tokens_json, compact);
-        if (compact) putchar('\n');
-        return 0;
-    }
-    if (only_cli) {
-        emit_text(k_cli_json, compact);
-        if (compact) putchar('\n');
-        return 0;
-    }
-    if (only_audit) {
-        emit_text(k_audit_rules_json, compact);
+    if (only_tokens || only_cli || only_audit) {
+        const unsigned int *offs = NULL;
+        char *blob = igni_blob_inflate(&offs);
+        if (!blob || !offs) return 1;
+        if (only_tokens) {
+            emit_text(blob + offs[7], compact);
+            emit_text(blob + offs[5], compact);
+            emit_text("\n}\n", compact);
+        } else if (only_cli) {
+            emit_text(blob + offs[8], compact);
+        } else {
+            emit_text("{\n  \"version\": \"" IGNI_VERSION "\",\n", compact);
+            emit_text(blob + offs[6], compact);
+            emit_text("\n}\n", compact);
+        }
+        free(blob);
         if (compact) putchar('\n');
         return 0;
     }
@@ -350,14 +261,22 @@ int igni_cmd_schema(int argc, char **argv) {
         return nm > 0 ? 0 : 1;
     }
 
+    const unsigned int *offs = NULL;
+    char *blob = igni_blob_inflate(&offs);
+    if (!blob || !offs) return 1;
     size_t nh = sizeof(k_full_head_parts) / sizeof(k_full_head_parts[0]);
     for (size_t i = 0u; i < nh; i++) {
         emit_text(k_full_head_parts[i], compact);
     }
+    emit_text(blob + offs[5], compact);
+    emit_text(k_full_mid, compact);
     for (int i = 0; i < n_cat; i++) {
         emit_comp_item(&k_catalog[i], (i + 1 < n_cat), compact);
     }
+    emit_text("  ],\n", compact);
+    emit_text(blob + offs[6], compact);
     emit_text(k_full_tail, compact);
+    free(blob);
     if (compact) putchar('\n');
     return 0;
 }

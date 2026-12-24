@@ -604,6 +604,10 @@ typedef struct {
     uint64_t          webgl2_z_hash;
     uint32_t          webgl2_z_size;
     ig_shader_desc_t  desc;
+    char              source_path[256];
+    char              last_error[160];
+    bool              compile_ok;
+    uint32_t          frame_time_us;
 } ig_shader_rec_t;
 
 typedef struct {
@@ -1307,6 +1311,8 @@ void  ig_trace_shutdown_ctx(ig_ctx_t *ctx);
 extern uint32_t g_ig_find_hooks_registered;
 /* Optional GPU Image Registry LTO dead-code-strip gate */
 extern uint32_t g_ig_image_hooks_registered;
+/* Optional Custom GPU Shader LTO dead-code-strip gate */
+extern uint32_t g_ig_shader_hooks_registered;
 void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
                                          ig_rect_t rect, float radius,
                                          ig_rgba_t fill, float border_w, ig_rgba_t border);

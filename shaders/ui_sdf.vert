@@ -41,6 +41,7 @@ layout(location = 1) out vec2      v_size;
 layout(location = 2) out vec2      v_uv;
 layout(location = 3) out vec2      v_frag_px;
 layout(location = 4) flat out uint v_idx;
+layout(location = 5) out vec2      v_world_px;
 
 void main() {
     UiQuad q = quads[gl_InstanceIndex];
@@ -87,6 +88,7 @@ void main() {
     v_size    = base_wh;
     vec2 uv_t = (kind == 4 || (kind == 1 && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
     v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
-    v_frag_px = screen_px;
-    v_idx     = uint(gl_InstanceIndex);
+    v_frag_px  = screen_px;
+    v_idx      = uint(gl_InstanceIndex);
+    v_world_px = world_unx;
 }
