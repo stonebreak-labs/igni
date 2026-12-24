@@ -366,9 +366,9 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 42 components in catalog (including IG_PROSE, IG_TEXTAREA, IG_ROUTER, Shader Canvas, Shader Playground & Responsive Nav Menu) */
-        CHECK(strstr(sr.out, "\"component_count\": 42") != NULL, "schema declares component_count: 42");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 42u, "schema catalog exposes exact 42 retained components");
+        /* Verify all 56 components in catalog (42 v0.3 + 14 v0.4.0 components) */
+        CHECK(strstr(sr.out, "\"component_count\": 56") != NULL, "schema declares component_count: 56");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 56u, "schema catalog exposes exact 56 retained components");
         CHECK(strstr(sr.out, "\"IG_SHADER_CANVAS\"") != NULL, "schema exposes IG_SHADER_CANVAS");
         CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND");
         CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND_EDITOR\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND_EDITOR");
@@ -376,6 +376,11 @@ static void test_schema_catalog(void) {
         CHECK(strstr(sr.out, "\"IG_NAV_MENU\"") != NULL, "schema exposes IG_NAV_MENU");
         CHECK(strstr(sr.out, "\"IG_PROSE\"") != NULL, "schema exposes IG_PROSE");
         CHECK(strstr(sr.out, "\"IG_TEXTAREA\"") != NULL, "schema exposes IG_TEXTAREA");
+        CHECK(strstr(sr.out, "\"IG_DATA_GRID\"") != NULL &&
+              strstr(sr.out, "\"IG_DATE_PICKER\"") != NULL &&
+              strstr(sr.out, "\"IG_COLOR_PICKER\"") != NULL &&
+              strstr(sr.out, "\"IG_CHART\"") != NULL,
+              "schema exposes v0.4.0 components (DataGrid, DatePicker, ColorPicker, Chart)");
 
         /* Verify all 4 curated theme presets */
         CHECK(strstr(sr.out, "IG_PRESET_STONEBREAK_DARK") != NULL &&
@@ -384,8 +389,10 @@ static void test_schema_catalog(void) {
               strstr(sr.out, "IG_PRESET_WARM_PAPER") != NULL,
               "schema exposes all 4 curated theme presets");
 
-        /* Verify all 15 runtime WCAG 2.2 AA & geometric audit rules */
-        CHECK(strstr(sr.out, "\"audit_rule_count\": 18") != NULL &&
+        /* Verify all 20 runtime WCAG 2.2 AA & geometric audit rules */
+        CHECK(strstr(sr.out, "\"audit_rule_count\": 20") != NULL &&
+              strstr(sr.out, "\"FORM_LABEL_UNBOUND\"") != NULL &&
+              strstr(sr.out, "\"IMAGE_ALT_MISSING\"") != NULL &&
               strstr(sr.out, "\"OVERFLOW_X\"") != NULL &&
               strstr(sr.out, "\"CHILD_OVERFLOW_X\"") != NULL &&
               strstr(sr.out, "\"CHILD_OVERFLOW_Y\"") != NULL &&

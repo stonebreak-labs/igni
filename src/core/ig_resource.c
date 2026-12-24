@@ -315,7 +315,7 @@ typedef struct {
 static void ig_skel_frame_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
     (void)now_ms;
     ig_skel_rt_t *rt = (ig_skel_rt_t *)ud;
-    if (!ctx || !rt) return;
+    if (!ctx || !rt || ig_theme_reduced_motion(ctx)) return;
     rt->phase += (float)(dt_sec * 3.2);
     if (rt->phase > 6.283185307f) rt->phase -= 6.283185307f;
     for (uint32_t i = 0u; i < rt->count; i++) {
@@ -342,8 +342,9 @@ static void ig_skel_motion_sync(ig_ctx_t *ctx, void *ud) {
 ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
     if (!ctx) return IG_NODE_NULL;
     ig_skeleton_kind_t kind = spec ? spec->kind : IG_SKELETON_RECT;
-    const char *a11y = (spec && spec->a11y_label && spec->a11y_label[0])
-                     ? spec->a11y_label : "Loading placeholder";
+    bool is_dec = (!spec || spec->decorative || !spec->a11y_label || !spec->a11y_label[0]);
+    const char *a11y = is_dec ? NULL : spec->a11y_label;
+    ig_a11y_role_t role = is_dec ? IG_A11Y_ROLE_NONE : IG_A11Y_ROLE_STATUS;
     float calm_op = 0.78f;
 
     ig_skel_rt_t *rt = (ig_skel_rt_t *)ig_scope_alloc(ctx, sizeof(ig_skel_rt_t));
@@ -359,10 +360,11 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
 
         root = ig_build_box(ctx, &(ig_box_t){
             .layout     = { .dir = IG_DIR_COL, .w = w, .gap = ig_rem(0.50f) },
-            .role       = IG_A11Y_ROLE_REGION,
+            .role       = role,
             .a11y_label = a11y,
         });
         if (ig_node_is_null(root)) return root;
+        if (is_dec) ig_a11y_set_states(ctx, root, IG_A11Y_STATE_HIDDEN, true);
         ig_builder_push(ctx, root);
         for (uint32_t i = 0u; i < lines; i++) {
             ig_len_t lw = (lines > 1u && i == lines - 1u) ? ig_pct(72.0f) : ig_pct(100.0f);
@@ -372,6 +374,7 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
                             .inner_rim = 0.08f, .opacity = calm_op },
             });
             ig_node_set_pointer_events(ctx, bar, IG_PE_NONE);
+            ig_a11y_set_states(ctx, bar, IG_A11Y_STATE_HIDDEN, true);
             rt->nodes[rt->count++] = bar;
         }
         ig_builder_pop(ctx);
@@ -382,11 +385,12 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
             .layout     = { .w = sz, .h = sz, .no_shrink = true },
             .style      = { .bg_tok = IG_TOK_SURFACE_HIGHEST, .radius_rem = rad,
                             .inner_rim = 0.08f, .opacity = calm_op },
-            .role       = IG_A11Y_ROLE_REGION,
+            .role       = role,
             .a11y_label = a11y,
         });
         if (!ig_node_is_null(root)) {
             ig_node_set_pointer_events(ctx, root, IG_PE_NONE);
+            if (is_dec) ig_a11y_set_states(ctx, root, IG_A11Y_STATE_HIDDEN, true);
             rt->nodes[rt->count++] = root;
         }
     } else {
@@ -397,11 +401,12 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
             .layout     = { .w = w, .h = h },
             .style      = { .bg_tok = IG_TOK_SURFACE_HIGHEST, .radius_rem = rad,
                             .inner_rim = 0.08f, .opacity = calm_op },
-            .role       = IG_A11Y_ROLE_REGION,
+            .role       = role,
             .a11y_label = a11y,
         });
         if (!ig_node_is_null(root)) {
             ig_node_set_pointer_events(ctx, root, IG_PE_NONE);
+            if (is_dec) ig_a11y_set_states(ctx, root, IG_A11Y_STATE_HIDDEN, true);
             rt->nodes[rt->count++] = root;
         }
     }
@@ -470,7 +475,7 @@ static void ig_spinner_sync_theme(ig_ctx_t *ctx, void *ud) {
 static void ig_spinner_frame_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
     (void)now_ms;
     ig_spinner_rt_t *rt = (ig_spinner_rt_t *)ud;
-    if (!ctx || !rt || !ig_node_is_alive(ctx, rt->vec_node)) return;
+    if (!ctx || !rt || ig_theme_reduced_motion(ctx) || !ig_node_is_alive(ctx, rt->vec_node)) return;
     rt->angle_rad += (float)(dt_sec * 5.2);
     if (rt->angle_rad > 6.283185307f) rt->angle_rad -= 6.283185307f;
     ig_affine2d_t tf = ig_affine_identity();
@@ -488,7 +493,7 @@ ig_node_t ig_build_spinner(ig_ctx_t *ctx, const ig_spinner_t *spec) {
 
     ig_node_t row = ig_build_box(ctx, &(ig_box_t){
         .layout     = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f) },
-        .role       = IG_A11Y_ROLE_PROGRESSBAR,
+        .role       = IG_A11Y_ROLE_STATUS,
         .a11y_label = a11y,
     });
     if (ig_node_is_null(row)) return row;
@@ -582,8 +587,8 @@ ig_node_t ig_build_alert(ig_ctx_t *ctx, const ig_alert_t *spec) {
             .dir     = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w       = ig_pct(100.0f),
-            .gap     = ig_rem(0.75f),
-            .pad     = ig_pad_xy_rem(0.85f, 0.70f),
+            .gap     = ig_rem(0.50f),
+            .pad     = ig_pad_xy_rem(0.65f, 0.60f),
         },
         .style = {
             .bg_tok      = IG_TOK_SURFACE_ELEVATED,
@@ -592,7 +597,7 @@ ig_node_t ig_build_alert(ig_ctx_t *ctx, const ig_alert_t *spec) {
             .inner_rim   = 0.14f,
             .visible_sig = spec ? spec->visible_sig : IG_SIG_NULL,
         },
-        .role       = IG_A11Y_ROLE_ALERT,
+        .role       = assertive ? IG_A11Y_ROLE_ALERT : IG_A11Y_ROLE_STATUS,
         .a11y_label = a11y,
     });
     if (ig_node_is_null(root)) return root;
@@ -681,8 +686,8 @@ ig_node_t ig_build_empty_state(ig_ctx_t *ctx, const ig_empty_state_t *spec) {
             .align_x = IG_CENTER,
             .align_y = IG_CENTER,
             .w       = ig_pct(100.0f),
-            .pad     = ig_pad_xy_rem(1.25f, 1.85f),
-            .gap     = ig_rem(0.70f),
+            .pad     = ig_pad_xy_rem(0.95f, 1.45f),
+            .gap     = ig_rem(0.65f),
         },
         .style = {
             .bg_tok     = IG_TOK_SURFACE_CARD,

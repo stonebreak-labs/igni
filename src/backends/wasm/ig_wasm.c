@@ -771,6 +771,7 @@ static bool wasm_a11y_skips_child_text(ig_a11y_role_t role) {
         case IG_A11Y_ROLE_CELL:
         case IG_A11Y_ROLE_TOOLTIP:
         case IG_A11Y_ROLE_ALERT:
+        case IG_A11Y_ROLE_STATUS:
             return true;
         default:
             return false;

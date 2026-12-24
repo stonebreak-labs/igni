@@ -15,6 +15,7 @@
 #include "ig_deflate.h"
 #include "ig_minipng.h"
 #include <igni/core/ig_version.h>
+#include "../examples/flagship_site/site_benchmarks_data.h"
 #include "igni_init_templates.h"
 
 #include <stdbool.h>

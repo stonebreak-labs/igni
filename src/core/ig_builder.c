@@ -990,10 +990,15 @@ ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *
                 }
             }
         }
-        const char *lbl = (spec->alt && spec->alt[0]) ? spec->alt : spec->a11y_label;
-        if (lbl && lbl[0]) {
-            ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_IMAGE);
-            ig_a11y_set_label(ctx, node, lbl);
+        if (spec->decorative) {
+            ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_NONE);
+            ig_a11y_set_states(ctx, node, IG_A11Y_STATE_HIDDEN, true);
+        } else {
+            const char *lbl = (spec->alt && spec->alt[0]) ? spec->alt : spec->a11y_label;
+            if (lbl && lbl[0]) {
+                ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_IMAGE);
+                ig_a11y_set_label(ctx, node, lbl);
+            }
         }
         if (!ig_sig_is_null(spec->image_sig) || need_dyn_aspect) {
             ig_img_rt_t *rt = (ig_img_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_img_rt_t));

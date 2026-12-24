@@ -23,7 +23,11 @@ enum {
     IG_INIT_TMPL_SCHEMA_AUDIT_RULES = 6,
     IG_INIT_TMPL_SCHEMA_TOKENS_HEAD = 7,
     IG_INIT_TMPL_SCHEMA_CLI_JSON = 8,
-    IG_INIT_TMPL_COUNT = 9
+    IG_INIT_TMPL_SCHEMA_FULL_HEAD = 9,
+    IG_INIT_TMPL_SCHEMA_FULL_MID = 10,
+    IG_INIT_TMPL_SCHEMA_FULL_TAIL = 11,
+    IG_INIT_TMPL_SCHEMA_CATALOG = 12,
+    IG_INIT_TMPL_COUNT = 13
 };
 
 static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
@@ -520,7 +524,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  ]",
 
     /* IG_INIT_TMPL_SCHEMA_AUDIT_RULES */
-    "  \"audit_rule_count\": 18,\n"
+    "  \"audit_rule_count\": 20,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
     "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
@@ -539,7 +543,9 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    {\"code\": \"DUPLICATE_LABEL\", \"category\": \"wcag\", \"description\": \"Duplicate identical interactive sibling label in same container without disambiguation (WCAG 2.4.6)\"},\n"
     "    {\"code\": \"SURFACE_UNSEPARATED\", \"category\": \"design-system\", \"description\": \"Distinct surface container or inline text pill blends into its resolved ancestor background without CIE L* >= 3.0 tonal step, elevation shadow, visible border, or Light-mode light_perim\"},\n"
     "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
-    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"}\n"
+    "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"},\n"
+    "    {\"code\": \"FORM_LABEL_UNBOUND\", \"category\": \"wcag\", \"description\": \"IG_FORM_FIELD label is not programmatically linked to an interactive descendant control (WCAG 1.3.1 / 3.3.2)\"},\n"
+    "    {\"code\": \"IMAGE_ALT_MISSING\", \"category\": \"wcag\", \"description\": \"Visible non-decorative image or avatar lacks accessible alt text (WCAG 1.1.1)\"}\n"
     "  ]",
 
     /* IG_INIT_TMPL_SCHEMA_TOKENS_HEAD */
@@ -574,12 +580,146 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer\"},\n"
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, route, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, ab, ab-select, ab-pick, ab-clear, assertions, trace, PNG diff/filmstrip)\"},\n"
     "    {\"name\": \"igni workbench\", \"summary\": \"Primary igni workbench-first live hot-reload co-development studio (<2ms .so reloads, --shader live GLSL 450 playground, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments, native A/B review & live --ctl-sock collaboration)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 42 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 42-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, all 56 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 56-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor, --check-wasm-chunks binary chunk contract checker & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
     "}\n",
+
+    /* IG_INIT_TMPL_SCHEMA_FULL_HEAD */
+    "{\n"
+    "  \"name\": \"igni\",\n"
+    "  \"version\": \"" IGNI_VERSION_STRING "\",\n"
+    "  \"architecture\": \"DOD Retained SoA Scene Graph + SolidJS-Inspired Fine-Grained Signals\",\n"
+    "  \"language\": \"ISO C11\",\n"
+    "  \"authoring_model\": \"100% pure .c files (zero templating DSL, zero external codegen, zero Python)\",\n"
+    "  \"backends\": [\"wayland+vulkan\", \"vulkan-headless\", \"wasm+webgpu\", \"wasm+webgl2\"],\n"
+    "  \"handles\": [\"ig_node_t\", \"ig_scope_t\", \"ig_sig_t\", \"ig_effect_t\", \"ig_win_t\", \"ig_doc_t\", \"ig_timer_t\", \"ig_anim_t\", \"ig_shader_t\", \"ig_image_t\", \"ig_resource_t\", \"ig_prefs_t\", \"ig_tray_t\"],\n"
+    "  \"dx_ergonomics\": {\n"
+    "    \"entry_point\": \"ig_app_run\",\n"
+    "    \"scope_memory\": [\"ig_scope_alloc\", \"ig_scope_calloc\"],\n"
+    "    \"typed_signals\": [\"ig_tsig_bool\", \"ig_tsig_i32\", \"ig_tsig_f32\", \"ig_tsig_str\", \"ig_tsig_rgba\", \"ig_tmemo_*\", \"ig_get\", \"ig_set\"],\n"
+    "    \"reactive_slots\": [\"IG_REACTIVE_SLOT\", \"IG_SHOW\", \"IG_SWITCH\", \"IG_MATCH\", \"IG_FOR\"],\n"
+    "    \"lazy_window_services\": [\"ig_win_toasts\", \"ig_win_tooltips\", \"ig_win_palette\", \"ig_win_menu\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
+    "    \"layout_text_polish\": [\"IG_TEXT_ELLIPSIS\", \"auto_gutter\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\", \"IG_TEXTAREA\", \"IG_SPLIT_PANE\", \"IG_VLIST\", \"ig_syntax_register_lang\", \"IG_LANG_JSON\", \"IG_LANG_SH\"],\n"
+    "    \"causal_trace\": [\"ig_trace_set_enabled\", \"ig_trace_clear\", \"ig_trace_write_json\", \"--trace-json\"]\n"
+    "  },\n"
+    "  \"reactivity\": {\n"
+    "    \"primitives\": [\"ig_sig_*\", \"ig_tsig_*\", \"ig_memo_*\", \"ig_effect_create\", \"IG_BATCH\", \"IG_UNTRACK\", \"ig_scope_create\", \"ig_scope_alloc\", \"ig_on_cleanup\", \"ig_provide\", \"ig_use_context\"],\n"
+    "    \"control_flow\": [\"IG_SHOW\", \"IG_REACTIVE_SLOT\", \"IG_SWITCH\", \"IG_MATCH\", \"IG_FOR\", \"IG_VLIST\"],\n"
+    "    \"bindings\": [\"ig_bind_text\", \"ig_bind_bg_color\", \"ig_bind_fg_color\", \"ig_bind_opacity\", \"ig_bind_translate_x\", \"ig_bind_translate_y\", \"ig_bind_scale\", \"ig_bind_rotate\", \"ig_bind_visible\"],\n"
+    "    \"safety\": [\"32-bit generational handles (20-bit index + 12-bit gen)\", \"scope-owned auto-cancelling event listeners\", \"scope-owned ig_scope_alloc\", \"LIFO on_cleanup disposal\", \"paint-only 0-layout signal mutations\"]\n"
+    "  },\n"
+    "  \"layout\": {\n"
+    "    \"modes\": [\"IG_DISPLAY_FLEX\", \"IG_DISPLAY_GRID\", \"IG_DISPLAY_NONE\"],\n"
+    "    \"positioning\": [\"IG_POS_RELATIVE\", \"IG_POS_ABSOLUTE\", \"IG_POS_ANCHORED\"],\n"
+    "    \"units\": [\"ig_rem\", \"ig_px\", \"ig_pct\", \"ig_fr\", \"ig_grow\", \"ig_fit\", \"ig_minmax\"],\n"
+    "    \"breakpoints_rem\": {\"XS\": \"<24\", \"SM\": \"24..34\", \"MD\": \"34..48\", \"LG\": \"48..64\", \"XL\": \">=64\"},\n"
+    "    \"breakpoint_rules\": [\"show_from_bp\", \"show_until_bp\", \"stack_below_bp\", \"IG_FROM_BP\", \"IG_UNTIL_BP\", \"IG_BELOW_BP\", \"ig_win_bp_signal\", \"ig_win_width_rem\", \"ig_node_set_bp_scope_width\"],\n"
+    "    \"portal_containment\": [\"ig_node_set_portal_root\", \"ig_node_is_portal_root\", \"portal_root\"],\n"
+    "    \"touch_input\": [\"ig_input_touch_down\", \"ig_input_touch_move\", \"ig_input_touch_up\", \"ig_input_touch_cancel\"],\n"
+    "    \"scroll\": \"144Hz smooth damped zero-layout scroll + native core touch drag/fling momentum + auto_gutter pill scrollbars + 220ms anti-hijack latch\"\n"
+    "  },\n"
+    "  \"typography_rendering\": {\n"
+    "    \"hinting\": \"FT_LOAD_TARGET_LIGHT vertical-only + FreeType stem darkening\",\n"
+    "    \"subpixel_positioning\": \"4-phase fractional horizontal placement (0.00, 0.25, 0.50, 0.75 px), OLED-safe grayscale\",\n"
+    "    \"physical_pixel_parity\": \"Exact phys_px = max(8, round(logical_px * scale)) measurement & rasterization across Vulkan & WASM; 88% optical inline code chips with reserved pill insets\",\n"
+    "    \"luminance_calibration\": \"Continuous CIE L* dual-envelope foreground coverage curve across Vulkan, WebGPU WGSL & WebGL2\",\n"
+    "    \"post_fx\": [\"4x MSAA\", \"RGBA16F linear light\", \"analytical erf SDF shadows\", \"Dual Kawase backdrop blur\", \"2D vector tessellation\", \"blue-noise dithered gradients\"]\n"
+    "  },\n"
+    "  \"text_engine\": {\n"
+    "    \"storage\": \"Dynamic growable UTF-8 gap buffer + incremental line-offset index\",\n"
+    "    \"features\": [\"utf8_nav\", \"word_line_selection\", \"ime_preedit\", \"clipboard\", \"coalesced_undo_redo\", \"c11_syntax_highlighter\", \"json_syntax_highlighter\", \"sh_syntax_highlighter\", \"ig_syntax_register_lang\", \"selectable_static_text\", \"IG_TEXT_ELLIPSIS\", \"inline_code_chips_88pct\", \"soft_wrap_textarea\", \"soft_wrap_code_editor\", \"compact_code_editor\", \"flush_code_editor\", \"IG_TYPE_CODE_SM\"],\n"
+    "    \"widgets\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"]\n"
+    "  },\n",
+
+    /* IG_INIT_TMPL_SCHEMA_FULL_MID */
+    ",\n"
+    "  \"v0_4_subsystems\": {\n"
+    "    \"temporal\": [\"ig_plain_date_t\", \"ig_plain_time_t\", \"ig_plain_datetime_t\", \"ig_instant_t\", \"ig_duration_t\", \"ig_date_from_epoch_days\", \"ig_date_add_days\", \"ig_date_add_months\", \"ig_date_format_iso\", \"ig_date_parse_iso\", \"ig_temporal_today\", \"ig_temporal_now\"],\n"
+    "    \"gpu_images\": [\"ig_image_t\", \"ig_image_create_rgba8\", \"ig_image_update_rgba8\", \"ig_image_create_external\", \"ig_image_destroy\", \"ig_image_own_in_scope\", \"ig_image_compute_fit\", \"ig_shader_canvas_set_image\"],\n"
+    "    \"async_resource\": [\"ig_resource_t\", \"ig_resource_create\", \"ig_resource_state_sig\", \"ig_resource_loading_sig\", \"ig_resource_error_sig\", \"ig_resource_version_sig\", \"ig_resource_refetch\", \"ig_resource_resolve\", \"ig_resource_reject\"],\n"
+    "    \"os_plumbing\": [\"ig_os_capabilities\", \"ig_os_file_open\", \"ig_os_file_save\", \"ig_os_on_file_drop\", \"ig_win_set_decoration\", \"ig_win_set_maximized\", \"ig_win_set_fullscreen\", \"ig_os_notify\", \"ig_os_tray_create\", \"ig_os_open_url\", \"ig_prefs_open\", \"ig_prefs_flush\"]\n"
+    "  },\n"
+    "  \"component_count\": 56,\n"
+    "  \"components\": {\n"
+    "    \"containers\": [\"IG_BOX\", \"IG_ROW\", \"IG_COL\", \"IG_GRID\", \"IG_SCROLL\", \"IG_CARD\", \"IG_ACCORDION\", \"IG_SPLIT_PANE\"],\n"
+    "    \"controls\": [\"IG_BUTTON\", \"IG_ICON_BUTTON\", \"IG_BADGE\", \"IG_CHIP_FLOW\", \"IG_CHECKBOX\", \"IG_TOGGLE_SWITCH\", \"IG_RADIO_GROUP\", \"IG_SLIDER\", \"IG_SLIDER_V\", \"IG_ROUTER\", \"IG_NAV_MENU\", \"IG_MENU_BAR\", \"IG_TABS\", \"IG_SEGMENTED\", \"IG_SELECT\", \"IG_PROGRESS_BAR\", \"IG_PROGRESS_RING\", \"IG_BREADCRUMBS\"],\n"
+    "    \"forms\": [\"IG_FORM_FIELD\", \"IG_COMBOBOX\", \"IG_NUMBER_INPUT\", \"IG_DATE_PICKER\", \"IG_COLOR_PICKER\"],\n"
+    "    \"feedback\": [\"IG_SKELETON\", \"IG_SPINNER\", \"IG_ALERT\", \"IG_EMPTY_STATE\"],\n"
+    "    \"media\": [\"IG_IMAGE\", \"IG_AVATAR\"],\n"
+    "    \"text\": [\"IG_TEXTFIELD\", \"IG_TEXTAREA\", \"IG_CODE_EDITOR\", \"IG_CODE_BLOCK\", \"IG_SHELL_CMD\", \"IG_PROSE\"],\n"
+    "    \"data\": [\"IG_KV_ROW\", \"IG_TABLE\", \"IG_DATA_GRID\", \"IG_SPARKLINE\", \"IG_CHART\", \"IG_VLIST\", \"IG_TREE\", \"IG_DND_LIST\"],\n"
+    "    \"overlays_nav\": [\"IG_MODAL\", \"IG_DRAWER\", \"IG_POPOVER\", \"ig_win_menu\", \"ig_win_tooltips\", \"ig_win_toasts\", \"ig_win_palette\", \"ig_win_hints\", \"ig_win_inspector\"],\n"
+    "    \"gpu_shaders\": [\"IG_SHADER_CANVAS\", \"IG_SHADER_PLAYGROUND\", \"IG_SHADER_PLAYGROUND_EDITOR\", \"ig_shader_register\", \"ig_shader_transpile_glsl\", \"ig_shader_canvas_set_params\", \"ig_on_frame\"]\n"
+    "  },\n"
+    "  \"catalog\": [\n",
+
+    /* IG_INIT_TMPL_SCHEMA_FULL_TAIL */
+    ",\n"
+    "  \"cli\": \"igni\",\n"
+    "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
+    "  \"tools\": [\"igni init\", \"igni build\", \"igni run\", \"igni lint\", \"igni shader\", \"igni verify\", \"igni audit\", \"igni ctl\", \"igni workbench\", \"igni doc\", \"igni schema\", \"igni doctor\", \"igni learn\"]\n"
+    "}\n",
+
+    /* IG_INIT_TMPL_SCHEMA_CATALOG (TSV: name\tmacro\tcategory\twiki_slug\trole\tsummary\n) */
+    "Button\tIG_BUTTON\tControls\tbuttons\tbutton\t6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states\n"
+    "Icon Button\tIG_ICON_BUTTON\tControls\tbuttons\tbutton\tSquare icon action enforcing WCAG 2.5.8 target sizing and mandatory a11y_label\n"
+    "Badge\tIG_BADGE\tControls\tbuttons\ttext\tSemantic tone pill supporting static text or reactive label_sig/tone_sig bindings\n"
+    "Spring Checkbox\tIG_CHECKBOX\tSelection\tselection\tcheckbox\t144Hz spring-animated checkbox bound to a bool signal with 0 layout work\n"
+    "Toggle Switch\tIG_TOGGLE_SWITCH\tSelection\tselection\tswitch\tPhysical thumb-slide toggle with optional sublabel and keyboard activation\n"
+    "Radio Group\tIG_RADIO_GROUP\tSelection\tselection\tradio\tExclusive horizontal or vertical radio list bound to an i32 signal\n"
+    "Segmented Control\tIG_SEGMENTED\tSelection\tselection\ttablist\tCompact multi-option pill bar with arrow-key focus navigation\n"
+    "Select Dropdown\tIG_SELECT\tSelection\tselection\tcombobox\tAccessible combobox popup with viewport flip-clamping and keyboard cycling\n"
+    "Horizontal Slider\tIG_SLIDER\tRange\tsliders\tslider\tPointer-captured & keyboard-stepped float slider bound to f32 signal\n"
+    "Vertical Slider\tIG_SLIDER_V\tRange\tsliders\tslider\tVertical EQ-ready fader with Up/Down stepping bound to f32 signal\n"
+    "Progress Bar\tIG_PROGRESS_BAR\tRange\tsliders\tprogressbar\tSmooth linear progress meter updating cleanly from any f32 signal\n"
+    "Progress Ring\tIG_PROGRESS_RING\tRange\tsliders\tprogressbar\t4x MSAA analytical 2D vector arc gauge at any DPI scale\n"
+    "TextField\tIG_TEXTFIELD\tText & Code\ttext-inputs\ttextbox\tSingle-line UTF-8 gap-buffer input with 2px SDF caret, IME & clipboard\n"
+    "TextArea\tIG_TEXTAREA\tText & Code\ttextarea\ttextbox\tSoft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t with auto-grow rows & submit-on-enter\n"
+    "Code Editor\tIG_CODE_EDITOR\tText & Code\ttext-inputs\ttextbox\tVirtualized multiline syntax-highlighted editor (C11/JSON/Shell/pluggable) with soft line wrap (.wrap, blank continuation gutters), .compact (IG_TYPE_CODE_SM), .flush card embedding & undo/redo\n"
+    "Code Block\tIG_CODE_BLOCK\tText & Code\ttext-inputs\tregion\tDrag-selectable copyable syntax-highlighted code block with WCAG AA+ tokens\n"
+    "Shell Command\tIG_SHELL_CMD\tText & Code\ttext-inputs\tregion\tCompact terminal strip with shell syntax highlighting, horizontal scroll & one-click copy\n"
+    "Prose\tIG_PROSE\tText & Code\tprose\ttext\tInline backtick code-chip prose with 88% optical scale, reserved pill insets, clickable Quick-Doc links & per-span WCAG contrast audit\n"
+    "Router\tIG_ROUTER\tLayout & Nav\tlayout-nav\tregion\tDeclarative Hash/History router with :param matching, #anchor scroll, Back/Forward history & lazy shared-memory WASM chunks\n"
+    "Responsive Nav Menu\tIG_NAV_MENU\tLayout & Nav\tlayout-nav\tmenu\tSingle-row inline nav bar that swaps cleanly to an accessible Hamburger popover below collapse_rem or breakpoint\n"
+    "Tabs\tIG_TABS\tLayout & Nav\tlayout-nav\ttablist\tARIA tab bar driving IG_SWITCH scopes cleanly on selection\n"
+    "Breadcrumbs\tIG_BREADCRUMBS\tLayout & Nav\tlayout-nav\tregion\tInteractive hierarchical path strip with click callbacks per segment\n"
+    "Accordion\tIG_ACCORDION\tLayout & Nav\tlayout-nav\tregion\tCollapsible disclosure panel with scope-owned body disposal\n"
+    "Chip Flow\tIG_CHIP_FLOW\tLayout & Nav\tlayout-nav\tgroup\tFlex-wrapping filter pill strip with zero horizontal overflow\n"
+    "Split Pane\tIG_SPLIT_PANE\tLayout & Nav\tlayout-nav\tseparator\tDraggable H/V split divider with EW/NS resize cursor and double-click reset\n"
+    "Scroll Container\tIG_SCROLL\tLayout & Nav\tlayout-nav\tregion\t144Hz smooth-damped zero-layout scroll viewport with auto_gutter pill scrollbars\n"
+    "Key-Value Row\tIG_KV_ROW\tData Views\tdata-views\trow\tAligned telemetry label/value row with optional reactive value_sig\n"
+    "Sortable Table\tIG_TABLE\tData Views\tdata-views\ttable\tWeighted multi-column table with asc/desc sorting and row selection\n"
+    "Vector Sparkline\tIG_SPARKLINE\tData Views\tdata-views\timage\tFull-width normalized-viewBox 2D vector area chart driven by version_sig\n"
+    "100k Virtual List\tIG_VLIST\tData Views\tdata-views\tlist\tO(visible) virtualized viewport handling 100,000+ rows at " IG_BENCH_VSCROLL_US_STR "\n"
+    "Tree & DnD List\tIG_TREE / IG_DND_LIST\tData Views\tdata-views\ttree\tCollapsible virtualized hierarchical tree view + drag-and-drop reorderable list\n"
+    "Frosted Modal\tIG_MODAL\tOverlays\toverlays-nav\tdialog\tFocus-trapped Kawase frosted dialog with Escape and scrim dismissal\n"
+    "Side Drawer\tIG_DRAWER\tOverlays\toverlays-nav\tdialog\tContextual left/right frosted drawer with smooth slide and Escape dismissal\n"
+    "Anchored Popover\tIG_POPOVER\tOverlays\toverlays-nav\tdialog\tNode-anchored floating popover with automatic viewport flip-clamping\n"
+    "Context Menu\tig_win_menu\tOverlays\toverlays-nav\tmenu\tMulti-level cascading context menu with submenus, icons & shortcut hints\n"
+    "Tooltip\tig_win_tooltips\tOverlays\toverlays-nav\ttooltip\tViewport-clamped hover and focus tooltip manager (auto-wired for IG_TEXT_ELLIPSIS)\n"
+    "Toast\tig_win_toasts\tOverlays\toverlays-nav\talert\tAuto-dismissing tone-coded notification stack with ALERT role\n"
+    "Command Palette\tig_win_palette\tOverlays\toverlays-nav\tdialog\tFuzzy-search Ctrl+K global launcher indexing routes, docs & actions\n"
+    "Vimium Hints\tig_win_hints\tOverlays\toverlays-nav\tregion\tKeyboard-only Ctrl+J interactive hint overlay for mouse-free navigation\n"
+    "Element Inspector\tig_win_inspector\tOverlays\toverlays-nav\tdialog\tLive Ctrl+Shift+I box-model, layout & WCAG contrast overlay inspector\n"
+    "Shader Canvas\tIG_SHADER_CANVAS\tGPU Shaders\tshader-canvas\timage\tFirst-class custom fragment shader surface (512B std140 UBO, 4x MSAA RGBA16F, Vulkan SPIR-V / WebGPU WGSL / WebGL2, 0-layout paint updates, display-rate ig_on_frame / 0% idle CPU)\n"
+    "Shader Playground\tIG_SHADER_PLAYGROUND\tGPU Shaders\tshader-playground\tregion\tInteractive live GLSL 450 shader playground (or lean IG_SHADER_PLAYGROUND_EDITOR drawer variant) with syntax-highlighted editor, in-memory WGSL/WebGL2 transpiler, native SPIR-V hook, inline line:col diagnostics, responsive split/stacked preview & external_canvas mode\n"
+    "DataGrid\tIG_DATA_GRID\tData Views\tdata-grid\tgrid\tO(visible) virtualized 100k-row data grid with sticky sortable headers, drag & Alt+Arrow column resizing, horizontal scroll, cell ellipsis tooltips & WCAG keyboard navigation\n"
+    "Skeleton\tIG_SKELETON\tFeedback\tfeedback\tnone\tPaint-only loading placeholder (text, rect, circle) that defaults to decorative a11y hiding and freezes calmly under prefers-reduced-motion\n"
+    "Spinner\tIG_SPINNER\tFeedback\tfeedback\tstatus\t4x MSAA vector arc loading indicator with polite STATUS live-region semantics and reduced-motion freeze\n"
+    "Alert\tIG_ALERT\tFeedback\tfeedback\talert\tInline semantic status banner (Info/Success polite STATUS, Warning/Error assertive ALERT) with icon, wrapping copy & optional dismiss\n"
+    "Empty State\tIG_EMPTY_STATE\tFeedback\tfeedback\tregion\tCentered zero-data guidance panel with icon medallion, title, description & primary/secondary action buttons\n"
+    "Form Field\tIG_FORM_FIELD\tForms\tforms\tgroup\tAccessible form wrapper pairing label, required marker, input control, helper text & icon-backed ALERT validation error (WCAG 3.3.1-3.3.3)\n"
+    "Combobox\tIG_COMBOBOX\tForms\tforms\tcombobox\tFilterable single/multi-select autocomplete with removable token chips, portal-contained popover, arrow navigation & Esc focus restore\n"
+    "Number Input\tIG_NUMBER_INPUT\tForms\tforms\tspinbutton\tNumeric input with >=24x24px +/- stepper buttons, Up/Down keyboard stepping, optional unit badge & single-pointer drag-to-scrub (WCAG 2.5.7)\n"
+    "Date Picker\tIG_DATE_PICKER\tForms\tforms\tdialog\tPure-C11 civil-calendar date/time picker built on ig_temporal with >=24x24px day cells, non-color-only today/selected rings, Esc focus restore & portal clamping\n"
+    "Menu Bar\tIG_MENU_BAR\tLayout & Nav\tmenu-bar\tmenubar\tDesktop horizontal menu bar (File/Edit/View) with hover-scrub switching, shortcut hints, checkable/disabled items, portal containment & Esc/Tab dismissal\n"
+    "Color Picker\tIG_COLOR_PICKER\tForms\tcolor-picker\tdialog\tHSV/Hex/Alpha color picker with dual-ring >=3:1 high-contrast thumbs, keyboard sliders, swatches & portal-contained popover\n"
+    "GPU Image\tIG_IMAGE\tMedia\tmedia\timage\tHardware-accelerated GPU RGBA8/external texture node with contain/cover/fill fit, aspect ratio, mipmaps & WCAG 1.1.1 alt/decorative enforcement\n"
+    "Avatar\tIG_AVATAR\tMedia\tmedia\timage\tCircular user avatar supporting GPU images, deterministic initials, icon fallback, presence status dot & WCAG 1.1.1 alt/decorative semantics\n"
+    "Chart\tIG_CHART\tData Views\tcharts\timage\t4x MSAA multi-series Line, Area, Bar & Pie vector chart with WCAG >=3:1 auto-adapted series colors, interactive legend & hover/keyboard numeric readouts\n",
 };
 
 #endif /* IGNI_INIT_TEMPLATES_H */

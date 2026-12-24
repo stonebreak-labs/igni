@@ -794,6 +794,9 @@ $(M2_SHOWCASE_BIN): examples/m2_showcase.c examples/m2_showcase_scene.h $(CORE_L
 $(M3_SHOWCASE_BIN): examples/m3_showcase.c examples/m3_showcase_scene.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) examples/m3_showcase.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
+$(BIN_DIR)/test_v4_widgets_audit: tests/v4_widgets_audit_app.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
+
 $(SITE_APP_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) -rdynamic examples/flagship_site/main.c \
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \

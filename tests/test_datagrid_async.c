@@ -424,14 +424,35 @@ static void test_datagrid_100k(void) {
     ig_data_grid_set_col_width_rem(ctx, dg_nodes.grid, 0u, 8.0f);
     (void)ig_layout_solve(ctx, win);
 
-    /* 5. Clickable column sorting (ascending -> descending -> switch column) */
+    /* 5. Clickable column sorting (ascending -> descending -> switch column) + WCAG 1.3.1 a11y sort labels */
     ig_node_t hdr0 = ig_data_grid_header_node(dg_nodes.grid, 0u);
     ig_node_t hdr2 = ig_data_grid_header_node(dg_nodes.grid, 2u);
     click_center(ctx, win, hdr0);
     CHECK(ig_sig_get_i32(ctx, ig_data_grid_sort_col_sig(dg_nodes.grid)) == 0, "sort col 0 selected");
     CHECK(ig_sig_get_bool(ctx, ig_data_grid_sort_asc_sig(dg_nodes.grid)) == true, "sort col 0 asc");
+    {
+        ig_a11y_info_t hinfo;
+        CHECK(ig_a11y_get_info(ctx, hdr0, &hinfo) && strstr(hinfo.label, "sorted ascending") != NULL &&
+              strcmp(hinfo.value_str, "ascending") == 0,
+              "DataGrid sortable header reflects ascending sort state in a11y label & value");
+    }
     click_center(ctx, win, hdr0);
     CHECK(ig_sig_get_bool(ctx, ig_data_grid_sort_asc_sig(dg_nodes.grid)) == false, "sort col 0 toggled desc");
+    {
+        ig_a11y_info_t hinfo;
+        CHECK(ig_a11y_get_info(ctx, hdr0, &hinfo) && strstr(hinfo.label, "sorted descending") != NULL &&
+              strcmp(hinfo.value_str, "descending") == 0,
+              "DataGrid sortable header reflects descending sort state in a11y label & value");
+    }
+    /* WCAG 2.5.7 keyboard column resize alternative (Alt+Right / Alt+Left) */
+    {
+        float kw0 = ig_data_grid_col_width_rem(dg_nodes.grid, 0u);
+        ig_focus_set(ctx, hdr0);
+        ig_input_key(ctx, win, IG_KEY_RIGHT, IG_MOD_ALT, true, 0u);
+        CHECK(ig_data_grid_col_width_rem(dg_nodes.grid, 0u) > kw0 + 1.0f,
+              "DataGrid Alt+Right keyboard resize widens column (WCAG 2.5.7)");
+        ig_data_grid_set_col_width_rem(ctx, dg_nodes.grid, 0u, kw0);
+    }
     click_center(ctx, win, hdr2);
     CHECK(ig_sig_get_i32(ctx, ig_data_grid_sort_col_sig(dg_nodes.grid)) == 2, "sort switched to col 2");
     CHECK(ig_sig_get_bool(ctx, ig_data_grid_sort_asc_sig(dg_nodes.grid)) == true, "new sort col resets asc");
@@ -691,16 +712,28 @@ static void test_loading_status_widgets_audit(void) {
 
     CHECK(ig_layout_solve(ctx, win), "status widgets initial layout solved");
 
-    /* Check live-region a11y metadata */
+    /* Check live-region a11y metadata (WCAG 4.1.3) */
     ig_a11y_info_t info;
-    CHECK(ig_a11y_get_info(ctx, alert_inf, &info) && info.role == IG_A11Y_ROLE_ALERT &&
+    CHECK(ig_a11y_get_info(ctx, alert_inf, &info) && info.role == IG_A11Y_ROLE_STATUS &&
           info.value_str && strcmp(info.value_str, "polite") == 0,
-          "INFO alert exposes polite live-region role");
+          "INFO alert exposes polite STATUS live-region role");
     CHECK(ig_a11y_get_info(ctx, alert_err, &info) && info.role == IG_A11Y_ROLE_ALERT &&
           info.value_str && strcmp(info.value_str, "assertive") == 0,
-          "ERROR alert exposes assertive live-region role");
-    CHECK(ig_a11y_get_info(ctx, spinner, &info) && info.role == IG_A11Y_ROLE_PROGRESSBAR,
-          "SPINNER exposes accessible progressbar/status role");
+          "ERROR alert exposes assertive ALERT live-region role");
+    CHECK(ig_a11y_get_info(ctx, spinner, &info) && info.role == IG_A11Y_ROLE_STATUS &&
+          info.label && info.label[0] != '\0',
+          "SPINNER exposes accessible STATUS role + label");
+    {
+        ig_node_t dec_skel = IG_NODE_NULL;
+        MOUNT_WIN(ctx, win) {
+            dec_skel = SKELETON(.kind = IG_SKELETON_RECT, .h = rem(2.0f), .decorative = true);
+        }
+        CHECK(ig_a11y_get_info(ctx, dec_skel, &info) && info.role == IG_A11Y_ROLE_NONE &&
+              (info.states & IG_A11Y_STATE_HIDDEN) != 0u,
+              "SKELETON decorative=true hides placeholder from a11y tree");
+        ig_node_destroy(ctx, dec_skel);
+        (void)ig_layout_solve(ctx, win);
+    }
 
     /* Frame animation tick: paint-only (0 layout passes!) */
     CHECK(ig_ctx_has_active_frame_cbs(ctx), "skeleton + spinner register frame callbacks");

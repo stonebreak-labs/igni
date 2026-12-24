@@ -98,7 +98,8 @@ typedef struct {
     uint32_t           lines;      /* for IG_SKELETON_TEXT: line count (default 3; last line 72% width) */
     float              radius_rem; /* optional override radius in rem */
     ig_sig_t           active_sig; /* optional bool signal gating shimmer animation */
-    const char        *a11y_label; /* default "Loading placeholder" */
+    bool               decorative; /* true = hide from a11y tree (also default when a11y_label unset) */
+    const char        *a11y_label; /* optional status label (when unset or decorative=true, aria-hidden) */
 } ig_skeleton_t;
 
 ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec);

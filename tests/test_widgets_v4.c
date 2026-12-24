@@ -216,13 +216,24 @@ static void test_form_field_and_audit(void) {
     CHECK(strcmp(info.description, "We only send build alerts.") == 0, "FormField bound helper description");
     CHECK(audit_zero(ctx, win, "FormField valid"), "FormField valid passes audit with 0 issues");
 
-    /* Trigger reactive validation error */
+    /* Trigger reactive validation error: verify non-color-only error icon + alert role */
     ig_sig_set_str(ctx, err_sig, "Enter a valid company email address");
     ig_layout_solve(ctx, win);
     CHECK(ig_a11y_get_info(ctx, tf_node, &info), "a11y info after error");
     CHECK((info.states & IG_A11Y_STATE_INVALID) != 0u, "FormField set IG_A11Y_STATE_INVALID reactively");
     CHECK(strcmp(info.description, "Enter a valid company email address") == 0,
           "FormField updated description to error text");
+    {
+        ig_node_t err_node = ig_a11y_find_by_label_exact(ctx, win, "Enter a valid company email address");
+        ig_a11y_info_t einfo;
+        CHECK(!ig_node_is_null(err_node) && ig_a11y_get_info(ctx, err_node, &einfo) &&
+              einfo.role == IG_A11Y_ROLE_ALERT,
+              "FormField error exposes IG_A11Y_ROLE_ALERT live region");
+        ig_node_t err_parent = ig_node_parent(ctx, err_node);
+        ig_node_t first_ch = ig_node_first_child(ctx, err_parent);
+        CHECK(!ig_node_is_null(first_ch) && ig_node_is_visible(ctx, first_ch),
+              "FormField error displays accompanying non-color-only error icon");
+    }
     CHECK(audit_zero(ctx, win, "FormField invalid"), "FormField invalid passes audit with 0 issues");
 
     ig_ctx_destroy(ctx);
@@ -447,8 +458,27 @@ static void test_date_picker(void) {
     click_node(ctx, win, tod_btn, 20u);
     ig_layout_solve(ctx, win);
     CHECK(ig_sig_get_i32(ctx, d_sig) == 20260704, "Today button jumped to ig_temporal_today() = 2026-07-04");
+
+    /* WCAG 2.5.8 target size >= 24x24px at 12px font + WCAG 1.4.1 non-color-only selected/today ring */
+    ig_theme_set_base_font(ctx, 12.0f);
+    ig_layout_solve(ctx, win);
+    {
+        ig_node_t day_sel = ig_a11y_find_by_label_exact(ctx, win, "2026-07-04");
+        ig_rect_t dr = ig_node_rect(ctx, day_sel);
+        const ig_style_t *dst = ig_node_get_style(ctx, day_sel);
+        CHECK(!ig_node_is_null(day_sel) && dr.w >= 24.0f && dr.h >= 24.0f,
+              "DatePicker day cell meets >= 24x24px WCAG 2.5.8 target at 12px font");
+        CHECK(dst && dst->border_w >= 1.5f,
+              "DatePicker selected/today cell has non-color-only outline border ring (WCAG 1.4.1)");
+        CHECK(audit_zero(ctx, win, "DatePicker open at 12px font"),
+              "open DatePicker passes full audit at 12px font");
+    }
+    ig_theme_set_base_font(ctx, 15.0f);
+    ig_layout_solve(ctx, win);
+
     ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 22u);
     ig_layout_solve(ctx, win);
+    CHECK(ig_node_eq(ig_focus_get(ctx), dp1), "DatePicker Esc closes popover and restores focus to trigger");
 
     /* Range mode: pick start 2026-05-20 then earlier end 2026-05-15 -> auto-normalizes 15..20 */
     click_node(ctx, win, dp_rng, 30u);
@@ -666,6 +696,37 @@ static void test_image_and_avatar(void) {
     ig_layout_solve(ctx, win);
     CHECK(audit_zero(ctx, win, "Image & Avatar"), "IG_IMAGE + IG_AVATAR pass audit with 0 issues");
 
+    /* WCAG 1.1.1: non-decorative IG_IMAGE missing alt/a11y_label MUST fail IG_AUDIT_IMAGE_ALT_MISSING,
+     * while .decorative = true passes cleanly! */
+    ig_scope_t sc_alt = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, sc_alt);
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_IMAGE(img1, &(ig_image_spec_t){ .w = ig_rem(6.0f), .h = ig_rem(4.0f) });
+    }
+    ig_layout_solve(ctx, win);
+    {
+        ig_audit_report_t rep_alt;
+        ig_audit_report_init(&rep_alt, ig_alloc_default());
+        ig_audit_window(ctx, win, &rep_alt);
+        CHECK(count_audit_code(&rep_alt, IG_AUDIT_IMAGE_ALT_MISSING) >= 1u,
+              "non-decorative IG_IMAGE missing alt flagged by IG_AUDIT_IMAGE_ALT_MISSING");
+        ig_audit_report_free(&rep_alt);
+    }
+    ig_scope_pop(ctx);
+    ig_scope_dispose(ctx, sc_alt);
+
+    ig_scope_t sc_dec = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, sc_dec);
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_IMAGE(img1, &(ig_image_spec_t){ .w = ig_rem(6.0f), .h = ig_rem(4.0f), .decorative = true });
+        IG_AVATAR(&(ig_avatar_t){ .image = img1, .decorative = true, .size = IG_AVATAR_SM });
+    }
+    ig_layout_solve(ctx, win);
+    CHECK(audit_zero(ctx, win, "Decorative Image & Avatar"),
+          "decorative IG_IMAGE + IG_AVATAR pass WCAG 1.1.1 audit with 0 issues");
+    ig_scope_pop(ctx);
+    ig_scope_dispose(ctx, sc_dec);
+
     ig_ctx_destroy(ctx);
 }
 
@@ -709,6 +770,19 @@ static void test_chart(void) {
     ig_layout_solve(ctx, win);
     ig_node_t tip = ig_a11y_find_by_label(ctx, win, "CPU ");
     CHECK(!ig_node_is_null(tip), "hovering Chart plot displays live series value readout tooltip");
+
+    /* Keyboard focus + Right arrow on Chart plot exposes numeric readout via a11y value_str */
+    ig_node_t plot_node = ig_a11y_find_by_label_exact(ctx, win, "Frame Telemetry data plot");
+    CHECK(!ig_node_is_null(plot_node), "found focusable Chart data plot");
+    ig_focus_set(ctx, plot_node);
+    ig_input_key(ctx, win, IG_KEY_RIGHT, 0u, true, 16u);
+    ig_layout_solve(ctx, win);
+    {
+        ig_a11y_info_t pinfo;
+        CHECK(ig_a11y_get_info(ctx, plot_node, &pinfo) && pinfo.value_str &&
+              strstr(pinfo.value_str, "CPU ") != NULL && strstr(pinfo.value_str, "GPU ") != NULL,
+              "Chart keyboard focus + Right arrow exposes exact numeric readout");
+    }
 
     /* Toggle GPU series off via legend button */
     ig_node_t leg_gpu = ig_a11y_find_by_label_exact(ctx, win, "Toggle GPU");

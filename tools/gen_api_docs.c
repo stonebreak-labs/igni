@@ -534,6 +534,74 @@ static const curated_meta_t k_curated[] = {
     { "ig_router_prefetch",       "App & Events", "routing", "Prefetches and compiles a route's lazy WASM chunk in the background on web (instant no-op on native desktop)." },
     { "ig_router_wire_prefetch",  "App & Events", "routing", "Attaches hover and keyboard-focus listeners to any node to prefetch a target route's WASM chunk before click." },
     { "ig_router_handle_external","App & Events", "routing", "Applies an external route change from browser popstate/hashchange, CLI --route, or Workbench hot-reload." },
+
+    /* ---- v0.4.0 Components, DataGrid, Async Resource, Temporal, GPU Images & OS Plumbing ---- */
+    { "IG_DATA_GRID",       "Components",   "components",   "Mounts an O(visible) 100k-row virtualized DataGrid with sticky sortable headers, drag/keyboard column resizing, and cell ellipsis tooltips." },
+    { "DATA_GRID",          "Components",   "short-syntax", "Struct-free IG_DATA_GRID virtualized data grid wrapping ig_data_grid_spec_t." },
+    { "ig_data_grid_t",     "Components",   "components",   "Opaque runtime handle for a virtualized IG_DATA_GRID exposing selection, sort column, and header/row node queries." },
+    { "ig_data_grid_cell_set_text", "Components", "components", "Updates a virtualized DataGrid row cell's UTF-8 string cleanly inside its row renderer." },
+    { "ig_data_grid_selected_sig",  "Signals",    "components", "Returns the reactive i32 signal holding the selected row index (-1 when none) of a DataGrid." },
+    { "ig_data_grid_sort_col_sig",  "Signals",    "components", "Returns the reactive i32 signal holding the active sort column index (-1 when unsorted) of a DataGrid." },
+    { "ig_data_grid_sort_asc_sig",  "Signals",    "components", "Returns the reactive bool signal indicating whether the active DataGrid sort direction is ascending." },
+
+    { "ig_resource_t",          "Signals",  "signals",      "Scope-owned async data resource primitive with stale-while-revalidate caching, cancellation, and reactive state signals." },
+    { "ig_resource_create",     "Signals",  "signals",      "Creates a scope-owned async ig_resource_t driven by a reactive key signal and loader callback." },
+    { "ig_resource_state_sig",  "Signals",  "signals",      "Returns the reactive i32 ig_res_state_t signal (IDLE, LOADING, REFRESHING, READY, ERROR)." },
+    { "ig_resource_loading_sig","Signals",  "signals",      "Returns the reactive bool signal that is true while a resource is LOADING or REFRESHING." },
+    { "ig_resource_error_sig",  "Signals",  "signals",      "Returns the reactive string signal holding the latest error message (empty when healthy)." },
+    { "ig_resource_version_sig","Signals",  "signals",      "Returns the reactive i32 signal incremented whenever a resource resolves, rejects, or mutates." },
+
+    { "IG_SKELETON",        "Components",   "components",   "Mounts a paint-only loading placeholder (text/rect/circle) that hides from screen readers when decorative and freezes under reduced motion." },
+    { "SKELETON",           "Components",   "short-syntax", "Struct-free IG_SKELETON loading placeholder wrapping ig_skeleton_t." },
+    { "IG_SPINNER",         "Components",   "components",   "Mounts a 4x MSAA vector arc spinner with polite STATUS live-region semantics and reduced-motion freeze." },
+    { "SPINNER",            "Components",   "short-syntax", "Struct-free IG_SPINNER loading indicator wrapping ig_spinner_t." },
+    { "IG_ALERT",           "Components",   "components",   "Mounts an inline semantic alert banner (polite STATUS for Info/Success, assertive ALERT for Warning/Error) with optional dismiss." },
+    { "ALERT",              "Components",   "short-syntax", "Struct-free IG_ALERT semantic status banner wrapping ig_alert_t." },
+    { "IG_EMPTY_STATE",     "Components",   "components",   "Mounts a centered zero-data guidance panel with icon medallion, description, and primary/secondary actions." },
+    { "EMPTY_STATE",        "Components",   "short-syntax", "Struct-free IG_EMPTY_STATE zero-data panel wrapping ig_empty_state_t." },
+
+    { "IG_FORM_FIELD",      "Components",   "components",   "Wraps an input control with a bound label, required badge, helper copy, and icon-backed ALERT validation error (WCAG 3.3.1-3.3.3)." },
+    { "FORM_FIELD",         "Components",   "short-syntax", "Struct-free IG_FORM_FIELD accessible form wrapper wrapping ig_form_field_t." },
+    { "IG_COMBOBOX",        "Components",   "components",   "Mounts a filterable single/multi-select autocomplete with removable chips, portal-contained dropdown, arrow navigation, and Esc focus restore." },
+    { "COMBOBOX",           "Components",   "short-syntax", "Struct-free IG_COMBOBOX autocomplete wrapping ig_combobox_t." },
+    { "IG_NUMBER_INPUT",    "Components",   "components",   "Mounts a numeric input with >=24x24px +/- stepper buttons, Up/Down stepping, optional unit badge, and drag-to-scrub (WCAG 2.5.7)." },
+    { "NUMBER_INPUT",       "Components",   "short-syntax", "Struct-free IG_NUMBER_INPUT numeric stepper wrapping ig_number_input_t." },
+    { "IG_DATE_PICKER",     "Components",   "components",   "Mounts a pure-C11 civil-calendar date/time picker with >=24x24px day targets, non-color-only today/selected rings, and Esc focus restore." },
+    { "DATE_PICKER",        "Components",   "short-syntax", "Struct-free IG_DATE_PICKER calendar picker wrapping ig_date_picker_t." },
+    { "IG_MENU_BAR",        "Components",   "components",   "Mounts a desktop horizontal menu bar (File/Edit/View) with hover-scrub switching, shortcut hints, checkable items, and portal containment." },
+    { "MENU_BAR",           "Components",   "short-syntax", "Struct-free IG_MENU_BAR desktop menu bar wrapping ig_menubar_t." },
+    { "IG_COLOR_PICKER",    "Components",   "components",   "Mounts an HSV/Hex/Alpha color picker with dual-ring >=3:1 high-contrast thumbs, keyboard sliders, swatches, and portal clamping." },
+    { "COLOR_PICKER",       "Components",   "short-syntax", "Struct-free IG_COLOR_PICKER HSV/Hex color picker wrapping ig_color_picker_t." },
+    { "IG_AVATAR",          "Components",   "components",   "Mounts a circular user avatar supporting GPU images, deterministic initials, icon fallback, status dot, and WCAG 1.1.1 alt/decorative flags." },
+    { "AVATAR",             "Components",   "short-syntax", "Struct-free IG_AVATAR circular avatar wrapping ig_avatar_t." },
+    { "IG_CHART",           "Components",   "components",   "Mounts a 4x MSAA multi-series Line, Area, Bar, or Pie chart with WCAG >=3:1 auto-adapted series colors, interactive legend, and hover/keyboard readouts." },
+    { "CHART",              "Components",   "short-syntax", "Struct-free IG_CHART multi-series vector chart wrapping ig_chart_t." },
+
+    { "ig_date_from_epoch_days", "Core & Scene", "architecture", "Converts signed civil days since 1970-01-01 into a proleptic Gregorian ig_plain_date_t using exact Howard Hinnant arithmetic." },
+    { "ig_date_add_days",        "Core & Scene", "architecture", "Adds a signed day delta to an ig_plain_date_t cleanly across leap years and century boundaries." },
+    { "ig_date_add_months",      "Core & Scene", "architecture", "Adds a signed month delta to an ig_plain_date_t, clamping end-of-month days deterministically." },
+    { "ig_date_format_iso",      "Core & Scene", "architecture", "Formats an ig_plain_date_t into an ISO 8601 YYYY-MM-DD UTF-8 string." },
+    { "ig_date_parse_iso",       "Core & Scene", "architecture", "Parses a strict ISO 8601 YYYY-MM-DD string into a validated ig_plain_date_t." },
+    { "ig_temporal_today",       "Core & Scene", "architecture", "Returns today's civil ig_plain_date_t via the pluggable host clock (or deterministic test clock)." },
+    { "ig_temporal_now",         "Core & Scene", "architecture", "Returns the current local ig_plain_datetime_t via the pluggable host clock." },
+
+    { "ig_image_t",              "Rendering",    "rendering",    "32-bit generational handle to an uploaded GPU RGBA8 or external zero-copy texture." },
+    { "ig_image_create_rgba8",   "Rendering",    "rendering",    "Uploads raw RGBA8 pixels into a GPU texture with optional mipmaps, sRGB/linear, and clamp/repeat flags." },
+    { "ig_image_update_rgba8",   "Rendering",    "rendering",    "Updates a live GPU texture's RGBA8 pixel contents in place without recreating the handle." },
+    { "ig_image_destroy",        "Rendering",    "rendering",    "Schedules a GPU texture handle for safe deferred destruction and invalidates its generation." },
+    { "ig_image_own_in_scope",   "Rendering",    "rendering",    "Attaches automatic ig_image_destroy() cleanup to the currently active reactive ig_scope_t." },
+    { "ig_image_compute_fit",    "Rendering",    "rendering",    "Computes exact destination rectangle and UV crop for contain, cover, or fill image aspect-ratio fitting." },
+    { "ig_shader_canvas_set_image", "Rendering", "rendering",    "Binds an uploaded ig_image_t GPU texture to a custom IG_SHADER_CANVAS sampler slot." },
+
+    { "ig_os_capabilities",      "App & Events", "backends",     "Returns a bitmask of IG_OS_CAP_* desktop/web capabilities supported by the active platform backend." },
+    { "ig_os_file_open",         "App & Events", "backends",     "Opens a native XDG Portal or browser file-open dialog and delivers selected paths asynchronously." },
+    { "ig_os_file_save",         "App & Events", "backends",     "Opens a native XDG Portal or browser file-save dialog and invokes the completion callback." },
+    { "ig_os_on_file_drop",      "App & Events", "backends",     "Registers a scope-owned drag-and-drop file listener on a retained scene node." },
+    { "ig_os_notify",            "App & Events", "backends",     "Dispatches a native desktop or browser OS notification when supported by the active backend." },
+    { "ig_os_open_url",          "App & Events", "backends",     "Opens a validated http:// or https:// URL safely in the user's default browser." },
+    { "ig_prefs_open",           "App & Events", "backends",     "Opens a scoped key-value preference store persisted under XDG config (Linux) or localStorage (Web)." },
+    { "ig_prefs_flush",          "App & Events", "backends",     "Flushes dirty ig_prefs_t keys atomically to disk or browser storage." },
+    { "ig_prefs_close",          "App & Events", "backends",     "Flushes and closes an ig_prefs_t handle, releasing its in-memory table." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -558,25 +626,28 @@ static int category_order(const char *cat) {
 }
 
 static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, const char **out_chap) {
-    if (strcmp(hdr_file, "ig_types.h") == 0 || strcmp(hdr_file, "ig_scene.h") == 0) {
+    if (strcmp(hdr_file, "ig_types.h") == 0 || strcmp(hdr_file, "ig_scene.h") == 0 ||
+        strcmp(hdr_file, "ig_temporal.h") == 0) {
         *out_cat = "Core & Scene"; *out_chap = "architecture";
-    } else if (strcmp(hdr_file, "ig_signal.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_signal.h") == 0 || strcmp(hdr_file, "ig_resource.h") == 0) {
         *out_cat = "Signals"; *out_chap = "signals";
     } else if (strcmp(hdr_file, "ig_layout.h") == 0) {
         *out_cat = "Layout"; *out_chap = "layout";
-    } else if (strcmp(hdr_file, "ig_builder.h") == 0 || strcmp(hdr_file, "ig_components.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_builder.h") == 0 || strcmp(hdr_file, "ig_components.h") == 0 ||
+               strcmp(hdr_file, "ig_datagrid.h") == 0 || strcmp(hdr_file, "ig_widgets_v4.h") == 0) {
         *out_cat = "Components"; *out_chap = "components";
     } else if (strcmp(hdr_file, "ig_doc.h") == 0) {
         *out_cat = "Text"; *out_chap = "text-engine";
     } else if (strcmp(hdr_file, "ig_theme.h") == 0 || strcmp(hdr_file, "ig_vector.h") == 0 ||
                strcmp(hdr_file, "ig_shader.h") == 0 || strcmp(hdr_file, "ig_shader_transpile.h") == 0 ||
-               strcmp(hdr_file, "ig_anim.h") == 0 || strcmp(hdr_file, "ig_render_plan.h") == 0) {
+               strcmp(hdr_file, "ig_anim.h") == 0 || strcmp(hdr_file, "ig_render_plan.h") == 0 ||
+               strcmp(hdr_file, "ig_image.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "rendering";
     } else if (strcmp(hdr_file, "ig_router.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "routing";
     } else if (strcmp(hdr_file, "ig_a11y.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "wcag";
-    } else if (strcmp(hdr_file, "ig_backend.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_backend.h") == 0 || strcmp(hdr_file, "ig_os.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "backends";
     } else if (strcmp(hdr_file, "ig_trace.h") == 0 || strcmp(hdr_file, "ig_workbench.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "igni-cli";
@@ -1459,6 +1530,19 @@ static void link_related_symbols(void) {
         { "pad_rem",          "ig_pad_rem",           "pad_xy_rem" },
         { "pad_xy_rem",       "ig_pad_xy_rem",        "pad_trbl_rem" },
         { "pad_trbl_rem",     "ig_pad_trbl_rem",      "pad_rem" },
+        { "DATA_GRID",        "IG_DATA_GRID",         "TABLE" },
+        { "SKELETON",         "IG_SKELETON",          "SPINNER" },
+        { "SPINNER",          "IG_SPINNER",           "SKELETON" },
+        { "ALERT",            "IG_ALERT",             "EMPTY_STATE" },
+        { "EMPTY_STATE",      "IG_EMPTY_STATE",       "ALERT" },
+        { "FORM_FIELD",       "IG_FORM_FIELD",        "TEXTFIELD" },
+        { "COMBOBOX",         "IG_COMBOBOX",          "SELECT" },
+        { "NUMBER_INPUT",     "IG_NUMBER_INPUT",      "SLIDER" },
+        { "DATE_PICKER",      "IG_DATE_PICKER",       "ig_date_format_iso" },
+        { "MENU_BAR",         "IG_MENU_BAR",          "NAV_MENU" },
+        { "COLOR_PICKER",     "IG_COLOR_PICKER",      "POPOVER" },
+        { "AVATAR",           "IG_AVATAR",            "IMAGE" },
+        { "CHART",            "IG_CHART",             "SPARKLINE" },
     };
     const int n_sl = (int)(sizeof(k_short_links) / sizeof(k_short_links[0]));
 

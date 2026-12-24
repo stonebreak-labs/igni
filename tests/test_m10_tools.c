@@ -1046,7 +1046,7 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/igni", "schema", "--audit-rules", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"audit_rule_count\": 18") != NULL &&
+              strstr(r.out, "\"audit_rule_count\": 20") != NULL &&
               strstr(r.out, "SIBLING_OVERLAP") != NULL &&
               strstr(r.out, "NON_TEXT_CONTRAST") != NULL &&
               strstr(r.out, "FOCUS_RING_CONTRAST") != NULL &&
@@ -1055,8 +1055,10 @@ static void test_schema_cli(void) {
               strstr(r.out, "DUPLICATE_LABEL") != NULL &&
               strstr(r.out, "SURFACE_UNSEPARATED") != NULL &&
               strstr(r.out, "CARD_CRAFT") != NULL &&
-              strstr(r.out, "THEME_LADDER") != NULL,
-              "igni schema --audit-rules returns all 18 WCAG 2.2 AA, layout & design-system audit rules");
+              strstr(r.out, "THEME_LADDER") != NULL &&
+              strstr(r.out, "FORM_LABEL_UNBOUND") != NULL &&
+              strstr(r.out, "IMAGE_ALT_MISSING") != NULL,
+              "igni schema --audit-rules returns all 20 WCAG 2.2 AA, layout & design-system audit rules");
         proc_free(&r);
     }
 }

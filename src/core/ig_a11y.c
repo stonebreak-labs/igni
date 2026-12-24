@@ -325,6 +325,7 @@ const char *ig_a11y_role_name(ig_a11y_role_t role) {
         case IG_A11Y_ROLE_BANNER:      return "banner";
         case IG_A11Y_ROLE_CONTENTINFO: return "contentinfo";
         case IG_A11Y_ROLE_SEARCH:      return "search";
+        case IG_A11Y_ROLE_STATUS:      return "status";
         case IG_A11Y_ROLE_NONE:
         default:                        return "none";
     }
@@ -1182,10 +1183,16 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
-    /* 5. Unintentionally dimmed artwork check */
+    /* 5. Unintentionally dimmed artwork check & WCAG 1.1.1 non-decorative image alt text */
     if (n->kind[idx] == IG_NODE_IMAGE && cn && !cn->image_dimmed && cn->image_tint.a < 0.90f) {
         ig_audit_push(rep, IG_AUDIT_ARTWORK_DIMMED, h, cn->image_tint.a, 0.90f,
                        "Artwork tint alpha < 0.90 without explicit dimmed flag");
+    }
+    if (visible_box && !is_disabled &&
+        (n->kind[idx] == IG_NODE_IMAGE || a11y_role == IG_A11Y_ROLE_IMAGE) &&
+        !(ay && ig_str_has_non_ws(ay->label))) {
+        ig_audit_push(rep, IG_AUDIT_IMAGE_ALT_MISSING, h, 0.0f, 1.0f,
+                      "Non-decorative image missing alt/a11y_label (WCAG 1.1.1)");
     }
 
     /* 6. Focused element completely clipped out of view */
@@ -1590,6 +1597,7 @@ const char *ig_audit_code_name(ig_audit_code_t code) {
         case IG_AUDIT_CARD_CRAFT:          return "CARD_CRAFT";
         case IG_AUDIT_THEME_LADDER:        return "THEME_LADDER";
         case IG_AUDIT_FORM_LABEL_UNBOUND:  return "FORM_LABEL_UNBOUND";
+        case IG_AUDIT_IMAGE_ALT_MISSING:   return "IMAGE_ALT_MISSING";
         default:                            return "UNKNOWN";
     }
 }

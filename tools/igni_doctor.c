@@ -1113,7 +1113,8 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
 
     static const char *const k_tool_files[] = {
         "tools/igni.c",
-        "tools/igni_schema.c"
+        "tools/igni_schema.c",
+        "tools/igni_init_templates.h"
     };
     for (size_t i = 0u; i < sizeof(k_tool_files) / sizeof(k_tool_files[0]); i++) {
         char fpath[512];
@@ -1177,11 +1178,11 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
                              cat_max, bench_comps);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
                 }
-                if (schema_comp_count > 0u && cat_max != schema_comp_count) {
+                if (schema_comp_count > 0u && schema_comp_count < cat_max) {
                     char msg[256];
                     snprintf(msg, sizeof(msg),
-                             "SITE_COMP_CATALOG_MAX (%u) != igni schema component_count (%u)",
-                             cat_max, schema_comp_count);
+                             "igni schema component_count (%u) < SITE_COMP_CATALOG_MAX (%u)",
+                             schema_comp_count, cat_max);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
                 }
             }
@@ -1412,7 +1413,7 @@ static bool comp_data_has_macro(const char *comp_txt, const char *macro) {
 static void check_component_registry_drift(const char *root) {
     char p_short[512], p_schema[512], p_skill[512], p_comp[512];
     snprintf(p_short,  sizeof(p_short),  "%s/include/igni/short.h", root);
-    snprintf(p_schema, sizeof(p_schema), "%s/tools/igni_schema.c", root);
+    snprintf(p_schema, sizeof(p_schema), "%s/tools/igni_init_templates.h", root);
     snprintf(p_skill,  sizeof(p_skill),  "%s/skills/igni-components/SKILL.md", root);
     snprintf(p_comp,   sizeof(p_comp),   "%s/examples/flagship_site/site_components_data.h", root);
 
