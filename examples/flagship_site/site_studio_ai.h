@@ -411,18 +411,18 @@ static inline const char *studio_active_code_label(const char *tool_label) {
 
 static inline const char *studio_action_active_label(studio_step_action_t action) {
     switch (action) {
-        case STUDIO_ACT_COMPILE_AND_AUDIT_XS:   return "Compiling & narrowing to XS...";
-        case STUDIO_ACT_COMPILE_FIX_AT_XS:      return "Patching & re-auditing at XS...";
-        case STUDIO_ACT_RESTORE_FULL_BP:        return "Restoring Full breakpoint...";
-        case STUDIO_ACT_COMPILE_AB_OPEN_REVIEW: return "Opening Workbench A/B Review...";
-        case STUDIO_ACT_AB_SELECT_A:            return "Switching to Option A...";
-        case STUDIO_ACT_AB_SELECT_B:            return "Switching to Option B...";
-        case STUDIO_ACT_COMPILE_AND_DROP_PINS:  return "Anchoring 2 review pins...";
-        case STUDIO_ACT_COMPILE_PINS_FIX_XS:    return "Compiling & resolving pins...";
-        case STUDIO_ACT_COMPILE_CUSTOM_CLEAN:   return "Compiling clean C11...";
-        case STUDIO_ACT_COMPILE_AUTOFIX_FULL:   return "Re-auditing & checking XS...";
+        case STUDIO_ACT_COMPILE_AND_AUDIT_XS:   return "igni build --mod && igni ctl audit...";
+        case STUDIO_ACT_COMPILE_FIX_AT_XS:      return "igni check --stress-text...";
+        case STUDIO_ACT_RESTORE_FULL_BP:        return "igni ctl resize 1280 720...";
+        case STUDIO_ACT_COMPILE_AB_OPEN_REVIEW: return "igni workbench --live && igni ctl ab...";
+        case STUDIO_ACT_AB_SELECT_A:            return "igni ctl ab-select 0 1...";
+        case STUDIO_ACT_AB_SELECT_B:            return "igni ctl ab-select 0 2...";
+        case STUDIO_ACT_COMPILE_AND_DROP_PINS:  return "igni ctl comments --open...";
+        case STUDIO_ACT_COMPILE_PINS_FIX_XS:    return "igni check && igni ctl comment-resolve...";
+        case STUDIO_ACT_COMPILE_CUSTOM_CLEAN:   return "igni build --mod && igni ctl reload...";
+        case STUDIO_ACT_COMPILE_AUTOFIX_FULL:   return "igni check --stress-text...";
         case STUDIO_ACT_NONE:
-        default:                                return "Compiling studio.c...";
+        default:                                return "igni build --mod...";
     }
 }
 

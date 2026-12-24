@@ -115,21 +115,21 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         }
         if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
-                                    STUDIO_STEP_DONE, "Compile & hot-reload", ms_buf);
+                                    STUDIO_STEP_DONE, "igni build --mod && igni ctl reload", ms_buf);
         }
         if (st->compile_turn_idx < st->turn_count) {
             (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
-                                       "Workbench: Breakpoint -> XS", "310px", NULL, NULL, NULL);
+                                       "igni ctl resize 310 620", "XS", NULL, NULL, NULL);
             char aud_lbl[72];
             if (st->last_audit_issues > 0u) {
-                snprintf(aud_lbl, sizeof(aud_lbl), "igni audit -> %u WCAG %s",
+                snprintf(aud_lbl, sizeof(aud_lbl), "igni ctl audit -> %u WCAG %s",
                          (unsigned)st->last_audit_issues,
                          st->last_audit_issues == 1u ? "issue" : "issues");
                 (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_WARN,
                                            aud_lbl, "WCAG 2.2", NULL, NULL, NULL);
             } else {
                 (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
-                                           "igni audit -> 0 issues", "clean", NULL, NULL, NULL);
+                                           "igni ctl audit -> 0 issues", "clean", NULL, NULL, NULL);
             }
         }
     } else if (st->compile_pending_fix_xs) {
@@ -141,7 +141,7 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         }
         if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
             char bp_lbl[80];
-            snprintf(bp_lbl, sizeof(bp_lbl), "Re-audit at XS -> %u %s",
+            snprintf(bp_lbl, sizeof(bp_lbl), "igni check --stress-text -> %u %s",
                      (unsigned)st->last_audit_issues,
                      st->last_audit_issues == 1u ? "issue" : "issues");
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
@@ -167,7 +167,7 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         st->wb_ab_selected = 0;
         if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
-                                    STUDIO_STEP_DONE, "Workbench: Open A/B Review (Original)", ms_buf);
+                                    STUDIO_STEP_DONE, "igni ctl ab (Original)", ms_buf);
         }
     } else if (st->compile_pending_drop_pins) {
         st->compile_pending_drop_pins = false;
@@ -182,7 +182,7 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_COMMENTS);
         if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
-                                    STUDIO_STEP_WARN, "Workbench: 2 review pins anchored (#1, #2)", ms_buf);
+                                    STUDIO_STEP_WARN, "igni ctl comments --open (2 pins)", ms_buf);
         }
     } else if (st->compile_pending_pins_fix) {
         st->compile_pending_pins_fix = false;
@@ -206,22 +206,22 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
 
         if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
             char comp_lbl[64];
-            snprintf(comp_lbl, sizeof(comp_lbl), "Compile & audit at XS -> %u %s",
+            snprintf(comp_lbl, sizeof(comp_lbl), "igni check --stress-text -> %u %s",
                      (unsigned)st->last_audit_issues,
                      st->last_audit_issues == 1u ? "issue" : "issues");
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
                                     st->last_audit_issues == 0u ? STUDIO_STEP_DONE : STUDIO_STEP_WARN,
                                     comp_lbl, ms_buf);
             (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
-                                       "Workbench: Breakpoint -> XS", "310px", NULL, NULL, NULL);
+                                       "igni ctl resize 310 620", "XS", NULL, NULL, NULL);
             char res_lbl[72];
             if (resolved_n == 2u) {
-                snprintf(res_lbl, sizeof(res_lbl), "Workbench: Resolved pins #1, #2");
+                snprintf(res_lbl, sizeof(res_lbl), "igni ctl comment-resolve 1 2");
             } else if (resolved_n > 0u) {
-                snprintf(res_lbl, sizeof(res_lbl), "Workbench: Resolved %u %s",
-                         (unsigned)resolved_n, resolved_n == 1u ? "pin" : "pins");
+                snprintf(res_lbl, sizeof(res_lbl), "igni ctl comment-resolve (%u)",
+                         (unsigned)resolved_n);
             } else {
-                snprintf(res_lbl, sizeof(res_lbl), "Workbench: Verified pins");
+                snprintf(res_lbl, sizeof(res_lbl), "igni ctl comments --open");
             }
             (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
                                        res_lbl, "0 open", NULL, NULL, NULL);
@@ -238,18 +238,18 @@ static void studio_on_compile_guided_post(ig_ctx_t *ctx, studio_wb_t *st, const 
     } else if (st->compile_turn_idx < st->turn_count && st->compile_step_idx < STUDIO_MAX_TOOL_STEPS) {
         if (st->last_audit_issues > 0u) {
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
-                                    STUDIO_STEP_DONE, "Compile & hot-reload", ms_buf);
+                                    STUDIO_STEP_DONE, "igni build --mod && igni ctl reload", ms_buf);
             char aud_lbl[64];
-            snprintf(aud_lbl, sizeof(aud_lbl), "igni audit -> %u WCAG %s",
+            snprintf(aud_lbl, sizeof(aud_lbl), "igni ctl audit -> %u WCAG %s",
                      (unsigned)st->last_audit_issues,
                      st->last_audit_issues == 1u ? "issue" : "issues");
             (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_WARN,
                                        aud_lbl, "WCAG 2.2", NULL, NULL, NULL);
         } else {
             studio_turn_update_step(st, st->compile_turn_idx, st->compile_step_idx,
-                                    STUDIO_STEP_DONE, "Compile & hot-reload", ms_buf);
+                                    STUDIO_STEP_DONE, "igni build --mod && igni ctl reload", ms_buf);
             (void)studio_turn_add_step(st, st->compile_turn_idx, STUDIO_STEP_DONE,
-                                       "igni audit -> 0 issues", "clean", NULL, NULL, NULL);
+                                       "igni ctl audit -> 0 issues", "clean", NULL, NULL, NULL);
         }
     }
 }
@@ -426,7 +426,7 @@ static void studio_step_timer_cb(ig_ctx_t *ctx, void *ud) {
         ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
         if (st->turn_count > 0u && st->turns[st->turn_count - 1u].role == STUDIO_ROLE_AGENT) {
             (void)studio_turn_add_step(st, st->turn_count - 1u, STUDIO_STEP_DONE,
-                                       "Workbench: Breakpoint -> Full", "clean", NULL, NULL, NULL);
+                                       "igni ctl resize 1280 720", "Full", NULL, NULL, NULL);
         }
         studio_sync_context_and_mobile(st);
         studio_chat_maybe_autoscroll(st);
@@ -484,7 +484,7 @@ static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t
             ig_wb_set_breakpoint(st->real_wb, IG_WB_BP_FULL);
             if (turn_idx < st->turn_count && step_idx < STUDIO_MAX_TOOL_STEPS) {
                 studio_turn_update_step(st, turn_idx, step_idx, STUDIO_STEP_DONE,
-                                        "Workbench: Breakpoint -> Full", "0 issues");
+                                        "igni ctl resize 1280 720", "Full");
             }
             studio_sync_context_and_mobile(st);
             break;
@@ -498,7 +498,7 @@ static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t
             st->wb_ab_selected = 1;
             if (turn_idx < st->turn_count && step_idx < STUDIO_MAX_TOOL_STEPS) {
                 studio_turn_update_step(st, turn_idx, step_idx, STUDIO_STEP_DONE,
-                                        "Workbench: Select Option A", "diff active");
+                                        "igni ctl ab-select 0 1", "Option A");
             }
             studio_sync_context_and_mobile(st);
             break;
@@ -508,7 +508,7 @@ static void studio_execute_step_action_src(studio_wb_t *st, studio_step_action_t
             st->wb_ab_selected = 2;
             if (turn_idx < st->turn_count && step_idx < STUDIO_MAX_TOOL_STEPS) {
                 studio_turn_update_step(st, turn_idx, step_idx, STUDIO_STEP_DONE,
-                                        "Workbench: Select Option B", "diff active");
+                                        "igni ctl ab-select 0 2", "Option B");
             }
             studio_sync_context_and_mobile(st);
             break;
