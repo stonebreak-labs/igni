@@ -733,15 +733,16 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Compare Igni against GPUI", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* F. Navigate to Agentic UI Studio (#/studio) — Slim Top Bar + Tool-Step Timeline + Real Shared Workbench */
+    /* F. Navigate to Agentic UI Studio (#/studio) — Fresh Guided Demos + Stream (tok/s) 10|100|1k + Real Workbench */
     r = ctl_va(sock, "click-label", "Studio", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "navigate to Igni Agentic UI Studio"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Build & Audit (Demo)") &&
           strstr(r.out, "WORKBENCH") && strstr(r.out, "GPU Telemetry Card") &&
-          strstr(r.out, "Watch live WCAG fix & XS check") &&
+          strstr(r.out, "Start Demo") && strstr(r.out, "Stream (tok/s)") &&
+          strstr(r.out, "\"1k\"") != NULL && strstr(r.out, "\"10k\"") == NULL &&
           strstr(r.out, "Shaders (") == NULL,
-          "Studio: slim top bar, borderless chat, real Workbench & zero phantom Shaders (N) noise");
+          "Studio: fresh guided ready state (Start Demo, zero auto-play), Stream (tok/s) 10|100|1k (no 10k) & real Workbench");
     proc_res_free(&r);
 
     r = ctl_va(sock, "click-label", "Boost +10%", NULL, NULL, NULL);
@@ -749,6 +750,20 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Events: 3"),
           "Studio: default Workbench guest responds to Boost +10% (Events: 2 -> Events: 3)");
+    proc_res_free(&r);
+
+    /* Token Streamer @ 10 | 100 | 1k + Start Demo live Build & Audit XS->Fix->Full walkthrough */
+    r = ctl_va(sock, "click-label", "10", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10 tok/s baseline preset"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "1k", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 1,000 tok/s (1k) streaming preset"); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Start Demo on Build & Audit"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "950", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "tok/s") && strstr(r.out, "Workbench: Breakpoint -> XS") &&
+          strstr(r.out, "Workbench: Breakpoint -> Full") && strstr(r.out, "0 issues"),
+          "Studio: Build & Audit visibly narrows to XS, catches WCAG defects, patches, and restores Full (0 issues)");
     proc_res_free(&r);
 
     /* Collapsible inline read-only C11 tool-step row (zero permanent editor!) */
@@ -760,26 +775,28 @@ static void test_m4_live_journey(void) {
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Toggle C11 code for Write studio.c", NULL, NULL, NULL); proc_res_free(&r);
 
-    /* Token Streamer @ 10 | 100 | 1k | 10k + live Build & Audit XS->Fix->Full walkthrough */
-    r = ctl_va(sock, "click-label", "10", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10 tok/s baseline preset"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "10k", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select 10,000 tok/s (10k) streaming preset"); proc_res_free(&r);
-    r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Watch live WCAG fix & XS check"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "420", NULL, NULL, NULL); proc_res_free(&r);
+    /* Clicking Replay resets guided demo cleanly back to fresh Start Demo state */
+    r = ctl_va(sock, "click-label", "Replay demo", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Replay demo to reset"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "tok/s") && strstr(r.out, "Workbench: Breakpoint -> XS") &&
-          strstr(r.out, "Workbench: Breakpoint -> Full") && strstr(r.out, "0 issues"),
-          "Studio: Build & Audit visibly narrows to XS, catches WCAG defects, patches, and restores Full (0 issues)");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start Demo") && strstr(r.out, "Workbench: Breakpoint -> XS") == NULL,
+          "Studio: Replay resets Build & Audit cleanly back to fresh Start Demo ready state");
     proc_res_free(&r);
 
-    /* Guided Session 2 via Thread Dropdown: Real ig_ab_register() + Workbench A/B Review + Bake Winner */
+    /* Guided Session 2 via Thread Dropdown: Starts FRESH (no auto-play!) -> Start Demo -> A/B Review + Bake Winner */
     r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Chat thread dropdown"); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select A/B Review (Demo) thread"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "420", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start Demo") && strstr(r.out, "Diff vs Original") == NULL,
+          "Studio: A/B Review (Demo) opens fresh with Start Demo and ZERO auto-play");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Start Demo on A/B Review"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "950", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Option A: Metrics", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Option A inside real Workbench A/B sidebar"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "60", NULL, NULL, NULL); proc_res_free(&r);
@@ -791,17 +808,25 @@ static void test_m4_live_journey(void) {
 
     r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Bake Option A into C11"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "120", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "220", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Edge Node Telemetry Strip") && strstr(r.out, "0 issues"),
           "Studio: Bake Option A compiles clean production C11 without ig_ab_register");
     proc_res_free(&r);
 
-    /* Guided Session 3 via Thread Dropdown: Review Pins checkpoint + Fix 2 open pins */
+    /* Guided Session 3 via Thread Dropdown: Starts FRESH (no auto-play!) -> Start Demo -> Review Pins + Fix 2 open pins */
     r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Review Pins (Demo)", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: select Review Pins (Demo) thread"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "220", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Start Demo") && strstr(r.out, "Comments (2 open)") == NULL,
+          "Studio: Review Pins (Demo) opens fresh with Start Demo and ZERO auto-play");
+    proc_res_free(&r);
+
+    r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL);
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Start Demo on Review Pins"); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "420", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (2 open)") && strstr(r.out, "Fix 2 open pins"),
           "Studio: Review Pins pauses at checkpoint with 2 real pins & Fix 2 open pins CTA");
@@ -809,15 +834,16 @@ static void test_m4_live_journey(void) {
 
     r = ctl_va(sock, "click-label", "Run contextual Workbench action", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: click Fix 2 open pins"); proc_res_free(&r);
-    r = ctl_va(sock, "wait", "260", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "wait", "520", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "Comments (0 open)") && strstr(r.out, "Deployment Progress"),
           "Studio: Fix 2 open pins patches Deploy Pipeline, checks XS, and resolves both Workbench pins");
     proc_res_free(&r);
 
-    /* Rapid thread switching race stress (A/B -> Pins -> Build -> Local AI) + Model Picker WebGPU Popover */
+    /* Rapid thread switching race stress (A/B Start -> Local AI) + Model Picker Local Server & WebGPU Popover */
     r = ctl_va(sock, "click-label", "Chat thread", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "A/B Review (Demo)", NULL, NULL, NULL); proc_res_free(&r);
+    r = ctl_va(sock, "click-label", "Start guided demo", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "click-label", "New local AI chat", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: rapidly interrupt demo and switch to Local AI Chat via '+'"); proc_res_free(&r);
     r = ctl_va(sock, "wait", "160", NULL, NULL, NULL); proc_res_free(&r);
@@ -830,14 +856,16 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "click-label", "Configure local AI model", NULL, NULL, NULL);
     CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true"), "Studio: open Model Picker popover"); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Model & Runtime") && strstr(r.out, "Local Server") && strstr(r.out, "WebGPU"),
-          "Studio: Model Picker popover exposes Local Server & opt-in WebGPU controls");
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Model & Runtime") && strstr(r.out, "Local Server") &&
+          strstr(r.out, "Recommended") && strstr(r.out, "WebGPU"),
+          "Studio: Model Picker popover clearly recommends Local Server 7B+ tool loop");
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "WebGPU", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "tree", NULL, NULL, NULL, NULL);
-    CHECK(r.rc == 0 && r.out && strstr(r.out, "Qwen 0.5B (Fast)") &&
+    CHECK(r.rc == 0 && r.out && strstr(r.out, "Experimental sandbox (single-turn C11 preview)") &&
+          strstr(r.out, "Qwen 0.5B (Fast)") &&
           strstr(r.out, "Load WebGPU Model") && strstr(r.out, "0 bytes fetched"),
-          "Studio: WebGPU model picker defaults to fast Qwen 0.5B with 0 bytes fetched until clicked");
+          "Studio: WebGPU model picker clearly labeled Experimental sandbox with fast Qwen 0.5B and 0 bytes fetched");
     proc_res_free(&r);
     r = ctl_va(sock, "click-label", "Load WebGPU Model", NULL, NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "audit", NULL, NULL, NULL, NULL);

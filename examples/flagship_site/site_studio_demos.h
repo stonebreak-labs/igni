@@ -506,7 +506,7 @@ static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
         .id          = STUDIO_SESS_BUILD_AUDIT,
         .label       = "Build & Audit (Demo)",
         .user_prompt = "Build a GPU telemetry card, run the WCAG 2.2 AA stage auditor, fix any defects, and verify XS width.",
-        .summary     = "Compiles a starter card into the real Workbench stage, narrows to XS, catches real WCAG defects, patches with semantic tokens, and restores Full width.",
+        .summary     = "Watch an agent build a widget, narrow the real Workbench to XS (310px), catch WCAG issues with igni audit, and patch them live.",
         .step_count  = 3u,
         .steps       = {
             {
@@ -536,7 +536,7 @@ static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
         .id          = STUDIO_SESS_AB_REVIEW,
         .label       = "A/B Review (Demo)",
         .user_prompt = "Create two Edge Node Hero Card redesign options using ig_ab_register() so I can compare them in Workbench A/B Review.",
-        .summary     = "Compiles a guest calling real ig_ab_register(), visibly walks Original -> Option A -> Option B in Workbench A/B Review, and bakes your chosen winner.",
+        .summary     = "Watch an agent register live variants with ig_ab_register(), compare Original, Option A, and Option B with live diffs, and bake your winner.",
         .step_count  = 3u,
         .steps       = {
             {
@@ -566,7 +566,7 @@ static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
         .id          = STUDIO_SESS_REVIEW_PINS,
         .label       = "Review Pins (Demo)",
         .user_prompt = "Mount the Deploy Pipeline card and anchor review pins on the narrow layout and missing status readout.",
-        .summary     = "Drops 2 real Review Pins anchored to stage widgets via ig_wb_add_comment(), pauses for your review, then narrows to XS, patches, and resolves every open pin.",
+        .summary     = "Watch an agent anchor real Review Pins onto stage widgets, pause for your review, then patch studio.c and resolve every open pin.",
         .step_count  = 1u,
         .steps       = {
             {
@@ -582,7 +582,7 @@ static const studio_session_spec_t g_studio_sessions[STUDIO_SESSION_COUNT] = {
         .id          = STUDIO_SESS_NEW_CHAT,
         .label       = "Local AI Chat",
         .user_prompt = "",
-        .summary     = "Chat directly with a local OpenAI-compatible server (Ollama / llama.cpp SSE) or opt-in WebGPU model to build and audit pure C11 UI live.",
+        .summary     = "Chat with a local 7B+ tool-calling model (Ollama / llama.cpp) to inspect, patch, audit, and control the live Workbench across multiple turns.",
         .step_count  = 0u,
         .steps       = { { 0 } },
     },

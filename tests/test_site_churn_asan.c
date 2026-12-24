@@ -55,13 +55,99 @@ static const char *const k_all_routes[SITE_CHURN_ROUTE_COUNT] = {
     "#/studio",
 };
 
-static uint32_t g_mock_ai_send_calls = 0u;
-static uint32_t g_mock_ai_last_op    = 0u;
+static uint32_t g_mock_ai_send_calls   = 0u;
+static uint32_t g_mock_ai_last_op      = 0u;
+static char     g_mock_ai_last_payload[16384];
+static uint32_t g_mock_compile_calls   = 0u;
+static char     g_mock_compile_last_src[8192];
 
 static void mock_studio_ai_send(uint32_t op, const char *payload, uint32_t len) {
-    (void)payload; (void)len;
     g_mock_ai_send_calls++;
     g_mock_ai_last_op = op;
+    size_t n = (payload && len > 0u) ? (size_t)len : 0u;
+    if (n >= sizeof(g_mock_ai_last_payload)) n = sizeof(g_mock_ai_last_payload) - 1u;
+    if (n > 0u) memcpy(g_mock_ai_last_payload, payload, n);
+    g_mock_ai_last_payload[n] = '\0';
+}
+
+static void mock_studio_compile(ig_ctx_t *ctx, site_app_t *app,
+                                ig_scope_t host_scope, ig_node_t preview_root,
+                                const char *src, size_t src_len,
+                                site_studio_result_fn on_result, void *ud) {
+    (void)host_scope; (void)preview_root;
+    g_mock_compile_calls++;
+    size_t n = src ? src_len : 0u;
+    if (n >= sizeof(g_mock_compile_last_src)) n = sizeof(g_mock_compile_last_src) - 1u;
+    if (n > 0u) memcpy(g_mock_compile_last_src, src, n);
+    g_mock_compile_last_src[n] = '\0';
+    if (on_result) {
+        on_result(ctx, app, true, 42.0, 2048u, 0u, "", ud);
+    }
+}
+
+/* Tiny strict RFC 8259 JSON validator for verifying every tool result payload */
+static void asan_json_skip_ws(const char **p) {
+    while (**p == ' ' || **p == '\t' || **p == '\n' || **p == '\r') (*p)++;
+}
+static bool asan_json_val(const char **p, int depth);
+static bool asan_json_str(const char **p) {
+    if (**p != '"') return false;
+    (*p)++;
+    while (**p && **p != '"') {
+        if ((unsigned char)**p < 0x20u) return false;
+        if (**p == '\\') { (*p)++; if (!**p) return false; }
+        (*p)++;
+    }
+    if (**p != '"') return false;
+    (*p)++;
+    return true;
+}
+static bool asan_json_val(const char **p, int depth) {
+    if (depth > 24) return false;
+    asan_json_skip_ws(p);
+    if (**p == '"') return asan_json_str(p);
+    if (**p == '{') {
+        (*p)++; asan_json_skip_ws(p);
+        if (**p == '}') { (*p)++; return true; }
+        for (;;) {
+            asan_json_skip_ws(p);
+            if (!asan_json_str(p)) return false;
+            asan_json_skip_ws(p);
+            if (**p != ':') return false;
+            (*p)++;
+            if (!asan_json_val(p, depth + 1)) return false;
+            asan_json_skip_ws(p);
+            if (**p == ',') { (*p)++; continue; }
+            if (**p == '}') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (**p == '[') {
+        (*p)++; asan_json_skip_ws(p);
+        if (**p == ']') { (*p)++; return true; }
+        for (;;) {
+            if (!asan_json_val(p, depth + 1)) return false;
+            asan_json_skip_ws(p);
+            if (**p == ',') { (*p)++; continue; }
+            if (**p == ']') { (*p)++; return true; }
+            return false;
+        }
+    }
+    if (strncmp(*p, "true", 4) == 0)  { *p += 4; return true; }
+    if (strncmp(*p, "false", 5) == 0) { *p += 5; return true; }
+    if (strncmp(*p, "null", 4) == 0)  { *p += 4; return true; }
+    if (**p == '-') (*p)++;
+    if (**p < '0' || **p > '9') return false;
+    while (**p >= '0' && **p <= '9') (*p)++;
+    if (**p == '.') { (*p)++; if (**p < '0' || **p > '9') return false; while (**p >= '0' && **p <= '9') (*p)++; }
+    return true;
+}
+static bool asan_json_is_valid(const char *s) {
+    if (!s || !s[0]) return false;
+    const char *p = s;
+    if (!asan_json_val(&p, 0)) return false;
+    asan_json_skip_ws(&p);
+    return *p == '\0';
 }
 
 int main(void) {
@@ -228,6 +314,41 @@ int main(void) {
         CHECK(st != NULL && st->real_wb != NULL, "Studio mounted with live studio_wb_t & real shared Workbench");
 
         if (st) {
+            /* 1b. Guided demos NEVER auto-play on mount or selection + speed presets are strictly 10 | 100 | 1k */
+            CHECK(sizeof(k_studio_rate_labels) / sizeof(k_studio_rate_labels[0]) == 3u &&
+                  strcmp(k_studio_rate_labels[0], "10") == 0 &&
+                  strcmp(k_studio_rate_labels[1], "100") == 0 &&
+                  strcmp(k_studio_rate_labels[2], "1k") == 0,
+                  "Stream speed presets are strictly 10 | 100 | 1k (no 10k)");
+            CHECK(st->turn_count == 0u && !st->streamer.streaming && !st->guided_auto &&
+                  ig_timer_is_null(st->step_timer),
+                  "Build & Audit (Demo) boots fresh with zero auto-play and zero active timers");
+
+            studio_on_thread_select_change(ctx, (int32_t)STUDIO_SESS_AB_REVIEW, st);
+            CHECK(st->turn_count == 0u && !st->streamer.streaming && !st->guided_auto &&
+                  ig_timer_is_null(st->step_timer),
+                  "A/B Review (Demo) opens fresh with zero auto-play and zero active timers");
+
+            studio_on_thread_select_change(ctx, (int32_t)STUDIO_SESS_REVIEW_PINS, st);
+            CHECK(st->turn_count == 0u && !st->streamer.streaming && !st->guided_auto &&
+                  ig_timer_is_null(st->step_timer),
+                  "Review Pins (Demo) opens fresh with zero auto-play and zero active timers");
+
+            /* Start Demo triggers cleanly, and Replay resets back cleanly to fresh ready state */
+            {
+                site_studio_compile_fn saved_cmp = app.studio_compile_fn;
+                app.studio_compile_fn = mock_studio_compile;
+                ig_ev_t ev0;
+                memset(&ev0, 0, sizeof(ev0));
+                ev0.ctx = ctx;
+                studio_on_start_demo_click(&ev0, st);
+                CHECK(st->turn_count >= 2u, "Start Demo launches guided workflow turns");
+                studio_on_replay_click(&ev0, st);
+                CHECK(st->turn_count == 0u && !st->streamer.streaming && ig_timer_is_null(st->step_timer),
+                      "Replay button resets guided demo cleanly back to fresh ready state");
+                app.studio_compile_fn = saved_cmp;
+            }
+
             /* 2. WebGPU Model Picker Popover long loading status + progress=45 -> 0 audit issues */
             studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
             ig_sig_set_bool(ctx, st->model_pop_open, true);
@@ -318,6 +439,139 @@ int main(void) {
             studio_on_compile_result(ctx, &app, false, 99.0, 0u, 0u, "STALE_ERROR", (void *)(uintptr_t)stale_gen);
             CHECK(st->last_compile_ok == true && st->last_compile_err[0] == '\0',
                   "stale compile result from previous thread is discarded without corrupting active session");
+
+            /* 7. Multi-Turn OpenAI Tool-Calling Loop execution in C (all 7 tools + valid JSON + step rows) */
+            {
+                site_studio_compile_fn saved_cmp = app.studio_compile_fn;
+                app.studio_compile_fn = mock_studio_compile;
+                g_mock_ai_send_calls  = 0u;
+                g_mock_compile_calls  = 0u;
+
+                studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+                CHECK(g_mock_ai_last_op == STUDIO_AI_OP_CANCEL && strcmp(g_mock_ai_last_payload, "reset") == 0,
+                      "fresh Local AI Chat sends STUDIO_AI_OP_CANCEL with 'reset' to clear JS message history");
+
+                studio_send_ai_prompt(st, "Inspect, patch, test XS, resolve pins & open A/B", false);
+                uint32_t tool_tidx = st->streamer.turn_idx;
+
+                /* 7a. read_studio_code */
+                const char *tc1 = "call_1\x1fread_studio_code\x1f{}";
+                studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc1, (uint32_t)strlen(tc1), &app);
+                const char *j1 = strchr(g_mock_ai_last_payload, '\x1f');
+                CHECK(g_mock_ai_last_op == STUDIO_AI_OP_TOOL_RESULT &&
+                      strncmp(g_mock_ai_last_payload, "call_1\x1f", 7) == 0 &&
+                      j1 != NULL && asan_json_is_valid(j1 + 1) &&
+                      strstr(j1 + 1, "\"ok\":true") != NULL && strstr(j1 + 1, "on_mount") != NULL,
+                      "read_studio_code returns valid JSON with line-numbered studio.c");
+
+                /* 7b. patch_studio_code */
+                const char *tc2 = "call_2\x1fpatch_studio_code\x1f{\"search\":\"GPU Telemetry Card\",\"replace\":\"Patched Telemetry Card\"}";
+                studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc2, (uint32_t)strlen(tc2), &app);
+                const char *j2 = strchr(g_mock_ai_last_payload, '\x1f');
+                CHECK(g_mock_compile_calls == 1u &&
+                      g_mock_ai_last_op == STUDIO_AI_OP_TOOL_RESULT &&
+                      strncmp(g_mock_ai_last_payload, "call_2\x1f", 7) == 0 &&
+                      j2 != NULL && asan_json_is_valid(j2 + 1) &&
+                      strstr(j2 + 1, "\"ok\":true") != NULL && strstr(j2 + 1, "\"compile_ms\":42.0") != NULL &&
+                      strstr(g_mock_compile_last_src, "Patched Telemetry Card") != NULL,
+                      "patch_studio_code applies targeted replacement, compiles, audits, and returns valid JSON");
+
+                /* 7c. workbench_set_breakpoint("xs") */
+                const char *tc3 = "call_3\x1fworkbench_set_breakpoint\x1f{\"breakpoint\":\"xs\"}";
+                studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc3, (uint32_t)strlen(tc3), &app);
+                const char *j3 = strchr(g_mock_ai_last_payload, '\x1f');
+                CHECK(ig_wb_get_breakpoint(st->real_wb) == IG_WB_BP_XS &&
+                      g_mock_ai_last_op == STUDIO_AI_OP_TOOL_RESULT &&
+                      strncmp(g_mock_ai_last_payload, "call_3\x1f", 7) == 0 &&
+                      j3 != NULL && asan_json_is_valid(j3 + 1) &&
+                      strstr(j3 + 1, "\"breakpoint\":\"xs\"") != NULL,
+                      "workbench_set_breakpoint('xs') switches real Workbench to XS and returns valid audit JSON");
+
+                /* 7d. workbench_get_pins (after dropping 2 real Workbench pins) */
+                uint32_t p1 = ig_wb_add_comment(st->real_wb, "GPU Telemetry Card", 0.0f, 0.0f, "Pin one note");
+                uint32_t p2 = ig_wb_add_comment(st->real_wb, "Boost +10%", 0.0f, 0.0f, "Pin two note");
+                CHECK(p1 > 0u && p2 > 0u, "anchored 2 real review pins for tool test");
+                const char *tc4 = "call_4\x1fworkbench_get_pins\x1f{}";
+                studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc4, (uint32_t)strlen(tc4), &app);
+                const char *j4 = strchr(g_mock_ai_last_payload, '\x1f');
+                CHECK(g_mock_ai_last_op == STUDIO_AI_OP_TOOL_RESULT &&
+                      strncmp(g_mock_ai_last_payload, "call_4\x1f", 7) == 0 &&
+                      j4 != NULL && asan_json_is_valid(j4 + 1) &&
+                      strstr(j4 + 1, "\"open_count\":2") != NULL && strstr(j4 + 1, "Pin one note") != NULL,
+                      "workbench_get_pins returns real open Review Pins as valid JSON");
+
+                /* 7e. workbench_resolve_pin */
+                char tc5[160];
+                snprintf(tc5, sizeof(tc5), "call_5\x1fworkbench_resolve_pin\x1f{\"id\":%u,\"reply\":\"Fixed cleanly\"}", (unsigned)p1);
+                studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc5, (uint32_t)strlen(tc5), &app);
+                const char *j5 = strchr(g_mock_ai_last_payload, '\x1f');
+                CHECK(ig_wb_comment_open_count(st->real_wb) == 1u &&
+                      g_mock_ai_last_op == STUDIO_AI_OP_TOOL_RESULT &&
+                      strncmp(g_mock_ai_last_payload, "call_5\x1f", 7) == 0 &&
+                      j5 != NULL && asan_json_is_valid(j5 + 1) &&
+                      strstr(j5 + 1, "\"ok\":true") != NULL && strstr(j5 + 1, "\"open_pins\":1") != NULL,
+                      "workbench_resolve_pin resolves real Workbench pin and returns valid JSON");
+
+                /* 7f. workbench_open_ab (register a real A/B item first so Review tab & option 1 activate live!) */
+                {
+                    static const char *const k_ab_opts[3]  = { "Original", "Option A", "Option B" };
+                    static const char *const k_ab_notes[3] = { "Baseline", "Compact", "Expanded" };
+                    ig_scope_push(ctx, app.studio_guest_scope);
+                    (void)ig_ab_register(ctx, &(ig_ab_spec_t){
+                        .id           = "studio_tool_ab",
+                        .title        = "Studio Tool A/B",
+                        .description  = "Verify workbench_open_ab tool",
+                        .options      = k_ab_opts,
+                        .option_notes = k_ab_notes,
+                        .option_count = 3u,
+                        .default_idx  = 0,
+                    });
+                    ig_scope_pop(ctx);
+                }
+                const char *tc6 = "call_6\x1fworkbench_open_ab\x1f{\"option\":1}";
+                studio_on_ai_host_event(STUDIO_AI_EV_TOOL_CALL, 50u, tc6, (uint32_t)strlen(tc6), &app);
+                const char *j6 = strchr(g_mock_ai_last_payload, '\x1f');
+                CHECK(ig_wb_get_sidebar_tab(st->real_wb) == IG_WB_TAB_REVIEW &&
+                      g_mock_ai_last_op == STUDIO_AI_OP_TOOL_RESULT &&
+                      strncmp(g_mock_ai_last_payload, "call_6\x1f", 7) == 0 &&
+                      j6 != NULL && asan_json_is_valid(j6 + 1) &&
+                      strstr(j6 + 1, "\"ok\":true") != NULL &&
+                      strstr(j6 + 1, "\"selected_idx\":1") != NULL,
+                      "workbench_open_ab opens real Workbench A/B Review sidebar, selects option 1, and returns valid JSON");
+
+                /* 7g. Final assistant summary + render + audit 0 issues */
+                studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 90u, "Patched and verified cleanly.", 29u, &app);
+                studio_on_ai_host_event(STUDIO_AI_EV_CODE, 100u, "Patched and verified cleanly.", 29u, &app);
+                CHECK(!st->ai_busy && st->turns[tool_tidx].step_count >= 7u,
+                      "multi-turn tool loop renders all indented tool-step rows and completes cleanly");
+
+                /* Verify exact tool-step row labels rendered */
+                bool saw_read = false, saw_patch = false, saw_bp = false, saw_pins = false, saw_res = false, saw_ab = false;
+                for (uint32_t si = 0u; si < st->turns[tool_tidx].step_count; si++) {
+                    const char *lbl = ig_sig_get_str(ctx, st->turns[tool_tidx].steps[si].label_sig);
+                    if (!lbl) continue;
+                    if (strstr(lbl, "Read studio.c")) saw_read = true;
+                    if (strstr(lbl, "Patch studio.c")) saw_patch = true;
+                    if (strstr(lbl, "Workbench: Breakpoint -> XS")) saw_bp = true;
+                    if (strstr(lbl, "Workbench: Read 2 open pins")) saw_pins = true;
+                    if (strstr(lbl, "Workbench: Resolved pin #")) saw_res = true;
+                    if (strstr(lbl, "Workbench: Open A/B Review")) saw_ab = true;
+                }
+                CHECK(saw_read && saw_patch && saw_bp && saw_pins && saw_res && saw_ab,
+                      "all 6 live Workbench tool-step rows appear in chat turn timeline");
+
+                ig_layout_solve(ctx, win);
+                (void)ig_render_plan_compile(ctx, win, &plan, true);
+                {
+                    ig_audit_report_t rep;
+                    ig_audit_report_init(&rep, ig_alloc_default());
+                    bool ok = ig_audit_window(ctx, win, &rep);
+                    CHECK(ok && rep.count == 0u,
+                          "Studio with multi-turn tool-step timeline passes 0 WCAG/layout audit issues");
+                    ig_audit_report_free(&rep);
+                }
+                app.studio_compile_fn = saved_cmp;
+            }
 
             app.studio_ai_send_fn = saved_ai_send;
         }
