@@ -176,9 +176,14 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     if (spec && !ig_sig_is_null(spec->tone_sig)) {
         tone = (ig_tone_t)ig_sig_get_i32(ctx, spec->tone_sig);
     }
+    ig_sig_t lbl_sig = IG_SIG_NULL;
+    if (spec && !ig_sig_is_null(spec->label_sig))      lbl_sig = spec->label_sig;
+    else if (spec && !ig_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
+    bool dyn_label = !ig_sig_is_null(lbl_sig);
     ig_node_t pill = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                    .pad = ig_pad_xy_rem(0.26f, 0.12f), .max_w = ig_pct(100.0f), .no_shrink = true,
+                    .pad = ig_pad_xy_rem(0.26f, 0.12f),
+                    .max_w = dyn_label ? ig_pct(100.0f) : ig_auto(), .no_shrink = true,
                     .show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY,
                     .show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY },
         .style  = { .bg_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED,
@@ -188,10 +193,7 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     ig_color_tok_t ftok = tone_fg_tok(tone);
     ig_builder_push(ctx, pill);
     ig_node_t btxt = IG_NODE_NULL;
-    ig_sig_t lbl_sig = IG_SIG_NULL;
-    if (spec && !ig_sig_is_null(spec->label_sig))      lbl_sig = spec->label_sig;
-    else if (spec && !ig_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
-    if (!ig_sig_is_null(lbl_sig)) {
+    if (dyn_label) {
         btxt = ig_build_text_bind(ctx, lbl_sig, &(ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = ftok, .wrap = true, .non_selectable = true
         });
@@ -1556,7 +1558,17 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
         uint32_t iidx = 0u;
         if (ig_node_resolve(ctx, item, &iidx)) ctx->nodes.style_hot[iidx].cursor = (uint8_t)IG_CURSOR_POINTER;
         ig_builder_push(ctx, item);
-        ig_node_t ot = ig_build_text(ctx, o, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+        ig_node_t ot = ig_build_text(ctx, o, &(ig_text_t){
+            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
+        });
+        if (!ig_node_is_null(ot)) {
+            ig_layout_in_t oli = *ig_node_get_layout(ctx, ot);
+            oli.flex_grow   = 1.0f;
+            oli.flex_shrink = 1.0f;
+            oli.min_w       = ig_px(0.0f);
+            ig_node_set_layout(ctx, ot, &oli);
+        }
         ig_builder_pop(ctx);
         rt->opt_nodes[i] = item;
         rt->opt_lbls[i]  = ot;
@@ -5721,7 +5733,9 @@ static bool tip_ensure_nodes(ig_tooltip_mgr_t *m, ig_node_t host) {
         ig_a11y_set_role(ctx, m->tip_box, IG_A11Y_ROLE_TOOLTIP);
     }
     IG_MOUNT(ctx, m->tip_box) {
-        m->tip_txt = ig_build_text(ctx, "", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+        m->tip_txt = ig_build_text(ctx, "", &(ig_text_t){
+            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true,
+        });
     }
     ig_scope_pop(ctx);
     ctx->build_last = saved_last;
@@ -5846,12 +5860,12 @@ static void ellipsis_tip_leave(ig_ev_t *ev, void *ud) {
 
 void ig_ellipsis_wire_tooltip(ig_ctx_t *ctx, ig_node_t node) {
     if (!ctx || !ig_node_is_alive(ctx, node)) return;
-    ig_node_on(ctx, node, IG_EV_POINTER_ENTER, false, ellipsis_tip_enter, NULL);
-    ig_node_on(ctx, node, IG_EV_POINTER_LEAVE, false, ellipsis_tip_leave, NULL);
-    ig_node_on(ctx, node, IG_EV_POINTER_DOWN,  false, ellipsis_tip_leave, NULL);
-    ig_node_on(ctx, node, IG_EV_CLICK,         false, ellipsis_tip_leave, NULL);
-    ig_node_on(ctx, node, IG_EV_FOCUS,         false, ellipsis_tip_enter, NULL);
-    ig_node_on(ctx, node, IG_EV_BLUR,          false, ellipsis_tip_leave, NULL);
+    ig_node_on_passive(ctx, node, IG_EV_POINTER_ENTER, false, ellipsis_tip_enter, NULL);
+    ig_node_on_passive(ctx, node, IG_EV_POINTER_LEAVE, false, ellipsis_tip_leave, NULL);
+    ig_node_on_passive(ctx, node, IG_EV_POINTER_DOWN,  false, ellipsis_tip_leave, NULL);
+    ig_node_on_passive(ctx, node, IG_EV_CLICK,         false, ellipsis_tip_leave, NULL);
+    ig_node_on_passive(ctx, node, IG_EV_FOCUS,         false, ellipsis_tip_enter, NULL);
+    ig_node_on_passive(ctx, node, IG_EV_BLUR,          false, ellipsis_tip_leave, NULL);
 }
 
 void ig_tooltip_attach(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text) {
@@ -5863,12 +5877,12 @@ void ig_tooltip_attach(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text
     b->target = target;
     b->text   = ig_strdup_alloc(&mgr->alloc, text);
     ig_on_cleanup(mgr->ctx, tip_bind_free, b);
-    ig_node_on(mgr->ctx, target, IG_EV_POINTER_ENTER, false, tip_enter,      b);
-    ig_node_on(mgr->ctx, target, IG_EV_POINTER_LEAVE, false, tip_hide,       b);
-    ig_node_on(mgr->ctx, target, IG_EV_POINTER_DOWN,  false, tip_hide,       b);
-    ig_node_on(mgr->ctx, target, IG_EV_CLICK,         false, tip_hide,       b);
-    ig_node_on(mgr->ctx, target, IG_EV_FOCUS,         false, tip_focus_show, b);
-    ig_node_on(mgr->ctx, target, IG_EV_BLUR,          false, tip_hide,       b);
+    ig_node_on_passive(mgr->ctx, target, IG_EV_POINTER_ENTER, false, tip_enter,      b);
+    ig_node_on_passive(mgr->ctx, target, IG_EV_POINTER_LEAVE, false, tip_hide,       b);
+    ig_node_on_passive(mgr->ctx, target, IG_EV_POINTER_DOWN,  false, tip_hide,       b);
+    ig_node_on_passive(mgr->ctx, target, IG_EV_CLICK,         false, tip_hide,       b);
+    ig_node_on_passive(mgr->ctx, target, IG_EV_FOCUS,         false, tip_focus_show, b);
+    ig_node_on_passive(mgr->ctx, target, IG_EV_BLUR,          false, tip_hide,       b);
 }
 
 /* ==================== 27. Toast Manager ==================== */

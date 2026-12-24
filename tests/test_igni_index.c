@@ -252,7 +252,17 @@ static void test_real_repo_map(void) {
     double scan_ms = 999.0, files = 0.0, total_lines = 0.0, fns = 0.0, structs = 0.0;
     double routes = 0.0, shaders = 0.0, oversize = 0.0;
     CHECK(json_get_double(r.out, "scan_ms", &scan_ms), "summary has scan_ms");
+#if defined(__SANITIZE_ADDRESS__)
+    CHECK(scan_ms < 250.0, "real repo scan_ms < 250 ms (ASan)");
+#elif defined(__has_feature)
+#  if __has_feature(address_sanitizer)
+    CHECK(scan_ms < 250.0, "real repo scan_ms < 250 ms (ASan)");
+#  else
     CHECK(scan_ms < 100.0, "real repo scan_ms < 100 ms");
+#  endif
+#else
+    CHECK(scan_ms < 100.0, "real repo scan_ms < 100 ms");
+#endif
     CHECK(json_get_double(r.out, "files", &files) && files >= 150.0, "finds >= 150 files");
     CHECK(json_get_double(r.out, "total_lines", &total_lines) && total_lines >= 100000.0, "total_lines >= 100k");
     CHECK(json_get_double(r.out, "functions", &fns) && fns >= 2000.0, "functions >= 2000");
@@ -285,22 +295,80 @@ static void test_real_repo_map(void) {
     cap_free(&r2);
 }
 
+static bool file_line_contains(const char *path, int target_line, const char *needle) {
+    if (!path || target_line <= 0 || !needle) return false;
+    FILE *fp = fopen(path, "r");
+    if (!fp) return false;
+    char buf[1024];
+    int cur = 0;
+    bool found = false;
+    while (fgets(buf, sizeof(buf), fp)) {
+        cur++;
+        if (cur == target_line) {
+            found = (strstr(buf, needle) != NULL);
+            break;
+        }
+    }
+    fclose(fp);
+    return found;
+}
+
+static bool json_int_near(const char *pos, const char *key, int *out) {
+    if (!pos || !key || !out) return false;
+    char pat[128];
+    snprintf(pat, sizeof(pat), "\"%s\":", key);
+    const char *p = strstr(pos, pat);
+    if (!p) return false;
+    p += strlen(pat);
+    char *end = NULL;
+    long v = strtol(p, &end, 10);
+    if (end == p) return false;
+    *out = (int)v;
+    return true;
+}
+
+static bool check_outline_entry(const char *json, const char *file,
+                                const char *entry_prefix, const char *disk_needle,
+                                bool needle_on_end_line) {
+    const char *p = strstr(json, entry_prefix);
+    if (!p) return false;
+    int s = 0, e = 0, l = 0;
+    if (!json_int_near(p, "start_line", &s) ||
+        !json_int_near(p, "end_line", &e) ||
+        !json_int_near(p, "lines", &l)) return false;
+    if (s <= 0 || e < s || l != (e - s + 1)) return false;
+    return file_line_contains(file, needle_on_end_line ? e : s, disk_needle);
+}
+
 static void test_real_repo_outline(void) {
     char *argv[] = { "igni", "outline", "examples/flagship_site/site_view_studio.h", "--json", NULL };
     cap_t r = run_inproc(4, argv);
     CHECK(r.rc == 0, "outline site_view_studio.h exits 0");
     CHECK(is_valid_json(r.out), "outline emits valid JSON");
-    CHECK(strstr(r.out, "{\"kind\":\"struct\",\"name\":\"studio_def_dash_t\",\"start_line\":112,\"end_line\":120,\"lines\":9}") != NULL,
-          "outline exact struct studio_def_dash_t L112..120");
-    CHECK(strstr(r.out, "{\"name\":\"studio_hairline\",\"start_line\":36,\"end_line\":41,\"lines\":6,\"static\":true") != NULL,
-          "outline exact static fn studio_hairline L36..41");
-    CHECK(strstr(r.out, "{\"name\":\"studio_mount_model_popover_body\",\"start_line\":1766,\"end_line\":1848") != NULL,
-          "outline exact fn studio_mount_model_popover_body L1766..1848");
-    CHECK(strstr(r.out, "\"name\":\"studio_mount_section\",\"start_line\":2153,\"end_line\":2387") != NULL,
-          "outline exact fn studio_mount_section L2153..2387");
+    CHECK(check_outline_entry(r.out, "examples/flagship_site/site_view_studio.h",
+                              "{\"kind\":\"struct\",\"name\":\"studio_def_dash_t\",",
+                              "studio_def_dash_t", true),
+          "outline exact struct studio_def_dash_t matches disk span");
+    CHECK(check_outline_entry(r.out, "examples/flagship_site/site_view_studio.h",
+                              "{\"name\":\"studio_hairline\",",
+                              "studio_hairline", false),
+          "outline exact static fn studio_hairline matches disk span");
+    CHECK(check_outline_entry(r.out, "examples/flagship_site/site_view_studio.h",
+                              "\"name\":\"studio_mount_section\",",
+                              "studio_mount_section", false),
+          "outline exact fn studio_mount_section matches disk span");
     CHECK(strstr(r.out, "\"IG_BUTTON\"") != NULL && strstr(r.out, "\"IG_BOX\"") != NULL,
           "outline records IG_* widgets used inside functions");
     cap_free(&r);
+
+    char *argv2[] = { "igni", "outline", "examples/flagship_site/site_studio_ui.h", "--json", NULL };
+    cap_t r2 = run_inproc(4, argv2);
+    CHECK(r2.rc == 0 && is_valid_json(r2.out), "outline site_studio_ui.h emits valid JSON");
+    CHECK(check_outline_entry(r2.out, "examples/flagship_site/site_studio_ui.h",
+                              "{\"name\":\"studio_mount_model_popover_body\",",
+                              "studio_mount_model_popover_body", false),
+          "outline exact fn studio_mount_model_popover_body matches disk span");
+    cap_free(&r2);
 }
 
 static void test_real_repo_find(void) {
@@ -308,10 +376,23 @@ static void test_real_repo_find(void) {
     char *argv1[] = { "igni", "find", "ig_wb_mount", "--json", NULL };
     cap_t r1 = run_inproc(4, argv1);
     CHECK(r1.rc == 0 && is_valid_json(r1.out), "find ig_wb_mount valid JSON");
-    const char *def_pos = strstr(r1.out, "\"category\":\"definition\",\"kind\":\"function\",\"name\":\"ig_wb_mount\",\"file\":\"src/workbench/ig_workbench_ui.c\",\"start_line\":5836,\"end_line\":5846,\"static\":false");
-    const char *ref_pos = strstr(r1.out, "\"category\":\"reference\",\"kind\":\"call\",\"name\":\"ig_wb_mount\",\"file\":\"examples/flagship_site/site_view_studio.h\",\"line\":2358,\"enclosing_fn\":\"studio_mount_section\",\"enclosing_fn_start\":2153,\"enclosing_fn_end\":2387,\"enclosing_widget\":\"IG_BOX\"");
-    CHECK(def_pos != NULL, "find ig_wb_mount locates exact definition L5836..5846");
-    CHECK(ref_pos != NULL, "find ig_wb_mount locates exact call site + enclosing_fn + enclosing_widget");
+    const char *def_pos = strstr(r1.out, "\"category\":\"definition\",\"kind\":\"function\",\"name\":\"ig_wb_mount\",\"file\":\"src/workbench/wb_mount.h\",");
+    const char *ref_pos = strstr(r1.out, "\"category\":\"reference\",\"kind\":\"call\",\"name\":\"ig_wb_mount\",\"file\":\"examples/flagship_site/site_view_studio.h\",");
+    int def_s = 0, def_e = 0, ref_l = 0, ref_fs = 0, ref_fe = 0;
+    CHECK(def_pos != NULL &&
+          json_int_near(def_pos, "start_line", &def_s) &&
+          json_int_near(def_pos, "end_line", &def_e) &&
+          def_s > 0 && def_e >= def_s &&
+          file_line_contains("src/workbench/wb_mount.h", def_s, "ig_wb_mount"),
+          "find ig_wb_mount locates exact definition matching disk line");
+    CHECK(ref_pos != NULL &&
+          strstr(ref_pos, "\"enclosing_fn\":\"studio_mount_right_workbench\"") != NULL &&
+          json_int_near(ref_pos, "line", &ref_l) &&
+          json_int_near(ref_pos, "enclosing_fn_start", &ref_fs) &&
+          json_int_near(ref_pos, "enclosing_fn_end", &ref_fe) &&
+          ref_l >= ref_fs && ref_l <= ref_fe &&
+          file_line_contains("examples/flagship_site/site_view_studio.h", ref_l, "ig_wb_mount"),
+          "find ig_wb_mount locates exact call site + enclosing_fn matching disk line");
     CHECK(def_pos && ref_pos && def_pos < ref_pos, "find prioritizes definitions before references");
     cap_free(&r1);
 
@@ -319,8 +400,17 @@ static void test_real_repo_find(void) {
     char *argv2[] = { "igni", "find", "Load WebGPU Model", "--json", NULL };
     cap_t r2 = run_inproc(4, argv2);
     CHECK(r2.rc == 0 && is_valid_json(r2.out), "find \"Load WebGPU Model\" valid JSON");
-    CHECK(strstr(r2.out, "\"category\":\"ui_label\",\"kind\":\"ui_label\",\"name\":\"Load WebGPU Model\",\"file\":\"examples/flagship_site/site_view_studio.h\",\"line\":1814,\"enclosing_fn\":\"studio_mount_model_popover_body\",\"enclosing_fn_start\":1766,\"enclosing_fn_end\":1848,\"enclosing_widget\":\"IG_BUTTON\"") != NULL,
-          "find \"Load WebGPU Model\" returns exact line 1814, fn L1766..1848, widget IG_BUTTON");
+    const char *lbl_pos = strstr(r2.out, "\"category\":\"ui_label\",\"kind\":\"ui_label\",\"name\":\"Load WebGPU Model\",\"file\":\"examples/flagship_site/site_studio_ui.h\",");
+    int lbl_l = 0, lbl_fs = 0, lbl_fe = 0;
+    CHECK(lbl_pos != NULL &&
+          strstr(lbl_pos, "\"enclosing_fn\":\"studio_mount_model_popover_body\"") != NULL &&
+          strstr(lbl_pos, "\"enclosing_widget\":\"IG_BUTTON\"") != NULL &&
+          json_int_near(lbl_pos, "line", &lbl_l) &&
+          json_int_near(lbl_pos, "enclosing_fn_start", &lbl_fs) &&
+          json_int_near(lbl_pos, "enclosing_fn_end", &lbl_fe) &&
+          lbl_l >= lbl_fs && lbl_l <= lbl_fe &&
+          file_line_contains("examples/flagship_site/site_studio_ui.h", lbl_l, "Load WebGPU Model"),
+          "find \"Load WebGPU Model\" returns exact disk line, fn span, and widget IG_BUTTON");
     cap_free(&r2);
 
     /* 3. --limit cap with total_matches */

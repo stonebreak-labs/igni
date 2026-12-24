@@ -1247,7 +1247,7 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
             float cx = a->x + a->w * 0.5f;
             float cy = a->y + a->h * 0.5f;
 
-            /* Ensure click point does not land inside any interactive node */
+            /* Ensure click point does not land inside any interactive node or transient tooltip/status overlay */
             bool hits_inter = false;
             for (int j = 0; j < inter0.count; j++) {
                 const locator_t *it = &inter0.items[j];
@@ -1255,6 +1255,17 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
                     cy >= it->y - 2.0f && cy <= it->y + it->h + 2.0f) {
                     hits_inter = true;
                     break;
+                }
+            }
+            if (!hits_inter) {
+                for (int j = 0; j < all_locs.count; j++) {
+                    const locator_t *ov = &all_locs.items[j];
+                    if (strcmp(ov->role, "tooltip") != 0 && strcmp(ov->role, "status") != 0) continue;
+                    if (cx >= ov->x - 2.0f && cx <= ov->x + ov->w + 2.0f &&
+                        cy >= ov->y - 2.0f && cy <= ov->y + ov->h + 2.0f) {
+                        hits_inter = true;
+                        break;
+                    }
                 }
             }
             if (hits_inter) continue;
