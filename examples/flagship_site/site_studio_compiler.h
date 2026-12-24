@@ -2,6 +2,9 @@
 #define IGNI_FLAGSHIP_SITE_STUDIO_COMPILER_H
 
 #include "site_state.h"
+#ifndef __wasm__
+#include "site_studio_http_posix.h"
+#endif
 
 typedef void (*site_studio_mount_fn)(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud);
 
@@ -450,28 +453,30 @@ static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
 #endif
 }
 
-static site_studio_ai_cb_fn g_site_studio_ai_native_cb = NULL;
-static void                *g_site_studio_ai_native_ud = NULL;
-
-static void site_studio_ai_register(site_studio_ai_cb_fn cb, void *ud) {
+static void site_studio_http_register(site_studio_http_ev_fn cb, void *ud) {
 #ifdef __wasm__
-    ig_wasm_studio_ai_register(cb, ud);
+    ig_wasm_studio_http_register(cb, ud);
 #else
-    g_site_studio_ai_native_cb = cb;
-    g_site_studio_ai_native_ud = ud;
+    site_studio_http_posix_register(cb, ud);
 #endif
 }
 
-static void site_studio_ai_send(uint32_t op, const char *payload, uint32_t len) {
+static void site_studio_http_post(ig_ctx_t *ctx, uint32_t token,
+                                  const char *endpoint, uint32_t ep_len,
+                                  const char *body_json, uint32_t body_len) {
 #ifdef __wasm__
-    ig_wasm_studio_ai_send(op, payload, len);
+    (void)ctx;
+    ig_wasm_studio_http_post(token, endpoint, ep_len, body_json, body_len);
 #else
-    (void)payload; (void)len;
-    if (op == 4u) return; /* cancel */
-    if (g_site_studio_ai_native_cb) {
-        const char *msg = "Local Server HTTP fetch runs in the browser build (site/igni_host.js) so core native binaries stay zero-network. Run `igni workbench --live` locally to drive edits from Ollama, llama.cpp, LM Studio, Claude Code, Codex, or Gemini CLI.";
-        g_site_studio_ai_native_cb(4u, 0u, msg, (uint32_t)strlen(msg), g_site_studio_ai_native_ud);
-    }
+    site_studio_http_posix_post(ctx, token, endpoint, ep_len, body_json, body_len);
+#endif
+}
+
+static void site_studio_http_cancel(uint32_t token) {
+#ifdef __wasm__
+    ig_wasm_studio_http_cancel(token);
+#else
+    site_studio_http_posix_cancel(token);
 #endif
 }
 

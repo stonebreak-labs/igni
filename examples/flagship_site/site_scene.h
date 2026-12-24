@@ -407,10 +407,11 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     app->ctx               = ctx;
     app->win               = win;
     app->app_scope         = ig_scope_current(ctx);
-    app->studio_compile_fn = site_studio_compile_and_mount;
-    app->studio_detach_fn  = site_studio_detach_target;
-    app->studio_ai_reg_fn  = site_studio_ai_register;
-    app->studio_ai_send_fn = site_studio_ai_send;
+    app->studio_compile_fn     = site_studio_compile_and_mount;
+    app->studio_detach_fn      = site_studio_detach_target;
+    app->studio_http_reg_fn    = site_studio_http_register;
+    app->studio_http_post_fn   = site_studio_http_post;
+    app->studio_http_cancel_fn = site_studio_http_cancel;
 
     /* Ephemeral Workbench A/B Review deck (native Workbench only; zero bytes in browser WASM) */
     /* Initialize core navigation & Home signals (non-Home routes initialize lazily on first visit!) */

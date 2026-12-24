@@ -44,7 +44,9 @@ extern void     ig_wasm_js_chunk_prefetch(const char *chunk_ptr, uint32_t chunk_
 extern uint32_t ig_wasm_js_chunk_request(const char *chunk_ptr, uint32_t chunk_len,
                                          const char *entry_ptr, uint32_t entry_len);
 extern void     ig_studio_compile_run(const char *src_ptr, uint32_t src_len);
-extern void     ig_studio_ai_send(uint32_t op, const char *payload_ptr, uint32_t payload_len);
+extern void     ig_studio_http_post(uint32_t token, const char *ep_ptr, uint32_t ep_len,
+                                    const char *body_ptr, uint32_t body_len);
+extern void     ig_studio_http_cancel(uint32_t token);
 
 extern void     ig_wasm_js_image_create(uint32_t img_id, const uint8_t *pixels,
                                         uint32_t w, uint32_t h, uint32_t flags);
@@ -133,8 +135,8 @@ static ig_wasm_studio_info_t  g_studio_info;
 static ig_wasm_studio_hooks_t g_studio_hooks;
 static bool                    g_studio_hooks_set = false;
 static char                    g_studio_diag_buf[4096];
-static ig_wasm_studio_ai_cb_t  g_studio_ai_cb = NULL;
-static void                   *g_studio_ai_ud = NULL;
+static ig_wasm_studio_http_cb_t g_studio_http_cb = NULL;
+static void                    *g_studio_http_ud = NULL;
 
 static ig_wasm_app_t  g_app_desc;
 static bool            g_app_registered = false;
@@ -230,20 +232,25 @@ void ig_wasm_studio_compile_run(const char *src, uint32_t len) {
     ig_studio_compile_run(src, len);
 }
 
-void ig_wasm_studio_ai_register(ig_wasm_studio_ai_cb_t cb, void *ud) {
-    g_studio_ai_cb = cb;
-    g_studio_ai_ud = ud;
+void ig_wasm_studio_http_register(ig_wasm_studio_http_cb_t cb, void *ud) {
+    g_studio_http_cb = cb;
+    g_studio_http_ud = ud;
 }
 
-void ig_wasm_studio_ai_send(uint32_t op, const char *payload, uint32_t len) {
-    ig_studio_ai_send(op, payload, len);
+void ig_wasm_studio_http_post(uint32_t token, const char *ep, uint32_t ep_len,
+                              const char *body, uint32_t body_len) {
+    ig_studio_http_post(token, ep, ep_len, body, body_len);
 }
 
-__attribute__((export_name("ig_wasm_studio_ai_event")))
-void ig_wasm_studio_ai_event(uint32_t kind, uint32_t progress_pct,
-                             const char *text_ptr, uint32_t text_len) {
-    if (g_studio_ai_cb) {
-        g_studio_ai_cb(kind, progress_pct, text_ptr ? text_ptr : "", text_len, g_studio_ai_ud);
+void ig_wasm_studio_http_cancel(uint32_t token) {
+    ig_studio_http_cancel(token);
+}
+
+__attribute__((export_name("ig_studio_http_on_event")))
+void ig_studio_http_on_event(uint32_t token, uint32_t kind,
+                             const char *data_ptr, uint32_t data_len) {
+    if (g_studio_http_cb) {
+        g_studio_http_cb(token, kind, data_ptr ? data_ptr : "", data_len, g_studio_http_ud);
     }
 }
 

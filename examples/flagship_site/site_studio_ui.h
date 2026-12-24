@@ -5,12 +5,6 @@
 
 typedef struct {
     studio_wb_t *st;
-    uint32_t     turn_idx;
-    uint32_t     step_idx;
-} studio_step_ud_t;
-
-typedef struct {
-    studio_wb_t *st;
     uint32_t     idx;
 } studio_btn_ud_t;
 
@@ -19,7 +13,6 @@ static void studio_on_thread_select_change(ig_ctx_t *ctx, int32_t idx, void *ud)
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st || st->syncing_select) return;
     if (idx < 0 || idx >= (int32_t)STUDIO_SESSION_COUNT) idx = 0;
-    /* Guided demos ALWAYS open in a clean, fresh ready state — ZERO auto-play until Start Demo! */
     studio_select_session(st, (uint32_t)idx, false, false);
 }
 
@@ -34,16 +27,13 @@ static void studio_on_start_demo_click(ig_ev_t *ev, void *ud) {
 static void studio_on_new_chat_click(ig_ev_t *ev, void *ud) {
     (void)ev;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!st) return;
-    studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
+    if (st) studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
 }
 
 static void studio_on_try_local_ai_click(ig_ev_t *ev, void *ud) {
     (void)ev;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!st) return;
-    /* Switch cleanly into Local AI Chat while preserving the current live stage! */
-    studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, true);
+    if (st) studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, true);
 }
 
 static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
@@ -51,46 +41,22 @@ static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !st) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     if (sid < 0 || sid >= (int32_t)STUDIO_GUIDED_COUNT) sid = 0;
-    /* Reset guided demo cleanly back to its fresh ready state (never auto-play). */
     studio_select_session(st, (uint32_t)sid, false, false);
 }
 
 static void studio_on_rate_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ctx || !st) return;
-    /* Seamlessly adapt mid-stream pacing and tok/s window to the new speed! */
-    if (st->streamer.streaming && !st->streamer.is_live_sse) {
-        st->streamer.t0_ms          = 0.0;
-        st->streamer.last_ms        = 0.0;
-        st->streamer.tokens_emitted = 0.0;
-        st->streamer.token_accum    = 0.0;
-        char pill[64];
-        studio_format_tok_rate(studio_rate_target_tok_s(idx), 0.4, false, pill, sizeof(pill));
-        ig_sig_set_str(ctx, st->telemetry_sig, pill);
-    }
-}
-
-static void studio_on_toggle_step_code(ig_ev_t *ev, void *ud) {
-    studio_step_ud_t *u = (studio_step_ud_t *)ud;
-    if (!ev || !ev->ctx || !u || !u->st) return;
-    if (u->turn_idx >= u->st->turn_count) return;
-    studio_turn_t *t = &u->st->turns[u->turn_idx];
-    if (u->step_idx >= t->step_count) return;
-    ig_sig_t csig = t->steps[u->step_idx].code_open_sig;
-    ig_sig_set_bool(ev->ctx, csig, !ig_sig_get_bool(ev->ctx, csig));
-}
-
-static void studio_on_step_code_key(ig_ev_t *ev, void *ud) {
-    if (!ev) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        studio_on_toggle_step_code(ev, ud);
-        ev->prevent_default = true;
-    }
+    if (!ctx || !st || !st->streamer.streaming) return;
+    st->streamer.t0_ms = st->streamer.last_ms = 0.0;
+    st->streamer.tokens_emitted = st->streamer.token_accum = 0.0;
+    char pill[64];
+    studio_format_tok_rate(studio_rate_target_tok_s(idx), pill, sizeof(pill));
+    ig_sig_set_str(ctx, st->telemetry_sig, pill);
 }
 
 static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ev || !ev->ctx || !st || !st->real_wb) return;
+    if (!ev || !ev->ctx || !st || !st->real_wb || !st->agent) return;
     int32_t sid = ig_sig_get_i32(ev->ctx, st->session_sig);
     bool is_new_chat = (sid == (int32_t)STUDIO_SESS_NEW_CHAT);
 
@@ -100,19 +66,17 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
             return;
         }
         uint32_t open_n = ig_wb_comment_open_count(st->real_wb);
-        char user_msg[96];
+        char user_msg[96], reply_msg[224];
         snprintf(user_msg, sizeof(user_msg), "Fix %u open review %s and verify XS width.",
                  (unsigned)open_n, open_n == 1u ? "pin" : "pins");
-        char reply_msg[224];
         snprintf(reply_msg, sizeof(reply_msg),
                  "Patched studio.c for all %u open review %s with responsive wrapping and live status progress, verified 0 WCAG issues at XS, and resolved every pin in the Workbench.",
                  (unsigned)open_n, open_n == 1u ? "pin" : "pins");
-
         const char *target_src = (sid == (int32_t)STUDIO_SESS_REVIEW_PINS)
                                ? k_studio_pins_after : k_studio_build_clean;
-        studio_collapse_open_code_steps(st);
-        (void)studio_turn_append(st, STUDIO_ROLE_USER, user_msg);
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+        ig_agent_collapse_all_steps(ev->ctx, st->agent);
+        (void)ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_USER, user_msg);
+        uint32_t tidx = ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_ASSISTANT, "");
         studio_begin_scripted_stream(st, tidx, reply_msg, "studio.c", "Patch studio.c",
                                      target_src, STUDIO_ACT_COMPILE_PINS_FIX_XS,
                                      "Compiling & resolving pins...");
@@ -128,25 +92,19 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
         const char *short_name = (win_opt == 1) ? "Option A" : (win_opt == 2 ? "Option B" : "Original");
         const char *full_name  = (win_opt == 1) ? "Option A (Metrics)"
                                : (win_opt == 2 ? "Option B (Rollout)" : "Original");
-        const char *baked = studio_ab_baked_code(win_opt);
-
-        char user_msg[96];
+        char user_msg[96], step_lbl[64], reply_msg[224];
         snprintf(user_msg, sizeof(user_msg), "Bake %s into clean production C11.", short_name);
-        char step_lbl[64];
         snprintf(step_lbl, sizeof(step_lbl), "Bake studio.c (%s)", short_name);
-        char reply_msg[224];
         snprintf(reply_msg, sizeof(reply_msg),
                  "Baked %s into clean production C11 with temporary ig_ab_register() hooks stripped and hot-reloaded the Workbench stage.",
                  full_name);
-
         st->wb_ab_baked = true;
         ig_wb_set_sidebar_tab(st->real_wb, IG_WB_TAB_NONE);
-
-        studio_collapse_open_code_steps(st);
-        (void)studio_turn_append(st, STUDIO_ROLE_USER, user_msg);
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+        ig_agent_collapse_all_steps(ev->ctx, st->agent);
+        (void)ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_USER, user_msg);
+        uint32_t tidx = ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_ASSISTANT, "");
         studio_begin_scripted_stream(st, tidx, reply_msg, "studio.c", step_lbl,
-                                     baked, STUDIO_ACT_COMPILE_CUSTOM_CLEAN,
+                                     studio_ab_baked_code(win_opt), STUDIO_ACT_COMPILE_CUSTOM_CLEAN,
                                      "Compiling clean C11...");
         return;
     }
@@ -156,9 +114,9 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
             studio_send_ai_prompt(st, "Fix all compiler and WCAG stage audit issues while preserving functionality.", true);
             return;
         }
-        studio_collapse_open_code_steps(st);
-        (void)studio_turn_append(st, STUDIO_ROLE_USER, "Fix all WCAG stage audit issues.");
-        uint32_t tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
+        ig_agent_collapse_all_steps(ev->ctx, st->agent);
+        (void)ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_USER, "Fix all WCAG stage audit issues.");
+        uint32_t tidx = ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_ASSISTANT, "");
         studio_begin_scripted_stream(
             st, tidx,
             "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues across XS and Full widths.",
@@ -167,35 +125,30 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
     }
 }
 
-static void studio_on_send_click(ig_ev_t *ev, void *ud) {
+static void studio_on_composer_send(ig_ctx_t *ctx, const char *text, void *ud) {
+    (void)ctx;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ev || !ev->ctx || !st) return;
-    if (st->ai_busy) {
-        st->ai_req_gen++;
-        st->pending_tool_active  = false;
-        st->auto_repair_attempts = 2u; /* do not auto-retry after explicit Stop */
-        if (st->app && st->app->studio_ai_send_fn) {
-            st->app->studio_ai_send_fn(STUDIO_AI_OP_CANCEL, "", 0u);
+    if (st && text && text[0]) studio_send_ai_prompt(st, text, true);
+}
+
+static void studio_on_composer_cancel(ig_ctx_t *ctx, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!ctx || !st || !st->agent) return;
+    st->pending_tool_active  = false;
+    st->auto_repair_attempts = 2u;
+    uint32_t tidx = studio_active_turn_idx(st);
+    if (tidx != STUDIO_STEP_NONE) {
+        if (st->ai_status_step_idx != STUDIO_STEP_NONE) {
+            ig_agent_update_step(ctx, st->agent, tidx, st->ai_status_step_idx,
+                                 IG_AGENT_STEP_WARN, "Stopped by user", "cancelled");
+            st->ai_status_step_idx = STUDIO_STEP_NONE;
+        } else {
+            (void)ig_agent_add_step(ctx, st->agent, tidx, IG_AGENT_STEP_WARN,
+                                    "Stopped by user", "cancelled", NULL, NULL);
         }
-        st->ai_busy = false;
-        uint32_t tidx = st->streamer.turn_idx;
-        if (tidx < st->turn_count) {
-            if (st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
-                studio_turn_update_step(st, tidx, st->ai_status_step_idx,
-                                        STUDIO_STEP_WARN, "Stopped by user", "cancelled");
-            } else {
-                (void)studio_turn_add_step(st, tidx, STUDIO_STEP_WARN,
-                                           "Stopped by user", "cancelled", NULL, NULL, NULL);
-            }
-        }
-        studio_stop_stream(st, "Stopped", IG_TONE_WARNING, true);
-        IG_BATCH(ev->ctx) {
-            ig_sig_set_bool(ev->ctx, st->ai_busy_sig, false);
-            ig_sig_set_str(ev->ctx, st->ai_send_label_sig, "Send");
-        }
-        return;
     }
-    studio_send_ai_prompt(st, NULL, true);
+    ig_agent_cancel(ctx, st->agent);
+    studio_sync_context_and_mobile(st);
 }
 
 static void studio_on_chip_click(ig_ev_t *ev, void *ud) {
@@ -211,8 +164,7 @@ static void studio_on_chip_click(ig_ev_t *ev, void *ud) {
 static void studio_on_model_btn_click(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!ev || !ev->ctx || !st) return;
-    bool open = ig_sig_get_bool(ev->ctx, st->model_pop_open);
-    ig_sig_set_bool(ev->ctx, st->model_pop_open, !open);
+    ig_sig_set_bool(ev->ctx, st->model_pop_open, !ig_sig_get_bool(ev->ctx, st->model_pop_open));
 }
 
 static void studio_on_model_doc_change(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
@@ -244,237 +196,34 @@ static void studio_on_mobile_tab_click(ig_ev_t *ev, void *ud) {
     studio_sync_panes_visibility(u->st);
 }
 
-static void studio_on_prompt_submit(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
-    (void)ctx; (void)doc;
-    studio_wb_t *st = (studio_wb_t *)ud;
-    if (st && !st->ai_busy) studio_send_ai_prompt(st, NULL, true);
-}
-
 static void studio_on_key_capture(ig_ev_t *ev, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (!ev || !ev->ctx || !st) return;
+    if (!ev || !ev->ctx || !st || !st->agent) return;
     if ((ev->mods & IG_MOD_CTRL) != 0u && ev->key == IG_KEY_ENTER) {
-        if (!ig_sig_get_bool(ev->ctx, st->is_guided_sig)) {
+        if (!ig_sig_get_bool(ev->ctx, st->is_guided_sig) &&
+            !ig_sig_get_bool(ev->ctx, ig_agent_busy_sig(st->agent))) {
             studio_send_ai_prompt(st, NULL, true);
             ev->prevent_default = true;
         }
     }
 }
 
-/* ==================== Left Pane Mount Helpers ==================== */
+/* ==================== IG_CHAT_THREAD Empty-State & Mode-Adaptive Footers ==================== */
 
-static void studio_mount_step_icon(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_step_ud_t *u = (studio_step_ud_t *)ud;
-    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
-    const studio_turn_t *t = &u->st->turns[u->turn_idx];
-    if (u->step_idx >= t->step_count) return;
-    int32_t s = ig_sig_get_i32(ctx, t->steps[u->step_idx].status_sig);
-    ig_icon_t ic = IG_ICON_ZAP;
-    ig_color_tok_t fg = IG_TOK_ACCENT_FG;
-    if (s == (int32_t)STUDIO_STEP_DONE) {
-        ic = IG_ICON_CHECK;
-        fg = IG_TOK_SUCCESS_FG;
-    } else if (s == (int32_t)STUDIO_STEP_WARN) {
-        ic = IG_ICON_WARNING;
-        fg = IG_TOK_WARNING_FG;
-    } else if (s == (int32_t)STUDIO_STEP_ERROR) {
-        ic = IG_ICON_ERROR;
-        fg = IG_TOK_DANGER_FG;
-    }
-    IG_MOUNT(ctx, parent) {
-        IG_ICON(ic, &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = fg });
-    }
-}
-
-static void studio_mount_step_chevron(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_step_ud_t *u = (studio_step_ud_t *)ud;
-    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
-    const studio_turn_t *t = &u->st->turns[u->turn_idx];
-    if (u->step_idx >= t->step_count) return;
-    bool open = ig_sig_get_bool(ctx, t->steps[u->step_idx].code_open_sig);
-    IG_MOUNT(ctx, parent) {
-        IG_ICON(open ? IG_ICON_CHEVRON_DOWN : IG_ICON_CHEVRON_RIGHT,
-                &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG });
-    }
-}
-
-static void studio_mount_step_code_live(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_step_ud_t *u = (studio_step_ud_t *)ud;
-    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
-    const studio_turn_t *t = &u->st->turns[u->turn_idx];
-    if (u->step_idx >= t->step_count) return;
-    const studio_tool_step_t *sp = &t->steps[u->step_idx];
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f,
-                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Streaming C11 source",
-        }) {
-            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
-                                .pad = ig_pad_xy_rem(0.75f, 0.36f) }) {
-                IG_TEXT(sp->code_title[0] ? sp->code_title : "studio.c", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
-                });
-                IG_TEXT("Streaming...", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                });
-            }
-            studio_hairline(ctx);
-            ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .max_h = ig_rem(14.5f),
-                            .pad = ig_pad_trbl_rem(0.55f, 0.70f, 0.70f, 0.70f),
-                            .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
-            });
-            if (!ig_node_is_null(sc)) {
-                if (u->st->streamer.streaming &&
-                    u->st->streamer.turn_idx == u->turn_idx &&
-                    u->st->streamer.code_step_idx == u->step_idx) {
-                    u->st->streamer.code_scroll = sc;
-                }
-                IG_INTO(sc) {
-                    ig_node_t ct = IG_TEXT_BIND(sp->code_text_sig, &(ig_text_t){
-                        .role      = IG_TYPE_CODE,
-                        .fg_tok    = IG_TOK_FG_PRIMARY,
-                        .monospace = true,
-                        .wrap      = true,
-                    });
-                    if (!ig_node_is_null(ct)) {
-                        ig_node_on_layout(ctx, ct, studio_on_code_layout, u->st);
-                    }
-                }
-            }
-        }
-    }
-}
-
-static void studio_mount_step_code_final(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_step_ud_t *u = (studio_step_ud_t *)ud;
-    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
-    const studio_turn_t *t = &u->st->turns[u->turn_idx];
-    if (u->step_idx >= t->step_count) return;
-    const studio_tool_step_t *sp = &t->steps[u->step_idx];
-    const char *src = studio_step_code_str(sp);
-    if (!src || !src[0]) return;
-    IG_MOUNT(ctx, parent) {
-        ig_build_code_block_spec(ctx, &(ig_code_block_t){
-            .title           = sp->code_title[0] ? sp->code_title : "studio.c",
-            .code            = src,
-            .lang            = IG_LANG_C11,
-            .a11y_label      = "Read-only generated C11 source",
-            .copy_button     = true,
-            .show_copy_toast = true,
-        });
-    }
-}
-
-static void studio_mount_step_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    studio_step_ud_t *u = (studio_step_ud_t *)ud;
-    if (!u || !u->st || u->turn_idx >= u->st->turn_count) return;
-    const studio_turn_t *t = &u->st->turns[u->turn_idx];
-    if (u->step_idx >= t->step_count) return;
-    const studio_tool_step_t *sp = &t->steps[u->step_idx];
-    IG_MOUNT(ctx, parent) {
-        ig_node_t sw = IG_SHOW(sp->code_live_sig, studio_mount_step_code_live,
-                               studio_mount_step_code_final, u);
-        if (!ig_node_is_null(sw)) {
-            ig_layout_in_t li = *ig_node_get_layout(ctx, sw);
-            li.width = ig_pct(100.0f);
-            ig_node_set_layout(ctx, sw, &li);
-        }
-    }
-}
-
-static void studio_mount_tool_step_row(ig_ctx_t *ctx, ig_node_t parent, studio_wb_t *st,
-                                       uint32_t tidx, uint32_t si) {
-    const studio_tool_step_t *sp = &st->turns[tidx].steps[si];
-    studio_step_ud_t *su = (studio_step_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*su));
-    if (su) { su->st = st; su->turn_idx = tidx; su->step_idx = si; }
-
-    IG_MOUNT(ctx, parent) {
-        if (sp->has_code) {
-            char a11y[96];
-            const char *lbl_now = ig_sig_get_str(ctx, sp->label_sig);
-            snprintf(a11y, sizeof(a11y), "Toggle C11 code for %s",
-                     (lbl_now && lbl_now[0]) ? lbl_now : "studio.c");
-            ig_node_t row = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN,
-                            .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
-                            .pad = ig_pad_xy_rem(0.50f, 0.28f),
-                            .w = ig_pct(100.0f), .min_h = ig_rem(2.05f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.42f },
-                .role   = IG_A11Y_ROLE_BUTTON,
-                .a11y_label = a11y,
-            });
-            if (!ig_node_is_null(row)) {
-                ig_style_t rsty = *ig_node_get_style(ctx, row);
-                rsty.cursor = IG_CURSOR_POINTER;
-                ig_node_set_style(ctx, row, &rsty);
-                ig_a11y_set_states(ctx, row, IG_A11Y_STATE_FOCUSABLE, true);
-                ig_node_on(ctx, row, IG_EV_CLICK,    false, studio_on_toggle_step_code, su);
-                ig_node_on(ctx, row, IG_EV_KEY_DOWN, false, studio_on_step_code_key,    su);
-                IG_INTO(row) {
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER, .wrap = true }) {
-                        (void)IG_REACTIVE_SLOT(sp->code_open_sig, studio_mount_step_chevron, su);
-                        (void)IG_REACTIVE_SLOT(sp->status_sig, studio_mount_step_icon, su);
-                        IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                            .monospace = true, .wrap = true,
-                        });
-                    }
-                    IG_TEXT_BIND(sp->metric_sig, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                        .overflow = IG_TEXT_ELLIPSIS,
-                    });
-                }
-            }
-            ig_node_t code_slot = IG_SHOW(sp->code_open_sig, studio_mount_step_code, NULL, su);
-            if (!ig_node_is_null(code_slot)) {
-                ig_layout_in_t cli = *ig_node_get_layout(ctx, code_slot);
-                cli.width = ig_pct(100.0f);
-                ig_node_set_layout(ctx, code_slot, &cli);
-            }
-        } else {
-            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f),
-                                .pad = ig_pad_xy_rem(0.35f, 0.14f) }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.38f), .align_y = IG_CENTER, .wrap = true }) {
-                    (void)IG_REACTIVE_SLOT(sp->status_sig, studio_mount_step_icon, su);
-                    IG_TEXT_BIND(sp->label_sig, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                    });
-                }
-                IG_TEXT_BIND(sp->metric_sig, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
-                });
-            }
-        }
-    }
-}
-
-static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+static void studio_mount_empty_state(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
     int32_t sid = ig_sig_get_i32(ctx, st->session_sig);
 
     IG_MOUNT(ctx, parent) {
-        if (st->turn_count == 0u && sid >= 0 && sid < (int32_t)STUDIO_GUIDED_COUNT) {
-            /* Clean, welcoming ready state for every guided demo — ZERO auto-play until Start Demo! */
+        if (sid >= 0 && sid < (int32_t)STUDIO_GUIDED_COUNT) {
             const studio_session_spec_t *sess = studio_get_session((uint32_t)sid);
             static const char *const k_demo_titles[STUDIO_GUIDED_COUNT] = {
-                "Build & Audit",
-                "A/B Review",
-                "Review Pins",
+                "Build & Audit", "A/B Review", "Review Pins",
             };
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f), .pad = ig_pad_xy_rem(0.25f, 0.55f), .w = ig_pct(100.0f) }) {
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){
-                        .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG,
-                    });
+                    IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG });
                     IG_TEXT(k_demo_titles[sid], &(ig_text_t){
                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                     });
@@ -484,17 +233,13 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 });
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true, .align_y = IG_CENTER }) {
                     IG_BUTTON(&(ig_btn_t){
-                        .label      = "Start Demo",
-                        .a11y_label = "Start guided demo",
-                        .icon       = IG_ICON_PLAY,
-                        .variant    = IG_BTN_SOLID,
-                        .on_click   = studio_on_start_demo_click,
-                        .ud         = st,
+                        .label = "Start Demo", .a11y_label = "Start guided demo",
+                        .icon = IG_ICON_PLAY, .variant = IG_BTN_SOLID,
+                        .on_click = studio_on_start_demo_click, .ud = st,
                     });
                 }
             }
-        } else if (st->turn_count == 0u && sid == (int32_t)STUDIO_SESS_NEW_CHAT) {
-            /* Calm borderless empty state for Local AI Chat */
+        } else {
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.25f, 0.45f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("Start a local AI chat", &(ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -515,56 +260,6 @@ static void studio_mount_chat_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     }
                 }
             }
-        } else {
-            for (uint32_t i = 0u; i < st->turn_count; i++) {
-            const studio_turn_t *t = &st->turns[i];
-            if (t->role == STUDIO_ROLE_USER) {
-                /* Unmistakably right-aligned compact user bubble (zero loud 'YOU' header!) */
-                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_END }) {
-                    IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.55f),
-                                    .max_w = ig_pct(86.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.75f },
-                    }) {
-                        IG_TEXT_BIND(t->text_sig, &(ig_text_t){
-                            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
-                    }
-                }
-            } else {
-                /* Left-aligned open borderless Agent prose + indented Workbench Tool-Call rows */
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.08f, 0.12f),
-                                    .w = ig_pct(100.0f) }) {
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER }) {
-                        IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){
-                            .size_rem = 0.78f, .fg_tok = IG_TOK_ACCENT_FG,
-                        });
-                        IG_TEXT("Agent", &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                        });
-                    }
-
-                    /* Open borderless prose directly on chat surface */
-                    IG_TEXT_BIND(t->text_sig, &(ig_text_t){
-                        .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
-
-                    /* Compact indented Workbench Tool-Call rows underneath */
-                    if (t->step_count > 0u) {
-                        IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.20f),
-                                        .pad = ig_pad_trbl_rem(0.08f, 0.0f, 0.0f, 0.65f),
-                                        .w = ig_pct(100.0f) },
-                        }) {
-                            ig_node_t steps_box = ig_builder_parent(ctx);
-                            for (uint32_t si = 0u; si < t->step_count; si++) {
-                                studio_mount_tool_step_row(ctx, steps_box, st, i, si);
-                            }
-                        }
-                    }
-                }
-            }
-            }
         }
     }
 }
@@ -574,12 +269,9 @@ static void studio_mount_replay_btn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     if (!st) return;
     IG_MOUNT(ctx, parent) {
         IG_ICON_BUTTON(&(ig_icon_btn_t){
-            .icon       = IG_ICON_PLAY,
-            .a11y_label = "Replay demo",
-            .tooltip    = "Reset demo to clean start",
-            .variant    = IG_BTN_GHOST,
-            .on_click   = studio_on_replay_click,
-            .ud         = st,
+            .icon = IG_ICON_PLAY, .a11y_label = "Replay demo",
+            .tooltip = "Reset demo to clean start", .variant = IG_BTN_GHOST,
+            .on_click = studio_on_replay_click, .ud = st,
         });
     }
 }
@@ -606,11 +298,9 @@ static void studio_mount_demo_ctx_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud)
     if (!st) return;
     IG_MOUNT(ctx, parent) {
         ig_node_t btn = IG_BUTTON(&(ig_btn_t){
-            .label_sig  = st->ctx_btn_label_sig,
-            .a11y_label = "Run contextual Workbench action",
-            .icon       = IG_ICON_ARROW_RIGHT,
-            .variant    = IG_BTN_SOLID,
-            .on_click   = studio_on_ctx_action_click, .ud = st,
+            .label_sig = st->ctx_btn_label_sig, .a11y_label = "Run contextual Workbench action",
+            .icon = IG_ICON_ARROW_RIGHT, .variant = IG_BTN_SOLID,
+            .on_click = studio_on_ctx_action_click, .ud = st,
         });
         if (!ig_node_is_null(btn)) {
             ig_layout_in_t li = *ig_node_get_layout(ctx, btn);
@@ -627,18 +317,13 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true },
         }) {
-            /* ONE contextual action button (Watch WCAG fix / Bake Option A / Fix 2 open pins) */
-            {
-                ig_node_t cb = IG_SHOW(st->ctx_visible_sig, studio_mount_demo_ctx_bar, NULL, st);
-                if (!ig_node_is_null(cb)) {
-                    ig_layout_in_t li = *ig_node_get_layout(ctx, cb);
-                    li.width       = ig_pct(100.0f);
-                    li.flex_shrink = 0.0f;
-                    ig_node_set_layout(ctx, cb, &li);
-                }
+            ig_node_t cb = IG_SHOW(st->ctx_visible_sig, studio_mount_demo_ctx_bar, NULL, st);
+            if (!ig_node_is_null(cb)) {
+                ig_layout_in_t li = *ig_node_get_layout(ctx, cb);
+                li.width = ig_pct(100.0f); li.flex_shrink = 0.0f;
+                ig_node_set_layout(ctx, cb, &li);
             }
             studio_hairline(ctx);
-            /* Clean Demo Footer: Speed [10/s | 100/s | 1k/s] + live tok/s pill + Local AI -> */
             IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
                                 .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.28f) }) {
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER, .wrap = true }) {
@@ -646,17 +331,13 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                     });
                     ig_node_t rate_seg = IG_SEGMENTED(&(ig_segmented_t){
-                        .labels     = k_studio_rate_labels,
-                        .count      = 3u,
-                        .active     = st->rate_sig,
+                        .labels = k_studio_rate_labels, .count = 3u, .active = st->rate_sig,
                         .a11y_label = "Token streaming speed",
-                        .on_change  = studio_on_rate_change,
-                        .ud         = st,
+                        .on_change = studio_on_rate_change, .ud = st,
                     });
                     if (!ig_node_is_null(rate_seg)) {
                         for (ig_node_t ch = ig_node_first_child(ctx, rate_seg);
-                             !ig_node_is_null(ch);
-                             ch = ig_node_next_sibling(ctx, ch)) {
+                             !ig_node_is_null(ch); ch = ig_node_next_sibling(ctx, ch)) {
                             ig_layout_in_t cli = *ig_node_get_layout(ctx, ch);
                             cli.pad = ig_pad_xy_rem(0.38f, 0.28f);
                             ig_node_set_layout(ctx, ch, &cli);
@@ -672,12 +353,9 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                     (void)IG_SHOW(st->telemetry_visible_sig, studio_mount_telemetry_pill, NULL, st);
                 }
                 ig_node_t try_btn = IG_BUTTON(&(ig_btn_t){
-                    .label      = "Local AI",
-                    .a11y_label = "Switch to Local AI Chat",
-                    .icon       = IG_ICON_ARROW_RIGHT,
-                    .variant    = IG_BTN_GHOST,
-                    .on_click   = studio_on_try_local_ai_click,
-                    .ud         = st,
+                    .label = "Local AI", .a11y_label = "Switch to Local AI Chat",
+                    .icon = IG_ICON_ARROW_RIGHT, .variant = IG_BTN_GHOST,
+                    .on_click = studio_on_try_local_ai_click, .ud = st,
                 });
                 if (!ig_node_is_null(try_btn)) {
                     ig_layout_in_t tli = *ig_node_get_layout(ctx, try_btn);
@@ -699,17 +377,46 @@ static void studio_mount_local_ctx_pill(ig_ctx_t *ctx, ig_node_t parent, void *u
                         .pad = ig_pad_xy_rem(0.55f, 0.32f), .w = ig_pct(100.0f), .no_shrink = true },
             .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.50f },
         }) {
-            IG_BADGE(&(ig_badge_t){
-                .label_sig = st->ctx_label_sig,
-                .tone_sig  = st->ctx_tone_sig,
-            });
+            IG_BADGE(&(ig_badge_t){ .label_sig = st->ctx_label_sig, .tone_sig = st->ctx_tone_sig });
             IG_BUTTON(&(ig_btn_t){
-                .label_sig  = st->ctx_btn_label_sig,
-                .a11y_label = "Send Workbench context to Local AI",
-                .icon       = IG_ICON_ARROW_RIGHT,
-                .variant    = IG_BTN_SOLID,
-                .on_click   = studio_on_ctx_action_click, .ud = st,
+                .label_sig = st->ctx_btn_label_sig, .a11y_label = "Send Workbench context to Local AI",
+                .icon = IG_ICON_ARROW_RIGHT, .variant = IG_BTN_SOLID,
+                .on_click = studio_on_ctx_action_click, .ud = st,
             });
+        }
+    }
+}
+
+static void studio_mount_local_ctx_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        ig_node_t cp = IG_SHOW(st->ctx_visible_sig, studio_mount_local_ctx_pill, NULL, st);
+        if (!ig_node_is_null(cp)) {
+            ig_layout_in_t cli = *ig_node_get_layout(ctx, cp);
+            cli.width = ig_pct(100.0f); cli.flex_shrink = 0.0f;
+            ig_node_set_layout(ctx, cp, &cli);
+        }
+    }
+}
+
+static void studio_mount_model_picker_btn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    studio_wb_t *st = (studio_wb_t *)ud;
+    if (!st) return;
+    IG_MOUNT(ctx, parent) {
+        st->model_pop_anchor = IG_BUTTON(&(ig_btn_t){
+            .label_sig  = st->model_btn_label,
+            .a11y_label = "Configure local AI model",
+            .icon       = IG_ICON_SLIDERS,
+            .variant    = IG_BTN_GHOST,
+            .on_click   = studio_on_model_btn_click,
+            .ud         = st,
+        });
+        if (!ig_node_is_null(st->model_pop_anchor)) {
+            ig_layout_in_t mli = *ig_node_get_layout(ctx, st->model_pop_anchor);
+            mli.flex_shrink = 0.0f;
+            mli.pad         = ig_pad_xy_rem(0.45f, 0.25f);
+            ig_node_set_layout(ctx, st->model_pop_anchor, &mli);
         }
     }
 }
@@ -717,94 +424,29 @@ static void studio_mount_local_ctx_pill(ig_ctx_t *ctx, ig_node_t parent, void *u
 static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
-
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true },
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .no_shrink = true },
         }) {
-            /* Live Workbench Pin / A-B / Error Context Pill when present */
-            {
-                ig_node_t cp = IG_SHOW(st->ctx_visible_sig, studio_mount_local_ctx_pill, NULL, st);
-                if (!ig_node_is_null(cp)) {
-                    ig_layout_in_t cli = *ig_node_get_layout(ctx, cp);
-                    cli.width       = ig_pct(100.0f);
-                    cli.flex_shrink = 0.0f;
-                    ig_node_set_layout(ctx, cp, &cli);
-                }
-            }
+            IG_CHAT_COMPOSER(&(ig_chat_composer_t){
+                .agent             = st->agent,
+                .doc               = st->prompt_doc,
+                .placeholder       = "Ask local AI to build or refine C11 UI...",
+                .send_label        = "Send",
+                .stop_label        = "Stop",
+                .a11y_label        = "Agent prompt composer",
+                .min_rows          = 2u,
+                .max_rows          = 4u,
+                .mount_banner_slot = studio_mount_local_ctx_slot,
+                .mount_left_slot   = studio_mount_model_picker_btn,
+                .on_send           = studio_on_composer_send,
+                .on_cancel         = studio_on_composer_cancel,
+                .ud                = st,
+            });
 
-            /* Real Local AI Prompt Composer — fixed-height non-wrapping footer row prevents streaming jank! */
-            IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
-                            .pad = ig_pad_rem(0.52f), .w = ig_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f,
-                            .inner_rim = 0.12f },
-            }) {
-                IG_TEXTAREA(&(ig_textarea_t){
-                    .doc             = st->prompt_doc,
-                    .placeholder     = "Ask local AI to build or refine C11 UI...",
-                    .a11y_label      = "Agent prompt composer",
-                    .min_rows        = 2u,
-                    .max_rows        = 4u,
-                    .submit_on_enter = true,
-                    .on_submit       = studio_on_prompt_submit,
-                    .ud              = st,
-                });
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_rem(2.35f),
-                                .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                                .gap = ig_rem(0.35f), .no_shrink = true },
-                }) {
-                    st->model_pop_anchor = IG_BUTTON(&(ig_btn_t){
-                        .label_sig  = st->model_btn_label,
-                        .a11y_label = "Configure local AI model",
-                        .icon       = IG_ICON_SLIDERS,
-                        .variant    = IG_BTN_GHOST,
-                        .on_click   = studio_on_model_btn_click, .ud = st,
-                    });
-                    if (!ig_node_is_null(st->model_pop_anchor)) {
-                        ig_layout_in_t mli = *ig_node_get_layout(ctx, st->model_pop_anchor);
-                        mli.flex_shrink = 0.0f;
-                        mli.pad         = ig_pad_xy_rem(0.45f, 0.25f);
-                        ig_node_set_layout(ctx, st->model_pop_anchor, &mli);
-                    }
-                    /* Fixed-box paint-only tok/s readout — 0 layout passes & 0 height jitter! */
-                    IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_ROW, .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
-                                    .align_x = IG_END, .align_y = IG_CENTER, .clip_overflow = true },
-                    }) {
-                        IG_TEXT_BIND(st->telemetry_sig, &(ig_text_t){
-                            .role      = IG_TYPE_SMALL,
-                            .fg_tok    = IG_TOK_FG_TERTIARY,
-                            .monospace = true,
-                            .overflow  = IG_TEXT_ELLIPSIS,
-                            .align     = IG_TEXT_RIGHT,
-                            .fixed_box = true,
-                        });
-                    }
-                    ig_node_t send_btn = IG_BUTTON(&(ig_btn_t){
-                        .label_sig  = st->ai_send_label_sig,
-                        .a11y_label = "Send prompt to local AI",
-                        .icon       = IG_ICON_ARROW_RIGHT,
-                        .variant    = IG_BTN_SOLID,
-                        .on_click   = studio_on_send_click, .ud = st,
-                    });
-                    if (!ig_node_is_null(send_btn)) {
-                        ig_layout_in_t sli = *ig_node_get_layout(ctx, send_btn);
-                        sli.flex_shrink = 0.0f;
-                        sli.min_w       = ig_rem(5.0f);
-                        sli.pad         = ig_pad_xy_rem(0.55f, 0.28f);
-                        ig_node_set_layout(ctx, send_btn, &sli);
-                    }
-                }
-            }
-
-            /* Dedicated Local OpenAI-Compatible Server Popover (Ollama / llama.cpp / LM Studio) */
             IG_POPOVER(&(ig_popover_t){
-                .open       = st->model_pop_open,
-                .anchor     = st->model_pop_anchor,
-                .side       = IG_SIDE_TOP,
-                .max_w      = ig_rem(25.0f),
+                .open = st->model_pop_open, .anchor = st->model_pop_anchor,
+                .side = IG_SIDE_TOP, .max_w = ig_rem(25.0f),
                 .a11y_label = "Local AI server settings",
             }) {
                 IG_BOX(&(ig_box_t){
@@ -813,9 +455,7 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
                 }) {
                     IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
                                         .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.35f) }) {
-                        IG_TEXT("Local AI Server", &(ig_text_t){
-                            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
-                        });
+                        IG_TEXT("Local AI Server", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
                         IG_BADGE(&(ig_badge_t){ .text = "100% Local", .tone = IG_TONE_SUCCESS });
                     }
                     IG_TEXT("OpenAI-compatible endpoint for multi-turn Workbench tools (read, patch, compile, audit, pins & A/B).", &(ig_text_t){
@@ -826,39 +466,33 @@ static void studio_mount_local_ai_composer(ig_ctx_t *ctx, ig_node_t parent, void
                             studio_btn_ud_t *pu = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*pu));
                             if (pu) { pu->st = st; pu->idx = pi; }
                             ig_node_t pb = IG_BUTTON(&(ig_btn_t){
-                                .label      = k_studio_server_presets[pi].label,
+                                .label = k_studio_server_presets[pi].label,
                                 .a11y_label = k_studio_server_presets[pi].label,
-                                .variant    = IG_BTN_SURFACE,
-                                .on_click   = studio_on_server_preset_click,
-                                .ud         = pu,
+                                .variant = IG_BTN_SURFACE,
+                                .on_click = studio_on_server_preset_click, .ud = pu,
                             });
                             site_btn_borderless(ctx, pb);
                         }
                     }
-                    IG_TEXT("Endpoint URL", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                    });
+                    IG_TEXT("Endpoint URL", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                     IG_TEXTFIELD(&(ig_textfield_t){
-                        .doc         = st->endpoint_doc,
-                        .placeholder = "http://localhost:11434/v1/chat/completions",
-                        .a11y_label  = "Local AI endpoint URL",
+                        .doc = st->endpoint_doc, .placeholder = "http://localhost:11434/v1/chat/completions",
+                        .a11y_label = "Local AI endpoint URL",
                     });
                     IG_TEXT("Model name (7B+ tool-calling recommended)", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                     });
                     IG_TEXTFIELD(&(ig_textfield_t){
-                        .doc         = st->model_doc,
-                        .placeholder = "qwen2.5-coder:7b",
-                        .a11y_label  = "Local AI model name",
-                        .on_change   = studio_on_model_doc_change, .ud = st,
+                        .doc = st->model_doc, .placeholder = "qwen2.5-coder:7b",
+                        .a11y_label = "Local AI model name",
+                        .on_change = studio_on_model_doc_change, .ud = st,
                     });
                     IG_TEXT("Quick start (Ollama with CORS):", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
                     });
                     IG_SHELL_CMD(&(ig_shell_cmd_t){
-                        .cmd             = "OLLAMA_ORIGINS=\"*\" ollama serve && ollama pull qwen2.5-coder:7b",
-                        .a11y_label      = "Copy Ollama setup command",
-                        .show_copy_toast = true,
+                        .cmd = "OLLAMA_ORIGINS=\"*\" ollama serve && ollama pull qwen2.5-coder:7b",
+                        .a11y_label = "Copy Ollama setup command", .show_copy_toast = true,
                     });
                 }
             }

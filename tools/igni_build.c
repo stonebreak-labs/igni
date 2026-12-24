@@ -1725,15 +1725,23 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     if (opts->target == BLD_TARGET_MOD) {
         bld_argv_push(&cmd, "-o");
         bld_argv_push(&cmd, res->out_path);
+        bld_argv_push(&cmd, "-pthread");
         bld_argv_push(&cmd, "-lm");
         bld_argv_push(&cmd, "-ldl");
     } else {
+        if (uses_wb) {
+            bld_argv_push(&cmd, "-rdynamic");
+        }
         if (sdk.lib_file[0] || (sdk.native_lib[0] && sdk.core_lib[0])) {
             if (sdk.lib_file[0]) {
+                if (uses_wb) bld_argv_push(&cmd, "-Wl,--whole-archive");
                 bld_argv_push(&cmd, sdk.lib_file);
+                if (uses_wb) bld_argv_push(&cmd, "-Wl,--no-whole-archive");
             } else {
                 bld_argv_push(&cmd, sdk.native_lib);
+                if (uses_wb) bld_argv_push(&cmd, "-Wl,--whole-archive");
                 bld_argv_push(&cmd, sdk.core_lib);
+                if (uses_wb) bld_argv_push(&cmd, "-Wl,--no-whole-archive");
             }
             static const char *const k_wl_pkgs[7] = {
                 "wayland-client", "xkbcommon", "vulkan",
@@ -1762,6 +1770,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
                 const char *p = "libwebp";
                 (void)bld_pkg_config_append(&cmd, "--libs", &p, 1u);
             }
+            bld_argv_push(&cmd, "-pthread");
             bld_argv_push(&cmd, "-lm");
             bld_argv_push(&cmd, "-ldl");
         } else if (sdk.from_pkg_config) {
