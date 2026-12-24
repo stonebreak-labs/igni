@@ -281,9 +281,12 @@ static void ig_dg_row_click(ig_ev_t *ev, void *ud) {
     ig_data_grid_t *dg = u->dg;
     if (!dg->pool[u->idx].active) return;
     int32_t ridx = (int32_t)dg->pool[u->idx].row_index;
+    ig_node_t root = dg->root;
+    ig_data_grid_select_fn on_sel = dg->on_select;
+    void *cud = dg->ud;
     ig_focus_set(ev->ctx, dg->viewport);
     ig_sig_set_i32(ev->ctx, dg->sel_sig, ridx);
-    if (dg->on_select) dg->on_select(ev->ctx, ridx, dg->ud);
+    if (on_sel && ig_node_is_alive(ev->ctx, root)) on_sel(ev->ctx, ridx, cud);
 }
 
 static bool ig_dg_ensure_pool(ig_ctx_t *ctx, ig_data_grid_t *dg, uint32_t need) {
@@ -302,6 +305,16 @@ static bool ig_dg_ensure_pool(ig_ctx_t *ctx, ig_data_grid_t *dg, uint32_t need) 
         sl->cell_sigs       = (ig_sig_t *)ig_mem_calloc(&dg->alloc, dg->col_count, sizeof(ig_sig_t));
         sl->cell_effs       = (ig_effect_t *)ig_mem_calloc(&dg->alloc, dg->col_count, sizeof(ig_effect_t));
         sl->cell_binds      = (ig_dg_cell_bind_t *)ig_mem_calloc(&dg->alloc, dg->col_count, sizeof(ig_dg_cell_bind_t));
+        if (!sl->cell_nodes || !sl->cell_text_nodes || !sl->cell_sigs || !sl->cell_effs || !sl->cell_binds) {
+            ig_mem_free(&dg->alloc, sl->cell_nodes);      sl->cell_nodes = NULL;
+            ig_mem_free(&dg->alloc, sl->cell_text_nodes); sl->cell_text_nodes = NULL;
+            ig_mem_free(&dg->alloc, sl->cell_sigs);       sl->cell_sigs = NULL;
+            ig_mem_free(&dg->alloc, sl->cell_effs);       sl->cell_effs = NULL;
+            ig_mem_free(&dg->alloc, sl->cell_binds);      sl->cell_binds = NULL;
+            dg->pool_cap = s;
+            ig_scope_pop(ctx);
+            return false;
+        }
 
         ig_node_t row = ig_node_create(ctx, IG_NODE_BOX);
         ig_layout_in_t li = ig_layout_in_default();
@@ -421,7 +434,7 @@ static void ig_dg_sync_internal(ig_ctx_t *ctx, ig_data_grid_t *dg, bool force_re
         uint32_t raw_first = (isfinite(rf) && rf > 0.0f) ? (rf >= (float)total ? total - 1u : (uint32_t)rf) : 0u;
         uint32_t raw_last  = (isfinite(rl) && rl > 0.0f) ? (rl >= (float)total ? total - 1u : (uint32_t)rl) : 0u;
         first = raw_first > dg->overscan ? (raw_first - dg->overscan) : 0u;
-        last  = (raw_last <= total - 1u - dg->overscan && total > dg->overscan)
+        last  = (total > dg->overscan && raw_last <= total - 1u - dg->overscan)
               ? (raw_last + dg->overscan)
               : (total - 1u);
         if (last >= total) last = total - 1u;
@@ -580,19 +593,24 @@ static void ig_dg_hdr_click(ig_ev_t *ev, void *ud) {
     ig_dg_idx_ud_t *u = (ig_dg_idx_ud_t *)ud;
     if (!u || !u->dg || u->idx >= u->dg->col_count) return;
     ig_data_grid_t *dg = u->dg;
+    ig_node_t root = dg->root;
+    uint32_t col_i = u->idx;
+    ig_data_grid_sort_fn on_srt = dg->on_sort;
+    void *cud = dg->ud;
     int32_t cur = ig_sig_get_i32(ev->ctx, dg->sort_col_sig);
     bool new_asc = true;
-    if (cur == (int32_t)u->idx) {
+    if (cur == (int32_t)col_i) {
         new_asc = !ig_sig_get_bool(ev->ctx, dg->sort_asc_sig);
         ig_sig_set_bool(ev->ctx, dg->sort_asc_sig, new_asc);
     } else {
         IG_BATCH(ev->ctx) {
-            ig_sig_set_i32(ev->ctx, dg->sort_col_sig, (int32_t)u->idx);
+            ig_sig_set_i32(ev->ctx, dg->sort_col_sig, (int32_t)col_i);
             ig_sig_set_bool(ev->ctx, dg->sort_asc_sig, true);
         }
     }
-    if (dg->on_sort) dg->on_sort(ev->ctx, (int32_t)u->idx, new_asc, dg->ud);
-    ig_dg_sync_internal(ev->ctx, dg, true);
+    if (!ig_node_is_alive(ev->ctx, root)) return;
+    if (on_srt) on_srt(ev->ctx, (int32_t)col_i, new_asc, cud);
+    if (ig_node_is_alive(ev->ctx, root)) ig_dg_sync_internal(ev->ctx, dg, true);
 }
 
 static void ig_dg_hdr_key(ig_ev_t *ev, void *ud) {
@@ -691,13 +709,20 @@ static void ig_dg_viewport_key(ig_ev_t *ev, void *ud) {
     uint32_t total = ig_dg_total_rows(ev->ctx, dg);
     if (total == 0u) return;
 
+    ig_node_t root = dg->root;
+    ig_data_grid_select_fn on_act = dg->on_activate;
+    ig_data_grid_select_fn on_sel = dg->on_select;
+    void *cud = dg->ud;
+
     int32_t cur = ig_sig_get_i32(ev->ctx, dg->sel_sig);
     if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
         if (cur < 0) cur = 0;
         if ((uint32_t)cur >= total) cur = (int32_t)(total - 1u);
         ig_sig_set_i32(ev->ctx, dg->sel_sig, cur);
-        if (dg->on_activate)    dg->on_activate(ev->ctx, cur, dg->ud);
-        else if (dg->on_select) dg->on_select(ev->ctx, cur, dg->ud);
+        if (ig_node_is_alive(ev->ctx, root)) {
+            if (on_act)      on_act(ev->ctx, cur, cud);
+            else if (on_sel) on_sel(ev->ctx, cur, cud);
+        }
         ev->prevent_default = true;
         return;
     }
@@ -722,8 +747,10 @@ static void ig_dg_viewport_key(ig_ev_t *ev, void *ud) {
     if ((uint32_t)nxt >= total) nxt = (int32_t)(total - 1u);
 
     ig_sig_set_i32(ev->ctx, dg->sel_sig, nxt);
-    ig_data_grid_scroll_to_row(ev->ctx, dg, (uint32_t)nxt);
-    if (dg->on_select) dg->on_select(ev->ctx, nxt, dg->ud);
+    if (ig_node_is_alive(ev->ctx, root)) {
+        ig_data_grid_scroll_to_row(ev->ctx, dg, (uint32_t)nxt);
+        if (on_sel && ig_node_is_alive(ev->ctx, root)) on_sel(ev->ctx, nxt, cud);
+    }
     ev->prevent_default = true;
 }
 
@@ -1082,7 +1109,7 @@ void ig_data_grid_scroll_to_row(ig_ctx_t *ctx, ig_data_grid_t *grid, uint32_t ro
 
 void ig_data_grid_set_col_width_rem(ig_ctx_t *ctx, ig_data_grid_t *grid,
                                     uint32_t col, float width_rem) {
-    if (!ctx || !grid || col >= grid->col_count) return;
+    if (!ctx || !grid || col >= grid->col_count || !isfinite(width_rem)) return;
     ig_dg_col_rt_t *c = &grid->cols[col];
     float clamped = ig_clampf(width_rem, c->min_width_rem, c->max_width_rem);
     c->fixed     = true;

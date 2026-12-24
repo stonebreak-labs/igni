@@ -120,7 +120,7 @@ int64_t ig_date_days_between(ig_plain_date_t a, ig_plain_date_t b) {
 }
 
 int32_t ig_date_pack(ig_plain_date_t d) {
-    if (!ig_date_is_valid(d)) return 0;
+    if (!ig_date_is_valid(d) || d.year < 0 || d.year > 99999) return 0;
     return d.year * 10000 + (int32_t)d.month * 100 + (int32_t)d.day;
 }
 
@@ -155,9 +155,9 @@ ig_plain_date_t ig_date_add_days(ig_plain_date_t d, int64_t delta_days) {
     return ig_date_from_epoch_days(ig_date_to_epoch_days(d) + delta_days);
 }
 
-ig_plain_date_t ig_date_add_months(ig_plain_date_t d, int32_t delta_months) {
+static ig_plain_date_t ig_date_add_months_i64(ig_plain_date_t d, int64_t delta_months) {
     if (!ig_date_is_valid(d)) return d;
-    int64_t total = (int64_t)d.year * 12 + (int64_t)(d.month - 1u) + (int64_t)delta_months;
+    int64_t total = (int64_t)d.year * 12 + (int64_t)(d.month - 1u) + delta_months;
     int64_t ny = ig_tmp_floor_div(total, 12);
     uint8_t nm = (uint8_t)(ig_tmp_floor_mod(total, 12) + 1);
     uint8_t max_d = ig_date_days_in_month((int32_t)ny, nm);
@@ -166,15 +166,19 @@ ig_plain_date_t ig_date_add_months(ig_plain_date_t d, int32_t delta_months) {
     return out;
 }
 
+ig_plain_date_t ig_date_add_months(ig_plain_date_t d, int32_t delta_months) {
+    return ig_date_add_months_i64(d, (int64_t)delta_months);
+}
+
 ig_plain_date_t ig_date_add_years(ig_plain_date_t d, int32_t delta_years) {
-    return ig_date_add_months(d, delta_years * 12);
+    return ig_date_add_months_i64(d, (int64_t)delta_years * 12);
 }
 
 ig_plain_date_t ig_date_add_duration(ig_plain_date_t d, ig_duration_t dur) {
     if (!ig_date_is_valid(d)) return d;
     ig_plain_date_t r = d;
-    int32_t total_m = dur.years * 12 + dur.months;
-    if (total_m != 0) r = ig_date_add_months(r, total_m);
+    int64_t total_m = (int64_t)dur.years * 12 + (int64_t)dur.months;
+    if (total_m != 0) r = ig_date_add_months_i64(r, total_m);
     if (dur.days != 0) r = ig_date_add_days(r, (int64_t)dur.days);
     return r;
 }
@@ -248,9 +252,18 @@ static bool ig_tmp_parse_digits(const char *s, size_t n, int32_t *out) {
 }
 
 bool ig_date_format_iso(ig_plain_date_t d, char *out, size_t cap) {
-    if (!out || cap < 11u || !ig_date_is_valid(d)) return false;
-    int n = snprintf(out, cap, "%04d-%02u-%02u",
+    if (!out || !ig_date_is_valid(d)) return false;
+    int n;
+    if (d.year < 0) {
+        if (cap < 12u) return false;
+        uint64_t ay = (uint64_t)(-(int64_t)d.year);
+        n = snprintf(out, cap, "-%04llu-%02u-%02u",
+                     (unsigned long long)ay, (unsigned)d.month, (unsigned)d.day);
+    } else {
+        if (cap < 11u) return false;
+        n = snprintf(out, cap, "%04d-%02u-%02u",
                      (int)d.year, (unsigned)d.month, (unsigned)d.day);
+    }
     return n > 0 && (size_t)n < cap;
 }
 

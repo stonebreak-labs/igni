@@ -460,10 +460,114 @@ static void test_compound_route_anchors(void) {
     CHECK(dlo && dlo->scroll_y > 200.0f,
           "reused-shell compound #/docs/reactivity#signals scrolls to signals anchor");
 
+    /* Same-path Back with restore_scroll MUST NOT arm pending_scroll_restore and clobber subsequent user scroll */
+    ig_node_set_scroll(ctx, rp.docs_scroll, 0.0f, 120.0f);
+    ig_router_go(ctx, "#/docs/reactivity#top");
+    ig_layout_solve(ctx, win);
+    CHECK(ig_router_back(ctx), "same-path back from #top to #signals succeeds");
+    ig_node_set_scroll(ctx, rp.docs_scroll, 0.0f, 45.0f);
+    ig_node_mark_dirty(ctx, rp.docs_scroll, IG_DIRTY_LAYOUT);
+    ig_layout_solve(ctx, win);
+    dlo = ig_node_get_rect_out(ctx, rp.docs_scroll);
+    CHECK(dlo && fabsf(dlo->scroll_y - 45.0f) < 1.0f,
+          "same-path scroll restore does not overwrite subsequent user scroll on next layout pass");
+
     char resolved[256];
     CHECK(ig_resolve_url(ctx, "#/manifesto#agent-tooling", resolved, (uint32_t)sizeof(resolved)) &&
           strcmp(resolved, "https://igni.stonebreak.dev/#/manifesto#agent-tooling") == 0,
           "ig_resolve_url resolves canonical full permalink URL via backend");
+
+    ig_ctx_destroy(ctx);
+}
+
+typedef struct {
+    ig_sig_t  page_sig;
+    ig_node_t sb_scroll;
+    ig_node_t main_scroll;
+} ks_sb_ctx_t;
+
+static void ks_mount_page(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    ks_sb_ctx_t *k = (ks_sb_ctx_t *)ud;
+    IG_MOUNT(ctx, parent) {
+        k->main_scroll = ig_build_box(ctx, &(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_px(400.0f), .scroll_y = true },
+        });
+        IG_INTO(k->main_scroll) {
+            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1500.0f) } }) {}
+        }
+    }
+}
+
+static void ks_mount_shell(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    ks_sb_ctx_t *k = (ks_sb_ctx_t *)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .h = ig_px(400.0f) }) {
+            k->sb_scroll = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .w = ig_px(200.0f), .h = ig_px(400.0f), .scroll_y = true },
+                .role   = IG_A11Y_ROLE_NAVIGATION,
+                .a11y_label = "Docs Sidebar",
+            });
+            IG_INTO(k->sb_scroll) {
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1200.0f) } }) {}
+            }
+            IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .h = ig_px(400.0f) } }) {
+                IG_SWITCH(k->page_sig) {
+                    IG_MATCH(0, ks_mount_page, k);
+                    IG_MATCH(1, ks_mount_page, k);
+                }
+            }
+        }
+    }
+}
+
+static void ks_on_change(ig_ctx_t *ctx, const char *path, void *ud) {
+    ks_sb_ctx_t *k = (ks_sb_ctx_t *)ud;
+    if (strcmp(path, "/docs/deep") == 0) {
+        if (ig_node_is_alive(ctx, k->sb_scroll)) {
+            ig_node_set_scroll(ctx, k->sb_scroll, 0.0f, 240.0f);
+        }
+        ig_sig_set_i32(ctx, k->page_sig, 1);
+    } else {
+        ig_sig_set_i32(ctx, k->page_sig, 0);
+    }
+}
+
+static void test_router_keep_shell_preserves_sidebar_scroll(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "KeepShellSidebar", 800.0f, 400.0f, 1.0f);
+
+    ks_sb_ctx_t k;
+    memset(&k, 0, sizeof(k));
+    k.page_sig = ig_sig_i32(ctx, 0);
+
+    const ig_route_t routes[2] = {
+        { .path = "/docs",       .title = "Docs",      .mount = ks_mount_shell, .ud = &k, .reuse = true },
+        { .path = "/docs/:slug", .title = "Docs Page", .mount = ks_mount_shell, .ud = &k, .reuse = true },
+    };
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_ROUTER(&(ig_router_t){
+            .routes       = routes,
+            .count        = 2u,
+            .mode         = IG_ROUTE_HASH,
+            .initial_path = "#/docs",
+            .on_change    = ks_on_change,
+            .on_change_ud = &k,
+        });
+    }
+    ig_layout_solve(ctx, win);
+
+    /* Scroll main content pane, then navigate to /docs/deep where on_change scrolls sidebar + swaps IG_SWITCH pane */
+    ig_node_set_scroll(ctx, k.main_scroll, 0.0f, 300.0f);
+    ig_router_go(ctx, "#/docs/deep");
+    ig_layout_solve(ctx, win);
+
+    const ig_layout_out_t *sblo = ig_node_get_rect_out(ctx, k.sb_scroll);
+    const ig_layout_out_t *mnlo = ig_node_get_rect_out(ctx, k.main_scroll);
+    CHECK(sblo && fabsf(sblo->scroll_y - 240.0f) < 1.0f,
+          "keep_shell route transition preserves sidebar scroll set during on_change (not clobbered to 0)");
+    CHECK(mnlo && fabsf(mnlo->scroll_y) < 1.0f,
+          "keep_shell route transition resets main content pane scroll to 0");
 
     ig_ctx_destroy(ctx);
 }
@@ -473,6 +577,7 @@ int main(void) {
     test_high_contrast_theme();
     test_ime_caret_and_preedit();
     test_compound_route_anchors();
+    test_router_keep_shell_preserves_sidebar_scroll();
 
     printf("test_browser_polish: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -1649,17 +1649,23 @@ bool ig_audit_write_json(const ig_audit_report_t *rep, ig_str_buf_t *out) {
     return true;
 }
 
-static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, ig_str_buf_t *out) {
+static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w, float win_h, ig_str_buf_t *out) {
     const ig_nodes_soa_t *n = &ctx->nodes;
-    const ig_rect_t r = n->layout_out[idx].rect;
+    const ig_layout_out_t *lo = &n->layout_out[idx];
+    const ig_rect_t r = lo->rect;
+    ig_rect_t vp = { 0.0f, 0.0f, win_w, win_h };
+    ig_rect_t vis = ig_rect_intersect(ig_rect_intersect(r, lo->clip_rect), vp);
+    bool in_vp = (vis.w > 0.5f && vis.h > 0.5f);
     const char *lbl = ig_node_a11y_label_ro(ctx, idx);
     const char *txt = ig_node_text_ro(ctx, idx);
     const char *label = lbl ? lbl : (txt ? txt : "");
 
-    char buf[160];
-    snprintf(buf, sizeof(buf), "{\"id\":%u,\"role\":\"%s\",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"label\":",
+    char buf[192];
+    snprintf(buf, sizeof(buf),
+             "{\"id\":%u,\"role\":\"%s\",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"in_viewport\":%s,\"label\":",
              ig_node_from_idx(ctx, idx).raw, ig_a11y_role_name(ig_node_a11y_role(ctx, idx)),
-             (double)r.x, (double)r.y, (double)r.w, (double)r.h);
+             (double)r.x, (double)r.y, (double)r.w, (double)r.h,
+             in_vp ? "true" : "false");
     ig_str_buf_append_cstr(out, buf);
     ig_json_append_escaped(out, label);
     {
@@ -1676,7 +1682,7 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, ig_str_buf_
         if (!n->alive[c] || ig_node_is_display_hidden(ctx, c)) continue;
         if (!first) ig_str_buf_append_cstr(out, ",");
         first = false;
-        ig_a11y_dump_node_rec(ctx, c, out);
+        ig_a11y_dump_node_rec(ctx, c, win_w, win_h, out);
     }
     ig_str_buf_append_cstr(out, "]}");
 }
@@ -1687,7 +1693,7 @@ bool ig_a11y_dump_json(const ig_ctx_t *ctx, ig_win_t win, ig_str_buf_t *out) {
     if (!ig_win_resolve(ctx, win, &widx)) return false;
     if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
     ig_str_buf_clear(out);
-    ig_a11y_dump_node_rec(ctx, ridx, out);
+    ig_a11y_dump_node_rec(ctx, ridx, ctx->wins.w[widx], ctx->wins.h[widx], out);
     return true;
 }
 

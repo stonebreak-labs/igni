@@ -680,8 +680,15 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_opts_t *
 
 /* ==================== WASM Asset Staging Helper ==================== */
 
-static void bld_stage_wasm_assets(const bld_sdk_t *sdk, const char *out_dir, const char *app_name) {
+static void bld_stage_wasm_assets(const bld_sdk_t *sdk, const char *out_dir, const char *app_name, const char *out_path) {
     char dst[BLD_PATH_CAP];
+    const char *wasm_file = (out_path && out_path[0]) ? strrchr(out_path, '/') : NULL;
+    wasm_file = wasm_file ? wasm_file + 1 : ((out_path && out_path[0]) ? out_path : NULL);
+    char wasm_fallback[144];
+    if (!wasm_file || !wasm_file[0]) {
+        snprintf(wasm_fallback, sizeof(wasm_fallback), "%.128s.wasm", app_name);
+        wasm_file = wasm_fallback;
+    }
     if (sdk->wasm_host_js[0]) {
         snprintf(dst, sizeof(dst), "%.900s/igni_host.js", out_dir);
         (void)bld_copy_file(sdk->wasm_host_js, dst);
@@ -725,8 +732,8 @@ static void bld_stage_wasm_assets(const bld_sdk_t *sdk, const char *out_dir, con
                 "<body><canvas id=\"igni-canvas\" tabindex=\"0\" aria-owns=\"ig-a11y-root\"></canvas>"
                 "<div id=\"ig-a11y-root\" class=\"ig-a11y-overlay\"></div>"
                 "<script type=\"module\">import{mountIgni}from\"./igni_host.js\";"
-                "mountIgni(document.getElementById(\"igni-canvas\"),{wasmUrl:\"./%s.wasm\",shadersUrl:\"./shaders\"});"
-                "</script></body></html>\n", app_name, app_name);
+                "mountIgni(document.getElementById(\"igni-canvas\"),{wasmUrl:\"./%s\",shadersUrl:\"./shaders\"});"
+                "</script></body></html>\n", app_name, wasm_file);
             fclose(fp);
         }
     }
@@ -827,7 +834,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
 
     int64_t out_m = bld_mtime_ns(res->out_path);
     if (!opts->force && out_m > 0 && max_in_m > 0 && out_m >= max_in_m) {
-        if (opts->mode == BLD_MODE_WASM) bld_stage_wasm_assets(&sdk, res->out_dir, res->app_name);
+        if (opts->mode == BLD_MODE_WASM) bld_stage_wasm_assets(&sdk, res->out_dir, res->app_name, res->out_path);
         res->ok         = true;
         res->skipped    = true;
         res->elapsed_ms = bld_now_ms() - t0;
@@ -973,7 +980,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
                 (void)unlink(opt_tmp);
             }
         }
-        bld_stage_wasm_assets(&sdk, res->out_dir, res->app_name);
+        bld_stage_wasm_assets(&sdk, res->out_dir, res->app_name, res->out_path);
         res->ok         = true;
         res->elapsed_ms = bld_now_ms() - t0;
         return 0;
@@ -982,6 +989,11 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     /* Native / Release / Workbench Module (.so) build */
     const char *cc = getenv("CC");
     if (!cc || !cc[0]) cc = bld_find_in_path("gcc", NULL, 0u) ? "gcc" : "cc";
+    if (!bld_find_in_path(cc, NULL, 0u)) {
+        snprintf(res->error, sizeof(res->error), "C compiler '%s' not found on PATH", cc);
+        res->elapsed_ms = bld_now_ms() - t0;
+        return 1;
+    }
 
     bld_argv_t cmd;
     memset(&cmd, 0, sizeof(cmd));
@@ -1217,12 +1229,14 @@ static int bld_serve_wasm(const char *root_dir, int port, bool serve_once) {
                 }
             }
             if (strcmp(url, "/") == 0) snprintf(url, sizeof(url), "/index.html");
-            bool safe = (url[0] == '/' && strstr(url, "..") == NULL);
+            bool safe = (url[0] == '/' && strstr(url, "..") == NULL &&
+                         strstr(url, "\\") == NULL && strstr(url, "%2e") == NULL &&
+                         strstr(url, "%2E") == NULL && strstr(url, "%00") == NULL);
             char full[BLD_PATH_CAP];
             FILE *fp = NULL;
             if (safe) {
                 snprintf(full, sizeof(full), "%.700s%.250s", root_dir, url);
-                fp = fopen(full, "rb");
+                if (bld_file_exists(full)) fp = fopen(full, "rb");
             }
             if (!fp) {
                 const char *r404 = "HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nNot Found";

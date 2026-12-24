@@ -600,6 +600,9 @@ static void w4_cb_sync(ig_ctx_t *ctx, void *ud) {
 static void w4_cb_choose(ig_ctx_t *ctx, w4_cb_rt_t *rt, uint32_t idx) {
     if (!rt || idx >= rt->count) return;
     if (rt->multi) {
+        ig_node_t trig = rt->trigger;
+        void (*cb)(ig_ctx_t *, const bool *, uint32_t, void *) = rt->on_multi_change;
+        void *cud = rt->ud;
         rt->flags[idx] = !rt->flags[idx];
         if (rt->ext_flags) rt->ext_flags[idx] = rt->flags[idx];
         rt->query[0]  = '\0';
@@ -607,9 +610,10 @@ static void w4_cb_choose(ig_ctx_t *ctx, w4_cb_rt_t *rt, uint32_t idx) {
         if (!ig_sig_is_null(rt->version_sig)) {
             ig_sig_set_i32(ctx, rt->version_sig, ig_sig_get_i32(ctx, rt->version_sig) + 1);
         }
+        if (!ig_node_is_alive(ctx, trig)) return;
         w4_cb_sync(ctx, rt);
-        if (rt->on_multi_change && ig_node_is_alive(ctx, rt->trigger)) {
-            rt->on_multi_change(ctx, rt->flags, rt->count, rt->ud);
+        if (cb && ig_node_is_alive(ctx, trig)) {
+            cb(ctx, rt->flags, rt->count, cud);
         }
     } else {
         ig_node_t trig = rt->trigger;
@@ -631,14 +635,19 @@ static void w4_cb_chip_remove(ig_ev_t *ev, void *ud) {
     if (!o || !o->rt || o->idx >= o->rt->count) return;
     w4_cb_rt_t *rt = o->rt;
     if (rt->flags[o->idx]) {
+        ig_node_t trig = rt->trigger;
+        void (*cb)(ig_ctx_t *, const bool *, uint32_t, void *) = rt->on_multi_change;
+        void *cud = rt->ud;
         rt->flags[o->idx] = false;
         if (rt->ext_flags) rt->ext_flags[o->idx] = false;
         if (!ig_sig_is_null(rt->version_sig)) {
             ig_sig_set_i32(ev->ctx, rt->version_sig, ig_sig_get_i32(ev->ctx, rt->version_sig) + 1);
         }
-        w4_cb_sync(ev->ctx, rt);
-        if (rt->on_multi_change && ig_node_is_alive(ev->ctx, rt->trigger)) {
-            rt->on_multi_change(ev->ctx, rt->flags, rt->count, rt->ud);
+        if (ig_node_is_alive(ev->ctx, trig)) {
+            w4_cb_sync(ev->ctx, rt);
+            if (cb && ig_node_is_alive(ev->ctx, trig)) {
+                cb(ev->ctx, rt->flags, rt->count, cud);
+            }
         }
     }
     ev->stop_propagation = true;
@@ -698,10 +707,11 @@ static void w4_cb_key(ig_ev_t *ev, void *ud) {
     if (!rt) return;
     bool open = ig_sig_get_bool(ev->ctx, rt->open_sig);
     if (ev->key == IG_KEY_ESCAPE && open) {
+        ig_node_t trig = rt->trigger;
         rt->query[0] = '\0';
         rt->query_len = 0u;
         ig_sig_set_bool(ev->ctx, rt->open_sig, false);
-        ig_focus_set(ev->ctx, rt->trigger);
+        if (ig_node_is_alive(ev->ctx, trig)) ig_focus_set(ev->ctx, trig);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
         return;
@@ -715,15 +725,20 @@ static void w4_cb_key(ig_ev_t *ev, void *ud) {
         } else if (rt->multi) {
             for (int32_t i = (int32_t)rt->count - 1; i >= 0; i--) {
                 if (rt->flags[i]) {
+                    ig_node_t trig = rt->trigger;
+                    void (*cb)(ig_ctx_t *, const bool *, uint32_t, void *) = rt->on_multi_change;
+                    void *cud = rt->ud;
                     rt->flags[i] = false;
                     if (rt->ext_flags) rt->ext_flags[i] = false;
                     if (!ig_sig_is_null(rt->version_sig)) {
                         ig_sig_set_i32(ev->ctx, rt->version_sig,
                                        ig_sig_get_i32(ev->ctx, rt->version_sig) + 1);
                     }
-                    w4_cb_sync(ev->ctx, rt);
-                    if (rt->on_multi_change && ig_node_is_alive(ev->ctx, rt->trigger)) {
-                        rt->on_multi_change(ev->ctx, rt->flags, rt->count, rt->ud);
+                    if (ig_node_is_alive(ev->ctx, trig)) {
+                        w4_cb_sync(ev->ctx, rt);
+                        if (cb && ig_node_is_alive(ev->ctx, trig)) {
+                            cb(ev->ctx, rt->flags, rt->count, cud);
+                        }
                     }
                     break;
                 }
@@ -1112,23 +1127,32 @@ static float w4_num_clamp(const w4_num_rt_t *rt, float v) {
 }
 
 static void w4_num_set(ig_ctx_t *ctx, w4_num_rt_t *rt, float v) {
-    if (rt->disabled) return;
+    if (rt->disabled || !isfinite(v)) return;
+    ig_node_t spin = rt->spin;
+    void (*cb)(ig_ctx_t *, float, void *) = rt->on_change;
+    void *cud = rt->ud;
     float cl = w4_num_clamp(rt, v);
     bool changed = false;
     if (rt->use_i32) {
+        if (cl > 2147483520.0f) cl = 2147483520.0f;
+        if (cl < -2147483520.0f) cl = -2147483520.0f;
         int32_t iv = (int32_t)cl;
         changed = ig_sig_set_i32(ctx, rt->val_i32, iv);
     } else if (!ig_sig_is_null(rt->val_f32)) {
         changed = ig_sig_set_f32(ctx, rt->val_f32, cl);
     }
-    if (changed && rt->on_change && ig_node_is_alive(ctx, rt->spin)) {
-        rt->on_change(ctx, cl, rt->ud);
+    if (changed && cb && ig_node_is_alive(ctx, spin)) {
+        cb(ctx, cl, cud);
     }
 }
 
 static void w4_num_format(const w4_num_rt_t *rt, float v, char *out, size_t cap) {
+    if (!isfinite(v)) v = 0.0f;
     if (rt->use_i32 || rt->precision <= 0) {
-        int32_t iv = (int32_t)floorf(v + (v >= 0.0f ? 0.5f : -0.5f));
+        double dv = floor((double)v + (v >= 0.0f ? 0.5 : -0.5));
+        if (dv > 2147483647.0) dv = 2147483647.0;
+        if (dv < -2147483648.0) dv = -2147483648.0;
+        int32_t iv = (int32_t)dv;
         snprintf(out, cap, "%d", (int)iv);
     } else {
         int p = rt->precision > 6 ? 6 : rt->precision;
@@ -1159,14 +1183,19 @@ static void w4_num_sync(ig_ctx_t *ctx, void *ud) {
 
 static void w4_num_commit_edit(ig_ctx_t *ctx, w4_num_rt_t *rt) {
     if (!rt->editing) return;
-    rt->editing = false;
+    ig_node_t spin = rt->spin;
+    char tmp[64];
+    snprintf(tmp, sizeof(tmp), "%s", rt->edit_buf);
+    rt->editing     = false;
+    rt->edit_buf[0] = '\0';
+    rt->edit_len    = 0u;
     float parsed = 0.0f;
-    if (w4_parse_f32(rt->edit_buf, &parsed)) {
+    if (w4_parse_f32(tmp, &parsed)) {
         w4_num_set(ctx, rt, parsed);
     }
-    rt->edit_buf[0] = '\0';
-    rt->edit_len = 0u;
-    w4_num_sync(ctx, rt);
+    if (ig_node_is_alive(ctx, spin)) {
+        w4_num_sync(ctx, rt);
+    }
 }
 
 static void w4_num_dec_click(ig_ev_t *ev, void *ud) {
@@ -1747,6 +1776,18 @@ static void w4_dp_sync(ig_ctx_t *ctx, void *ud) {
 
 static void w4_dp_commit_date(ig_ctx_t *ctx, w4_dp_rt_t *rt, ig_plain_date_t d, bool close_pop) {
     if (!w4_dp_date_in_bounds(rt, d)) return;
+    ig_node_t trig = rt->trigger;
+    ig_sig_t dsig  = rt->date_sig;
+    ig_sig_t edsig = rt->end_date_sig;
+    ig_sig_t isig  = rt->iso_sig;
+    ig_sig_t osig  = rt->open_sig;
+    bool show_t    = rt->show_time;
+    ig_plain_time_t cur_t = rt->cur_time;
+    void (*on_chg)(ig_ctx_t *, ig_plain_date_t, void *) = rt->on_change;
+    void (*on_rng)(ig_ctx_t *, ig_date_range_t, void *) = rt->on_range_change;
+    void (*on_dt)(ig_ctx_t *, ig_plain_datetime_t, void *) = rt->on_datetime_change;
+    void *cud = rt->ud;
+
     rt->cursor_date = d;
     rt->view_year   = d.year;
     rt->view_month  = d.month;
@@ -1766,48 +1807,46 @@ static void w4_dp_commit_date(ig_ctx_t *ctx, w4_dp_rt_t *rt, ig_plain_date_t d, 
             }
             rt->picking_end = false;
         }
-        if (!ig_sig_is_null(rt->date_sig)) ig_sig_set_i32(ctx, rt->date_sig, ig_date_pack(rt->sel_date));
-        if (!ig_sig_is_null(rt->end_date_sig)) ig_sig_set_i32(ctx, rt->end_date_sig, ig_date_pack(rt->end_date));
-        if (!ig_sig_is_null(rt->iso_sig)) {
-            char disp[48];
-            w4_dp_format_display(rt, disp, sizeof(disp));
-            ig_sig_set_str(ctx, rt->iso_sig, disp);
-        }
+        ig_date_range_t rng = { rt->sel_date, rt->end_date };
+        char disp[48];
+        w4_dp_format_display(rt, disp, sizeof(disp));
+        if (!ig_sig_is_null(dsig)) ig_sig_set_i32(ctx, dsig, ig_date_pack(rng.start));
+        if (ig_node_is_alive(ctx, trig) && !ig_sig_is_null(edsig)) ig_sig_set_i32(ctx, edsig, ig_date_pack(rng.end));
+        if (ig_node_is_alive(ctx, trig) && !ig_sig_is_null(isig)) ig_sig_set_str(ctx, isig, disp);
+        if (!ig_node_is_alive(ctx, trig)) return;
         if (close_pop) {
-            ig_sig_set_bool(ctx, rt->open_sig, false);
-            ig_focus_set(ctx, rt->trigger);
+            ig_sig_set_bool(ctx, osig, false);
+            if (ig_node_is_alive(ctx, trig)) ig_focus_set(ctx, trig);
         } else {
             w4_dp_sync(ctx, rt);
         }
-        if (rt->on_range_change && ig_node_is_alive(ctx, rt->trigger)) {
-            ig_date_range_t rng = { rt->sel_date, rt->end_date };
-            rt->on_range_change(ctx, rng, rt->ud);
+        if (on_rng && ig_node_is_alive(ctx, trig)) {
+            on_rng(ctx, rng, cud);
         }
         return;
     }
 
     rt->sel_date = d;
-    if (!ig_sig_is_null(rt->date_sig)) ig_sig_set_i32(ctx, rt->date_sig, ig_date_pack(d));
-    if (!ig_sig_is_null(rt->iso_sig)) {
-        char iso[32];
-        if (rt->show_time) {
-            ig_datetime_format_iso(ig_plain_datetime(d, rt->cur_time), false, iso, sizeof(iso));
-        } else {
-            ig_date_format_iso(d, iso, sizeof(iso));
-        }
-        ig_sig_set_str(ctx, rt->iso_sig, iso);
+    char iso[32];
+    if (show_t) {
+        ig_datetime_format_iso(ig_plain_datetime(d, cur_t), false, iso, sizeof(iso));
+    } else {
+        ig_date_format_iso(d, iso, sizeof(iso));
     }
+    if (!ig_sig_is_null(dsig)) ig_sig_set_i32(ctx, dsig, ig_date_pack(d));
+    if (ig_node_is_alive(ctx, trig) && !ig_sig_is_null(isig)) ig_sig_set_str(ctx, isig, iso);
+    if (!ig_node_is_alive(ctx, trig)) return;
     if (close_pop) {
-        ig_sig_set_bool(ctx, rt->open_sig, false);
-        ig_focus_set(ctx, rt->trigger);
+        ig_sig_set_bool(ctx, osig, false);
+        if (ig_node_is_alive(ctx, trig)) ig_focus_set(ctx, trig);
     } else {
         w4_dp_sync(ctx, rt);
     }
-    if (rt->on_change && ig_node_is_alive(ctx, rt->trigger)) {
-        rt->on_change(ctx, d, rt->ud);
+    if (on_chg && ig_node_is_alive(ctx, trig)) {
+        on_chg(ctx, d, cud);
     }
-    if (rt->show_time && rt->on_datetime_change && ig_node_is_alive(ctx, rt->trigger)) {
-        rt->on_datetime_change(ctx, ig_plain_datetime(d, rt->cur_time), rt->ud);
+    if (show_t && on_dt && ig_node_is_alive(ctx, trig)) {
+        on_dt(ctx, ig_plain_datetime(d, cur_t), cud);
     }
 }
 
@@ -1912,8 +1951,9 @@ static void w4_dp_key(ig_ev_t *ev, void *ud) {
         ev->prevent_default = true;
         return;
     } else if (ev->key == IG_KEY_ESCAPE) {
+        ig_node_t trig = rt->trigger;
         ig_sig_set_bool(ev->ctx, rt->open_sig, false);
-        ig_focus_set(ev->ctx, rt->trigger);
+        if (ig_node_is_alive(ev->ctx, trig)) ig_focus_set(ev->ctx, trig);
         ev->prevent_default = true;
         ev->stop_propagation = true;
         return;
@@ -1935,9 +1975,10 @@ static void w4_dp_key_cap(ig_ev_t *ev, void *ud) {
     if (!ig_sig_get_bool(ev->ctx, rt->open_sig)) return;
     if (w4_ovl_higher_open(ev->ctx, IG_OVL_POPOVER)) return;
     if (ev->key == IG_KEY_ESCAPE) {
+        ig_node_t trig = rt->trigger;
         ig_focus_enter_keyboard_mode(ev->ctx);
         ig_sig_set_bool(ev->ctx, rt->open_sig, false);
-        if (ig_node_is_alive(ev->ctx, rt->trigger)) ig_focus_set(ev->ctx, rt->trigger);
+        if (ig_node_is_alive(ev->ctx, trig)) ig_focus_set(ev->ctx, trig);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
     }
@@ -2440,18 +2481,19 @@ static void w4_mb_activate_item(ig_ctx_t *ctx, w4_mb_rt_t *rt, uint32_t mi, uint
     void *cud = it->ud;
     bool next_ck = false;
     bool was_checkable = it->checkable;
+    ig_sig_t cksig = it->checked_sig;
     if (was_checkable) {
-        bool cur_ck = !ig_sig_is_null(it->checked_sig) ? ig_sig_get_bool(ctx, it->checked_sig) : it->checked;
+        bool cur_ck = !ig_sig_is_null(cksig) ? ig_sig_get_bool(ctx, cksig) : it->checked;
         next_ck = !cur_ck;
         it->checked = next_ck;
-        if (!ig_sig_is_null(it->checked_sig)) ig_sig_set_bool(ctx, it->checked_sig, next_ck);
     }
     rt->open_menu = -1;
     rt->hi_item   = -1;
     w4_mb_sync(ctx, rt);
+    if (was_checkable && !ig_sig_is_null(cksig)) ig_sig_set_bool(ctx, cksig, next_ck);
     if (ig_node_is_alive(ctx, trig)) ig_focus_set(ctx, trig);
-    if (was_checkable && on_tog) on_tog(ctx, next_ck, cud);
-    if (on_sel) on_sel(ctx, cud);
+    if (was_checkable && on_tog && ig_node_is_alive(ctx, trig)) on_tog(ctx, next_ck, cud);
+    if (on_sel && ig_node_is_alive(ctx, trig)) on_sel(ctx, cud);
 }
 
 static void w4_mb_trig_click(ig_ev_t *ev, void *ud) {
@@ -3018,13 +3060,17 @@ static void w4_cp_sync_visuals(ig_ctx_t *ctx, w4_cp_rt_t *rt) {
 }
 
 static void w4_cp_emit(ig_ctx_t *ctx, w4_cp_rt_t *rt) {
+    ig_node_t root = rt->root;
+    void (*cb)(ig_ctx_t *, ig_rgba_t, void *) = rt->on_change;
+    void *cud = rt->ud;
     ig_rgba_t c = ig_color_hsv_to_rgb(rt->hue, rt->sat, rt->val, rt->show_alpha ? rt->alpha : 1.0f);
     rt->in_write = true;
     if (!ig_sig_is_null(rt->color_sig)) ig_sig_set_rgba(ctx, rt->color_sig, c);
+    if (!ig_node_is_alive(ctx, root)) return;
     rt->in_write = false;
     w4_cp_sync_visuals(ctx, rt);
-    if (rt->on_change && ig_node_is_alive(ctx, rt->root)) {
-        rt->on_change(ctx, c, rt->ud);
+    if (cb && ig_node_is_alive(ctx, root)) {
+        cb(ctx, c, cud);
     }
 }
 
@@ -3142,9 +3188,13 @@ static void w4_cp_alpha_key(ig_ev_t *ev, void *ud) {
 
 static void w4_cp_hex_commit(ig_ctx_t *ctx, w4_cp_rt_t *rt) {
     if (!rt->editing_hex) return;
+    char tmp[16];
+    snprintf(tmp, sizeof(tmp), "%s", rt->hex_buf);
     rt->editing_hex = false;
+    rt->hex_buf[0]  = '\0';
+    rt->hex_len     = 0u;
     ig_rgba_t parsed;
-    if (ig_color_parse_hex(rt->hex_buf, &parsed)) {
+    if (ig_color_parse_hex(tmp, &parsed)) {
         float h = 0.0f, s = 0.0f, v = 0.0f;
         ig_color_rgb_to_hsv(parsed, &h, &s, &v);
         if (s > 1e-3f && v > 1e-3f) rt->hue = h;
@@ -3155,8 +3205,6 @@ static void w4_cp_hex_commit(ig_ctx_t *ctx, w4_cp_rt_t *rt) {
     } else {
         w4_cp_sync_visuals(ctx, rt);
     }
-    rt->hex_buf[0] = '\0';
-    rt->hex_len = 0u;
 }
 
 static void w4_cp_hex_text(ig_ev_t *ev, void *ud) {
