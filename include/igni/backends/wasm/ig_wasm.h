@@ -48,6 +48,12 @@ typedef struct {
 void ig_wasm_studio_register(const ig_wasm_studio_hooks_t *hooks);
 void ig_wasm_studio_compile_run(const char *src, uint32_t len);
 
+/* Optional on-demand Studio Freeform AI bridge (Ollama/llama.cpp fetch + WebGPU WebLLM) */
+typedef void (*ig_wasm_studio_ai_cb_t)(uint32_t kind, uint32_t progress_pct,
+                                      const char *text, uint32_t len, void *ud);
+void ig_wasm_studio_ai_register(ig_wasm_studio_ai_cb_t cb, void *ud);
+void ig_wasm_studio_ai_send(uint32_t op, const char *payload, uint32_t len);
+
 /* App defines this entry point when compiled for __wasm__ */
 extern void ig_wasm_app_entry(void);
 
