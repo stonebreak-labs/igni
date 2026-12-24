@@ -365,9 +365,9 @@ static void test_real_repo_outline(void) {
     cap_t r2 = run_inproc(4, argv2);
     CHECK(r2.rc == 0 && is_valid_json(r2.out), "outline site_studio_ui.h emits valid JSON");
     CHECK(check_outline_entry(r2.out, "examples/flagship_site/site_studio_ui.h",
-                              "{\"name\":\"studio_mount_model_popover_body\",",
-                              "studio_mount_model_popover_body", false),
-          "outline exact fn studio_mount_model_popover_body matches disk span");
+                              "{\"name\":\"studio_mount_empty_state\",",
+                              "studio_mount_empty_state", false),
+          "outline exact fn studio_mount_empty_state matches disk span");
     cap_free(&r2);
 }
 
@@ -397,20 +397,20 @@ static void test_real_repo_find(void) {
     cap_free(&r1);
 
     /* 2. UI string label + enclosing function line range + enclosing IG_* widget */
-    char *argv2[] = { "igni", "find", "Load WebGPU Model", "--json", NULL };
+    char *argv2[] = { "igni", "find", "Start Demo", "--json", NULL };
     cap_t r2 = run_inproc(4, argv2);
-    CHECK(r2.rc == 0 && is_valid_json(r2.out), "find \"Load WebGPU Model\" valid JSON");
-    const char *lbl_pos = strstr(r2.out, "\"category\":\"ui_label\",\"kind\":\"ui_label\",\"name\":\"Load WebGPU Model\",\"file\":\"examples/flagship_site/site_studio_ui.h\",");
+    CHECK(r2.rc == 0 && is_valid_json(r2.out), "find \"Start Demo\" valid JSON");
+    const char *lbl_pos = strstr(r2.out, "\"category\":\"ui_label\",\"kind\":\"ui_label\",\"name\":\"Start Demo\",\"file\":\"examples/flagship_site/site_studio_ui.h\",");
     int lbl_l = 0, lbl_fs = 0, lbl_fe = 0;
     CHECK(lbl_pos != NULL &&
-          strstr(lbl_pos, "\"enclosing_fn\":\"studio_mount_model_popover_body\"") != NULL &&
+          strstr(lbl_pos, "\"enclosing_fn\":\"studio_mount_empty_state\"") != NULL &&
           strstr(lbl_pos, "\"enclosing_widget\":\"IG_BUTTON\"") != NULL &&
           json_int_near(lbl_pos, "line", &lbl_l) &&
           json_int_near(lbl_pos, "enclosing_fn_start", &lbl_fs) &&
           json_int_near(lbl_pos, "enclosing_fn_end", &lbl_fe) &&
           lbl_l >= lbl_fs && lbl_l <= lbl_fe &&
-          file_line_contains("examples/flagship_site/site_studio_ui.h", lbl_l, "Load WebGPU Model"),
-          "find \"Load WebGPU Model\" returns exact disk line, fn span, and widget IG_BUTTON");
+          file_line_contains("examples/flagship_site/site_studio_ui.h", lbl_l, "Start Demo"),
+          "find \"Start Demo\" returns exact disk line, fn span, and widget IG_BUTTON");
     cap_free(&r2);
 
     /* 3. --limit cap with total_matches */

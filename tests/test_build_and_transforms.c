@@ -1088,6 +1088,32 @@ static void test_cli_build_wasm_auto_chunks(void) {
         (void)rel_rsp;
     }
 
+    /* 5b. Deleting a chunk source prunes orphaned chunk_*.o / chunk_*.d across wasm_* caches */
+    {
+        char dev_demo_o[380], dev_demo_d[380], dev_other_o[380], dev_other_d[380];
+        char rel_other_o[380], rel_other_d[380];
+        snprintf(dev_demo_o,  sizeof(dev_demo_o),  "%s/build/igni_cache/demoapp/wasm_dev/chunk_demo.o",  app_dir);
+        snprintf(dev_demo_d,  sizeof(dev_demo_d),  "%s/build/igni_cache/demoapp/wasm_dev/chunk_demo.d",  app_dir);
+        snprintf(dev_other_o, sizeof(dev_other_o), "%s/build/igni_cache/demoapp/wasm_dev/chunk_other.o", app_dir);
+        snprintf(dev_other_d, sizeof(dev_other_d), "%s/build/igni_cache/demoapp/wasm_dev/chunk_other.d", app_dir);
+        snprintf(rel_other_o, sizeof(rel_other_o), "%s/build/igni_cache/demoapp/wasm_rel/chunk_other.o", app_dir);
+        snprintf(rel_other_d, sizeof(rel_other_d), "%s/build/igni_cache/demoapp/wasm_rel/chunk_other.d", app_dir);
+        CHECK(file_exists(dev_other_o) && file_exists(dev_other_d) &&
+              file_exists(rel_other_o) && file_exists(rel_other_d),
+              "chunk_other.{o,d} exist in both wasm_dev and wasm_rel caches before removal");
+        CHECK(unlink(ch_other) == 0, "removed chunks/chunk_other.c");
+
+        char *av_p[] = { "./bin/igni", "build", app_dir, "--wasm", "--out", out_wasm, "--sdk", ".", "--json", NULL };
+        int rc = run_cmd_capture(av_p, out, sizeof(out));
+        CHECK(rc == 0 && strstr(out, "\"ok\":true"),
+              "igni build --wasm succeeds after removing chunks/chunk_other.c");
+        CHECK(!file_exists(dev_other_o) && !file_exists(dev_other_d) &&
+              !file_exists(rel_other_o) && !file_exists(rel_other_d),
+              "orphaned chunk_other.{o,d} pruned across wasm_dev and wasm_rel caches");
+        CHECK(file_exists(dev_demo_o) && file_exists(dev_demo_d),
+              "active chunk_demo.{o,d} preserved in wasm_dev cache");
+    }
+
     /* 6. Single-module app (no chunks/) also auto-discovers <app>/wasm_exports.rsp with zero flags */
     {
         char solo_dir[256], solo_c[320], solo_rsp[320], solo_wasm[320];

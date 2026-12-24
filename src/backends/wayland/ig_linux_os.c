@@ -1193,7 +1193,7 @@ bool ig_linux_os_prefs_save(void *ud, const char *app_id, const char *data, size
                       app_dir, (unsigned)getpid(), ++s_tmp_seq);
     if (tn <= 0 || (size_t)tn >= sizeof(tmp_path)) return false;
 
-    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
+    int fd = open(tmp_path, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
     if (fd < 0) return false;
 
     size_t off = 0u;

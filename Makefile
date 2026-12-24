@@ -529,7 +529,7 @@ $(PC_UNINSTALLED_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 
 pkgconfig: $(PC_FILE) $(PC_UNINSTALLED_FILE)
 
-# ── M12c: Unified Pure-C11 `igni` CLI (All 11 Commands in ONE Executable) ────
+# ── M12c: Unified Pure-C11 `igni` CLI (All 15 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
 IGNI_HDR       := tools/igni_cmds.h tools/igni_cli_catalog.h include/igni/core/ig_version.h
@@ -643,7 +643,7 @@ $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 
 tools: $(IGNI_BIN)
 
-# ── M12c: Single Portable Static musl `igni` CLI (10 Headless Commands, 0 .so) ─
+# ── M12c: Single Portable Static musl `igni` CLI (14 Headless Commands, 0 .so) ─
 MUSL_BIN_DIR      := $(BIN_DIR)/musl
 MUSL_TOOL_OBJ_DIR := $(MUSL_DIR)/tools
 MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
@@ -1543,7 +1543,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-m4 test-m10 check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \

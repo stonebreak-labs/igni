@@ -6007,7 +6007,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .header = "<igni/core/ig_a11y.h>",
         .chapter_slug = "wcag",
         .signature = "bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep)",
-        .summary = "Runs all 15 geometric overflow, overlap, hit-target, and WCAG 2.2 AA contrast checks on a live window.",
+        .summary = "Runs all 20 geometric overflow, overlap, hit-target, and WCAG 2.2 AA contrast checks on a live window.",
         .param_count = 3u,
         .params = {
             { "ctx", "const ig_ctx_t *", "Active Igni context." },

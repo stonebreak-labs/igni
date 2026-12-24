@@ -532,6 +532,7 @@ void ig_ctx_destroy(ig_ctx_t *ctx) {
     }
     ig_str_buf_free(&ctx->clipboard_buf);
     ig_signal_shutdown_ctx(ctx);
+    ig_async_set_hooks(ctx, NULL, NULL, NULL, NULL, NULL);
     ig_async_shutdown_ctx(ctx);
     ig_anim_shutdown_ctx(ctx);
     ig_event_shutdown_ctx(ctx);

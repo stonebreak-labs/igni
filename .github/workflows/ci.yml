@@ -27,7 +27,7 @@ jobs:
       - name: Build & run GCC core tests, budgets & freestanding WASM
         run: |
           make -j$(nproc) WASM_LD=wasm-ld \
-            bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components bin/test_find bin/test_agent \
+            bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components bin/test_find bin/test_agent bin/test_igni_index \
             musl-tools core-wasm wasm-sdk-objs studio-sdk
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm
@@ -37,6 +37,7 @@ jobs:
           ./bin/test_m3_components
           ./bin/test_find
           ./bin/test_agent
+          ./bin/test_igni_index
           test -s site/igni_hello.wasm
           HSZ=$(stat -c%s site/igni_hello.wasm)
           test "$HSZ" -le 237568 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 237568 B"; exit 1; }
@@ -68,6 +69,7 @@ jobs:
             bin/test_m3_components_clang bin/test_m3_components_musl bin/test_m3_components_asan \
             bin/test_find_clang bin/test_find_musl bin/test_find_asan \
             bin/test_agent_clang bin/test_agent_musl bin/test_agent_asan \
+            bin/test_igni_index_clang bin/test_igni_index_asan \
             musl-tools bin/gen_api_docs
 
       - name: Run Clang, musl, ASan+UBSan, lint, API docs & drift checks
@@ -85,6 +87,8 @@ jobs:
           ./bin/test_agent_clang
           ./bin/test_agent_musl
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_agent_asan
+          ./bin/test_igni_index_clang
+          ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_igni_index_asan
           ./bin/musl/igni lint src/core/*.c include/igni/core/*.h examples/flagship_site/*.h examples/flagship_site/main.c examples/flagship_site/chunks/*.c examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c
           ./bin/gen_api_docs --check
           ./bin/musl/igni doctor --check-drift --skip-native-deps

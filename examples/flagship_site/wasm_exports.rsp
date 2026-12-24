@@ -157,4 +157,3 @@
 --export-if-defined=ig_timer_every
 --export-if-defined=ig_timer_cancel
 --export-if-defined=ig_alloc_default
---export-if-defined=ig_studio_http_on_event

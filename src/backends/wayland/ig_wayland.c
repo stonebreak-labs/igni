@@ -2418,9 +2418,10 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
 
 void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (!be) return;
-    if (be->ctx) {
-        ig_async_set_hooks(be->ctx, NULL, NULL, NULL, NULL, NULL);
-    }
+    /* Callers destroy core ctx before backend so win_destroy/image_destroy run
+     * while Vulkan/Wayland are alive; ig_ctx_destroy() clears async hooks on ctx
+     * before freeing it, so never dereference a potentially-freed be->ctx here. */
+    be->ctx = NULL;
     while (be->dismiss_backdrops) {
         ig_wl_dismiss_backdrop_destroy(be->dismiss_backdrops);
     }
@@ -4870,6 +4871,7 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
     if (cli.ctl_sock && cli.ctl_sock[0]) {
         if (!ig_wl_backend_listen_ctl(&be, cli.ctl_sock)) {
             fprintf(stderr, "Failed to bind --ctl-sock %s\n", cli.ctl_sock);
+            be.ctx = NULL;
             ig_ctx_destroy(ctx);
             ig_wl_backend_destroy(&be);
             return 1;
@@ -4926,6 +4928,7 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
 #endif
 
     /* Destroy core context BEFORE backend so win_destroy callbacks run while Vulkan/Wayland are alive */
+    be.ctx = NULL;
     ig_ctx_destroy(ctx);
     ig_wl_backend_destroy(&be);
     return rc;

@@ -1158,6 +1158,59 @@ static void bld_compute_cache_dir(const bld_sdk_t *sdk, const char *proj_dir,
     }
 }
 
+static void bld_chunk_name_from_src(const char *csrc, char *out, size_t cap) {
+    const char *cb = strrchr(csrc, '/');
+    cb = cb ? cb + 1 : csrc;
+    char cstem[128];
+    snprintf(cstem, sizeof(cstem), "%s", cb);
+    char *dot = strrchr(cstem, '.');
+    if (dot) *dot = '\0';
+    const char *cname = (strncmp(cstem, "chunk_", 6u) == 0 && cstem[6]) ? (cstem + 6) : cstem;
+    snprintf(out, cap, "%s", cname);
+}
+
+static bool bld_chunk_name_active(const bld_paths_t *chunk_srcs, const char *name, size_t nlen) {
+    if (!chunk_srcs || nlen == 0u) return false;
+    for (size_t i = 0u; i < chunk_srcs->count; i++) {
+        char cname[128];
+        bld_chunk_name_from_src(chunk_srcs->items[i], cname, sizeof(cname));
+        if (strlen(cname) == nlen && memcmp(cname, name, nlen) == 0) return true;
+    }
+    return false;
+}
+
+static void bld_prune_orphan_chunks_in_dir(const char *dir, const bld_paths_t *chunk_srcs) {
+    DIR *dp = opendir(dir);
+    if (!dp) return;
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        const char *fn = de->d_name;
+        if (strncmp(fn, "chunk_", 6u) != 0) continue;
+        size_t flen = strlen(fn);
+        if (flen <= 8u) continue;
+        if (strcmp(fn + flen - 2u, ".o") != 0 && strcmp(fn + flen - 2u, ".d") != 0) continue;
+        if (!bld_chunk_name_active(chunk_srcs, fn + 6, flen - 8u)) {
+            char full[BLD_PATH_CAP];
+            snprintf(full, sizeof(full), "%.900s/%.110s", dir, fn);
+            (void)unlink(full);
+        }
+    }
+    closedir(dp);
+}
+
+static void bld_prune_orphan_chunks(const char *cache_parent, const bld_paths_t *chunk_srcs) {
+    DIR *dp = opendir(cache_parent);
+    if (!dp) return;
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        if (strncmp(de->d_name, "wasm_", 5u) != 0) continue;
+        char sub[BLD_PATH_CAP];
+        snprintf(sub, sizeof(sub), "%.900s/%.110s", cache_parent, de->d_name);
+        if (bld_dir_exists(sub)) bld_prune_orphan_chunks_in_dir(sub, chunk_srcs);
+    }
+    closedir(dp);
+}
+
 /* ==================== WASM Asset Staging Helper ==================== */
 
 static void bld_stage_wasm_assets(const bld_sdk_t *sdk, const char *out_dir, const char *app_name, const char *out_path) {
@@ -1460,6 +1513,11 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
             snprintf(chunks_src_dir, sizeof(chunks_src_dir), "%.900s/chunks", proj_dir);
             if (bld_dir_exists(chunks_src_dir)) bld_scan_ext(chunks_src_dir, ".c", true, &chunk_srcs);
         }
+        {
+            char cache_parent[BLD_PATH_CAP];
+            bld_dirname(cache_dir, cache_parent, sizeof(cache_parent));
+            bld_prune_orphan_chunks(cache_parent, &chunk_srcs);
+        }
 
         bld_paths_t chunk_wasms;
         chunk_wasms.count = 0u;
@@ -1477,13 +1535,8 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
 
             for (size_t i = 0u; i < chunk_srcs.count; i++) {
                 const char *csrc = chunk_srcs.items[i];
-                const char *cb = strrchr(csrc, '/');
-                cb = cb ? cb + 1 : csrc;
-                char cstem[128];
-                snprintf(cstem, sizeof(cstem), "%s", cb);
-                char *dot = strrchr(cstem, '.');
-                if (dot) *dot = '\0';
-                const char *cname = (strncmp(cstem, "chunk_", 6u) == 0 && cstem[6]) ? (cstem + 6) : cstem;
+                char cname[128];
+                bld_chunk_name_from_src(csrc, cname, sizeof(cname));
 
                 char c_obj[BLD_PATH_CAP], c_dep[BLD_PATH_CAP], c_wasm[BLD_PATH_CAP];
                 snprintf(c_obj, sizeof(c_obj), "%.850s/chunk_%.120s.o", cache_dir, cname);

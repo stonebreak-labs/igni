@@ -429,7 +429,7 @@ static const curated_meta_t k_curated[] = {
     { "ig_a11y_set_role",  "App & Events", "wcag",        "Assigns a semantic accessibility role (heading, button, dialog, region, etc.) to a node." },
     { "ig_a11y_set_label", "App & Events", "wcag",        "Sets the accessible name read by screen readers, igni ctl locators, and WCAG audits." },
     { "ig_a11y_set_heading_level", "App & Events", "wcag","Sets the semantic heading level (1..6) checked by heading-order audits and browser ARIA." },
-    { "ig_audit_window",   "App & Events", "wcag",        "Runs all 15 geometric overflow, overlap, hit-target, and WCAG 2.2 AA contrast checks on a live window." },
+    { "ig_audit_window",   "App & Events", "wcag",        "Runs all 20 geometric overflow, overlap, hit-target, and WCAG 2.2 AA contrast checks on a live window." },
     { "ig_audit_write_json","App & Events","wcag",        "Serializes an audit report to RFC 8259 JSON for CI pipelines and AI agents (--audit-json)." },
     { "ig_trace_set_enabled","App & Events","igni-cli",   "Enables or disables the causal signal -> dirty -> layout -> render ring buffer (0 overhead when off)." },
     { "ig_trace_write_json","App & Events","igni-cli",    "Serializes captured causal trace events to JSON for --trace-json and Studio diagnostics." },
