@@ -3631,9 +3631,9 @@ export async function mountIgni(canvas, opts = {}) {
     const rawPhysH = useObserved ? observedPhysH : fallbackPhysH;
     const physW = Math.max(1, Math.min(maxTexDim, rawPhysW));
     const physH = Math.max(1, Math.min(maxTexDim, rawPhysH));
-    const w = (rawPhysW <= maxTexDim) ? (physW / curDpr) : cssW;
-    const h = (rawPhysH <= maxTexDim) ? (physH / curDpr) : cssH;
-    return { w, h, physW, physH, dpr: curDpr };
+    /* Keep logical layout dimensions in exact CSS pixels (matching native Wayland logical_w/h)
+     * while sizing the canvas backing store to exact device-pixel-content-box physical pixels. */
+    return { w: cssW, h: cssH, physW, physH, dpr: curDpr };
   };
 
   let initVp = measureViewport();
@@ -3649,8 +3649,6 @@ export async function mountIgni(canvas, opts = {}) {
     const rawH = Math.round(logicalH * dpr);
     initPhysW = Math.max(1, Math.min(maxTexDim, rawW));
     initPhysH = Math.max(1, Math.min(maxTexDim, rawH));
-    if (rawW <= maxTexDim) logicalW = initPhysW / dpr;
-    if (rawH <= maxTexDim) logicalH = initPhysH / dpr;
   }
   canvas.width  = initPhysW;
   canvas.height = initPhysH;

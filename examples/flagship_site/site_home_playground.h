@@ -206,7 +206,7 @@ static void home_play_mount_tabs(ig_ctx_t *ctx, home_play_rt_t *rt) {
                 ig_node_t tlbl = IG_TEXT(k_home_play_presets[ti].filename, &(ig_text_t){
                     .role = IG_TYPE_CODE_SM,
                     .fg_tok = active ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
-                    .monospace = true, .non_selectable = true,
+                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                 });
                 rt->tab_btns[ti] = tbtn;
                 rt->tab_dots[ti] = tdot;

@@ -588,7 +588,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                     });
                     ig_node_t vb = IG_TEXT(IGNI_VERSION_TAG, &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .no_shrink = true, .non_selectable = true,
+                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
                     });
                     if (tbrt) {
                         tbrt->brand_text = bt;
@@ -734,8 +734,8 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                                 }
 
                                 IG_COL(&(ig_col_t){ .gap = ig_rem(0.05f) }) {
-                                    IG_TEXT(pr_name, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });
-                                    IG_TEXT(k_pr_descs[p], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
+                                    IG_TEXT(pr_name, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
+                                    IG_TEXT(k_pr_descs[p], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS });
                                 }
                             }
                             app->theme_preset_checks[p] = IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){

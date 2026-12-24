@@ -744,7 +744,7 @@ static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t i
     ig_node_t btn = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.35f),
                     .pad = ig_pad_xy_rem(0.62f, 0.34f), .min_h = ig_rem(2.05f),
-                    .no_shrink = true, .cursor = IG_CURSOR_POINTER },
+                    .max_w = ig_pct(100.0f), .no_shrink = true, .cursor = IG_CURSOR_POINTER },
         .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.50f,
                     .elev = IG_ELEV_1, .inner_rim = 0.14f },
@@ -754,11 +754,13 @@ static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t i
         IG_ICON(icon, &(ig_icon_spec_t){ .size_rem = 0.80f, .fg_tok = IG_TOK_FG_SECONDARY });
         if (!ig_sig_is_null(lbl_sig)) {
             *out_txt = IG_TEXT_BIND(lbl_sig, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .fixed_box = true, .non_selectable = true,
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true,
             });
         } else {
             *out_txt = IG_TEXT(static_lbl, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
             });
         }
     }
@@ -790,13 +792,15 @@ static void ex_mc_mount_tag_pill(ig_ctx_t *ctx, const char *init_lbl, bool fixed
                                  ig_node_t *out_box, ig_node_t *out_txt) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .pad = ig_pad_xy_rem(0.42f, 0.14f), .align_y = IG_CENTER },
+            .layout = { .pad = ig_pad_xy_rem(0.42f, 0.14f), .align_y = IG_CENTER,
+                        .max_w = ig_pct(100.0f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.30f },
         }) {
             *out_box = ig_builder_parent(ctx);
             *out_txt = IG_TEXT(init_lbl, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .fixed_box = fixed_box, .non_selectable = true,
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                .overflow = IG_TEXT_ELLIPSIS, .fixed_box = fixed_box, .non_selectable = true,
             });
         }
     }

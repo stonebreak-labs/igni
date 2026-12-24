@@ -302,7 +302,7 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     }
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_pct(100.0f) }) {
                         IG_TEXT(k_site_peer_meta[peer].header, &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS,
                         });
                         IG_TEXT(cells[r * 3u + 2u], &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
@@ -489,7 +489,8 @@ static void site_mount_peer_comparison(ig_ctx_t *ctx, site_app_t *app, bool comp
                 ig_node_t lbl = IG_NODE_NULL;
                 IG_INTO(pill) {
                     lbl = IG_TEXT(k_site_peer_meta[i].pill, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .non_selectable = true,
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
+                        .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                     });
                 }
                 if (rt) {

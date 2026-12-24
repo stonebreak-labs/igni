@@ -298,9 +298,11 @@ static void home_play_grid_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
                     s->cards[i] = ig_builder_parent(ctx);
                     IG_TEXT(k_lbl[i], &(ig_text_t){
                         .role = IG_TYPE_SMALL, .monospace = true, .fg_tok = IG_TOK_FG_SECONDARY,
+                        .overflow = IG_TEXT_ELLIPSIS,
                     });
                     IG_TEXT(k_val[i], &(ig_text_t){
                         .role = IG_TYPE_H3, .monospace = true, .fg_tok = IG_TOK_FG_PRIMARY,
+                        .overflow = IG_TEXT_ELLIPSIS,
                     });
                 }
             }

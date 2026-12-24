@@ -428,7 +428,7 @@ static void ex_swamp_mount_drawer_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                             }
                             IG_TEXT(qdur, &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                                .monospace = true, .no_shrink = true, .non_selectable = true,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
                             });
                         }
                         ig_a11y_set_states(ctx, row, IG_A11Y_STATE_FOCUSABLE, true);

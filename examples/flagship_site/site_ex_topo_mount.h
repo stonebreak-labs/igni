@@ -88,28 +88,35 @@ static void ex_mc_mount_ws_medium(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .elev = IG_ELEV_1, .inner_rim = 0.14f },
                 }) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER, .wrap = true }) {
-                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
+                        IG_BOX(&(ig_box_t){
+                            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.35f), .align_y = IG_CENTER,
+                                        .min_w = ig_px(0.0f), .max_w = ig_pct(100.0f) },
+                        }) {
                             IG_BOX(&(ig_box_t){
                                 .layout = { .w = ig_rem(0.45f), .h = ig_rem(0.45f), .no_shrink = true },
                                 .style  = { .bg_tok = IG_TOK_SUCCESS_FG, .radius_rem = 0.25f },
                             }) { ws->sum_bypass_dot = ig_builder_parent(ctx); }
                             IG_TEXT_BIND(app->ex_mc_bypass_title, &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                                .overflow = IG_TEXT_ELLIPSIS,
                             });
                         }
                         IG_TEXT("\xC2\xB7", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true });
                         IG_TEXT_BIND(app->ex_mc_saving_title, &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
+                            .overflow = IG_TEXT_ELLIPSIS,
                         });
                         IG_TEXT("\xC2\xB7", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true });
                         IG_TEXT_BIND(app->ex_mc_smooth_stats, &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
+                            .overflow = IG_TEXT_ELLIPSIS,
                         });
                     }
 
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER, .wrap = true }) {
                         IG_TEXT_BIND(app->ex_mc_insp_name, &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                            .overflow = IG_TEXT_ELLIPSIS,
                         });
                         IG_BUTTON(&(ig_btn_t){
                             .label = "Edit Routing",

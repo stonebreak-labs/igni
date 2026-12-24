@@ -614,7 +614,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                         IG_TEXT(k_bh_fp_names[bi], &(ig_text_t){
                                             .role = compact ? IG_TYPE_SMALL : IG_TYPE_BODY,
                                             .fg_tok = (bi < 4) ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
-                                            .non_selectable = true,
+                                            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                         });
                                         IG_BOX(&(ig_box_t){
                                             .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
@@ -628,7 +628,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                             IG_TEXT(badge_txt, &(ig_text_t){
                                                 .role = IG_TYPE_CODE_SM,
                                                 .fg_tok = (bi == 6) ? IG_TOK_WARNING_FG : IG_TOK_FG_TERTIARY,
-                                                .monospace = true, .non_selectable = true,
+                                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                             });
                                         }
                                     }
@@ -637,7 +637,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                                           : ((bi == 1 || bi == 3) ? IG_TOK_WARNING_FG : IG_TOK_FG_PRIMARY);
                                     IG_TEXT(k_bh_fp_sizes[bi], &(ig_text_t){
                                         .role = compact ? IG_TYPE_CODE_SM : IG_TYPE_CODE,
-                                        .fg_tok = sz_tok, .monospace = true, .non_selectable = true,
+                                        .fg_tok = sz_tok, .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                     });
                                 }
 
@@ -760,7 +760,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                     IG_INTO(sb) {
                                         ig_node_t slbl = IG_TEXT(k_bh_stage_lbls[si], &(ig_text_t){
                                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                                            .non_selectable = true,
+                                            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                         });
                                         if (brt) brt->stage_btn_lbls[si] = slbl;
                                     }
@@ -825,7 +825,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                         IG_TEXT(k_bh_debris_lbls[di], &(ig_text_t){
                             .role = IG_TYPE_CODE_SM,
                             .fg_tok = (di < 2) ? IG_TOK_WARNING_FG : IG_TOK_FG_PRIMARY,
-                            .monospace = true, .non_selectable = true,
+                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                         });
                     }
                 }

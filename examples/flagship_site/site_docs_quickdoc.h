@@ -121,7 +121,7 @@ static void docs_mount_c11_sig(ig_ctx_t *ctx, const char *sig) {
         .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
                     .border_w = 1.0f, .radius_rem = 0.45f },
     }) {
-        tnode = IG_TEXT(sig, &(ig_text_t){
+        tnode = IG_TEXT(sig, &(ig_text_t){ /* ig-lint-ok: horizontal scroll_x signature box */
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
             .monospace = true, .wrap = false, .selectable = true,
         });
@@ -548,7 +548,7 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                                                   .wrap = true, .w = ig_pct(100.0f) }) {
                                 IG_TEXT(sym->params[pi].name, &(ig_text_t){
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                                    .monospace = true, .no_shrink = true,
+                                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
                                 });
                                 IG_TEXT(sym->params[pi].type, &(ig_text_t){
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,

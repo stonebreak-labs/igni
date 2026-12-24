@@ -359,7 +359,7 @@ static void cw_dv_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
                             .gap = ig_rem(0.45f), .pad = ig_pad_trbl_rem(0.16f, 1.15f, 0.16f, 0.60f),
                             .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_grow(1.0f) },
             }) {
-                ig_node_t lt = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY });
+                ig_node_t lt = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
                 ig_layout_in_t ltli = *ig_node_get_layout(ctx, lt);
                 ltli.flex_shrink = 0.0f;
                 ig_node_set_layout(ctx, lt, &ltli);
@@ -581,7 +581,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                             }
                             IG_TEXT(it->summary, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true });
                         }
-                        IG_TEXT(it->category, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true });
+                        IG_TEXT(it->category, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true });
                     }
                 }
             }

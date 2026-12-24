@@ -306,7 +306,8 @@ ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
         const char *lbl = spec->labels[i] ? spec->labels[i] : "Chip";
         ig_node_t c = ig_build_box(ctx, &(ig_box_t){
             .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_xy_rem(0.75f, 0.35f), .min_w = ig_rem(2.2f), .min_h = ig_rem(2.15f) },
+                        .pad = ig_pad_xy_rem(0.75f, 0.35f), .min_w = ig_rem(2.2f),
+                        .max_w = ig_pct(100.0f), .min_h = ig_rem(2.15f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 1.0f, .inner_rim = 0.095f },
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = lbl,
@@ -316,7 +317,8 @@ ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
         ig_a11y_set_states(ctx, c, IG_A11Y_STATE_FOCUSABLE, true);
         ig_builder_push(ctx, c);
         ig_node_t t = ig_build_text(ctx, lbl, &(ig_text_t){
-            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true
+            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
         });
         ig_builder_pop(ctx);
         rt->chips[i] = c;

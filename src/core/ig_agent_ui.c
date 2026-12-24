@@ -729,16 +729,18 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
             .ud              = rt,
         });
 
-        /* Fixed-height, non-wrapping footer row prevents vertical jitter on Send <-> Stop */
+        /* Min-height wrapping footer row prevents Send <-> Stop vertical jitter while staying
+         * zero-overflow on narrow tiles (310px) at 200% WCAG zoom and under --stress-text. */
         ig_node_t footer = ig_build_box(ctx, &(ig_box_t){
             .layout = {
-                .dir     = IG_DIR_ROW,
-                .w       = ig_pct(100.0f),
-                .h       = ig_rem(2.35f),
-                .min_w   = ig_px(0.0f),
-                .align_x = IG_SPACE_BETWEEN,
-                .align_y = IG_CENTER,
-                .gap     = ig_rem(0.35f),
+                .dir       = IG_DIR_ROW,
+                .w         = ig_pct(100.0f),
+                .min_h     = ig_rem(2.35f),
+                .min_w     = ig_px(0.0f),
+                .align_x   = IG_SPACE_BETWEEN,
+                .align_y   = IG_CENTER,
+                .wrap      = true,
+                .gap       = ig_rem(0.35f),
                 .no_shrink = true,
             },
         });
@@ -748,7 +750,8 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
             if (spec && spec->mount_left_slot) {
                 ig_node_t lslot = ig_build_box(ctx, &(ig_box_t){
                     .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
-                                .gap = ig_rem(0.30f), .no_shrink = true },
+                                .wrap = true, .gap = ig_rem(0.30f), .min_w = ig_px(0.0f),
+                                .max_w = ig_pct(100.0f) },
                 });
                 if (!ig_node_is_null(lslot)) {
                     spec->mount_left_slot(ctx, lslot, spec->ud);
@@ -787,7 +790,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
                 ig_layout_in_t li = *ig_node_get_layout(ctx, sbtn);
                 li.flex_shrink = 0.0f;
                 li.min_w       = ig_rem(5.0f);
-                li.max_w       = ig_rem(10.0f);
+                li.max_w       = ig_pct(100.0f);
                 li.pad         = ig_pad_xy_rem(0.55f, 0.28f);
                 ig_node_set_layout(ctx, sbtn, &li);
             }

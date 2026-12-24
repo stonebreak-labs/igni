@@ -16,7 +16,7 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
             ws->card_ccd1 = ig_builder_parent(ctx);
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("Core Group 1", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true });
-                IG_TEXT_BIND(app->ex_mc_ccd1_pct, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
+                IG_TEXT_BIND(app->ex_mc_ccd1_pct, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_ccd1 = ex_mc_mount_bar(ctx);
             IG_TEXT("CCD 0 \xC2\xB7 Cores 0-7 \xC2\xB7 16-23", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true, .non_selectable = true });
@@ -36,7 +36,7 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
             ws->card_ccd2 = ig_builder_parent(ctx);
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("Core Group 2", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true });
-                IG_TEXT_BIND(app->ex_mc_ccd2_pct, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
+                IG_TEXT_BIND(app->ex_mc_ccd2_pct, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_ccd2 = ex_mc_mount_bar(ctx);
             IG_TEXT("CCD 1 \xC2\xB7 Cores 8-15 \xC2\xB7 24-31", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true, .non_selectable = true });
@@ -56,10 +56,10 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
             ws->card_ram = ig_builder_parent(ctx);
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("System RAM", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true });
-                IG_TEXT_BIND(rt->ram_pct_txt, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
+                IG_TEXT_BIND(rt->ram_pct_txt, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_ram = ex_mc_mount_bar(ctx);
-            IG_TEXT_BIND(rt->ram_sub_txt, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .wrap = true, .non_selectable = true });
+            IG_TEXT_BIND(rt->ram_sub_txt, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .wrap = true, .max_lines = 2u, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_ram, 2, 0);
     }
@@ -69,7 +69,7 @@ static void ex_mc_mount_proc_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f), .w = ig_pct(100.0f),
-                        .h = stretch_center ? ig_pct(100.0f) : ig_auto(),
+                        .min_h = stretch_center ? ig_pct(100.0f) : ig_auto(),
                         .align_y = stretch_center ? IG_CENTER : IG_START },
         }) {
             IG_TEXT("PROCESSOR & MEMORY", &(ig_text_t){
@@ -96,7 +96,8 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_TEXT("OPEN APPS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
                 IG_TEXT_BIND(app->ex_mc_open_lbl, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .fixed_box = true,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
+                    .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true,
                 });
             }
             IG_SEGMENTED(&(ig_segmented_t){
@@ -132,7 +133,7 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
                         }
                         IG_TEXT(k_mc_apps[i].mem_str, &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                            .monospace = true, .no_shrink = true, .non_selectable = true,
+                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
                         });
                     }
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .wrap = true, .align_y = IG_CENTER }) {
@@ -168,10 +169,10 @@ static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
             }
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.25f), .wrap = true, .w = ig_pct(100.0f) }) {
                 IG_TEXT("VRAM", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true });
-                IG_TEXT_BIND(app->ex_mc_rtx_vram, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
+                IG_TEXT_BIND(app->ex_mc_rtx_vram, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_rtx = ex_mc_mount_bar(ctx);
-            IG_TEXT_BIND(app->ex_mc_rtx_stats, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true, .non_selectable = true });
+            IG_TEXT_BIND(app->ex_mc_rtx_stats, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true, .max_lines = 2u, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_rtx, 3, 0);
         ex_mc_wire_drop_target(ctx, ws, ws->card_rtx, 1, 0);
@@ -192,10 +193,10 @@ static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
             }
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.25f), .wrap = true, .w = ig_pct(100.0f) }) {
                 IG_TEXT("VRAM", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true });
-                IG_TEXT_BIND(app->ex_mc_apu_vram, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .fixed_box = true, .no_shrink = true, .non_selectable = true });
+                IG_TEXT_BIND(app->ex_mc_apu_vram, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .no_shrink = true, .non_selectable = true });
             }
             ws->bar_apu = ex_mc_mount_bar(ctx);
-            IG_TEXT_BIND(app->ex_mc_apu_stats, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true, .non_selectable = true });
+            IG_TEXT_BIND(app->ex_mc_apu_stats, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true, .max_lines = 2u, .non_selectable = true });
         }
         ex_mc_wire_card(ctx, ws, ws->card_apu, 3, 1);
         ex_mc_wire_drop_target(ctx, ws, ws->card_apu, 1, 1);
@@ -206,7 +207,7 @@ static void ex_mc_mount_gpu_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, 
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
-                        .h = stretch_center ? ig_pct(100.0f) : ig_auto(),
+                        .min_h = stretch_center ? ig_pct(100.0f) : ig_auto(),
                         .align_y = stretch_center ? IG_CENTER : IG_START },
         }) {
             IG_TEXT("GRAPHICS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
@@ -268,7 +269,7 @@ static void ex_mc_mount_monitors_col(ig_ctx_t *ctx, ex_mc_ws_t *ws, bool stretch
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
-                        .h = stretch_center ? ig_pct(100.0f) : ig_auto(),
+                        .min_h = stretch_center ? ig_pct(100.0f) : ig_auto(),
                         .align_y = stretch_center ? IG_CENTER : IG_START },
         }) {
             IG_TEXT("MONITORS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
@@ -415,7 +416,7 @@ static void ex_mc_mount_inspector_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                             });
                             IG_TEXT(mem_lbl, &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                                .monospace = true, .no_shrink = true, .non_selectable = true,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
                             });
                         }
                         ig_node_t bar = ex_mc_mount_bar(ctx);
@@ -477,7 +478,7 @@ static void ex_mc_mount_inspector_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
                             });
                             IG_TEXT(load_lbl, &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                                .monospace = true, .no_shrink = true, .non_selectable = true,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
                             });
                         }
                         IG_BUTTON(&(ig_btn_t){

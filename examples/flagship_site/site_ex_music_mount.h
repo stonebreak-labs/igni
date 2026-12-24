@@ -363,7 +363,7 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                     .layout = { .w = ig_pct(100.0f), .max_w = ig_rem(35.0f) },
                 }) {
                     IG_GRID(&(ig_grid_t){
-                        .cols = "repeat(auto-fit, minmax(4.8rem, 1fr))",
+                        .cols = "repeat(auto-fit, minmax(6.2rem, 1fr))",
                         .gap  = ig_rem(0.38f),
                     }) {
                         static const char *const k_dock_lbls[5] = { "EQ", "Sleep", "Output", "Queue", "Lyrics" };
@@ -399,7 +399,8 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                     IG_ICON(k_dock_icons[k], &(ig_icon_spec_t){ .size_rem = 0.82f, .fg_tok = IG_TOK_FG_SECONDARY });
                                 }
                                 rt->dock_txts[k] = IG_TEXT(k_dock_lbls[k], &(ig_text_t){
-                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+                                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+                                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                                 });
                             }
                             ig_a11y_set_states(ctx, db, IG_A11Y_STATE_FOCUSABLE, true);

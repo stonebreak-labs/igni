@@ -542,44 +542,50 @@ static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni System Monitor",
         }) {
-            /* Header Toolbar */
+            /* Full-Bleed Header Toolbar (inner content centered to match 68rem desktop body) */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                            .wrap = true, .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(1.0f, 0.60f),
+                .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
+                            .pad = ig_pad_xy_rem(1.15f, 0.60f),
                             .w = ig_pct(100.0f), .no_shrink = true },
                 .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE, .border_w = 0.0f },
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "System monitor toolbar",
             }) {
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f) }) {
-                    IG_TEXT("System Monitor", &(ig_text_t){ .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-                    IG_TEXT_BIND(s->load_label.sig, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
-                    });
-                }
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER, .wrap = true }) {
-                    ig_node_t pbtn = IG_BUTTON(&(ig_btn_t){
-                        .label_sig = s->pause_label.sig, .a11y_label = "Pause or resume sampling",
-                        .icon = IG_ICON_PAUSE, .variant = IG_BTN_SURFACE, .on_click = on_toggle_pause, .ud = s,
-                    });
-                    s->pause_icon_node = ig_node_first_child(ctx, pbtn);
-                    (void)ig_effect_create(ctx, on_pause_icon_effect, s);
-                    IG_BUTTON(&(ig_btn_t){
-                        .label = "Refresh", .icon = IG_ICON_ZAP,
-                        .variant = IG_BTN_TINTED, .on_click = on_refresh_now, .ud = s,
-                    });
-                    IG_ICON_BUTTON(&(ig_icon_btn_t){
-                        .icon = IG_ICON_SUN_MOON, .a11y_label = "Toggle dark or light theme",
-                        .tooltip = "Toggle Dark / Light Theme", .variant = IG_BTN_SURFACE,
-                        .on_click = on_theme,
-                    });
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .wrap = true, .gap = ig_rem(0.55f),
+                                .w = ig_pct(100.0f), .max_w = ig_rem(68.0f) },
+                }) {
+                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f) }) {
+                        IG_TEXT("System Monitor", &(ig_text_t){ .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+                        IG_TEXT_BIND(s->load_label.sig, &(ig_text_t){
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .wrap = true,
+                        });
+                    }
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER, .wrap = true }) {
+                        ig_node_t pbtn = IG_BUTTON(&(ig_btn_t){
+                            .label_sig = s->pause_label.sig, .a11y_label = "Pause or resume sampling",
+                            .icon = IG_ICON_PAUSE, .variant = IG_BTN_SURFACE, .on_click = on_toggle_pause, .ud = s,
+                        });
+                        s->pause_icon_node = ig_node_first_child(ctx, pbtn);
+                        (void)ig_effect_create(ctx, on_pause_icon_effect, s);
+                        IG_BUTTON(&(ig_btn_t){
+                            .label = "Refresh", .icon = IG_ICON_ZAP,
+                            .variant = IG_BTN_TINTED, .on_click = on_refresh_now, .ud = s,
+                        });
+                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                            .icon = IG_ICON_SUN_MOON, .a11y_label = "Toggle dark or light theme",
+                            .tooltip = "Toggle Dark / Light Theme", .variant = IG_BTN_SURFACE,
+                            .on_click = on_theme,
+                        });
+                    }
                 }
             }
 
-            /* Scrollable Main Dashboard */
+            /* Scrollable Main Dashboard (symmetric desktop margins center 68rem body cleanly inside full-bleed base) */
             IG_SCROLL(&(ig_scroll_t){
                 .scroll_y = true, .fill = true,
                 .pad = compact ? ig_pad_trbl_rem(0.65f, 1.0f, 1.25f, 0.50f)
-                               : ig_pad_trbl_rem(1.0f, 1.15f, 1.75f, 1.0f),
+                               : ig_pad_trbl_rem(1.0f, 1.15f, 1.75f, 1.15f),
             }) {
                 IG_COL(&(ig_col_t){ .gap = ig_rem(1.0f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                     IG_BOX(&(ig_box_t){
@@ -588,7 +594,7 @@ static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                     }) {
                         /* Live CPU + Memory Sparkline Cards */
                         IG_GRID(&(ig_grid_t){
-                            .cols = compact ? "1fr" : "repeat(auto-fit, minmax(18rem, 1fr))",
+                            .cols = "repeat(auto-fit, minmax(18rem, 1fr))",
                             .gap  = ig_rem(0.85f),
                         }) {
                             IG_CARD(&(ig_card_t){ .title = "Processor", .elev = IG_ELEV_1, .gap = ig_rem(0.55f) }) {

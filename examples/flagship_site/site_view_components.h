@@ -250,7 +250,7 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
                 if (!prev_cat || strcmp(prev_cat, pg->category) != 0) {
                     prev_cat = pg->category;
                     IG_BOX(&(ig_box_t){ .layout = { .pad = ig_pad_trbl_rem(0.50f, 0.20f, 0.14f, 0.30f) } }) {
-                        IG_TEXT(pg->category, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true });
+                        IG_TEXT(pg->category, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS });
                     }
                 }
                 bool sel = ((int32_t)i == active);

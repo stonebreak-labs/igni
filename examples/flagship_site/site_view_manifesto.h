@@ -66,7 +66,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                 }) {
                     IG_TEXT(k_rows[r].cmd, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .selectable = true,
+                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .selectable = true,
                     });
                 }
                 IG_BOX(&(ig_box_t){
@@ -84,7 +84,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                 }) {
                     IG_TEXT(k_rows[r].timing, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
-                        .monospace = true, .no_shrink = true,
+                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
                     });
                 }
             }
@@ -98,7 +98,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                                       .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
                     IG_TEXT(k_rows[r].cmd, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .selectable = true,
+                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .selectable = true,
                     });
                     IG_BOX(&(ig_box_t){
                         .layout = { .pad = ig_pad_xy_rem(0.45f, 0.14f), .no_shrink = true },
@@ -106,7 +106,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                     }) {
                         IG_TEXT(k_rows[r].timing, &(ig_text_t){
                             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
-                            .monospace = true, .no_shrink = true,
+                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
                         });
                     }
                 }
@@ -250,7 +250,8 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                         }) {
                             if (cite_rt) cite_rt->ref_badges[r] = ig_builder_parent(ctx);
                             ig_node_t bt = IG_TEXT(k_manifesto_refs[r].sym, &(ig_text_t){
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .no_shrink = true,
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                                .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
                             });
                             if (cite_rt) cite_rt->ref_badge_txts[r] = bt;
                             {

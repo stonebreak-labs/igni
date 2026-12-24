@@ -726,6 +726,7 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
                         IG_TEXT_BIND(k_sigs[m], &(ig_text_t){
                             .role = IG_TYPE_H2,
                             .fg_tok = (m == 0) ? IG_TOK_ACCENT_FG : IG_TOK_SUCCESS_FG,
+                            .overflow = IG_TEXT_ELLIPSIS,
                         });
                         IG_TEXT(k_lbls[m], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                     }
@@ -749,7 +750,7 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
                 IG_INTO(jsc) {
                     IG_TEXT_BIND(app->man_audit_json,
                                   &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
-                                                 .monospace = true, .selectable = true });
+                                                 .monospace = true, .wrap = true, .selectable = true });
                 }
             }
         }
