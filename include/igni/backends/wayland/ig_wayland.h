@@ -26,6 +26,9 @@ struct zwp_text_input_manager_v3;
 struct zwp_text_input_v3;
 struct zwlr_layer_shell_v1;
 struct zwlr_layer_surface_v1;
+struct ext_session_lock_manager_v1;
+struct ext_session_lock_v1;
+struct ext_session_lock_surface_v1;
 struct zxdg_decoration_manager_v1;
 struct zxdg_toplevel_decoration_v1;
 struct wl_shm;
@@ -43,6 +46,7 @@ struct xkb_state;
 
 typedef struct ig_wl_backend          ig_wl_backend_t;
 typedef struct ig_wl_dismiss_backdrop ig_wl_dismiss_backdrop_t;
+typedef struct ig_wl_session_lock_ops ig_wl_session_lock_ops_t;
 typedef struct ig_linux_os            ig_linux_os_t;
 
 typedef void (*ig_wl_fd_fn)(int fd, short revents, void *ud);
@@ -115,14 +119,28 @@ typedef struct {
     void           *on_closed_ud;
 } ig_wl_layer_desc_t;
 
+/* ==================== Optional ext-session-lock-v1 ==================== */
+
+typedef struct {
+    void (*on_locked)(ig_wl_backend_t *be, void *ud);
+    void (*on_finished)(ig_wl_backend_t *be, void *ud);
+    void (*on_surface_created)(ig_wl_backend_t *be, ig_win_t win,
+                               const ig_wl_output_info_t *output, void *ud);
+    void (*on_surface_destroyed)(ig_wl_backend_t *be, ig_win_t win,
+                                 const ig_wl_output_info_t *output, void *ud);
+    void *ud;
+} ig_wl_session_lock_desc_t;
+
 struct ig_wl_dismiss_backdrop {
     bool                           active;
     bool                           configured;
     bool                           creating;
     ig_wl_backend_t               *be;
     struct wl_surface             *wl_surf;
-    struct zwlr_layer_surface_v1  *layer_surf;
-    struct wp_viewport            *viewport;
+    struct zwlr_layer_surface_v1      *layer_surf;
+    struct ext_session_lock_surface_v1 *lock_surf;
+    uint32_t                           lock_output_global;
+    struct wp_viewport                *viewport;
     struct wl_shm_pool            *shm_pool;
     struct wl_buffer              *shm_buf;
     void                          *shm_map;
@@ -146,6 +164,7 @@ typedef struct {
     bool                           active;
     bool                           is_popup;
     bool                           is_layer;
+    bool                           is_lock;
     bool                           transparent;
     bool                           configured;
     bool                           needs_resize;
@@ -163,8 +182,10 @@ typedef struct {
     struct xdg_toplevel           *xdg_top;
     struct zxdg_toplevel_decoration_v1 *xdg_dec;
     struct xdg_popup              *xdg_pop;
-    struct zwlr_layer_surface_v1  *layer_surf;
-    struct wp_viewport            *viewport;
+    struct zwlr_layer_surface_v1      *layer_surf;
+    struct ext_session_lock_surface_v1 *lock_surf;
+    uint32_t                           lock_output_global;
+    struct wp_viewport                *viewport;
     struct wp_fractional_scale_v1 *frac_scale;
     struct wl_callback            *frame_cb;
 
@@ -214,6 +235,16 @@ struct ig_wl_backend {
     struct zxdg_decoration_manager_v1     *xdg_dec_mgr;
     struct zwlr_layer_shell_v1            *layer_shell;
     uint32_t                               layer_shell_ver;
+    uint32_t                               session_lock_mgr_global;
+    struct ext_session_lock_manager_v1    *session_lock_mgr;
+    struct ext_session_lock_v1            *session_lock;
+    const ig_wl_session_lock_ops_t        *session_lock_ops;
+    bool                                   session_locked;
+    bool                                   session_lock_tearing_down;
+    bool                                   session_lock_needs_sync;
+    bool                                   in_wl_dispatch;
+    ig_wl_session_lock_desc_t              session_lock_desc;
+    const ig_wl_output_info_t             *pending_lock_output;
     struct wp_viewporter                  *viewporter;
     struct wp_fractional_scale_manager_v1 *frac_mgr;
     struct wp_cursor_shape_manager_v1     *cursor_mgr;
@@ -425,6 +456,14 @@ ig_wl_dismiss_backdrop_t *ig_wl_dismiss_backdrop_create(ig_wl_backend_t *be,
                                                          ig_wl_dismiss_fn on_dismiss,
                                                          void *ud);
 void ig_wl_dismiss_backdrop_destroy(ig_wl_dismiss_backdrop_t *bd);
+
+/* Multi-output ext-session-lock-v1 secure session lock lifecycle */
+bool     ig_wl_backend_has_session_lock(const ig_wl_backend_t *be);
+bool     ig_wl_session_lock_acquire(ig_wl_backend_t *be, const ig_wl_session_lock_desc_t *desc);
+bool     ig_wl_session_lock_is_active(const ig_wl_backend_t *be);
+bool     ig_wl_session_lock_is_locked(const ig_wl_backend_t *be);
+ig_win_t ig_wl_session_lock_win_for_output(const ig_wl_backend_t *be, uint32_t output_global_name);
+void     ig_wl_session_lock_unlock_and_destroy(ig_wl_backend_t *be);
 
 #ifdef __cplusplus
 }

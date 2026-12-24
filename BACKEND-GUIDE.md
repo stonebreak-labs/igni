@@ -142,7 +142,20 @@ Igni ships a pure-C11 declarative router (`IG_ROUTER` / `<igni/short.h>` `ROUTER
 
 ---
 
-## 5. Reference Implementations & Zero-Browser Agent CLI Contract
+## 5. Linux Wayland Shell & Session-Lock Surface Roles (`include/igni/backends/wayland/ig_wayland.h`)
+
+Beyond standard `xdg_toplevel` windows and `xdg_popup` menus, the native Linux Wayland backend exposes two optional compositor-protocol surface roles (zero core/WASM footprint, zero desktop/PAM coupling):
+
+- **`wlr-layer-shell-unstable-v1` (bars, panels, overlays, dismiss backdrops):** Query `ig_wl_backend_has_layer_shell(be)`, create multi-monitor anchored layer windows via `ig_wl_layer_create(be, &desc)` (`IG_WL_LAYER_BACKGROUND..OVERLAY`, `IG_WL_ANCHOR_*`, `IG_WL_KB_*`, opt-in `.transparent = true`), update geometry live (`ig_wl_layer_set_size/anchor/margin/exclusive_zone/keyboard_interactivity`), or allocate 0-VRAM click-outside dismiss backdrops (`ig_wl_dismiss_backdrop_create`).
+- **`ext-session-lock-v1` (multi-monitor secure session lock):**
+  - Query support via `ig_wl_backend_has_session_lock(be)`.
+  - Acquire a lock with `ig_wl_session_lock_acquire(be, &desc)` (`on_locked`, `on_finished`, `on_surface_created`, `on_surface_destroyed`). The backend immediately binds one opaque `ext_session_lock_surface_v1` + `ig_win_t` (with `wp_viewport` + `wp_fractional_scale_v1`) per active `wl_output`, defers buffer presentation until after the first `configure` + `ack_configure` (never violating `commit_before_first_ack` or `null_buffer`), and drives all lock windows cleanly from `ig_wl_backend_run(be, IG_WIN_NULL)` at `0%` idle CPU.
+  - Hotplugging `wl_output` monitors while locked automatically creates/destroys per-output lock surfaces (`ig_wl_session_lock_win_for_output`) and fires `on_surface_created` / `on_surface_destroyed` without duplicating on repeat `wl_output.done` updates.
+  - Query state via `ig_wl_session_lock_is_active(be)` / `ig_wl_session_lock_is_locked(be)`. Call `ig_wl_session_lock_unlock_and_destroy(be)` after consumer authentication succeeds (sends `unlock_and_destroy` when `locked`, or `destroy` if cancelled before `locked`, and syncs cleanly on disconnect). If the compositor rejects or ends the lock with `finished`, all lock surfaces are torn down and `destroy` (never `unlock_and_destroy` on rejection) is sent before invoking `on_finished`.
+
+---
+
+## 6. Reference Implementations & Zero-Browser Agent CLI Contract
 
 Every desktop backend should wire the standard agent-native CLI flags (`--size WxH`, `--font-size N`, `--theme dark|light`, `--dpi S`, `--route HASH`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png PATH`, `--ctl-sock PATH`) so `igni verify` (including `--dpi 1.0,1.25,1.5` and `--wasm <site_dir>` for pure-C11 Native-vs-Browser geometry/DPR/MAE/runtime parity), `igni audit`, and `igni ctl` (including `dpi <scale>`, `touch-tap`, and `touch-swipe`) validate every app in pure C11 with zero Node or Python.
 

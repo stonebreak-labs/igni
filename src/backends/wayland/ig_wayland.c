@@ -27,6 +27,7 @@ __attribute__((weak)) bool           ig_input_file_drop(ig_ctx_t *ctx, ig_win_t 
 #include "xdg-shell-client-protocol.h"
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
+#include "ext-session-lock-v1-client-protocol.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -1118,6 +1119,14 @@ static void wl_output_recompute_logical(ig_wl_output_info_t *o) {
     o->logical_h = rh > 0 ? (rh + sc - 1) / sc : 0;
 }
 
+struct ig_wl_session_lock_ops {
+    void (*on_output_done)(ig_wl_backend_t *be, const ig_wl_output_info_t *out);
+    void (*on_output_removed)(ig_wl_backend_t *be, uint32_t global_name, const ig_wl_output_info_t *snap);
+    bool (*on_win_create)(ig_wl_backend_t *be, ig_wl_win_t *slot, const ig_wl_output_info_t *lock_out);
+    void (*on_win_destroy)(ig_wl_backend_t *be, ig_wl_win_t *w);
+    void (*on_backend_destroy)(ig_wl_backend_t *be);
+};
+
 static void wl_output_commit_done(ig_wl_output_info_t *o) {
     if (!o || !o->active) return;
     bool was_done = o->done;
@@ -1126,6 +1135,9 @@ static void wl_output_commit_done(ig_wl_output_info_t *o) {
     ig_wl_backend_t *be = o->be;
     if (!was_done && be && be->on_output_added) {
         be->on_output_added(be, o, be->on_output_ud);
+    }
+    if (be && be->session_lock_ops && be->session_lock_ops->on_output_done) {
+        be->session_lock_ops->on_output_done(be, o);
     }
 }
 
@@ -1236,6 +1248,10 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
         uint32_t bind_ver = ver < 5u ? ver : 5u;
         be->layer_shell = (struct zwlr_layer_shell_v1 *)wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, bind_ver);
         be->layer_shell_ver = bind_ver;
+    } else if (strcmp(iface, "ext_session_lock_manager_v1") == 0) {
+        /* Record global ID; bind lazily on ig_wl_session_lock_acquire() so non-lock apps
+         * neither bind privileged lock globals nor pull ext-session-lock-v1 into stripped LTO builds. */
+        be->session_lock_mgr_global = name;
     } else if (strcmp(iface, wp_viewporter_interface.name) == 0) {
         be->viewporter = (struct wp_viewporter *)wl_registry_bind(reg, name, &wp_viewporter_interface, 1u);
     } else if (strcmp(iface, wp_fractional_scale_manager_v1_interface.name) == 0) {
@@ -1280,15 +1296,23 @@ static void reg_remove(void *data, struct wl_registry *r, uint32_t name) {
     (void)r;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
     if (!be) return;
+    if (be->session_lock_mgr_global == name) {
+        be->session_lock_mgr_global = 0u;
+    }
     for (uint32_t i = 0u; i < IG_WL_MAX_OUTPUTS; i++) {
         if (be->outputs[i].active && be->outputs[i].global_name == name) {
             ig_wl_output_info_t snap = be->outputs[i];
-            wl_output_release_proxy(&be->outputs[i]);
-            snap.wl_out = NULL;
-            memset(&be->outputs[i], 0, sizeof(be->outputs[i]));
-            if (be->output_count > 0u) be->output_count--;
-            if (be->on_output_removed) {
-                be->on_output_removed(be, &snap, be->on_output_ud);
+            if (be->session_lock_ops && be->session_lock_ops->on_output_removed) {
+                be->session_lock_ops->on_output_removed(be, name, &snap);
+            }
+            if (be->outputs[i].active && be->outputs[i].global_name == name) {
+                wl_output_release_proxy(&be->outputs[i]);
+                snap.wl_out = NULL;
+                memset(&be->outputs[i], 0, sizeof(be->outputs[i]));
+                if (be->output_count > 0u) be->output_count--;
+                if (be->on_output_removed) {
+                    be->on_output_removed(be, &snap, be->on_output_ud);
+                }
             }
             break;
         }
@@ -1457,6 +1481,30 @@ static const struct zwlr_layer_surface_v1_listener k_layer_surf_l = {
     .closed    = layer_surf_closed,
 };
 
+static void lock_surf_configure(void *data, struct ext_session_lock_surface_v1 *ls,
+                                uint32_t serial, uint32_t width, uint32_t height) {
+    ig_wl_win_t *w = (ig_wl_win_t *)data;
+    ext_session_lock_surface_v1_ack_configure(ls, serial);
+    if (!w || !w->active) return;
+    if (width > 0u)  w->logical_w = (float)width;
+    if (height > 0u) w->logical_h = (float)height;
+    if (w->logical_w < 1.0f) w->logical_w = 1.0f;
+    if (w->logical_h < 1.0f) w->logical_h = 1.0f;
+    w->configured   = true;
+    w->needs_resize = true;
+    sync_win_surface_scale(w);
+    if (w->be && w->be->ctx) {
+        ig_node_t root = ig_win_root(w->be->ctx, w->handle);
+        if (!ig_node_is_null(root)) {
+            ig_node_mark_dirty(w->be->ctx, root, IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE | IG_DIRTY_PAINT);
+        }
+    }
+}
+
+static const struct ext_session_lock_surface_v1_listener k_lock_surf_l = {
+    .configure = lock_surf_configure,
+};
+
 /* ==================== v1.0 Backend Vtable Callbacks ==================== */
 
 static void wl_wake(void *ud) {
@@ -1495,21 +1543,24 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win);
 
 static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, float w, float h, float dpi) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
-    const ig_wl_layer_desc_t *ld = be->pending_layer_desc;
+    const ig_wl_layer_desc_t  *ld       = be->pending_layer_desc;
+    const ig_wl_output_info_t *lock_out = be->pending_lock_output;
     be->pending_win_create_ok = false;
 
     ig_wl_win_t *slot = alloc_win_slot(be);
     if (!slot) return false;
 
-    slot->handle      = win;
-    slot->is_popup    = false;
-    slot->is_layer    = (ld != NULL);
-    slot->transparent = ld ? ld->transparent : be->pending_win_transparent;
-    slot->logical_w   = w > 1.0f ? w : (ld ? 1.0f : 640.0f);
-    slot->logical_h   = h > 1.0f ? h : (ld ? 1.0f : 480.0f);
-    slot->dpi_scale   = dpi > 0.25f ? dpi : 1.0f;
-    slot->phys_w      = (uint32_t)lroundf(slot->logical_w * slot->dpi_scale);
-    slot->phys_h      = (uint32_t)lroundf(slot->logical_h * slot->dpi_scale);
+    slot->handle             = win;
+    slot->is_popup           = false;
+    slot->is_layer           = (ld != NULL);
+    slot->is_lock            = (lock_out != NULL);
+    slot->lock_output_global = lock_out ? lock_out->global_name : 0u;
+    slot->transparent        = lock_out ? false : (ld ? ld->transparent : be->pending_win_transparent);
+    slot->logical_w          = w > 1.0f ? w : (ld ? 1.0f : 640.0f);
+    slot->logical_h          = h > 1.0f ? h : (ld ? 1.0f : 480.0f);
+    slot->dpi_scale          = dpi > 0.25f ? dpi : 1.0f;
+    slot->phys_w             = (uint32_t)lroundf(slot->logical_w * slot->dpi_scale);
+    slot->phys_h             = (uint32_t)lroundf(slot->logical_h * slot->dpi_scale);
     if (slot->phys_w < 1u) slot->phys_w = 1u;
     if (slot->phys_h < 1u) slot->phys_h = 1u;
     if (ld) {
@@ -1530,12 +1581,22 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
     if (be->headless) {
         slot->configured = true;
         slot->dec_mode   = be->pending_win_decoration;
-        slot->has_ssd    = !slot->is_layer &&
+        slot->has_ssd    = !slot->is_layer && !slot->is_lock &&
                            (slot->dec_mode == IG_WIN_DECORATION_AUTO ||
                             slot->dec_mode == IG_WIN_DECORATION_SSD);
         wl_win_sync_state(slot);
         be->atlas.measure_dpi_scale = slot->dpi_scale;
         if (!ig_vk_surf_init_headless_ex(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h, slot->transparent)) {
+            wl_vtable_win_destroy(be, win);
+            return false;
+        }
+        be->pending_win_create_ok = true;
+        return true;
+    }
+
+    if (lock_out) {
+        if (!be->session_lock_ops || !be->session_lock_ops->on_win_create ||
+            !be->session_lock_ops->on_win_create(be, slot, lock_out)) {
             wl_vtable_win_destroy(be, win);
             return false;
         }
@@ -1775,6 +1836,9 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     ig_render_plan_free(&w->plan);
     if (w->frac_scale) wp_fractional_scale_v1_destroy(w->frac_scale);
     if (w->viewport)   wp_viewport_destroy(w->viewport);
+    if (w->lock_surf && be->session_lock_ops && be->session_lock_ops->on_win_destroy) {
+        be->session_lock_ops->on_win_destroy(be, w);
+    }
     if (w->layer_surf) zwlr_layer_surface_v1_destroy(w->layer_surf);
     if (w->xdg_pop)    xdg_popup_destroy(w->xdg_pop);
     if (w->xdg_dec)    zxdg_toplevel_decoration_v1_destroy(w->xdg_dec);
@@ -1782,7 +1846,10 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     if (w->xdg_surf)   xdg_surface_destroy(w->xdg_surf);
     if (w->wl_surf)    wl_surface_destroy(w->wl_surf);
     if (ig_win_eq(be->ptr_win, win)) be->ptr_win = IG_WIN_NULL;
-    if (ig_win_eq(be->kbd_win, win)) be->kbd_win = IG_WIN_NULL;
+    if (ig_win_eq(be->kbd_win, win)) {
+        repeat_disarm(be);
+        be->kbd_win = IG_WIN_NULL;
+    }
     wl_touch_state_clear_win(be, win);
     memset(w, 0, sizeof(*w));
     if (be->win_count > 0u) be->win_count--;
@@ -1797,7 +1864,7 @@ static void wl_vtable_win_set_title(void *ud, ig_win_t win, const char *title) {
 static bool wl_vtable_win_set_decoration(void *ud, ig_win_t win, ig_win_decoration_t mode) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w || w->is_popup || w->is_layer) return false;
+    if (!w || w->is_popup || w->is_layer || w->is_lock) return false;
     wl_win_apply_decoration_mode(w, mode);
     if (be->dpy) wl_display_flush(be->dpy);
     return be->headless || (w->xdg_dec != NULL) ||
@@ -1807,7 +1874,7 @@ static bool wl_vtable_win_set_decoration(void *ud, ig_win_t win, ig_win_decorati
 static bool wl_vtable_win_begin_move(void *ud, ig_win_t win) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w || w->is_popup || w->is_layer) return false;
+    if (!w || w->is_popup || w->is_layer || w->is_lock) return false;
     if (be->headless) return true;
     if (!w->xdg_top || !be->seat || be->last_input_serial == 0u) return false;
     xdg_toplevel_move(w->xdg_top, be->seat, be->last_input_serial);
@@ -1818,7 +1885,7 @@ static bool wl_vtable_win_begin_move(void *ud, ig_win_t win) {
 static bool wl_vtable_win_begin_resize(void *ud, ig_win_t win, ig_win_resize_edge_t edge) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w || w->is_popup || w->is_layer || edge == IG_WIN_RESIZE_NONE) return false;
+    if (!w || w->is_popup || w->is_layer || w->is_lock || edge == IG_WIN_RESIZE_NONE) return false;
     if (be->headless) return true;
     if (!w->xdg_top || !be->seat || be->last_input_serial == 0u) return false;
     xdg_toplevel_resize(w->xdg_top, be->seat, be->last_input_serial, (uint32_t)edge);
@@ -1829,7 +1896,7 @@ static bool wl_vtable_win_begin_resize(void *ud, ig_win_t win, ig_win_resize_edg
 static bool wl_vtable_win_minimize(void *ud, ig_win_t win) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w || w->is_popup || w->is_layer) return false;
+    if (!w || w->is_popup || w->is_layer || w->is_lock) return false;
     if (be->headless) return true;
     if (!w->xdg_top) return false;
     xdg_toplevel_set_minimized(w->xdg_top);
@@ -1840,7 +1907,7 @@ static bool wl_vtable_win_minimize(void *ud, ig_win_t win) {
 static bool wl_vtable_win_set_maximized(void *ud, ig_win_t win, bool maximized) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w || w->is_popup || w->is_layer) return false;
+    if (!w || w->is_popup || w->is_layer || w->is_lock) return false;
     if (be->headless) {
         w->is_maximized = maximized;
         wl_win_sync_state(w);
@@ -1856,7 +1923,7 @@ static bool wl_vtable_win_set_maximized(void *ud, ig_win_t win, bool maximized) 
 static bool wl_vtable_win_set_fullscreen(void *ud, ig_win_t win, bool fullscreen) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w || w->is_popup || w->is_layer) return false;
+    if (!w || w->is_popup || w->is_layer || w->is_lock) return false;
     if (be->headless) {
         w->is_fullscreen = fullscreen;
         wl_win_sync_state(w);
@@ -1888,7 +1955,7 @@ static uint32_t wl_vtable_win_get_state(void *ud, ig_win_t win) {
 static void wl_vtable_win_set_size(void *ud, ig_win_t win, float lw, float lh) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     ig_wl_win_t *w = find_win_by_handle(be, win);
-    if (!w) return;
+    if (!w || w->is_lock) return;
     w->logical_w = lw > 1.0f ? lw : 1.0f;
     w->logical_h = lh > 1.0f ? lh : 1.0f;
     uint32_t pw = (uint32_t)lroundf(w->logical_w * w->dpi_scale);
@@ -2425,6 +2492,9 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     while (be->dismiss_backdrops) {
         ig_wl_dismiss_backdrop_destroy(be->dismiss_backdrops);
     }
+    if (be->session_lock_ops && be->session_lock_ops->on_backend_destroy) {
+        be->session_lock_ops->on_backend_destroy(be);
+    }
     for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
         if (be->wins[i].active) {
             wl_vtable_win_destroy(be, be->wins[i].handle);
@@ -2474,7 +2544,12 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (be->shm)        wl_shm_destroy(be->shm);
     if (be->comp)       wl_compositor_destroy(be->comp);
     if (be->reg)        wl_registry_destroy(be->reg);
-    if (be->dpy)        wl_display_disconnect(be->dpy);
+    if (be->dpy) {
+        if (be->session_lock_needs_sync && !be->in_wl_dispatch && wl_display_get_error(be->dpy) == 0) {
+            wl_display_roundtrip(be->dpy);
+        }
+        wl_display_disconnect(be->dpy);
+    }
     if (be->async_mu_inited) {
         (void)pthread_mutex_destroy(&be->async_mu);
         be->async_mu_inited = false;
@@ -2496,7 +2571,17 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     float dpi = ig_win_dpi_scale(be->ctx, win);
     uint32_t pw = (uint32_t)lroundf(lw * dpi); if (pw < 1u) pw = 1u;
     uint32_t ph = (uint32_t)lroundf(lh * dpi); if (ph < 1u) ph = 1u;
-    if (pw != w->phys_w || ph != w->phys_h || w->needs_resize) {
+    if (!be->headless && w->is_lock && w->wl_surf && w->vk_surf.surface == VK_NULL_HANDLE) {
+        w->logical_w = lw; w->logical_h = lh; w->dpi_scale = dpi;
+        w->phys_w = pw; w->phys_h = ph;
+        w->needs_resize = false;
+        if (!ig_vk_surf_init_wayland_ex(&be->vk, &w->vk_surf, be->dpy, w->wl_surf,
+                                        pw, ph, w->transparent)) {
+            w->needs_resize = true;
+            return false;
+        }
+        force_compile = true;
+    } else if (pw != w->phys_w || ph != w->phys_h || w->needs_resize) {
         w->logical_w = lw; w->logical_h = lh; w->dpi_scale = dpi;
         w->phys_w = pw; w->phys_h = ph;
         w->needs_resize = false;
@@ -2698,6 +2783,7 @@ void ig_wl_win_destroy(ig_wl_backend_t *be, ig_win_t win) {
 bool ig_wl_win_set_transparent(ig_wl_backend_t *be, ig_win_t win, bool transparent) {
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->active) return false;
+    if (w->is_lock && transparent) return false;
     if (w->transparent == transparent && w->vk_surf.transparent == transparent) return true;
     w->transparent = transparent;
     w->vk_surf.transparent = transparent;
@@ -2938,6 +3024,271 @@ void ig_wl_dismiss_backdrop_destroy(ig_wl_dismiss_backdrop_t *bd) {
     if (bd->shm_map && bd->shm_size > 0u) munmap(bd->shm_map, bd->shm_size);
     if (bd->shm_fd >= 0) close(bd->shm_fd);
     free(bd);
+}
+
+/* ==================== Multi-Output ext-session-lock-v1 API ==================== */
+
+static void wl_session_lock_destroy_all_surfaces(ig_wl_backend_t *be, bool invoke_callbacks) {
+    if (!be) return;
+    void (*on_dest)(ig_wl_backend_t *, ig_win_t, const ig_wl_output_info_t *, void *) =
+        invoke_callbacks ? be->session_lock_desc.on_surface_destroyed : NULL;
+    void *ud = be->session_lock_desc.ud;
+
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        if (!be->wins[i].active || !be->wins[i].is_lock) continue;
+        ig_win_t h = be->wins[i].handle;
+        uint32_t out_global = be->wins[i].lock_output_global;
+        if (on_dest) {
+            const ig_wl_output_info_t *oi = NULL;
+            for (uint32_t j = 0u; j < IG_WL_MAX_OUTPUTS; j++) {
+                if (be->outputs[j].active && be->outputs[j].global_name == out_global) {
+                    oi = &be->outputs[j];
+                    break;
+                }
+            }
+            on_dest(be, h, oi, ud);
+        }
+        ig_wl_win_destroy(be, h);
+    }
+}
+
+static void session_lock_on_locked(void *data, struct ext_session_lock_v1 *lock) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (!be || be->session_lock != lock) return;
+    be->session_locked = true;
+    void (*cb)(ig_wl_backend_t *, void *) = be->session_lock_desc.on_locked;
+    void *ud = be->session_lock_desc.ud;
+    if (cb) cb(be, ud);
+}
+
+static void session_lock_on_finished(void *data, struct ext_session_lock_v1 *lock) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (!be || be->session_lock != lock || be->session_lock_tearing_down) return;
+    be->session_lock_tearing_down = true;
+    bool was_locked = be->session_locked;
+    void (*on_fin)(ig_wl_backend_t *, void *) = be->session_lock_desc.on_finished;
+    void *ud = be->session_lock_desc.ud;
+
+    wl_session_lock_destroy_all_surfaces(be, true);
+
+    be->session_lock   = NULL;
+    be->session_locked = false;
+    memset(&be->session_lock_desc, 0, sizeof(be->session_lock_desc));
+
+    /* Per ext-session-lock-v1: unlock_and_destroy ONLY if locked was received;
+     * otherwise destroy (never unlock_and_destroy on compositor rejection). */
+    if (was_locked) {
+        ext_session_lock_v1_unlock_and_destroy(lock);
+    } else {
+        ext_session_lock_v1_destroy(lock);
+    }
+    if (be->dpy) wl_display_flush(be->dpy);
+    be->session_lock_tearing_down = false;
+
+    if (on_fin) on_fin(be, ud);
+    /* Do NOT touch `be` after on_fin — caller may have destroyed the backend! */
+}
+
+static const struct ext_session_lock_v1_listener k_session_lock_l = {
+    .locked   = session_lock_on_locked,
+    .finished = session_lock_on_finished,
+};
+
+bool ig_wl_backend_has_session_lock(const ig_wl_backend_t *be) {
+    return be != NULL && (be->session_lock_mgr != NULL || be->session_lock_mgr_global != 0u);
+}
+
+bool ig_wl_session_lock_is_active(const ig_wl_backend_t *be) {
+    return be != NULL && be->session_lock != NULL;
+}
+
+bool ig_wl_session_lock_is_locked(const ig_wl_backend_t *be) {
+    return be != NULL && be->session_lock != NULL && be->session_locked;
+}
+
+ig_win_t ig_wl_session_lock_win_for_output(const ig_wl_backend_t *be, uint32_t output_global_name) {
+    if (!be || output_global_name == 0u) return IG_WIN_NULL;
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        if (be->wins[i].active && be->wins[i].is_lock &&
+            be->wins[i].lock_output_global == output_global_name) {
+            return be->wins[i].handle;
+        }
+    }
+    return IG_WIN_NULL;
+}
+
+static ig_win_t wl_session_lock_ensure_surface(ig_wl_backend_t *be, const ig_wl_output_info_t *out) {
+    if (!be || !be->ctx || !be->session_lock || be->session_lock_tearing_down) return IG_WIN_NULL;
+    if (!out || !out->active || !out->wl_out || out->global_name == 0u) return IG_WIN_NULL;
+
+    ig_win_t existing = ig_wl_session_lock_win_for_output(be, out->global_name);
+    if (!ig_win_is_null(existing)) return existing;
+
+    float init_w = out->logical_w > 0 ? (float)out->logical_w : (out->width > 0 ? (float)out->width : 1920.0f);
+    float init_h = out->logical_h > 0 ? (float)out->logical_h : (out->height > 0 ? (float)out->height : 1080.0f);
+    float init_dpi = (be->viewporter && out->scale > 0) ? (float)out->scale : 1.0f;
+    const char *title = out->name[0] ? out->name : "igni-session-lock";
+
+    be->pending_lock_output   = out;
+    be->pending_win_create_ok = false;
+    ig_win_t win = ig_win_create(be->ctx, title, init_w, init_h, init_dpi);
+    be->pending_lock_output   = NULL;
+
+    if (ig_win_is_null(win) || !be->pending_win_create_ok) {
+        if (!ig_win_is_null(win) && ig_win_is_alive(be->ctx, win)) {
+            ig_win_destroy(be->ctx, win);
+        }
+        return IG_WIN_NULL;
+    }
+
+    if (be->dpy) wl_display_flush(be->dpy);
+    void (*on_created)(ig_wl_backend_t *, ig_win_t, const ig_wl_output_info_t *, void *) =
+        be->session_lock_desc.on_surface_created;
+    void *ud = be->session_lock_desc.ud;
+    if (on_created) on_created(be, win, out, ud);
+    return win;
+}
+
+static void wl_session_lock_op_output_done(ig_wl_backend_t *be, const ig_wl_output_info_t *out) {
+    if (be && be->session_lock && !be->session_lock_tearing_down) {
+        (void)wl_session_lock_ensure_surface(be, out);
+    }
+}
+
+static void wl_session_lock_op_output_removed(ig_wl_backend_t *be, uint32_t global_name,
+                                              const ig_wl_output_info_t *snap) {
+    if (!be || !be->session_lock || be->session_lock_tearing_down) return;
+    ig_win_t lwin = ig_wl_session_lock_win_for_output(be, global_name);
+    if (ig_win_is_null(lwin)) return;
+    void (*on_dest)(ig_wl_backend_t *, ig_win_t, const ig_wl_output_info_t *, void *) =
+        be->session_lock_desc.on_surface_destroyed;
+    void *lock_ud = be->session_lock_desc.ud;
+    if (on_dest) on_dest(be, lwin, snap, lock_ud);
+    ig_wl_win_destroy(be, lwin);
+    if (be->dpy) wl_display_flush(be->dpy);
+}
+
+static bool wl_session_lock_op_win_create(ig_wl_backend_t *be, ig_wl_win_t *slot,
+                                          const ig_wl_output_info_t *lock_out) {
+    if (!be->comp || !be->session_lock || !lock_out->wl_out) return false;
+    slot->wl_surf = wl_compositor_create_surface(be->comp);
+    if (!slot->wl_surf) return false;
+    slot->lock_surf = ext_session_lock_v1_get_lock_surface(
+        be->session_lock, slot->wl_surf, lock_out->wl_out);
+    if (!slot->lock_surf) return false;
+    ext_session_lock_surface_v1_add_listener(slot->lock_surf, &k_lock_surf_l, slot);
+    if (be->viewporter) {
+        slot->viewport = wp_viewporter_get_viewport(be->viewporter, slot->wl_surf);
+    }
+    if (be->frac_mgr) {
+        slot->frac_scale = wp_fractional_scale_manager_v1_get_fractional_scale(be->frac_mgr, slot->wl_surf);
+        if (slot->frac_scale) wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
+    }
+    /* Per ext-session-lock-v1: DO NOT commit wl_surface before first ack_configure!
+     * Vulkan swapchain creation is deferred until the first render after configure. */
+    slot->configured   = false;
+    slot->needs_resize = true;
+    return true;
+}
+
+static void wl_session_lock_op_win_destroy(ig_wl_backend_t *be, ig_wl_win_t *w) {
+    (void)be;
+    if (w && w->lock_surf) {
+        ext_session_lock_surface_v1_destroy(w->lock_surf);
+        w->lock_surf = NULL;
+    }
+}
+
+static void wl_session_lock_op_backend_destroy(ig_wl_backend_t *be) {
+    if (!be) return;
+    if (be->session_lock) {
+        struct ext_session_lock_v1 *lock = be->session_lock;
+        bool was_locked = be->session_locked;
+        be->session_lock = NULL;
+        be->session_locked = false;
+        memset(&be->session_lock_desc, 0, sizeof(be->session_lock_desc));
+        for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+            if (be->wins[i].active && be->wins[i].is_lock) {
+                wl_vtable_win_destroy(be, be->wins[i].handle);
+            }
+        }
+        if (was_locked) {
+            ext_session_lock_v1_unlock_and_destroy(lock);
+            be->session_lock_needs_sync = true;
+        } else {
+            ext_session_lock_v1_destroy(lock);
+        }
+        if (be->dpy) wl_display_flush(be->dpy);
+    }
+    if (be->session_lock_mgr) {
+        ext_session_lock_manager_v1_destroy(be->session_lock_mgr);
+        be->session_lock_mgr = NULL;
+    }
+    be->session_lock_ops = NULL;
+}
+
+static const ig_wl_session_lock_ops_t k_session_lock_ops = {
+    .on_output_done     = wl_session_lock_op_output_done,
+    .on_output_removed  = wl_session_lock_op_output_removed,
+    .on_win_create      = wl_session_lock_op_win_create,
+    .on_win_destroy     = wl_session_lock_op_win_destroy,
+    .on_backend_destroy = wl_session_lock_op_backend_destroy,
+};
+
+bool ig_wl_session_lock_acquire(ig_wl_backend_t *be, const ig_wl_session_lock_desc_t *desc) {
+    if (!be || !be->ctx || !be->comp || be->session_lock != NULL) {
+        return false;
+    }
+    if (!be->session_lock_mgr) {
+        if (!be->reg || be->session_lock_mgr_global == 0u) return false;
+        be->session_lock_mgr = (struct ext_session_lock_manager_v1 *)wl_registry_bind(
+            be->reg, be->session_lock_mgr_global, &ext_session_lock_manager_v1_interface, 1u);
+        if (!be->session_lock_mgr) return false;
+    }
+    be->session_lock_ops          = &k_session_lock_ops;
+    be->session_lock_desc         = desc ? *desc : (ig_wl_session_lock_desc_t){ 0 };
+    be->session_locked            = false;
+    be->session_lock_tearing_down = false;
+    be->session_lock_needs_sync   = false;
+
+    be->session_lock = ext_session_lock_manager_v1_lock(be->session_lock_mgr);
+    if (!be->session_lock) {
+        memset(&be->session_lock_desc, 0, sizeof(be->session_lock_desc));
+        return false;
+    }
+    ext_session_lock_v1_add_listener(be->session_lock, &k_session_lock_l, be);
+
+    for (uint32_t i = 0u; i < IG_WL_MAX_OUTPUTS; i++) {
+        if (!be->session_lock) break;
+        if (be->outputs[i].active && be->outputs[i].wl_out) {
+            (void)wl_session_lock_ensure_surface(be, &be->outputs[i]);
+        }
+    }
+    if (be->dpy) wl_display_flush(be->dpy);
+    return true;
+}
+
+void ig_wl_session_lock_unlock_and_destroy(ig_wl_backend_t *be) {
+    if (!be || !be->session_lock || be->session_lock_tearing_down) return;
+    be->session_lock_tearing_down = true;
+
+    struct ext_session_lock_v1 *lock = be->session_lock;
+    bool was_locked = be->session_locked;
+
+    wl_session_lock_destroy_all_surfaces(be, true);
+
+    be->session_lock   = NULL;
+    be->session_locked = false;
+    memset(&be->session_lock_desc, 0, sizeof(be->session_lock_desc));
+
+    if (was_locked) {
+        ext_session_lock_v1_unlock_and_destroy(lock);
+        be->session_lock_needs_sync = true;
+    } else {
+        ext_session_lock_v1_destroy(lock);
+    }
+    if (be->dpy) wl_display_flush(be->dpy);
+    be->session_lock_tearing_down = false;
 }
 
 static void arm_core_timerfd(ig_wl_backend_t *be, uint64_t now_ms) {
@@ -4433,6 +4784,13 @@ static void wl_report_disconnect(ig_wl_backend_t *be, const char *where, int sav
     }
 }
 
+static int wl_dispatch_pending_guarded(ig_wl_backend_t *be) {
+    be->in_wl_dispatch = true;
+    int rc = wl_display_dispatch_pending(be->dpy);
+    be->in_wl_dispatch = false;
+    return rc;
+}
+
 void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
     if (!be || !be->ctx) return;
     if (!be->headless && !be->dpy) return;
@@ -4464,7 +4822,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
         ig_wl_win_t *pace_win = has_primary ? find_win_by_handle(be, primary_win) : NULL;
         if (!pace_win) {
             for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-                if (be->wins[i].active && be->wins[i].wl_surf) {
+                if (be->wins[i].active && be->wins[i].wl_surf && be->wins[i].configured) {
                     pace_win = &be->wins[i];
                     break;
                 }
@@ -4513,7 +4871,10 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
             ig_wl_win_t *pw = has_primary ? find_win_by_handle(be, primary_win) : NULL;
             if (!pw) {
                 for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-                    if (be->wins[i].active && be->wins[i].wl_surf) { pw = &be->wins[i]; break; }
+                    if (be->wins[i].active && be->wins[i].wl_surf && be->wins[i].configured) {
+                        pw = &be->wins[i];
+                        break;
+                    }
                 }
             }
             if (pw && pw->wl_surf && !pw->frame_cb) {
@@ -4530,11 +4891,16 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
             if (!be->wins[i].active) continue;
             bool presented = false;
             (void)wl_backend_render_win_ex(be, be->wins[i].handle, first_frame, NULL, NULL, &presented);
-            /* Always commit double-buffered wl_surface_frame if Vulkan did not present (clean skip or error) */
-            if (be->wins[i].frame_cb && !presented && be->wins[i].wl_surf) {
+            /* Always commit double-buffered wl_surface_frame if Vulkan did not present (clean skip or error).
+             * Never commit an unconfigured or bufferless ext-session-lock surface (spec protocol error!). */
+            if (be->wins[i].frame_cb && !presented && be->wins[i].wl_surf &&
+                be->wins[i].configured &&
+                (!be->wins[i].is_lock || be->wins[i].vk_surf.swapchain != VK_NULL_HANDLE)) {
                 wl_surface_commit(be->wins[i].wl_surf);
             }
-            if (be->wins[i].needs_resize && !be->wins[i].vk_surf.minimized) any_needs_resize = true;
+            if (be->wins[i].configured && be->wins[i].needs_resize && !be->wins[i].vk_surf.minimized) {
+                any_needs_resize = true;
+            }
         }
         first_frame = false;
 
@@ -4548,7 +4914,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
             }
             bool dispatched = false;
             while (wl_display_prepare_read(be->dpy) != 0) {
-                if (wl_display_dispatch_pending(be->dpy) < 0) {
+                if (wl_dispatch_pending_guarded(be) < 0) {
                     wl_report_disconnect(be, "dispatch_pending", errno, 0);
                     break;
                 }
@@ -4602,7 +4968,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                     wl_report_disconnect(be, "read_events", errno, pfds[0].revents);
                     break;
                 }
-                if (wl_display_dispatch_pending(be->dpy) < 0) {
+                if (wl_dispatch_pending_guarded(be) < 0) {
                     wl_report_disconnect(be, "dispatch_pending", errno, pfds[0].revents);
                     break;
                 }
@@ -4617,7 +4983,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                 /* Coalesce any burst Wayland events already queued in socket buffer before presenting */
                 for (int drain = 0; drain < 8; drain++) {
                     if (wl_display_prepare_read(be->dpy) != 0) {
-                        if (wl_display_dispatch_pending(be->dpy) < 0) {
+                        if (wl_dispatch_pending_guarded(be) < 0) {
                             wl_report_disconnect(be, "dispatch_pending", errno, 0);
                             break;
                         }
@@ -4630,7 +4996,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                             wl_report_disconnect(be, "read_events", errno, wlp.revents);
                             break;
                         }
-                        if (wl_display_dispatch_pending(be->dpy) < 0) {
+                        if (wl_dispatch_pending_guarded(be) < 0) {
                             wl_report_disconnect(be, "dispatch_pending", errno, wlp.revents);
                             break;
                         }
