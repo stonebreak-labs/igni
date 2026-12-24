@@ -26,7 +26,8 @@
     - `overflow-wrap: break-word` in core text layout so `.wrap = true` breaks unbroken tokens (URLs, file paths, repo slugs) cleanly at the character boundary that fits instead of overflowing horizontally.
     - Optional `.max_lines` multi-line clamp on wrapped `IG_TEXT` nodes that ellipsizes the final visible line and auto-wires a hover/focus tooltip with the full string (matching `IG_TEXT_ELLIPSIS`).
     - `igni lint` static check flagging runtime-expression `IG_TEXT(...)` / `IG_TEXT_BIND(...)` calls missing `.overflow = IG_TEXT_ELLIPSIS` or bounded wrapping (`.wrap = true` + `.max_lines`/constraint).
-    - `igni verify --stress-text` hostile-text stress pass substituting a long unbroken URL + multi-sentence string into dynamic text nodes and re-running the overflow audit.
+    - `igni verify --stress-text` hostile-text stress pass substituting a long unbroken URL + multi-sentence string into dynamic/runtime-updated text nodes (not just signal-bound ones) and flagging floating overlays missing explicit width caps, then re-running the overflow audit.
+  - **Built-In Bounded Drag-Preview Helper:** Offer a first-party bounded drag-preview pill helper in core (default `max_w` + `IG_TEXT_ELLIPSIS` + portal-root containment) so apps never hand-roll custom drag pills and accidentally omit width caps or ellipsis.
   - **`IG_ICON_BUTTON` Visual Tooltip Wiring:** Wire `spec->tooltip` in `ig_build_icon_button()` directly to `ig_tooltip_attach(ig_win_tooltips(ctx, win), btn, spec->tooltip)` (preserving desktop hover delay) alongside `ig_a11y_set_description()`.
   - *Required tests:* unbroken-URL wrapping, `max_lines` clamping + tooltip, `igni lint` + `igni verify --stress-text` checks, and `IG_ICON_BUTTON` visual tooltips.
 
