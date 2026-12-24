@@ -673,16 +673,17 @@ static bool bld_check_inrepo_native_sdk_fresh(const bld_sdk_t *sdk, bool is_nati
     snprintf(inc_igni_dir, sizeof(inc_igni_dir), "%.900s/include/igni", sdk->root);
     if (!bld_dir_exists(core_src_dir) || !bld_dir_exists(be_src_dir)) return true;
 
-    int64_t hdr_newest = bld_max_tree_mtime(inc_igni_dir, ".h", "wasm", "workbench", 0);
+    int64_t core_hdr_newest = bld_max_tree_mtime(inc_igni_dir, ".h", "backends", "workbench", 0);
+    int64_t all_hdr_newest  = bld_max_tree_mtime(inc_igni_dir, ".h", "wasm", "workbench", 0);
 
     if (is_native) {
-        int64_t core_newest = hdr_newest;
+        int64_t core_newest = core_hdr_newest;
         int64_t m = bld_max_ext_mtime(core_src_dir, ".c");
         if (m > core_newest) core_newest = m;
         m = bld_max_ext_mtime(core_src_dir, ".h");
         if (m > core_newest) core_newest = m;
 
-        int64_t be_newest = hdr_newest;
+        int64_t be_newest = all_hdr_newest;
         m = bld_max_tree_mtime(be_src_dir, ".c", "wasm", NULL, 0);
         if (m > be_newest) be_newest = m;
         m = bld_max_tree_mtime(be_src_dir, ".h", "wasm", NULL, 0);
@@ -711,7 +712,7 @@ static bool bld_check_inrepo_native_sdk_fresh(const bld_sdk_t *sdk, bool is_nati
         char wb_src_dir[BLD_PATH_CAP], wb_inc_dir[BLD_PATH_CAP];
         snprintf(wb_src_dir, sizeof(wb_src_dir), "%.900s/src/workbench", sdk->root);
         snprintf(wb_inc_dir, sizeof(wb_inc_dir), "%.900s/include/igni/workbench", sdk->root);
-        int64_t wb_newest = hdr_newest;
+        int64_t wb_newest = core_hdr_newest;
         int64_t m = bld_max_ext_mtime(wb_inc_dir, ".h");
         if (m > wb_newest) wb_newest = m;
         m = bld_max_ext_mtime(wb_src_dir, ".c");
