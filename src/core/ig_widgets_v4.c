@@ -1039,8 +1039,16 @@ ig_node_t ig_build_combobox(ig_ctx_t *ctx, const ig_combobox_t *spec) {
         }
         ig_builder_push(ctx, item);
         ig_node_t olbl = ig_build_text(ctx, rt->options[i], &(ig_text_t){
-            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
+            .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
         });
+        if (!ig_node_is_null(olbl)) {
+            ig_layout_in_t oli = *ig_node_get_layout(ctx, olbl);
+            oli.flex_grow   = 1.0f;
+            oli.flex_shrink = 1.0f;
+            oli.min_w       = ig_px(0.0f);
+            ig_node_set_layout(ctx, olbl, &oli);
+        }
         ig_node_t ock = ig_build_icon(ctx, IG_ICON_CHECK, &(ig_icon_spec_t){
             .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG,
         });

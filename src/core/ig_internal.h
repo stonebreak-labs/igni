@@ -237,6 +237,7 @@ typedef struct {
     uint32_t      id;
     ig_ev_type_t type;
     bool          capture;
+    bool          passive;
     ig_ev_fn     fn;
     void         *ud;
     uint32_t      next;
@@ -1311,6 +1312,8 @@ void       ig_node_set_text_raw_n_(ig_ctx_t *ctx, uint32_t idx, const char *text
 void       ig_tooltip_show_for(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text);
 void       ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target);
 void  ig_ellipsis_wire_tooltip(ig_ctx_t *ctx, ig_node_t node);
+uint32_t ig_node_on_passive(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
+                             bool capture, ig_ev_fn fn, void *ud);
 bool  ig_inspector_should_intercept(const ig_ctx_t *ctx, ig_node_t target);
 bool  ig_default_context_menu_for_doc(ig_ctx_t *ctx, ig_win_t win, float x, float y,
                                       ig_doc_t doc, bool read_only,

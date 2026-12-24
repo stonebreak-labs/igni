@@ -193,7 +193,8 @@ ig_node_t ig_a11y_find_landmark(const ig_ctx_t *ctx, ig_win_t win, ig_a11y_role_
 
 static bool ig_a11y_node_has_click_listener(const ig_ctx_t *ctx, uint32_t idx) {
     for (uint32_t l = ctx->nodes.ev_head[idx]; l != IG_INVALID_IDX; l = ctx->listeners[l].next) {
-        if (ctx->listeners[l].alive && ctx->listeners[l].type == IG_EV_CLICK) return true;
+        if (ctx->listeners[l].alive && !ctx->listeners[l].passive &&
+            ctx->listeners[l].type == IG_EV_CLICK) return true;
     }
     return false;
 }
@@ -1846,9 +1847,12 @@ static bool ig_str_match_ci(const char *hay, const char *needle) {
 }
 
 static bool ig_node_is_interactive_any(const ig_ctx_t *ctx, uint32_t idx) {
-    return ig_role_is_interactive(ig_node_a11y_role(ctx, idx)) ||
-           ((ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_FOCUSABLE) != 0u) ||
-           (ctx->nodes.ev_head[idx] != IG_INVALID_IDX);
+    if (ig_role_is_interactive(ig_node_a11y_role(ctx, idx))) return true;
+    if ((ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_FOCUSABLE) != 0u) return true;
+    for (uint32_t l = ctx->nodes.ev_head[idx]; l != IG_INVALID_IDX; l = ctx->listeners[l].next) {
+        if (ctx->listeners[l].alive && !ctx->listeners[l].passive) return true;
+    }
+    return false;
 }
 
 static bool ig_node_matches_needle(const ig_ctx_t *ctx, uint32_t idx,

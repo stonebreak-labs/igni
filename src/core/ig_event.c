@@ -27,8 +27,8 @@ static void ig_listener_unlink_scope(ig_ctx_t *ctx, uint32_t lidx) {
     }
 }
 
-uint32_t ig_node_on(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
-                     bool capture, ig_ev_fn fn, void *ud) {
+static uint32_t ig_node_on_impl_(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
+                                  bool capture, bool passive, ig_ev_fn fn, void *ud) {
     uint32_t nidx = 0u;
     if (!fn || !ig_node_resolve(ctx, node, &nidx)) return 0u;
 
@@ -55,6 +55,7 @@ uint32_t ig_node_on(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
     l->id          = id;
     l->type        = type;
     l->capture     = capture;
+    l->passive     = passive;
     l->fn          = fn;
     l->ud          = ud;
     l->next        = IG_INVALID_IDX;
@@ -79,6 +80,16 @@ uint32_t ig_node_on(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
     while (*pp != IG_INVALID_IDX) pp = &ctx->listeners[*pp].next;
     *pp = lidx;
     return id;
+}
+
+uint32_t ig_node_on(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
+                     bool capture, ig_ev_fn fn, void *ud) {
+    return ig_node_on_impl_(ctx, node, type, capture, false, fn, ud);
+}
+
+uint32_t ig_node_on_passive(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,
+                             bool capture, ig_ev_fn fn, void *ud) {
+    return ig_node_on_impl_(ctx, node, type, capture, true, fn, ud);
 }
 
 static void ig_listener_free_slot(ig_ctx_t *ctx, uint32_t lidx) {
@@ -504,7 +515,8 @@ static bool ig_node_has_click_listener_in_chain(const ig_ctx_t *ctx, ig_node_t t
         uint32_t idx = 0u;
         if (ig_node_resolve(ctx, cur, &idx)) {
             for (uint32_t l = ctx->nodes.ev_head[idx]; l != IG_INVALID_IDX; l = ctx->listeners[l].next) {
-                if (ctx->listeners[l].alive && ctx->listeners[l].type == IG_EV_CLICK) return true;
+                if (ctx->listeners[l].alive && !ctx->listeners[l].passive &&
+                    ctx->listeners[l].type == IG_EV_CLICK) return true;
             }
         }
         if (ig_node_eq(cur, stop_anc)) break;
@@ -974,7 +986,7 @@ static bool ev_node_or_ancestor_is_interactive(const ig_ctx_t *ctx, ig_node_t no
         if (ctx->nodes.parent[cur] != IG_INVALID_IDX) {
             for (uint32_t li = ctx->nodes.ev_head[cur]; li != IG_INVALID_IDX; li = ctx->listeners[li].next) {
                 const ig_ev_listener_t *l = &ctx->listeners[li];
-                if (l->alive && !l->capture &&
+                if (l->alive && !l->passive && !l->capture &&
                     (l->type == IG_EV_CLICK || l->type == IG_EV_POINTER_DOWN)) {
                     return true;
                 }
