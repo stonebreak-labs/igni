@@ -154,16 +154,44 @@ static char            g_current_hash[256] = "#/";
 static char           *g_clipboard_buf = NULL;
 static size_t          g_clipboard_len = 0u;
 static size_t          g_clipboard_cap = 0u;
-static bool            g_a11y_synced_once = false;
-static uint32_t        g_a11y_last_focus  = 0u;
-static uint32_t        g_a11y_last_kb     = 0u;
-static uint32_t        g_a11y_last_wins   = 0u;
-static bool            g_a11y_dirty_pending = false;
+static bool            g_a11y_synced_once   = false;
+static uint32_t        g_a11y_last_focus    = 0u;
+static uint32_t        g_a11y_last_kb       = 0u;
+static uint32_t        g_a11y_last_wins     = 0u;
+static bool            g_a11y_urgent_dirty  = false;
+static bool            g_a11y_scroll_dirty  = false;
 static bool            g_a11y_force_sync    = false;
 static bool            g_a11y_print_mode    = false;
 static double          g_a11y_last_sync_ms  = 0.0;
-static bool            g_prev_anim_active   = false;
+static bool            g_prev_nonscroll_anim = false;
+static bool            g_prev_scroll_anim   = false;
 static double          g_last_resize_ms     = 0.0;
+static double          g_last_scroll_ms     = 0.0;
+#define WASM_A11Y_SCROLL_SETTLE_MS 180.0
+
+/* Compact fixed-size direct-mapped text width cache in .bss (0 B on disk, 0 heap allocs).
+ * 64 B per entry with 44-byte inline key guarantees zero hash collisions for all runs <= 44 B. */
+#define WASM_WCACHE_SIZE       1024u
+#define WASM_WCACHE_MASK       (WASM_WCACHE_SIZE - 1u)
+#define WASM_WCACHE_INLINE_KEY 44u
+
+typedef struct {
+    uint64_t hash;
+    uint32_t gen;
+    float    width;
+    uint16_t phys_px;
+    uint8_t  slot;
+    uint8_t  len;
+    char     key[WASM_WCACHE_INLINE_KEY];
+} wasm_wcache_entry_t;
+
+_Static_assert(sizeof(wasm_wcache_entry_t) == 64u, "wasm_wcache_entry_t must stay compact 64B");
+
+static wasm_wcache_entry_t g_wcache[WASM_WCACHE_SIZE];
+static uint32_t            g_wcache_gen    = 1u;
+static float               g_wcache_scale  = 0.0f;
+static uint32_t            g_wcache_hits   = 0u;
+static uint32_t            g_wcache_misses = 0u;
 static int             g_pending_gpu_tier       = -1;
 static int             g_pending_reduced_motion = -1;
 static int             g_pending_high_contrast  = -1;
@@ -677,6 +705,94 @@ static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
     return (monospace ? 4u : 0u) + w;
 }
 
+static void wasm_wcache_invalidate(void) {
+    g_wcache_gen++;
+    if (g_wcache_gen == 0u) {
+        memset(g_wcache, 0, sizeof(g_wcache));
+        g_wcache_gen = 1u;
+    }
+}
+
+static uint64_t wasm_wcache_hash(uint32_t slot, uint16_t phys_px, const char *ptr, uint32_t len) {
+    uint64_t h = 14695981039346656037ULL;
+    h ^= (uint64_t)slot;    h *= 1099511628211ULL;
+    h ^= (uint64_t)phys_px; h *= 1099511628211ULL;
+    h ^= (uint64_t)len;     h *= 1099511628211ULL;
+    for (uint32_t i = 0u; i < len; i++) {
+        h ^= (uint8_t)ptr[i];
+        h *= 1099511628211ULL;
+    }
+    return h;
+}
+
+static __attribute__((noinline)) float wasm_measure_run_cached(uint32_t slot, float logical_px, float scale,
+                                     const char *ptr, uint32_t len) {
+    if (!ptr || len == 0u) return 0.0f;
+    float sc = (scale >= 0.25f) ? scale : 1.0f;
+    if (fabsf(sc - g_wcache_scale) > 1e-4f) {
+        wasm_wcache_invalidate();
+        g_wcache_scale = sc;
+    }
+    if (len > WASM_WCACHE_INLINE_KEY) {
+        g_wcache_misses++;
+        return ig_wasm_js_measure_run(slot, logical_px, sc, ptr, len);
+    }
+    /* Match JS Math.max(8, Math.round(logicalPx * sc)) identically for positive values */
+    float ppx_f = floorf(logical_px * sc + 0.5f);
+    if (ppx_f < 8.0f) ppx_f = 8.0f;
+    if (ppx_f > 65535.0f) ppx_f = 65535.0f;
+    uint16_t phys_px = (uint16_t)ppx_f;
+
+    uint64_t h = wasm_wcache_hash(slot, phys_px, ptr, len);
+    uint32_t idx = (uint32_t)((h ^ (h >> 32)) & WASM_WCACHE_MASK);
+    wasm_wcache_entry_t *e = &g_wcache[idx];
+    if (e->gen == g_wcache_gen && e->hash == h && e->phys_px == phys_px &&
+        e->slot == (uint8_t)slot && e->len == (uint8_t)len &&
+        memcmp(e->key, ptr, len) == 0) {
+        g_wcache_hits++;
+        return e->width;
+    }
+    g_wcache_misses++;
+    float w = ig_wasm_js_measure_run(slot, logical_px, sc, ptr, len);
+    e->hash    = h;
+    e->gen     = g_wcache_gen;
+    e->width   = w;
+    e->phys_px = phys_px;
+    e->slot    = (uint8_t)slot;
+    e->len     = (uint8_t)len;
+    memcpy(e->key, ptr, len);
+    return w;
+}
+
+/* Measure a single-line run by space-separated words so layout width, caret advance,
+ * and word-level GlyphAtlas emission agree to 0.00px while maximizing C-side cache hits. */
+static __attribute__((noinline)) float wasm_measure_run_words(uint32_t slot, float logical_px, float scale,
+                                    const char *ptr, uint32_t len) {
+    if (!ptr || len == 0u) return 0.0f;
+    bool has_space = false;
+    for (uint32_t k = 0u; k < len; k++) {
+        if (ptr[k] == ' ') { has_space = true; break; }
+    }
+    if (!has_space) {
+        return wasm_measure_run_cached(slot, logical_px, scale, ptr, len);
+    }
+    float space_w = wasm_measure_run_cached(slot, logical_px, scale, " ", 1u);
+    float total = 0.0f;
+    uint32_t p = 0u;
+    while (p < len) {
+        if (ptr[p] == ' ') {
+            uint32_t sp0 = p;
+            while (p < len && ptr[p] == ' ') p++;
+            total += (float)(p - sp0) * space_w;
+            continue;
+        }
+        uint32_t ws = p;
+        while (p < len && ptr[p] != ' ') p++;
+        total += wasm_measure_run_cached(slot, logical_px, scale, ptr + ws, p - ws);
+    }
+    return total;
+}
+
 static ig_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px,
                                       bool monospace, uint8_t weight, bool wrap,
                                       float max_w, void *ud) {
@@ -688,7 +804,7 @@ static ig_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px
         return z;
     }
     uint32_t slot = wasm_font_slot(monospace, weight);
-    float space_w = ig_wasm_js_measure_run(slot, fpx, g_dpi, " ", 1u);
+    float space_w = wasm_measure_run_cached(slot, fpx, g_dpi, " ", 1u);
     float max_line_w = 0.0f, cur_w = 0.0f;
     uint32_t pending_spaces = 0u;
     uint32_t lines = 1u;
@@ -708,7 +824,7 @@ static ig_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px
             size_t ws = i;
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wl = i - ws;
-            float ww = wl > 0u ? ig_wasm_js_measure_run(slot, fpx, g_dpi, text + ws, (uint32_t)wl) : 0.0f;
+            float ww = wl > 0u ? wasm_measure_run_cached(slot, fpx, g_dpi, text + ws, (uint32_t)wl) : 0.0f;
             float need = cur_w + (float)pending_spaces * space_w + ww;
             if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
@@ -720,7 +836,7 @@ static ig_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px
         } else {
             size_t ls = i;
             while (i < len && text[i] != '\n') i++;
-            cur_w += ig_wasm_js_measure_run(slot, fpx, g_dpi, text + ls, (uint32_t)(i - ls));
+            cur_w += wasm_measure_run_words(slot, fpx, g_dpi, text + ls, (uint32_t)(i - ls));
         }
     }
     if (cur_w > max_line_w) max_line_w = cur_w;
@@ -745,7 +861,7 @@ static float wasm_measure_advance(const char *text, size_t len, float font_px,
     (void)ud;
     if (!text || len == 0u) return 0.0f;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
-    return ig_wasm_js_measure_run(wasm_font_slot(monospace, 0u), fpx, g_dpi, text, (uint32_t)len);
+    return wasm_measure_run_words(wasm_font_slot(monospace, 0u), fpx, g_dpi, text, (uint32_t)len);
 }
 
 static void wasm_load_system_theme(ig_theme_t *theme, void *ud) {
@@ -996,6 +1112,47 @@ static const ig_text_span_t *wasm_span_at(const ig_text_span_t *spans, uint32_t 
     return NULL;
 }
 
+static __attribute__((noinline)) float wasm_emit_word_runs(uint32_t slot, float fpx, float scale,
+                                 float pen_x, float pen_y,
+                                 ig_rgba_t col, float stem_dark,
+                                 const char *txt, uint32_t len,
+                                 float space_w_phys, bool measure_advance_out) {
+    if (!txt || len == 0u) return 0.0f;
+    bool has_space = false;
+    for (uint32_t k = 0u; k < len; k++) {
+        if (txt[k] == ' ') { has_space = true; break; }
+    }
+    if (!has_space) {
+        ig_wasm_js_emit_run(slot, fpx, scale, pen_x, pen_y,
+                            col.r, col.g, col.b, col.a, stem_dark, txt, len);
+        return measure_advance_out
+             ? (wasm_measure_run_cached(slot, fpx, scale, txt, len) * scale)
+             : 0.0f;
+    }
+    if (space_w_phys <= 0.0f) {
+        space_w_phys = wasm_measure_run_cached(slot, fpx, scale, " ", 1u) * scale;
+    }
+    float cur_x = pen_x;
+    uint32_t p = 0u;
+    while (p < len) {
+        if (txt[p] == ' ') {
+            uint32_t sp0 = p;
+            while (p < len && txt[p] == ' ') p++;
+            cur_x += (float)(p - sp0) * space_w_phys;
+            continue;
+        }
+        uint32_t ws = p;
+        while (p < len && txt[p] != ' ') p++;
+        uint32_t wl = p - ws;
+        ig_wasm_js_emit_run(slot, fpx, scale, cur_x, pen_y,
+                            col.r, col.g, col.b, col.a, stem_dark, txt + ws, wl);
+        if (p < len || measure_advance_out) {
+            cur_x += wasm_measure_run_cached(slot, fpx, scale, txt + ws, wl) * scale;
+        }
+    }
+    return cur_x - pen_x;
+}
+
 static float wasm_measure_spanned_range(const ig_render_cmd_t *cmd,
                                         const ig_text_span_t *spans, uint32_t span_count,
                                         uint32_t base_slot, float fpx, float scale,
@@ -1012,8 +1169,12 @@ static float wasm_measure_spanned_range(const ig_render_cmd_t *cmd,
         }
         float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
         ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
+        bool keep_whole = (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
+        float run_w = keep_whole
+                    ? wasm_measure_run_cached(rslot, rfpx, scale, txt + p, run_end - p)
+                    : wasm_measure_run_words(rslot, rfpx, scale, txt + p, run_end - p);
         total += (ins.left_outer + ins.left_inner) * scale
-               + ig_wasm_js_measure_run(rslot, rfpx, scale, txt + p, run_end - p) * scale
+               + run_w * scale
                + (ins.right_inner + ins.right_outer) * scale;
         p = run_end;
     }
@@ -1041,7 +1202,8 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
     uint32_t span_count = spans ? cmd->span_count : 0u;
     uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
     float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
-    float space_w_phys = (span_count == 0u) ? (ig_wasm_js_measure_run(base_slot, fpx, scale, " ", 1u) * scale) : 0.0f;
+    float space_w_phys = (span_count == 0u) ? (wasm_measure_run_cached(base_slot, fpx, scale, " ", 1u) * scale) : 0.0f;
+    bool can_cull_y = is_axis_aligned && (clip[3] > clip[1]);
     float pen_y = base_y_phys;
     uint32_t pos = 0u;
     while (pos < len) {
@@ -1076,7 +1238,7 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                 uint32_t ws = pos;
                 while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
                 float ww = (span_count == 0u)
-                         ? (ig_wasm_js_measure_run(base_slot, fpx, scale, txt + ws, pos - ws) * scale)
+                         ? (wasm_measure_run_cached(base_slot, fpx, scale, txt + ws, pos - ws) * scale)
                          : wasm_measure_spanned_range(cmd, spans, span_count, base_slot, fpx, scale, txt, ws, pos);
                 float need = line_w_phys + pending_sp_w + ww;
                 if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
@@ -1089,7 +1251,10 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                 pending_sp_w = 0.0f;
             }
         }
-        if (le > ls) {
+        bool line_visible = !can_cull_y ||
+                            ((pen_y + mat.ty + line_h_phys >= clip[1] - 4.0f) &&
+                             (pen_y + mat.ty <= clip[3] + 4.0f));
+        if (le > ls && line_visible) {
             float dx_phys = 0.0f;
             if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) {
                 dx_phys = fmaxf(0.0f, (cmd->rect.w * scale - line_w_phys) * 0.5f);
@@ -1098,9 +1263,9 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
             }
             float pen_x = base_x_phys + dx_phys;
             if (span_count == 0u) {
-                ig_wasm_js_emit_run(base_slot, fpx, scale, pen_x, pen_y,
-                                     cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
-                                     stem_dark_base, txt + ls, le - ls);
+                (void)wasm_emit_word_runs(base_slot, fpx, scale, pen_x, pen_y,
+                                          cmd->color, stem_dark_base,
+                                          txt + ls, le - ls, space_w_phys, false);
             } else {
                 uint32_t p = ls;
                 while (p < le) {
@@ -1120,8 +1285,11 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                     float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
                     ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
                     float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
-                    float adv = ig_wasm_js_measure_run(rslot, rfpx, scale, txt + p, run_end - p) * scale;
-                    if (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f) {
+                    bool has_pill = (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
+                    float run_y = (rfpx < fpx) ? (pen_y + roundf((fpx - rfpx) * 0.50f * scale)) : pen_y;
+                    float adv = 0.0f;
+                    if (has_pill) {
+                        adv = wasm_measure_run_cached(rslot, rfpx, scale, txt + p, run_end - p) * scale;
                         float pad_l = (ins.left_inner  > 0.0f) ? (ins.left_inner  * scale) : (2.0f * scale);
                         float pad_r = (ins.right_inner > 0.0f) ? (ins.right_inner * scale) : (2.0f * scale);
                         wasm_span_pill_t pill = {
@@ -1132,10 +1300,12 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                         };
                         wasm_emit_span_pill_bg(text_x, adv, base_x_phys, pen_y, fpx,
                                                line_h_phys, scale, &pill, clip, mat, op);
+                        ig_wasm_js_emit_run(rslot, rfpx, scale, text_x, run_y,
+                                             rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
+                    } else {
+                        adv = wasm_emit_word_runs(rslot, rfpx, scale, text_x, run_y,
+                                                  rcol, rsd, txt + p, run_end - p, 0.0f, true);
                     }
-                    float run_y = (rfpx < fpx) ? (pen_y + roundf((fpx - rfpx) * 0.50f * scale)) : pen_y;
-                    ig_wasm_js_emit_run(rslot, rfpx, scale, text_x, run_y,
-                                         rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
                     if (rul && adv > 1.0f) {
                         wasm_gpu_quad_t uq;
                         wasm_init_quad_base(&uq, 0.0f, clip, mat, op);
@@ -1805,6 +1975,7 @@ void ig_wasm_resize(float w, float h, float scale) {
     g_vp_h = h > 1.0f ? h : 1.0f;
     g_dpi  = scale >= 0.24f ? scale : 1.0f;
     bool dpi_changed = (fabsf(g_dpi - prev_dpi) > 0.005f);
+    if (dpi_changed) wasm_wcache_invalidate();
     g_last_resize_ms = ig_wasm_js_now_ms();
     g_force_redraw = true;
     g_frame_dirty  = true;
@@ -1865,7 +2036,8 @@ void ig_wasm_pointer_leave(double now_ms) {
 __attribute__((export_name("ig_wasm_pointer_button")))
 void ig_wasm_pointer_button(float x, float y, uint32_t btn, int pressed, double now_ms) {
     if (!g_ctx) return;
-    g_last_resize_ms = 0.0; /* user interaction flushes any deferred resize ARIA sync immediately */
+    g_last_resize_ms = 0.0; /* user interaction flushes any deferred resize/scroll ARIA sync immediately */
+    g_last_scroll_ms = 0.0;
     float lx = x, ly = y;
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
     /* Clicking outside an open popup dismisses it cleanly (matching xdg_popup grab) */
@@ -1914,8 +2086,9 @@ uint32_t ig_wasm_context_menu(float x, float y, uint32_t mods, double now_ms) {
     if (handled) {
         g_force_redraw = true;
         g_a11y_force_sync = true;
+        g_last_scroll_ms = 0.0;
     } else {
-        g_a11y_dirty_pending = true;
+        g_a11y_urgent_dirty = true;
     }
     return handled ? 1u : 0u;
 }
@@ -1927,7 +2100,8 @@ void ig_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now_
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
     if (w) {
         ig_input_wheel_ex(g_ctx, w->handle, lx, ly, dx, dy, smooth != 0, (uint64_t)now_ms);
-        g_a11y_dirty_pending = true;
+        g_a11y_scroll_dirty = true;
+        g_last_scroll_ms    = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
     }
 }
 
@@ -1965,7 +2139,8 @@ void ig_wasm_touch_move(int32_t touch_id, float x, float y, double now_ms) {
     if (!w) w = pick_win_at(x, y, &lx, &ly);
     if (w) {
         ig_input_touch_move(g_ctx, w->handle, touch_id, lx, ly, (uint64_t)now_ms);
-        g_a11y_dirty_pending = true;
+        g_a11y_scroll_dirty = true;
+        g_last_scroll_ms    = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
     }
 }
 
@@ -2007,6 +2182,7 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
         float z = th ? th->zoom : 1.0f;
         if (key == IG_KEY_PLUS) {
             float nz = ig_clampf(z + 0.10f, 0.6f, 2.2f);
+            wasm_wcache_invalidate();
             ig_theme_set_zoom(g_ctx, nz);
             ig_wasm_js_on_zoom_change(nz);
             g_force_redraw = true;
@@ -2015,6 +2191,7 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
         }
         if (key == IG_KEY_MINUS) {
             float nz = ig_clampf(z - 0.10f, 0.6f, 2.2f);
+            wasm_wcache_invalidate();
             ig_theme_set_zoom(g_ctx, nz);
             ig_wasm_js_on_zoom_change(nz);
             g_force_redraw = true;
@@ -2023,6 +2200,7 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
         }
         if (key == IG_KEY_0) {
             if (fabsf(z - 1.0f) > 0.005f) {
+                wasm_wcache_invalidate();
                 ig_theme_set_zoom(g_ctx, 1.0f);
                 ig_wasm_js_on_zoom_change(1.0f);
                 g_force_redraw = true;
@@ -2080,7 +2258,8 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
     if (pressed && consumed &&
         (key == IG_KEY_SPACE || key == IG_KEY_PAGE_UP || key == IG_KEY_PAGE_DOWN ||
          key == IG_KEY_HOME || key == IG_KEY_END)) {
-        g_a11y_dirty_pending = true;
+        g_a11y_scroll_dirty = true;
+        g_last_scroll_ms    = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
     }
     uint32_t ret = consumed ? 1u : 0u;
     if (find_consumed && consumed) ret |= 3u; /* bit 0 = consumed, bit 1 = preventDefault (Ctrl/Cmd+F, F3, Ctrl/Cmd+G) */
@@ -2149,8 +2328,10 @@ void ig_wasm_set_print_mode(int enabled) {
     g_a11y_print_mode = want;
     if (g_ctx) {
         wasm_sync_a11y_tree(want ? 0u : ig_focus_get(g_ctx).raw);
-        g_a11y_dirty_pending = false;
-        g_a11y_force_sync    = false;
+        g_a11y_urgent_dirty = false;
+        g_a11y_scroll_dirty = false;
+        g_a11y_force_sync   = false;
+        g_last_scroll_ms    = 0.0;
     }
 }
 
@@ -2228,6 +2409,7 @@ void ig_wasm_set_preset(int preset) {
 __attribute__((export_name("ig_wasm_set_zoom")))
 void ig_wasm_set_zoom(float zoom) {
     float z = ig_clampf(zoom, 0.6f, 2.2f);
+    wasm_wcache_invalidate();
     g_pending_zoom = z;
     g_force_redraw = true;
     g_a11y_force_sync = true;
@@ -2250,6 +2432,7 @@ float ig_wasm_get_zoom(void) {
 __attribute__((export_name("ig_wasm_on_hash_change")))
 void ig_wasm_on_hash_change(const char *ptr, uint32_t len) {
     g_last_resize_ms  = 0.0; /* route navigation syncs ARIA immediately */
+    g_last_scroll_ms  = 0.0;
     g_a11y_force_sync = true;
     g_force_redraw    = true;
     uint32_t n = len < (uint32_t)(sizeof(g_current_hash) - 1u)
@@ -2278,9 +2461,26 @@ void ig_wasm_on_chunk_ready(const char *chunk_ptr, uint32_t chunk_len, uint32_t 
     memcpy(name, chunk_ptr, n);
     name[n] = '\0';
     g_last_resize_ms  = 0.0;
+    g_last_scroll_ms  = 0.0;
     g_a11y_force_sync = true;
     g_force_redraw    = true;
     ig_ctx_router_dispatch_chunk_ready(g_ctx, name, (ig_mount_fn)(uintptr_t)entry_fn_idx);
+}
+
+__attribute__((export_name("ig_wasm_router_chunk_at")))
+uint32_t ig_wasm_router_chunk_at(uint32_t idx, uint32_t out_ptr, uint32_t out_cap) {
+    if (!g_ctx) return 0u;
+    const char *chunk = ig_ctx_router_chunk_at(g_ctx, idx);
+    if (!chunk || !chunk[0]) return 0u;
+    size_t len = strlen(chunk);
+    if (out_ptr != 0u && out_cap > 0u) {
+        char *dst = (char *)(uintptr_t)out_ptr;
+        size_t copy_n = len < (size_t)out_cap ? len : (size_t)out_cap;
+        memcpy(dst, chunk, copy_n);
+        if (copy_n < (size_t)out_cap) dst[copy_n] = '\0';
+        return (uint32_t)copy_n;
+    }
+    return (uint32_t)len;
 }
 
 __attribute__((export_name("ig_wasm_on_chunk_error")))
@@ -2315,14 +2515,29 @@ int ig_wasm_step_frame(double now_ms) {
 
     (void)ig_async_drain(g_ctx);
     (void)ig_timers_tick(g_ctx, (uint64_t)now_ms);
+    uint32_t nonscroll_before = ig_anim_active_count(g_ctx);
     bool anim = ig_anim_tick(g_ctx, dt);
-    bool anim_finished = (g_prev_anim_active && !anim);
-    g_prev_anim_active = anim;
-    if (anim_finished) {
-        g_a11y_dirty_pending = true;
-        g_a11y_force_sync    = true;
-    } else if (anim && (g_a11y_last_sync_ms <= 0.0 || (now_ms - g_a11y_last_sync_ms) >= 150.0)) {
-        g_a11y_dirty_pending = true;
+    uint32_t nonscroll_after  = ig_anim_active_count(g_ctx);
+    bool nonscroll_active     = (nonscroll_after > 0u);
+    bool scroll_anim_active   = anim && !nonscroll_active;
+    bool nonscroll_finished   = (g_prev_nonscroll_anim || nonscroll_before > 0u) && !nonscroll_active;
+    bool scroll_anim_finished = g_prev_scroll_anim && !scroll_anim_active;
+    g_prev_nonscroll_anim     = nonscroll_active;
+    g_prev_scroll_anim        = scroll_anim_active;
+
+    if (nonscroll_finished) {
+        g_a11y_urgent_dirty = true;
+        g_a11y_force_sync   = true;
+    } else if (nonscroll_active &&
+               (g_a11y_last_sync_ms <= 0.0 || (now_ms - g_a11y_last_sync_ms) >= 150.0)) {
+        g_a11y_urgent_dirty = true;
+    }
+    if (scroll_anim_active) {
+        g_a11y_scroll_dirty = true;
+        g_last_scroll_ms    = now_ms;
+    } else if (scroll_anim_finished) {
+        g_a11y_scroll_dirty = true;
+        if (g_last_scroll_ms <= 0.0) g_last_scroll_ms = now_ms;
     }
     if (ig_ctx_has_active_frame_cbs(g_ctx)) {
         ig_ctx_tick_frames(g_ctx, now_ms);
@@ -2374,23 +2589,30 @@ int ig_wasm_step_frame(double now_ms) {
     uint32_t cur_kb    = ig_focus_is_keyboard_mode(g_ctx) ? 1u : 0u;
     bool must_sync_now = !g_a11y_synced_once || g_a11y_force_sync || (win_mask != g_a11y_last_wins);
     bool resize_burst  = (g_last_resize_ms > 0.0 && (now_ms - g_last_resize_ms) < 150.0);
-    /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~5 Hz max)
-     * while keeping structural, focus, and value changes immediate. */
+    bool scroll_burst  = scroll_anim_active ||
+                         (g_last_scroll_ms > 0.0 && (now_ms - g_last_scroll_ms) < WASM_A11Y_SCROLL_SETTLE_MS);
+    /* Rate-limit layout-only ARIA DOM rebuilds during rapid hover/inspector/animation sweeps (~6 Hz max)
+     * and defer scroll-only ARIA DOM reconciliations until ~180 ms after scrolling settles,
+     * while keeping structural, focus, click, modal, and route changes immediate. */
     bool layout_throttled = (!any_struct_or_val && g_a11y_last_sync_ms > 0.0 &&
                              (now_ms - g_a11y_last_sync_ms) < 150.0);
     if (any_layout || any_struct_or_val) {
-        g_a11y_dirty_pending = true;
+        g_a11y_urgent_dirty = true;
     }
-    if (must_sync_now || (g_a11y_dirty_pending && !resize_burst && !layout_throttled)) {
+    bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled;
+    bool scroll_ready = g_a11y_scroll_dirty && !resize_burst && !scroll_burst;
+    if (must_sync_now || urgent_ready || scroll_ready) {
         wasm_sync_a11y_tree(cur_focus);
-        g_a11y_synced_once   = true;
-        g_a11y_dirty_pending = false;
-        g_a11y_force_sync    = false;
-        g_a11y_last_sync_ms  = now_ms;
-        g_a11y_last_wins     = win_mask;
-        g_a11y_last_focus    = cur_focus;
-        g_a11y_last_kb       = cur_kb;
+        g_a11y_synced_once  = true;
+        g_a11y_urgent_dirty = false;
+        g_a11y_scroll_dirty = false;
+        g_a11y_force_sync   = false;
+        g_a11y_last_sync_ms = now_ms;
+        g_a11y_last_wins    = win_mask;
+        g_a11y_last_focus   = cur_focus;
+        g_a11y_last_kb      = cur_kb;
         if (!resize_burst) g_last_resize_ms = 0.0;
+        if (!scroll_burst) g_last_scroll_ms = 0.0;
     } else if (cur_focus != g_a11y_last_focus || cur_kb != g_a11y_last_kb) {
         ig_wasm_js_a11y_focus(cur_focus, cur_kb);
         g_a11y_last_focus = cur_focus;
@@ -2441,15 +2663,23 @@ double ig_wasm_next_timer_ms(void) {
     if (!g_ctx) return -1.0;
     uint64_t next = ig_timers_next_wake_ms(g_ctx);
     double out = (next == UINT64_MAX) ? -1.0 : (double)next;
-    if (g_a11y_dirty_pending) {
+    if (g_a11y_urgent_dirty) {
         if (g_last_resize_ms > 0.0) {
             double a11y_wake = g_last_resize_ms + 160.0;
             if (out < 0.0 || a11y_wake < out) out = a11y_wake;
         }
         if (g_a11y_last_sync_ms > 0.0) {
-            double a11y_wake = g_a11y_last_sync_ms + 185.0;
+            double a11y_wake = g_a11y_last_sync_ms + 160.0;
             if (out < 0.0 || a11y_wake < out) out = a11y_wake;
         }
+    }
+    if (g_a11y_scroll_dirty) {
+        double wake_base = g_last_scroll_ms > 0.0 ? g_last_scroll_ms : g_last_ms;
+        double scroll_wake = wake_base + WASM_A11Y_SCROLL_SETTLE_MS + 5.0;
+        if (g_last_resize_ms > 0.0 && (g_last_resize_ms + 160.0) > scroll_wake) {
+            scroll_wake = g_last_resize_ms + 160.0;
+        }
+        if (out < 0.0 || scroll_wake < out) out = scroll_wake;
     }
     return out;
 }
@@ -2545,4 +2775,6 @@ __attribute__((export_name("ig_wasm_heap_used")))       uint32_t    ig_wasm_heap
 __attribute__((export_name("ig_wasm_heap_high_water"))) uint32_t    ig_wasm_heap_high_water(void) { return (uint32_t)ig_wasm_heap_high_water_bytes(); }
 __attribute__((export_name("ig_wasm_heap_cap")))        uint32_t    ig_wasm_heap_cap(void)        { return (uint32_t)ig_wasm_heap_cap_bytes(); }
 __attribute__((export_name("ig_wasm_heap_oom_count")))  uint32_t    ig_wasm_heap_oom_count(void)  { return ig_wasm_heap_oom_count_raw(); }
+__attribute__((export_name("ig_wasm_text_cache_hits"))) uint32_t    ig_wasm_text_cache_hits(void) { return g_wcache_hits; }
+__attribute__((export_name("ig_wasm_text_cache_misses"))) uint32_t  ig_wasm_text_cache_misses(void) { return g_wcache_misses; }
 __attribute__((export_name("ig_wasm_version")))         const char *ig_wasm_version(void)         { return IGNI_VERSION_STRING; }

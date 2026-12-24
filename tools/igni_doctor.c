@@ -1813,8 +1813,8 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
         return;
     }
 
-    /* 2. Initial Home shell raw byte cap (<= 565 KB = 578,560 B; includes Black Hole + Browser Compat + Ctrl+F Find) */
-    const size_t k_site_cap = 565u * 1024u;
+    /* 2. Initial Home shell raw byte cap (<= 572 KB = 585,728 B; includes Black Hole + Browser Compat + Ctrl+F Find + Track 1/3A perf hardening) */
+    const size_t k_site_cap = 572u * 1024u;
     if (site_len > k_site_cap) {
         char msg[512];
         snprintf(msg, sizeof(msg),

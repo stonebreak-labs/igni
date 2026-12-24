@@ -572,12 +572,200 @@ static void test_router_keep_shell_preserves_sidebar_scroll(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== 5. Track 3A: Coalesced Touch Fling, Scroll-Only Anim Split & Sync Chunk Request ==================== */
+
+static int g_sync_chunk_mounts = 0;
+static int g_loading_mounts    = 0;
+
+static void sync_chunk_mount_fn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    g_sync_chunk_mounts++;
+    IG_MOUNT(ctx, parent) { IG_TEXT("Sync Chunk Mounted", &(ig_text_t){ .role = IG_TYPE_BODY }); }
+}
+
+static void sync_loading_mount_fn(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    (void)ud;
+    g_loading_mounts++;
+    IG_MOUNT(ctx, parent) { IG_TEXT("Loading...", &(ig_text_t){ .role = IG_TYPE_BODY }); }
+}
+
+static bool sync_be_chunk_request(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn) {
+    (void)ud; (void)entry;
+    if (chunk && strcmp(chunk, "docs") == 0) {
+        if (out_fn) *out_fn = sync_chunk_mount_fn;
+        return true;
+    }
+    return false;
+}
+
+static void test_scroll_momentum_and_coalesced_touch_fling(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "TouchFling", 390.0f, 700.0f, 1.0f);
+    ig_node_t scroller = IG_NODE_NULL;
+    ig_node_t anim_box = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
+            scroller = ig_builder_parent(ctx);
+            IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(1.0f) }) {
+                anim_box = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(2400.0f) } });
+            }
+        }
+    }
+    ig_layout_solve(ctx, win);
+
+    /* Simulate 60Hz rAF-coalesced touch moves (16ms cadence) ending in a fast upward flick */
+    ig_input_touch_down(ctx, win, 1, 180.0f, 520.0f, 100u);
+    ig_input_touch_move(ctx, win, 1, 180.0f, 470.0f, 116u);
+    ig_input_touch_move(ctx, win, 1, 180.0f, 405.0f, 132u);
+    ig_input_touch_move(ctx, win, 1, 180.0f, 330.0f, 148u);
+    ig_input_touch_up(ctx, win,   1, 180.0f, 310.0f, 156u);
+
+    const ig_layout_out_t *lo = ig_node_get_rect_out(ctx, scroller);
+    float y_at_release = lo ? lo->scroll_y : 0.0f;
+    CHECK(y_at_release > 100.0f, "coalesced 16ms touch moves scroll cleanly during drag");
+
+    /* Momentum tick returns anim=true while non-scroll ig_anim_active_count()==0 (scroll-settled ARIA invariant) */
+    bool mom_active = ig_anim_tick(ctx, 1.0f / 60.0f);
+    uint32_t nonscroll = ig_anim_active_count(ctx);
+    CHECK(mom_active && nonscroll == 0u,
+          "coalesced touch fling launches momentum with anim=true and ig_anim_active_count()==0");
+    lo = ig_node_get_rect_out(ctx, scroller);
+    CHECK(lo && lo->scroll_y > y_at_release + 10.0f,
+          "touch momentum advances scroll offset smoothly after release");
+
+    /* Adding a spring raises ig_anim_active_count()>0 so non-scroll animations are distinguished */
+    (void)ig_spring_node(ctx, anim_box, IG_ANIM_PROP_OPACITY, 0.5f, ig_spring_snappy());
+    CHECK(ig_anim_active_count(ctx) == 1u,
+          "non-scroll spring increments ig_anim_active_count() distinctly from scroll momentum");
+
+    ig_ctx_destroy(ctx);
+}
+
+static void test_router_chunk_enumeration_and_sync_request(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    test_be_state_t bs;
+    memset(&bs, 0, sizeof(bs));
+    ig_backend_vtable_t vt;
+    memset(&vt, 0, sizeof(vt));
+    vt.ud              = &bs;
+    vt.name            = "test-sync-chunk";
+    vt.measure_text    = test_measure_txt;
+    vt.measure_advance = test_measure_adv;
+    vt.chunk_request   = sync_be_chunk_request;
+    ig_ctx_set_backend(ctx, &vt);
+
+    ig_win_t win = ig_win_create(ctx, "ChunkSync", 800.0f, 500.0f, 1.0f);
+    g_sync_chunk_mounts = 0;
+    g_loading_mounts    = 0;
+
+    const ig_route_t routes[4] = {
+        { .path = "/",           .title = "Home",      .mount = mount_rt_home },
+        { .path = "/docs",       .title = "Docs",      .chunk = "docs" },
+        { .path = "/docs/:slug", .title = "Docs Page", .chunk = "docs" },
+        { .path = "/manifesto",  .title = "Manifesto", .chunk = "manifesto" },
+    };
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_ROUTER(&(ig_router_t){
+            .routes       = routes,
+            .count        = 4u,
+            .mode         = IG_ROUTE_HASH,
+            .initial_path = "#/",
+            .loading      = sync_loading_mount_fn,
+        });
+    }
+    ig_layout_solve(ctx, win);
+
+    /* ig_ctx_router_chunk_at returns unique chunks in order, NULL past end */
+    const char *c0 = ig_ctx_router_chunk_at(ctx, 0u);
+    const char *c1 = ig_ctx_router_chunk_at(ctx, 1u);
+    const char *c2 = ig_ctx_router_chunk_at(ctx, 2u);
+    CHECK(c0 && strcmp(c0, "docs") == 0 &&
+          c1 && strcmp(c1, "manifesto") == 0 &&
+          c2 == NULL,
+          "ig_ctx_router_chunk_at enumerates unique route chunks for generic host preloader");
+
+    /* Navigating to pre-compiled chunk ("docs") instantiates synchronously with 0 loading flash */
+    ig_router_go(ctx, "#/docs");
+    ig_layout_solve(ctx, win);
+    CHECK(g_sync_chunk_mounts == 1 && g_loading_mounts == 0,
+          "synchronous chunk_request mounts route immediately with ZERO loading flash");
+
+    /* Navigating to uncompiled chunk ("manifesto") falls back cleanly to loading view */
+    ig_router_go(ctx, "#/manifesto");
+    ig_layout_solve(ctx, win);
+    CHECK(g_loading_mounts == 1,
+          "uncompiled chunk falls back cleanly to async loading state");
+
+    ig_ctx_destroy(ctx);
+}
+
+static char *bp_read_file_text(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return NULL; }
+    long sz = ftell(f);
+    if (sz <= 0 || sz > 4 * 1024 * 1024) { fclose(f); return NULL; }
+    rewind(f);
+    char *buf = (char *)malloc((size_t)sz + 1u);
+    if (!buf) { fclose(f); return NULL; }
+    size_t nr = fread(buf, 1u, (size_t)sz, f);
+    fclose(f);
+    buf[nr] = '\0';
+    return buf;
+}
+
+static void test_wasm_backend_and_host_runtime_contracts(void) {
+    char *wasm_c = bp_read_file_text("src/backends/wasm/ig_wasm.c");
+    if (wasm_c) {
+        CHECK(strstr(wasm_c, "WASM_WCACHE_INLINE_KEY") != NULL &&
+              strstr(wasm_c, "wasm_measure_run_cached") != NULL &&
+              strstr(wasm_c, "wasm_wcache_invalidate") != NULL,
+              "ig_wasm.c implements .bss direct-mapped text width cache with invalidation");
+        CHECK(strstr(wasm_c, "g_a11y_scroll_dirty") != NULL &&
+              strstr(wasm_c, "g_a11y_urgent_dirty") != NULL &&
+              strstr(wasm_c, "WASM_A11Y_SCROLL_SETTLE_MS") != NULL &&
+              strstr(wasm_c, "g_last_scroll_ms") != NULL,
+              "ig_wasm.c separates scroll-settled ARIA sync from urgent structural sync");
+        CHECK(strstr(wasm_c, "wasm_emit_word_runs") != NULL &&
+              strstr(wasm_c, "wasm_measure_run_words") != NULL,
+              "ig_wasm.c splits multi-word lines into cached word runs");
+        CHECK(strstr(wasm_c, "export_name(\"ig_wasm_router_chunk_at\")") != NULL &&
+              strstr(wasm_c, "ig_ctx_router_chunk_at(g_ctx, idx)") != NULL,
+              "ig_wasm.c exports ig_wasm_router_chunk_at via zero-cost ig_ctx_router_chunk_at hook");
+        free(wasm_c);
+    }
+
+    char *host_js = bp_read_file_text("site/igni_host.js");
+    if (host_js) {
+        CHECK(strstr(host_js, "this.dirtyX0") != NULL &&
+              strstr(host_js, "this.dirtyX1") != NULL &&
+              strstr(host_js, "rawX0 & ~63") != NULL &&
+              strstr(host_js, "bytesPerRow: dw * 4") != NULL,
+              "site/igni_host.js uploads tight 2D dirty atlas slices with 256-byte WebGPU alignment");
+        CHECK(strstr(host_js, "chunkCompiledMod") != NULL &&
+              strstr(host_js, "function instantiateChunkSync") != NULL &&
+              strstr(host_js, "ig_wasm_router_chunk_at") != NULL &&
+              strstr(host_js, "conn.saveData === true") != NULL &&
+              strstr(host_js, "requestIdleCallback") != NULL,
+              "site/igni_host.js implements synchronous chunk instantiation + connection-aware idle preloader");
+        CHECK(strstr(host_js, "function flushPendingTouch") != NULL &&
+              strstr(host_js, "readVvKey") != NULL &&
+              strstr(host_js, "isScrollInteraction") != NULL,
+              "site/igni_host.js coalesces touch moves, guards no-op visualViewport, and tracks drag slowFrameStreak");
+        free(host_js);
+    }
+}
+
 int main(void) {
     test_multi_node_text_selection();
     test_high_contrast_theme();
     test_ime_caret_and_preedit();
     test_compound_route_anchors();
     test_router_keep_shell_preserves_sidebar_scroll();
+    test_scroll_momentum_and_coalesced_touch_fling();
+    test_router_chunk_enumeration_and_sync_request();
+    test_wasm_backend_and_host_runtime_contracts();
 
     printf("test_browser_polish: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

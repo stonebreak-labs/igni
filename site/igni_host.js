@@ -870,25 +870,37 @@ class GlyphAtlas {
     this.penX = 2;
     this.penY = 2;
     this.rowH = 0;
-    this.dirty = true;
-    this.dirtyY0 = 0;
-    this.dirtyY1 = 4;
+    this.dirty = false;
+    this.dirtyX0 = ATLAS_W;
+    this.dirtyY0 = ATLAS_H;
+    this.dirtyX1 = 0;
+    this.dirtyY1 = 0;
     this.overflowedThisFrame = false;
+    this.uploadCount = 0;
+    this.uploadBytes = 0;
+    this.resetCount = 0;
     this.cache = new Map();
     this.measureCache = new Map();
+  }
+
+  _resetShelf() {
+    this.ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
+    this.cache.clear();
+    this.penX = 2;
+    this.penY = 2;
+    this.rowH = 0;
+    this.dirtyX0 = ATLAS_W;
+    this.dirtyY0 = ATLAS_H;
+    this.dirtyX1 = 0;
+    this.dirtyY1 = 0;
+    this.dirty = false;
+    this.resetCount++;
   }
 
   beginFrame() {
     this.overflowedThisFrame = false;
     if (this.penY > ATLAS_H - 128) {
-      this.ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
-      this.cache.clear();
-      this.penX = 2;
-      this.penY = 2;
-      this.rowH = 0;
-      this.dirtyY0 = 0;
-      this.dirtyY1 = ATLAS_H;
-      this.dirty = true;
+      this._resetShelf();
       return true;
     }
     return false;
@@ -921,27 +933,21 @@ class GlyphAtlas {
     const bbR = Number.isFinite(tm.actualBoundingBoxRight) ? Math.max(tm.width, tm.actualBoundingBoxRight) : tm.width;
     const padL = Math.max(2, Math.min(16, Math.ceil(bbL) + 1));
     const padR = Math.max(2, Math.min(16, Math.ceil(Math.max(0, bbR - tm.width)) + 1));
-    const w = Math.min(ATLAS_W - 4, Math.max(1, Math.ceil(tm.width) + padL + padR));
+    const w = Math.min(ATLAS_W - 8, Math.max(1, Math.ceil(tm.width) + padL + padR));
     const lineH = Math.max(6, Math.round(Math.ceil(logicalPx * 1.38) * sc));
     const asc = (tm.fontBoundingBoxAscent > 0) ? tm.fontBoundingBoxAscent : (physPx * 0.78);
     const desc = (tm.fontBoundingBoxDescent > 0) ? tm.fontBoundingBoxDescent : (physPx * 0.22);
     const halfLead = Math.max(0, (lineH - (asc + desc)) * 0.5);
     const baselineOff = Math.round(halfLead) + Math.round(asc);
-    const h = Math.max(lineH, Math.ceil(baselineOff + desc + 2));
+    const h = Math.min(ATLAS_H - 8, Math.max(lineH, Math.ceil(baselineOff + desc + 2)));
 
     if (this.penX + w + 2 > ATLAS_W) {
       this.penX = 2;
       this.penY += this.rowH + 2;
       this.rowH = 0;
     }
-    if (this.penY + h + 2 > ATLAS_H) {
-      this.ctx.clearRect(0, 0, ATLAS_W, ATLAS_H);
-      this.cache.clear();
-      this.penX = 2;
-      this.penY = 2;
-      this.rowH = 0;
-      this.dirtyY0 = 0;
-      this.dirtyY1 = ATLAS_H;
+    if (this.penY + h + 2 > ATLAS_H && this.penY > 2) {
+      this._resetShelf();
       this.overflowedThisFrame = true;
     }
 
@@ -953,8 +959,10 @@ class GlyphAtlas {
     this.ctx.fillStyle = "#ffffff";
     this.ctx.textBaseline = "alphabetic";
     this.ctx.fillText(str, x + padL, y + baselineOff);
-    this.dirtyY0 = Math.min(this.dirtyY0, y);
-    this.dirtyY1 = Math.max(this.dirtyY1, Math.min(ATLAS_H, y + h + 2));
+    this.dirtyX0 = Math.min(this.dirtyX0, Math.max(0, x - 1));
+    this.dirtyY0 = Math.min(this.dirtyY0, Math.max(0, y - 1));
+    this.dirtyX1 = Math.max(this.dirtyX1, Math.min(ATLAS_W, x + w + 1));
+    this.dirtyY1 = Math.max(this.dirtyY1, Math.min(ATLAS_H, y + h + 1));
     this.dirty = true;
 
     g = {
@@ -967,18 +975,31 @@ class GlyphAtlas {
   }
 
   getDirtySlice() {
+    /* Align X bounds to 64-pixel boundaries (64 * 4 = 256 bytes) so WebGPU bytesPerRow is
+     * always 256-byte aligned with zero extra copy while keeping uploads tight. */
+    const rawX0 = Math.max(0, Math.min(ATLAS_W - 1, this.dirtyX0));
+    const rawX1 = Math.max(rawX0 + 1, Math.min(ATLAS_W, this.dirtyX1));
+    const x0 = rawX0 & ~63;
+    const x1 = Math.min(ATLAS_W, (rawX1 + 63) & ~63);
+    const w = Math.max(64, x1 - x0);
     const y0 = Math.max(0, Math.min(ATLAS_H - 1, this.dirtyY0));
     const y1 = Math.max(y0 + 1, Math.min(ATLAS_H, this.dirtyY1));
     const h = y1 - y0;
-    const pixels = this.ctx.getImageData(0, y0, ATLAS_W, h).data;
+    const pixels = this.ctx.getImageData(x0, y0, w, h).data;
+    this.dirtyX0 = ATLAS_W;
     this.dirtyY0 = ATLAS_H;
+    this.dirtyX1 = 0;
     this.dirtyY1 = 0;
     this.dirty = false;
-    return { y0, h, pixels };
+    this.uploadCount++;
+    this.uploadBytes += pixels.byteLength;
+    return { x0, y0, w, h, pixels };
   }
 
   markFullDirty() {
+    this.dirtyX0 = 0;
     this.dirtyY0 = 0;
+    this.dirtyX1 = ATLAS_W;
     this.dirtyY1 = Math.min(ATLAS_H, Math.max(4, this.penY + this.rowH + 4));
     this.dirty = true;
   }
@@ -1662,12 +1683,12 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
       ensureTargets(drawW, drawH, allowShrink);
 
       if (atlas && atlas.dirty) {
-        const { y0, h: dh, pixels } = atlas.getDirtySlice();
+        const { x0, y0, w: dw, h: dh, pixels } = atlas.getDirtySlice();
         device.queue.writeTexture(
-          { texture: atlasTex, origin: [0, y0, 0] },
+          { texture: atlasTex, origin: [x0, y0, 0] },
           pixels,
-          { bytesPerRow: ATLAS_W * 4, rowsPerImage: dh },
-          [ATLAS_W, dh, 1]
+          { bytesPerRow: dw * 4, rowsPerImage: dh },
+          [dw, dh, 1]
         );
       }
 
@@ -2367,10 +2388,11 @@ void main() {
       ensureRTs(drawW, drawH, allowShrink);
 
       if (atlas && atlas.dirty) {
-        const { y0, h: dh, pixels } = atlas.getDirtySlice();
+        const { x0, y0, w: dw, h: dh, pixels } = atlas.getDirtySlice();
         gl.activeTexture(gl.TEXTURE1);
         gl.bindTexture(gl.TEXTURE_2D, atlasTex);
-        gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, y0, ATLAS_W, dh, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+        gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, x0, y0, dw, dh, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
       }
       const safeQuads = Math.min(16384, quadCount);
       if (safeQuads > 0) {
@@ -2765,10 +2787,12 @@ export async function mountIgni(canvas, opts = {}) {
   const extraEnv = (ext.env && typeof ext.env === "object") ? ext.env : {};
 
   const chunkCompiled = new Map();      // chunkName -> Promise<WebAssembly.Module>
+  const chunkCompiledMod = new Map();   // chunkName -> resolved WebAssembly.Module (for sync instantiation)
   const chunkInstantiated = new Map();  // chunkName -> { instance, entryIdxMap: Map<string, number> }
   const chunkPendingLoad = new Map();   // chunkName -> Promise<{ instance, entryIdxMap }>
   const chunkTimings = {};              // chunkName -> { fetchMs, instMs, bytes }
   const hostGotFuncIdx = new Map();     // fnName -> tableIdx
+  let syncInstantiatedChunks = 0;
 
   const CHUNK_NAME_RE = /^[a-zA-Z0-9_-]{1,64}$/;
   const CHUNK_ENTRY_RE = /^[a-zA-Z0-9_]{1,96}$/;
@@ -2869,9 +2893,11 @@ export async function mountIgni(canvas, opts = {}) {
         instMs: 0,
         bytes: byteLen,
       };
+      chunkCompiledMod.set(chunkName, mod);
       return mod;
     })().catch((err) => {
       chunkCompiled.delete(chunkName);
+      chunkCompiledMod.delete(chunkName);
       throw err;
     });
     chunkCompiled.set(chunkName, p);
@@ -2897,6 +2923,104 @@ export async function mountIgni(canvas, opts = {}) {
     return idx;
   }
 
+  function instantiateChunkSync(chunkName, mod) {
+    if (chunkInstantiated.has(chunkName)) return chunkInstantiated.get(chunkName);
+    const tInst0 = performance.now();
+    const info = parseDylink0(mod);
+    const align = Math.max(16, 1 << (info.memAlign || 4));
+    if (info.memSize > MAX_CHUNK_MEM_BYTES || info.tblSize > MAX_CHUNK_TBL_ELEMS ||
+        align < 16 || align > MAX_CHUNK_MEM_ALIGN || (align & (align - 1)) !== 0) {
+      throw new Error(`Invalid dylink.0 layout for chunk '${chunkName}'`);
+    }
+    let rawPtr = 0;
+    let memBase = 0;
+    if (info.memSize > 0) {
+      if (!wasm.malloc) throw new Error("Main WASM must export malloc() for dynamic chunks");
+      rawPtr = wasm.malloc(info.memSize + align) >>> 0;
+      if (!rawPtr) throw new Error(`OOM allocating ${info.memSize}B for chunk '${chunkName}'`);
+    }
+    try {
+      if (info.memSize > 0) {
+        memBase = ((rawPtr + align - 1) & ~(align - 1)) >>> 0;
+        new Uint8Array(mem.buffer, memBase, info.memSize).fill(0);
+      }
+      const tbl = wasm.__indirect_function_table;
+      if (!tbl) throw new Error("Main WASM must export __indirect_function_table for dynamic chunks");
+      const tblBase = tbl.length;
+      if (info.tblSize > 0) tbl.grow(info.tblSize);
+
+      const env = buildSharedEnv();
+      env.__stack_pointer = wasm.__stack_pointer;
+      env.__memory_base   = new WebAssembly.Global({ value: "i32", mutable: false }, memBase);
+      env.__table_base    = new WebAssembly.Global({ value: "i32", mutable: false }, tblBase);
+      env.ig_wasm_sinf    = Math.sin;
+      env.ig_wasm_cosf    = Math.cos;
+      env.ig_wasm_atan2f  = Math.atan2;
+      env.ig_wasm_expf    = Math.exp;
+      env.ig_wasm_powf    = Math.pow;
+      env.ig_wasm_js_now_ms = () => performance.now();
+      env.ig_wasm_js_wall_clock_ms = () => Date.now();
+      env.ig_wasm_js_tz_offset_min = () => -new Date().getTimezoneOffset();
+
+      const gotFunc = {};
+      const gotMem  = {};
+      const missing = [];
+      for (const imp of WebAssembly.Module.imports(mod)) {
+        if (imp.module === "env") {
+          if (env[imp.name] === undefined) missing.push(`env.${imp.name}`);
+        } else if (imp.module === "GOT.func") {
+          const target = env[imp.name];
+          if (typeof target !== "function") {
+            missing.push(`GOT.func.${imp.name}`);
+          } else {
+            let idx = hostGotFuncIdx.get(imp.name);
+            if (idx === undefined) {
+              idx = tbl.length;
+              tbl.grow(1);
+              tbl.set(idx, target);
+              hostGotFuncIdx.set(imp.name, idx);
+            }
+            gotFunc[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, idx);
+          }
+        } else if (imp.module === "GOT.mem") {
+          const g = wasm[imp.name];
+          if (g instanceof WebAssembly.Global) {
+            gotMem[imp.name] = g;
+          } else if (typeof g === "number") {
+            gotMem[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, g);
+          } else {
+            missing.push(`GOT.mem.${imp.name}`);
+          }
+        } else {
+          missing.push(`${imp.module}.${imp.name}`);
+        }
+      }
+      if (missing.length > 0) {
+        throw new Error(`Chunk '${chunkName}' unresolved imports: ${missing.join(", ")}`);
+      }
+
+      const inst = new WebAssembly.Instance(mod, { env, "GOT.func": gotFunc, "GOT.mem": gotMem });
+      if (typeof inst.exports.__wasm_apply_data_relocs === "function") {
+        inst.exports.__wasm_apply_data_relocs();
+      }
+      if (typeof inst.exports.__wasm_call_ctors === "function") {
+        inst.exports.__wasm_call_ctors();
+      }
+      const instMs = Math.round((performance.now() - tInst0) * 100) / 100;
+      if (chunkTimings[chunkName]) chunkTimings[chunkName].instMs = instMs;
+      const rec = { instance: inst, entryIdxMap: new Map() };
+      chunkInstantiated.set(chunkName, rec);
+      if (window.__igni) {
+        window.__igni.loadedChunks = Array.from(chunkInstantiated.keys());
+        window.__igni.chunkTimings = chunkTimings;
+      }
+      return rec;
+    } catch (err) {
+      if (rawPtr && wasm.free) wasm.free(rawPtr);
+      throw err;
+    }
+  }
+
   function ensureChunkInstantiated(chunkName) {
     if (typeof chunkName !== "string" || !CHUNK_NAME_RE.test(chunkName)) {
       return Promise.reject(new Error(`Invalid chunk name '${String(chunkName)}'`));
@@ -2908,102 +3032,8 @@ export async function mountIgni(canvas, opts = {}) {
       return chunkPendingLoad.get(chunkName);
     }
     const p = (async () => {
-      const mod = await prefetchRouteChunk(chunkName);
-      if (chunkInstantiated.has(chunkName)) return chunkInstantiated.get(chunkName);
-      const tInst0 = performance.now();
-      const info = parseDylink0(mod);
-      const align = Math.max(16, 1 << (info.memAlign || 4));
-      if (info.memSize > MAX_CHUNK_MEM_BYTES || info.tblSize > MAX_CHUNK_TBL_ELEMS ||
-          align < 16 || align > MAX_CHUNK_MEM_ALIGN || (align & (align - 1)) !== 0) {
-        throw new Error(`Invalid dylink.0 layout for chunk '${chunkName}'`);
-      }
-      let rawPtr = 0;
-      let memBase = 0;
-      if (info.memSize > 0) {
-        if (!wasm.malloc) throw new Error("Main WASM must export malloc() for dynamic chunks");
-        rawPtr = wasm.malloc(info.memSize + align) >>> 0;
-        if (!rawPtr) throw new Error(`OOM allocating ${info.memSize}B for chunk '${chunkName}'`);
-      }
-      try {
-        if (info.memSize > 0) {
-          memBase = ((rawPtr + align - 1) & ~(align - 1)) >>> 0;
-          new Uint8Array(mem.buffer, memBase, info.memSize).fill(0);
-        }
-        const tbl = wasm.__indirect_function_table;
-        if (!tbl) throw new Error("Main WASM must export __indirect_function_table for dynamic chunks");
-        const tblBase = tbl.length;
-        if (info.tblSize > 0) tbl.grow(info.tblSize);
-
-        const env = buildSharedEnv();
-        env.__stack_pointer = wasm.__stack_pointer;
-        env.__memory_base   = new WebAssembly.Global({ value: "i32", mutable: false }, memBase);
-        env.__table_base    = new WebAssembly.Global({ value: "i32", mutable: false }, tblBase);
-        env.ig_wasm_sinf    = Math.sin;
-        env.ig_wasm_cosf    = Math.cos;
-        env.ig_wasm_atan2f  = Math.atan2;
-        env.ig_wasm_expf    = Math.exp;
-        env.ig_wasm_powf    = Math.pow;
-        env.ig_wasm_js_now_ms = () => performance.now();
-        env.ig_wasm_js_wall_clock_ms = () => Date.now();
-        env.ig_wasm_js_tz_offset_min = () => -new Date().getTimezoneOffset();
-
-        const gotFunc = {};
-        const gotMem  = {};
-        const missing = [];
-        for (const imp of WebAssembly.Module.imports(mod)) {
-          if (imp.module === "env") {
-            if (env[imp.name] === undefined) missing.push(`env.${imp.name}`);
-          } else if (imp.module === "GOT.func") {
-            const target = env[imp.name];
-            if (typeof target !== "function") {
-              missing.push(`GOT.func.${imp.name}`);
-            } else {
-              let idx = hostGotFuncIdx.get(imp.name);
-              if (idx === undefined) {
-                idx = tbl.length;
-                tbl.grow(1);
-                tbl.set(idx, target);
-                hostGotFuncIdx.set(imp.name, idx);
-              }
-              gotFunc[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, idx);
-            }
-          } else if (imp.module === "GOT.mem") {
-            const g = wasm[imp.name];
-            if (g instanceof WebAssembly.Global) {
-              gotMem[imp.name] = g;
-            } else if (typeof g === "number") {
-              gotMem[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, g);
-            } else {
-              missing.push(`GOT.mem.${imp.name}`);
-            }
-          } else {
-            missing.push(`${imp.module}.${imp.name}`);
-          }
-        }
-        if (missing.length > 0) {
-          throw new Error(`Chunk '${chunkName}' unresolved imports: ${missing.join(", ")}`);
-        }
-
-        const inst = new WebAssembly.Instance(mod, { env, "GOT.func": gotFunc, "GOT.mem": gotMem });
-        if (typeof inst.exports.__wasm_apply_data_relocs === "function") {
-          inst.exports.__wasm_apply_data_relocs();
-        }
-        if (typeof inst.exports.__wasm_call_ctors === "function") {
-          inst.exports.__wasm_call_ctors();
-        }
-        const instMs = Math.round((performance.now() - tInst0) * 100) / 100;
-        if (chunkTimings[chunkName]) chunkTimings[chunkName].instMs = instMs;
-        const rec = { instance: inst, entryIdxMap: new Map() };
-        chunkInstantiated.set(chunkName, rec);
-        if (window.__igni) {
-          window.__igni.loadedChunks = Array.from(chunkInstantiated.keys());
-          window.__igni.chunkTimings = chunkTimings;
-        }
-        return rec;
-      } catch (err) {
-        if (rawPtr && wasm.free) wasm.free(rawPtr);
-        throw err;
-      }
+      const mod = chunkCompiledMod.get(chunkName) || await prefetchRouteChunk(chunkName);
+      return instantiateChunkSync(chunkName, mod);
     })().finally(() => {
       chunkPendingLoad.delete(chunkName);
     });
@@ -3125,26 +3155,42 @@ export async function mountIgni(canvas, opts = {}) {
           }
           return 0;
         }
+        const reportChunkErrorAsync = (err) => {
+          Promise.resolve().then(() => {
+            if (wasm && wasm.ig_wasm_on_chunk_error) {
+              const sp = wasm.ig_wasm_scratch_ptr();
+              const nb = enc.encode(name);
+              const n  = Math.min(nb.length, 95);
+              const eb = enc.encode(err && err.message ? err.message : String(err));
+              const en = Math.min(eb.length, 250);
+              const view = new Uint8Array(mem.buffer);
+              view.set(nb.subarray(0, n), sp);
+              view.set(eb.subarray(0, en), sp + 128);
+              wasm.ig_wasm_on_chunk_error(sp, n, sp + 128, en);
+              scheduleFn();
+            }
+          });
+        };
         const cached = chunkInstantiated.get(name);
         if (cached) {
           try {
             return getChunkEntryIdx(cached, entry) >>> 0;
           } catch (err) {
             console.error(`Igni chunk '${name}' entry error:`, err);
-            Promise.resolve().then(() => {
-              if (wasm && wasm.ig_wasm_on_chunk_error) {
-                const sp = wasm.ig_wasm_scratch_ptr();
-                const nb = enc.encode(name);
-                const n  = Math.min(nb.length, 95);
-                const eb = enc.encode(err && err.message ? err.message : String(err));
-                const en = Math.min(eb.length, 250);
-                const view = new Uint8Array(mem.buffer);
-                view.set(nb.subarray(0, n), sp);
-                view.set(eb.subarray(0, en), sp + 128);
-                wasm.ig_wasm_on_chunk_error(sp, n, sp + 128, en);
-                scheduleFn();
-              }
-            });
+            reportChunkErrorAsync(err);
+            return 0;
+          }
+        }
+        const compiledMod = chunkCompiledMod.get(name);
+        if (compiledMod) {
+          try {
+            const rec = instantiateChunkSync(name, compiledMod);
+            syncInstantiatedChunks++;
+            if (window.__igni) window.__igni.syncInstantiatedChunks = syncInstantiatedChunks;
+            return getChunkEntryIdx(rec, entry) >>> 0;
+          } catch (err) {
+            console.error(`Igni chunk '${name}' sync instantiate error:`, err);
+            reportChunkErrorAsync(err);
             return 0;
           }
         }
@@ -3703,9 +3749,14 @@ export async function mountIgni(canvas, opts = {}) {
   }
 
   const startMs = performance.now();
+  let destroyed = false;
   let rafId = 0;
   let timerWakeId = 0;
   let resizeSettleId = 0;
+  let preloadStartTimerId = 0;
+  let preloadPauseTimerId = 0;
+  let preloadIdleHandle = 0;
+  let preloadUsingRic = false;
   let resizeDirty = false;
   let allowRtShrink = false;
   let gpuBusySinceMs = 0;
@@ -3714,9 +3765,12 @@ export async function mountIgni(canvas, opts = {}) {
   let presentedFrameCount = 0;
   let slowFrameStreak = 0;
   let lastActiveFrameMs = 0;
+  let lastInteractionMs = 0;
+  let lastScrollInputMs = 0;
 
   function renderFrame(now) {
     rafId = 0;
+    if (destroyed) return;
     if (resizeDirty) {
       resizeDirty = false;
       const vp = measureViewport();
@@ -3749,6 +3803,7 @@ export async function mountIgni(canvas, opts = {}) {
     if (window.__igni) window.__igni.frameCount = frameCount;
     const stepNow = Math.max(now, performance.now());
     flushPendingPtr();
+    flushPendingTouch();
     if (atlas.beginFrame() && wasm.ig_wasm_force_redraw) {
       wasm.ig_wasm_force_redraw();
     }
@@ -3827,21 +3882,25 @@ export async function mountIgni(canvas, opts = {}) {
     syncVirtualKeyboard(false);
     const wantsFrame = wasm.ig_wasm_wants_frame ? (wasm.ig_wasm_wants_frame() !== 0) : false;
 
-    // Report live animated frame interval to C11 DRS controller + gate LOW_POWER watchdog.
-    // Skipped clean frames (e.g. 30 Hz throttled shaders) must not inflate activeGap / slowFrameStreak.
-    const isVisible = !document.visibilityState || document.visibilityState === "visible";
-    if (frameDirty && (anim || wantsFrame) && isVisible) {
+    // Report live animated / continuous drag-scroll frame interval to C11 DRS controller + LOW_POWER watchdog.
+    // Skipped clean frames (e.g. 30 Hz throttled shaders) and idle/background frames must not inflate slowFrameStreak.
+    const isVisible = !document.hidden && (!document.visibilityState || document.visibilityState === "visible");
+    const isScrollInteraction = lastScrollInputMs > 0 && (stepNow - lastScrollInputMs) < 150.0;
+    const isContinuousFrame = Boolean(anim || wantsFrame || isScrollInteraction);
+    if (frameDirty && isContinuousFrame && isVisible) {
       const activeGap = lastActiveFrameMs > 0 ? (now - lastActiveFrameMs) : 0;
       lastActiveFrameMs = now;
+      const maxValidGap = (anim || wantsFrame) ? 1000.0 : 180.0;
+      const validGap = (activeGap > 0 && activeGap < maxValidGap) ? activeGap : 0;
       if (wasm.ig_wasm_report_frame_ms) {
-        const sampleMs = (activeGap > 0 && activeGap < 1000.0) ? Math.max(renderMs, activeGap) : renderMs;
+        const sampleMs = validGap > 0 ? Math.max(renderMs, validGap) : renderMs;
         if (sampleMs > 0 && sampleMs < 1000.0) wasm.ig_wasm_report_frame_ms(sampleMs);
       }
       if (gpuTierOverride === null && currentGpuTier === 2) {
         const drsCanStep = Boolean(wasm.ig_wasm_drs_can_step_down && wasm.ig_wasm_drs_can_step_down() !== 0);
         if (drsCanStep) {
           slowFrameStreak = 0;
-        } else if ((activeGap > 28.0 && activeGap < 1000.0) || renderMs > 28.0) {
+        } else if (validGap > 28.0 || renderMs > 28.0) {
           slowFrameStreak++;
           if (slowFrameStreak >= 20) {
             currentGpuTier = 1;
@@ -3855,6 +3914,9 @@ export async function mountIgni(canvas, opts = {}) {
           slowFrameStreak = 0;
         }
       }
+    } else if (!isVisible) {
+      lastActiveFrameMs = 0;
+      slowFrameStreak = 0;
     } else if (!frameDirty) {
       lastActiveFrameMs = 0;
     } else {
@@ -3877,6 +3939,7 @@ export async function mountIgni(canvas, opts = {}) {
   }
 
   function schedule() {
+    if (destroyed) return;
     if (timerWakeId) {
       clearTimeout(timerWakeId);
       timerWakeId = 0;
@@ -3956,11 +4019,24 @@ export async function mountIgni(canvas, opts = {}) {
   let pendingPtrX = 0.0;
   let pendingPtrY = 0.0;
   let pendingPtrMs = 0.0;
+  let pendingTouchDirty = false;
+  let pendingTouchId = -1;
+  let pendingTouchX = 0.0;
+  let pendingTouchY = 0.0;
+  let pendingTouchMs = 0.0;
 
   function flushPendingPtr() {
     if (!pendingPtrDirty) return;
     pendingPtrDirty = false;
     wasm.ig_wasm_pointer_move(pendingPtrX, pendingPtrY, pendingPtrMs);
+  }
+
+  function flushPendingTouch() {
+    if (!pendingTouchDirty) return;
+    pendingTouchDirty = false;
+    if (wasm.ig_wasm_touch_move) {
+      wasm.ig_wasm_touch_move(pendingTouchId, pendingTouchX, pendingTouchY, pendingTouchMs);
+    }
   }
 
   let watchDprFn = () => {};
@@ -3986,10 +4062,26 @@ export async function mountIgni(canvas, opts = {}) {
   });
   window.addEventListener("scroll", () => { cachedRect = null; }, { passive: true });
   if (window.visualViewport) {
+    const readVvKey = (vv) => ({
+      w: Number.isFinite(vv.width) ? Math.round(vv.width * 100) : 0,
+      h: Number.isFinite(vv.height) ? Math.round(vv.height * 100) : 0,
+      top: Number.isFinite(vv.offsetTop) ? Math.round(vv.offsetTop * 100) : 0,
+      left: Number.isFinite(vv.offsetLeft) ? Math.round(vv.offsetLeft * 100) : 0,
+      scale: Number.isFinite(vv.scale) ? Math.round(vv.scale * 1000) : 1000,
+    });
+    let lastVv = readVvKey(window.visualViewport);
     const onVisualViewport = () => {
-      cachedRect = null;
       const vv = window.visualViewport;
-      const curScale = (vv && Number.isFinite(vv.scale) && vv.scale > 1.01) ? vv.scale : 1.0;
+      if (!vv) return;
+      const nextVv = readVvKey(vv);
+      if (nextVv.w === lastVv.w && nextVv.h === lastVv.h &&
+          nextVv.top === lastVv.top && nextVv.left === lastVv.left &&
+          nextVv.scale === lastVv.scale) {
+        return;
+      }
+      lastVv = nextVv;
+      cachedRect = null;
+      const curScale = (Number.isFinite(vv.scale) && vv.scale > 1.01) ? vv.scale : 1.0;
       if (Math.abs(curScale - settledPinchScale) > 0.015) {
         if (pinchSettleId) clearTimeout(pinchSettleId);
         pinchSettleId = setTimeout(() => {
@@ -4265,7 +4357,15 @@ export async function mountIgni(canvas, opts = {}) {
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
       if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
-        if (wasm.ig_wasm_touch_move) wasm.ig_wasm_touch_move(ev.pointerId, x, y, performance.now());
+        const ts = performance.now();
+        lastInteractionMs = ts;
+        lastScrollInputMs = ts;
+        /* Coalesce 120-360Hz touchmove bursts to 1 WASM dispatch per rAF (preserving exact ts) */
+        pendingTouchId = ev.pointerId;
+        pendingTouchX = x;
+        pendingTouchY = y;
+        pendingTouchMs = ts;
+        pendingTouchDirty = true;
         schedule();
       }
       return;
@@ -4286,8 +4386,11 @@ export async function mountIgni(canvas, opts = {}) {
   });
   inputSurface.addEventListener("pointerdown", (ev) => {
     flushPendingPtr();
+    lastInteractionMs = performance.now();
+    armIdleChunkPreloader();
     if (ev.pointerType === "touch") {
       if (activeTouchMode === "none") {
+        pendingTouchDirty = false;
         cachedRect = canvas.getBoundingClientRect();
         const [x, y] = relPos(ev);
         try { inputSurface.setPointerCapture(ev.pointerId); } catch {}
@@ -4321,8 +4424,10 @@ export async function mountIgni(canvas, opts = {}) {
     const [x, y] = relPos(ev);
     if (ev.pointerType === "touch") {
       if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+        flushPendingTouch();
         activeTouchMode = "none";
         activeTouchId = -1;
+        lastInteractionMs = performance.now();
         if (wasm.ig_wasm_touch_up) wasm.ig_wasm_touch_up(ev.pointerId, x, y, performance.now());
         syncVirtualKeyboard(true);
         schedule();
@@ -4337,6 +4442,7 @@ export async function mountIgni(canvas, opts = {}) {
   });
   window.addEventListener("pointercancel", (ev) => {
     if (ev.pointerType === "touch" && activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+      pendingTouchDirty = false;
       activeTouchMode = "none";
       activeTouchId = -1;
       if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(ev.pointerId, performance.now());
@@ -4358,13 +4464,17 @@ export async function mountIgni(canvas, opts = {}) {
   // TouchEvent fallback (older Safari/WebKit & synthetic TouchEvents)
   inputSurface.addEventListener("touchstart", (ev) => {
     if (activeTouchMode !== "none" || !ev.touches || ev.touches.length !== 1) return;
+    pendingTouchDirty = false;
     cachedRect = canvas.getBoundingClientRect();
     const t = ev.touches[0];
     const [x, y] = relPos(t);
     activeTouchMode = "touch";
     activeTouchId = t.identifier;
     lastInputWasTouch = true;
-    if (wasm.ig_wasm_touch_down) wasm.ig_wasm_touch_down(t.identifier, x, y, performance.now());
+    armIdleChunkPreloader();
+    const ts = performance.now();
+    lastInteractionMs = ts;
+    if (wasm.ig_wasm_touch_down) wasm.ig_wasm_touch_down(t.identifier, x, y, ts);
     schedule();
   }, { passive: true });
   inputSurface.addEventListener("touchmove", (ev) => {
@@ -4374,7 +4484,14 @@ export async function mountIgni(canvas, opts = {}) {
       const t = ev.changedTouches[i];
       if (t.identifier === activeTouchId) {
         const [x, y] = relPos(t);
-        if (wasm.ig_wasm_touch_move) wasm.ig_wasm_touch_move(t.identifier, x, y, performance.now());
+        const ts = performance.now();
+        lastInteractionMs = ts;
+        lastScrollInputMs = ts;
+        pendingTouchId = t.identifier;
+        pendingTouchX = x;
+        pendingTouchY = y;
+        pendingTouchMs = ts;
+        pendingTouchDirty = true;
         schedule();
         break;
       }
@@ -4385,10 +4502,13 @@ export async function mountIgni(canvas, opts = {}) {
       for (let i = 0; i < ev.changedTouches.length; i++) {
         const t = ev.changedTouches[i];
         if (t.identifier === activeTouchId) {
+          flushPendingTouch();
           const [x, y] = relPos(t);
           activeTouchMode = "none";
           activeTouchId = -1;
-          if (wasm.ig_wasm_touch_up) wasm.ig_wasm_touch_up(t.identifier, x, y, performance.now());
+          const ts = performance.now();
+          lastInteractionMs = ts;
+          if (wasm.ig_wasm_touch_up) wasm.ig_wasm_touch_up(t.identifier, x, y, ts);
           schedule();
           break;
         }
@@ -4408,6 +4528,7 @@ export async function mountIgni(canvas, opts = {}) {
     for (let i = 0; i < ev.changedTouches.length; i++) {
       const t = ev.changedTouches[i];
       if (t.identifier === activeTouchId) {
+        pendingTouchDirty = false;
         activeTouchMode = "none";
         activeTouchId = -1;
         if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(t.identifier, performance.now());
@@ -4429,7 +4550,11 @@ export async function mountIgni(canvas, opts = {}) {
       dx = dy; dy = 0;
     }
     const smooth = (ev.deltaMode !== 0 || Math.abs(dy) >= 50 || Math.abs(dx) >= 50) ? 1 : 0;
-    wasm.ig_wasm_wheel(x, y, dx, dy, smooth, performance.now());
+    const ts = performance.now();
+    lastInteractionMs = ts;
+    lastScrollInputMs = ts;
+    armIdleChunkPreloader();
+    wasm.ig_wasm_wheel(x, y, dx, dy, smooth, ts);
     schedule();
   }, { passive: false });
 
@@ -4535,6 +4660,8 @@ export async function mountIgni(canvas, opts = {}) {
   window.addEventListener("keydown", (ev) => {
     if (skipLink && ev.target === skipLink) return;
     if (!isAppTarget(ev.target)) return;
+    lastInteractionMs = performance.now();
+    armIdleChunkPreloader();
     const k = mapDomKey(ev);
     const m = domMods(ev);
     const keyLower = (ev.key && ev.key.length === 1) ? ev.key.toLowerCase() : "";
@@ -4646,6 +4773,118 @@ export async function mountIgni(canvas, opts = {}) {
   window.addEventListener("hashchange", pushHashToWasm);
   window.addEventListener("popstate", pushHashToWasm);
 
+  // Generic connection-aware idle route-chunk preloader (100% app-agnostic via ig_wasm_router_chunk_at)
+  function discoverRouterChunks() {
+    if (!wasm || !wasm.ig_wasm_router_chunk_at || !wasm.ig_wasm_scratch_ptr) return [];
+    const seen = new Set();
+    const out = [];
+    const sp = wasm.ig_wasm_scratch_ptr();
+    for (let i = 0; i < 64; i++) {
+      const n = wasm.ig_wasm_router_chunk_at(i, sp, 128) >>> 0;
+      if (n === 0) break;
+      const name = dec.decode(new Uint8Array(mem.buffer, sp, Math.min(n, 128)));
+      if (CHUNK_NAME_RE.test(name) && !seen.has(name)) {
+        seen.add(name);
+        out.push(name);
+      }
+    }
+    return out;
+  }
+
+  function shouldIdlePreloadChunks() {
+    if (opts.idlePreload === false) return false;
+    const conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection;
+    if (conn) {
+      if (conn.saveData === true) return false;
+      const et = String(conn.effectiveType || "").toLowerCase();
+      if (et === "2g" || et === "slow-2g") return false;
+    }
+    return true;
+  }
+
+  let idlePreloadStarted = false;
+  function startIdleChunkPreloader() {
+    if (destroyed || idlePreloadStarted || !wasm || !wasm.ig_wasm_router_chunk_at) return;
+    if (!shouldIdlePreloadChunks()) return;
+    const queue = discoverRouterChunks();
+    if (queue.length === 0) return;
+    idlePreloadStarted = true;
+    let cursor = 0;
+
+    const scheduleNext = () => {
+      if (destroyed || cursor >= queue.length || !shouldIdlePreloadChunks()) return;
+      if (typeof window.requestIdleCallback === "function") {
+        preloadUsingRic = true;
+        preloadIdleHandle = window.requestIdleCallback(step, { timeout: 2500 });
+      } else {
+        preloadUsingRic = false;
+        preloadIdleHandle = setTimeout(step, 120);
+      }
+    };
+
+    const step = () => {
+      preloadIdleHandle = 0;
+      if (destroyed || !shouldIdlePreloadChunks()) return;
+      const now = performance.now();
+      if (document.hidden || (document.visibilityState && document.visibilityState !== "visible") ||
+          activeTouchMode !== "none" || (lastInteractionMs > 0 && (now - lastInteractionMs) < 600)) {
+        preloadPauseTimerId = setTimeout(() => {
+          preloadPauseTimerId = 0;
+          scheduleNext();
+        }, 600);
+        return;
+      }
+      while (cursor < queue.length) {
+        const name = queue[cursor++];
+        if (chunkInstantiated.has(name) || chunkCompiledMod.has(name) || chunkCompiled.has(name)) {
+          continue;
+        }
+        prefetchRouteChunk(name)
+          .catch(() => {})
+          .finally(() => {
+            if (!destroyed) scheduleNext();
+          });
+        return;
+      }
+    };
+
+    scheduleNext();
+  }
+
+  /* Arm idle background route-chunk preloading once the user engages (or immediately if opts.idlePreload === true),
+   * keeping cold initial '/' load strictly lazy (0 eager chunk fetches on bounce visits) while warming routes on idle. */
+  function armIdleChunkPreloader() {
+    if (destroyed || idlePreloadStarted || preloadStartTimerId) return;
+    if (!shouldIdlePreloadChunks()) return;
+    preloadStartTimerId = setTimeout(() => {
+      preloadStartTimerId = 0;
+      startIdleChunkPreloader();
+    }, 800);
+  }
+
+  function destroy() {
+    if (destroyed) return;
+    destroyed = true;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+    if (timerWakeId) { clearTimeout(timerWakeId); timerWakeId = 0; }
+    if (resizeSettleId) { clearTimeout(resizeSettleId); resizeSettleId = 0; }
+    if (pinchSettleId) { clearTimeout(pinchSettleId); pinchSettleId = 0; }
+    if (preloadStartTimerId) { clearTimeout(preloadStartTimerId); preloadStartTimerId = 0; }
+    if (preloadPauseTimerId) { clearTimeout(preloadPauseTimerId); preloadPauseTimerId = 0; }
+    if (preloadIdleHandle) {
+      if (preloadUsingRic && typeof window.cancelIdleCallback === "function") {
+        window.cancelIdleCallback(preloadIdleHandle);
+      } else {
+        clearTimeout(preloadIdleHandle);
+      }
+      preloadIdleHandle = 0;
+    }
+  }
+
+  if (opts.idlePreload === true) {
+    armIdleChunkPreloader();
+  }
+
   schedule();
   window.__igni = {
     renderer: renderer.name,
@@ -4659,7 +4898,24 @@ export async function mountIgni(canvas, opts = {}) {
     gpuTier: currentGpuTier,
     detectedGpuTier: renderer.detectedGpuTier !== undefined ? renderer.detectedGpuTier : 2,
     loadedChunks: Array.from(chunkInstantiated.keys()),
+    syncInstantiatedChunks,
+    get compiledChunks() { return Array.from(chunkCompiledMod.keys()); },
     chunkTimings,
+    get atlasStats() {
+      return {
+        uploadCount: atlas.uploadCount,
+        uploadBytes: atlas.uploadBytes,
+        resetCount: atlas.resetCount,
+        cachedRuns: atlas.cache.size,
+        penY: atlas.penY,
+      };
+    },
+    get textCacheStats() {
+      return {
+        hits: wasm.ig_wasm_text_cache_hits ? (wasm.ig_wasm_text_cache_hits() >>> 0) : 0,
+        misses: wasm.ig_wasm_text_cache_misses ? (wasm.ig_wasm_text_cache_misses() >>> 0) : 0,
+      };
+    },
     get shaderScale() {
       return wasm.ig_wasm_shader_render_scale ? wasm.ig_wasm_shader_render_scale() : 1.0;
     },
@@ -4686,11 +4942,12 @@ export async function mountIgni(canvas, opts = {}) {
     toggleTheme: () => { wasm.ig_wasm_toggle_theme(); schedule(); },
     setHash: (h) => { window.location.hash = h; pushHashToWasm(); },
     prefetchRouteChunk,
+    destroy,
   };
   Object.assign(window.__igni, pendingDebug);
   if (typeof ext.onDebug === "function") {
     const dbg = ext.onDebug();
     if (dbg && typeof dbg === "object") Object.assign(window.__igni, dbg);
   }
-  return { renderer: renderer.name, version: appVersion, wasm, gpuTier: currentGpuTier };
+  return { renderer: renderer.name, version: appVersion, wasm, gpuTier: currentGpuTier, destroy };
 }
