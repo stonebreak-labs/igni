@@ -56,7 +56,7 @@ typedef enum {
 } studio_ctx_kind_t;
 
 static const char *const k_studio_rate_labels[3] = {
-    "10", "100", "1k"
+    "10/s", "100/s", "1k/s"
 };
 
 static const char *const k_studio_prompt_chip_labels[STUDIO_PROMPT_CHIPS] = {
@@ -95,7 +95,9 @@ typedef struct {
     ig_sig_t    status_sig;    /* i32: studio_step_status_t */
     ig_sig_t    label_sig;     /* str: concise 1-line tool action */
     ig_sig_t    metric_sig;    /* str: optional right-side metric */
-    ig_sig_t    code_open_sig; /* bool: expand/collapse inline IG_CODE_BLOCK */
+    ig_sig_t    code_open_sig; /* bool: expand/collapse inline code block */
+    ig_sig_t    code_live_sig; /* bool: true while C11 code is actively streaming */
+    ig_sig_t    code_text_sig; /* str: reactive live-streamed C11 source */
     bool        has_code;
     char        code_title[48];
     const char *code_static;
@@ -109,21 +111,38 @@ typedef struct {
     uint32_t           step_count;
 } studio_turn_t;
 
+typedef enum {
+    STUDIO_STREAM_PROSE = 0,
+    STUDIO_STREAM_CODE  = 1
+} studio_stream_phase_t;
+
 typedef struct {
-    bool                 streaming;
-    bool                 is_live_sse;
-    uint32_t             turn_idx;
-    uint32_t             session_gen;
-    ig_str_buf_t         script_buf;
-    size_t               script_pos;
-    ig_str_buf_t         buf;
-    double               t0_ms;
-    double               last_ms;
-    double               token_accum;
-    double               tokens_emitted;
-    double               last_frame_ms;
-    double               measured_tok_s;
-    studio_step_action_t pending_action;
+    bool                  streaming;
+    bool                  is_live_sse;
+    studio_stream_phase_t phase;
+    uint32_t              turn_idx;
+    uint32_t              code_step_idx;
+    uint32_t              session_gen;
+    ig_str_buf_t          script_buf;
+    size_t                script_pos;
+    ig_str_buf_t          buf;
+    const char           *code_src;
+    size_t                code_len;
+    size_t                code_pos;
+    ig_str_buf_t          code_buf;
+    char                  code_title[48];
+    char                  code_active_lbl[64];
+    char                  code_final_lbl[64];
+    char                  status_active_lbl[64];
+    ig_node_t             code_scroll;
+    bool                  has_code_phase;
+    double                t0_ms;
+    double                last_ms;
+    double                token_accum;
+    double                tokens_emitted;
+    double                last_frame_ms;
+    double                measured_tok_s;
+    studio_step_action_t  pending_action;
 } studio_streamer_t;
 
 typedef struct studio_wb {
@@ -160,7 +179,7 @@ typedef struct studio_wb {
     /* Thread, Walkthrough & Streamer State */
     ig_sig_t         session_sig;          /* i32: 0..3 */
     ig_sig_t         is_guided_sig;        /* bool: session < 3 */
-    ig_sig_t         rate_sig;             /* i32: studio_rate_preset_t (default 100 tok/s) */
+    ig_sig_t         rate_sig;             /* i32: studio_rate_preset_t (default 10 tok/s) */
     ig_sig_t         stream_active_sig;    /* bool: drives ig_on_frame -> 0% idle CPU */
     ig_sig_t         telemetry_visible_sig;/* bool: true during/after streaming */
     ig_sig_t         telemetry_sig;        /* str: e.g. "10,120 tok/s · 0.4 ms" */
@@ -249,28 +268,20 @@ static inline double studio_rate_target_tok_s(int32_t preset) {
         case STUDIO_RATE_10:  return 10.0;
         case STUDIO_RATE_100: return 100.0;
         case STUDIO_RATE_1K:  return 1000.0;
-        default:              return 100.0;
+        default:              return 10.0;
     }
 }
 
 static inline void studio_format_tok_rate(double tok_s, double frame_ms, bool is_sse,
                                           char *out, size_t cap) {
+    (void)frame_ms; (void)is_sse;
     if (!out || cap == 0u) return;
     if (tok_s < 0.0) tok_s = 0.0;
     uint32_t t = (uint32_t)(tok_s + 0.5);
     if (t >= 1000u) {
-        if (is_sse) {
-            snprintf(out, cap, "%u,%03u tok/s", (unsigned)(t / 1000u), (unsigned)(t % 1000u));
-        } else {
-            snprintf(out, cap, "%u,%03u tok/s \xC2\xB7 %.0fms",
-                     (unsigned)(t / 1000u), (unsigned)(t % 1000u), frame_ms);
-        }
+        snprintf(out, cap, "%u,%03u tok/s", (unsigned)(t / 1000u), (unsigned)(t % 1000u));
     } else {
-        if (is_sse) {
-            snprintf(out, cap, "%u tok/s", (unsigned)t);
-        } else {
-            snprintf(out, cap, "%u tok/s \xC2\xB7 %.0fms", (unsigned)t, frame_ms);
-        }
+        snprintf(out, cap, "%u tok/s", (unsigned)t);
     }
 }
 
@@ -343,6 +354,8 @@ static inline uint32_t studio_turn_add_step(studio_wb_t *st, uint32_t turn_idx,
     if (ig_sig_is_null(sp->label_sig))     sp->label_sig     = ig_sig_str(st->ctx, "");
     if (ig_sig_is_null(sp->metric_sig))    sp->metric_sig    = ig_sig_str(st->ctx, "");
     if (ig_sig_is_null(sp->code_open_sig)) sp->code_open_sig = ig_sig_bool(st->ctx, false);
+    if (ig_sig_is_null(sp->code_live_sig)) sp->code_live_sig = ig_sig_bool(st->ctx, false);
+    if (ig_sig_is_null(sp->code_text_sig)) sp->code_text_sig = ig_sig_str(st->ctx, "");
 
     snprintf(sp->code_title, sizeof(sp->code_title), "%s",
              (code_title && code_title[0]) ? code_title : "studio.c");
@@ -361,8 +374,10 @@ static inline uint32_t studio_turn_add_step(studio_wb_t *st, uint32_t turn_idx,
     IG_BATCH(st->ctx) {
         ig_sig_set_i32(st->ctx, sp->status_sig, (int32_t)status);
         ig_sig_set_str(st->ctx, sp->label_sig, label ? label : "");
-        ig_sig_set_str(st->ctx, sp->metric_sig, metric ? metric : "");
+        ig_sig_set_str(st->ctx, sp->metric_sig, metric ? metric : (sp->has_code ? "Code" : ""));
         ig_sig_set_bool(st->ctx, sp->code_open_sig, false);
+        ig_sig_set_bool(st->ctx, sp->code_live_sig, false);
+        ig_sig_set_str(st->ctx, sp->code_text_sig, "");
         ig_sig_set_i32(st->ctx, st->turns_rev_sig, ig_sig_get_i32(st->ctx, st->turns_rev_sig) + 1);
     }
     return sidx;
@@ -385,6 +400,46 @@ static inline void studio_turn_update_step(studio_wb_t *st, uint32_t turn_idx, u
 static inline const char *studio_step_code_str(const studio_tool_step_t *sp) {
     if (!sp || !sp->has_code) return NULL;
     return sp->code_owned ? sp->code_owned : sp->code_static;
+}
+
+static inline void studio_collapse_open_code_steps(studio_wb_t *st) {
+    if (!st || !st->ctx) return;
+    IG_BATCH(st->ctx) {
+        for (uint32_t i = 0u; i < st->turn_count; i++) {
+            studio_turn_t *t = &st->turns[i];
+            for (uint32_t s = 0u; s < t->step_count; s++) {
+                studio_tool_step_t *sp = &t->steps[s];
+                if (sp->has_code) {
+                    if (!ig_sig_is_null(sp->code_open_sig)) ig_sig_set_bool(st->ctx, sp->code_open_sig, false);
+                    if (!ig_sig_is_null(sp->code_live_sig)) ig_sig_set_bool(st->ctx, sp->code_live_sig, false);
+                }
+            }
+        }
+    }
+}
+
+static inline const char *studio_active_code_label(const char *tool_label) {
+    if (!tool_label) return "Writing studio.c...";
+    if (strncmp(tool_label, "Patch", 5u) == 0) return "Patching studio.c...";
+    if (strncmp(tool_label, "Bake", 4u) == 0)  return "Baking studio.c...";
+    return "Writing studio.c...";
+}
+
+static inline const char *studio_action_active_label(studio_step_action_t action) {
+    switch (action) {
+        case STUDIO_ACT_COMPILE_AND_AUDIT_XS:   return "Compiling & narrowing to XS...";
+        case STUDIO_ACT_COMPILE_FIX_AT_XS:      return "Patching & re-auditing at XS...";
+        case STUDIO_ACT_RESTORE_FULL_BP:        return "Restoring Full breakpoint...";
+        case STUDIO_ACT_COMPILE_AB_OPEN_REVIEW: return "Opening Workbench A/B Review...";
+        case STUDIO_ACT_AB_SELECT_A:            return "Switching to Option A...";
+        case STUDIO_ACT_AB_SELECT_B:            return "Switching to Option B...";
+        case STUDIO_ACT_COMPILE_AND_DROP_PINS:  return "Anchoring 2 review pins...";
+        case STUDIO_ACT_COMPILE_PINS_FIX_XS:    return "Compiling & resolving pins...";
+        case STUDIO_ACT_COMPILE_CUSTOM_CLEAN:   return "Compiling clean C11...";
+        case STUDIO_ACT_COMPILE_AUTOFIX_FULL:   return "Re-auditing & checking XS...";
+        case STUDIO_ACT_NONE:
+        default:                                return "Compiling studio.c...";
+    }
 }
 
 /* ==================== Mobile Tab & Unified Contextual Action Sync ==================== */
