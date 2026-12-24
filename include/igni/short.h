@@ -155,6 +155,9 @@
 #define COLOR_PICKER(...)   IG_COLOR_PICKER(IG_SH_SPEC(ig_color_picker_t, __VA_ARGS__))
 #define AVATAR(...)         IG_AVATAR(IG_SH_SPEC(ig_avatar_t, __VA_ARGS__))
 #define CHART(...)          IG_CHART(IG_SH_SPEC(ig_chart_t, __VA_ARGS__))
+#define TOOL_STEP(...)      IG_TOOL_STEP(IG_SH_SPEC(ig_tool_step_t, __VA_ARGS__))
+#define CHAT_THREAD(...)    IG_CHAT_THREAD(IG_SH_SPEC(ig_chat_thread_t, __VA_ARGS__))
+#define CHAT_COMPOSER(...)  IG_CHAT_COMPOSER(IG_SH_SPEC(ig_chat_composer_t, __VA_ARGS__))
 
 /* ==================== Reactive Control Flow & Signals ==================== */
 #define SHOW(...)           IG_SHOW(__VA_ARGS__)

@@ -29,5 +29,7 @@
 #ifndef __wasm__
 #include "../../core/ig_temporal.c"
 #include "../../core/ig_widgets_v4.c"
+#include "../../core/ig_agent.c"
+#include "../../core/ig_agent_ui.c"
 #endif
 #include "../../core/ig_trace.c"
