@@ -400,13 +400,9 @@ int main(void) {
                 app.studio_compile_fn = saved_cmp;
             }
 
-            /* 2. WebGPU Model Picker Popover long loading status + progress=45 -> 0 audit issues */
+            /* 2. Local AI Server Model Picker Popover + presets -> 0 audit issues */
             studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
             ig_sig_set_bool(ctx, st->model_pop_open, true);
-            ig_sig_set_i32(ctx, st->ai_backend_sig, 1);
-            const char *long_status =
-                "Fetching param cache[12/24]: 312.4 MB / 680.0 MB (Qwen2.5-Coder-0.5B-Instruct-q4f16_1-MLC) — compiling WGSL shaders...";
-            studio_on_ai_host_event(STUDIO_AI_EV_STATUS, 45u, long_status, (uint32_t)strlen(long_status), &app);
             ig_layout_solve(ctx, win);
             (void)ig_render_plan_compile(ctx, win, &plan, true);
             {
@@ -415,15 +411,63 @@ int main(void) {
                 bool ok = ig_audit_window(ctx, win, &rep);
                 if (!ok) {
                     for (uint32_t ii = 0u; ii < rep.count; ii++) {
-                        fprintf(stderr, "  WebGPU popover audit fail [%s]: %s\n",
+                        fprintf(stderr, "  Local Server popover audit fail [%s]: %s\n",
                                 ig_audit_code_name(rep.issues[ii].code), rep.issues[ii].detail);
                     }
                 }
                 CHECK(ok && rep.count == 0u,
-                      "WebGPU Model Picker popover with long loading status + 45% progress passes 0 audit issues");
+                      "Local AI Server Model Picker popover (presets + setup cmd) passes 0 audit issues");
                 ig_audit_report_free(&rep);
             }
             ig_sig_set_bool(ctx, st->model_pop_open, false);
+
+            /* 3. Streaming scroll-stability + zero chat_scroll height jitter + manual scroll-up unpin */
+            {
+                site_studio_ai_send_fn saved_ai_send_s = app.studio_ai_send_fn;
+                app.studio_ai_send_fn = mock_studio_ai_send;
+                studio_send_ai_prompt(st, "Stream long lines to test scroll stability", false);
+                ig_layout_solve(ctx, win);
+                const ig_layout_out_t *ro0 = ig_node_get_rect_out(ctx, st->chat_scroll);
+                float base_h = ro0 ? ro0->rect.h : 0.0f;
+                bool height_jitter = false;
+                bool scroll_lag    = false;
+                const char *chunk = "Line of streaming local AI output that wraps cleanly inside the narrow Agent chat pane without jitter.\n";
+                for (int k = 0; k < 20; k++) {
+                    studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 50u, chunk, (uint32_t)strlen(chunk), &app);
+                    ig_layout_solve(ctx, win);
+                    const ig_layout_out_t *rok = ig_node_get_rect_out(ctx, st->chat_scroll);
+                    if (rok) {
+                        if (fabsf(rok->rect.h - base_h) > 0.5f) height_jitter = true;
+                        float max_y = rok->content_h > rok->rect.h ? (rok->content_h - rok->rect.h) : 0.0f;
+                        if (fabsf(rok->scroll_y - max_y) > 1.0f) scroll_lag = true;
+                    }
+                }
+                CHECK(!height_jitter && base_h > 40.0f,
+                      "chat_scroll height stays rock-steady (0px composer wrap jitter) across 20 streaming tokens");
+                CHECK(!scroll_lag && st->chat_pinned_bottom,
+                      "post-layout auto-scroll snaps to exact freshly-measured bottom on the SAME frame (0 lag)");
+
+                /* Manual scroll UP by 40px must immediately unpin and stay unpinned on subsequent tokens */
+                const ig_layout_out_t *ro_before_up = ig_node_get_rect_out(ctx, st->chat_scroll);
+                float sy_before = ro_before_up ? ro_before_up->scroll_y : 0.0f;
+                ig_scroll_by(ctx, st->chat_scroll, 0.0f, -40.0f);
+                const ig_layout_out_t *ro_after_up = ig_node_get_rect_out(ctx, st->chat_scroll);
+                float sy_unpinned = ro_after_up ? ro_after_up->scroll_y : 0.0f;
+                studio_on_ai_host_event(STUDIO_AI_EV_DELTA, 50u, chunk, (uint32_t)strlen(chunk), &app);
+                ig_layout_solve(ctx, win);
+                const ig_layout_out_t *ro_after_tok = ig_node_get_rect_out(ctx, st->chat_scroll);
+                float sy_after_tok = ro_after_tok ? ro_after_tok->scroll_y : 0.0f;
+                CHECK(!st->chat_pinned_bottom && sy_unpinned < sy_before - 30.0f &&
+                      fabsf(sy_after_tok - sy_unpinned) < 1.0f,
+                      "manual upward scroll immediately unpins chat_pinned_bottom and stays unpinned during streaming");
+
+                /* Cancel cleanly */
+                ig_ev_t cancel_ev;
+                memset(&cancel_ev, 0, sizeof(cancel_ev));
+                cancel_ev.ctx = ctx;
+                studio_on_send_click(&cancel_ev, st);
+                app.studio_ai_send_fn = saved_ai_send_s;
+            }
 
             /* 4. Stop button during live AI stream ignores late DELTA / CODE / ERROR callbacks */
             site_studio_ai_send_fn saved_ai_send = app.studio_ai_send_fn;

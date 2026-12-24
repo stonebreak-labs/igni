@@ -1,7 +1,7 @@
 #ifndef IGNI_FLAGSHIP_SITE_STUDIO_TOOLS_H
 #define IGNI_FLAGSHIP_SITE_STUDIO_TOOLS_H
 
-/* ==================== Local AI Chat Live SSE / WebGPU Bridge ==================== */
+/* ==================== Local AI Chat Live SSE Tool Bridge ==================== */
 
 static void studio_send_ai_prompt(studio_wb_t *st, const char *prompt_override, bool include_wb_ctx) {
     studio_send_ai_prompt_internal(st, prompt_override, include_wb_ctx, false);
@@ -41,6 +41,7 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
     if (is_auto_repair && st->turn_count > 0u && st->turns[st->turn_count - 1u].role == STUDIO_ROLE_AGENT) {
         agent_tidx = st->turn_count - 1u;
     } else {
+        st->chat_pinned_bottom = true;
         (void)studio_turn_append(st, STUDIO_ROLE_USER, ps);
         agent_tidx = studio_turn_append(st, STUDIO_ROLE_AGENT, "");
     }
@@ -111,33 +112,19 @@ static void studio_send_ai_prompt_internal(studio_wb_t *st, const char *prompt_o
         ig_sig_set_i32(st->ctx, st->telemetry_tone_sig, (int32_t)IG_TONE_ACCENT);
     }
 
-    int32_t backend = ig_sig_get_i32(st->ctx, st->ai_backend_sig);
     const char *cur_c = ig_str_buf_cstr(&st->current_src);
-    if (backend == 1) {
-        int32_t wm = ig_sig_get_i32(st->ctx, st->ai_webgpu_model_sig);
-        if (wm < 0 || wm >= (int32_t)STUDIO_WEBGPU_MODEL_COUNT) wm = 0;
-        ig_str_buf_append_cstr(&payload, k_studio_webgpu_models[wm]);
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, ps);
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, cur_c ? cur_c : "");
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, ig_str_buf_cstr(&ctx_b));
-        st->app->studio_ai_send_fn(STUDIO_AI_OP_WEBGPU_GEN, ig_str_buf_cstr(&payload), (uint32_t)payload.len);
-    } else {
-        const char *ep  = ig_str_buf_cstr(&ep_b);
-        const char *mdl = ig_str_buf_cstr(&mdl_b);
-        ig_str_buf_append_cstr(&payload, (ep && ep[0]) ? ep : "http://localhost:11434/v1/chat/completions");
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, (mdl && mdl[0]) ? mdl : "qwen2.5-coder:7b");
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, ps);
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, cur_c ? cur_c : "");
-        ig_str_buf_append_cstr(&payload, "\x1f");
-        ig_str_buf_append_cstr(&payload, ig_str_buf_cstr(&ctx_b));
-        st->app->studio_ai_send_fn(STUDIO_AI_OP_SERVER, ig_str_buf_cstr(&payload), (uint32_t)payload.len);
-    }
+    const char *ep    = ig_str_buf_cstr(&ep_b);
+    const char *mdl   = ig_str_buf_cstr(&mdl_b);
+    ig_str_buf_append_cstr(&payload, (ep && ep[0]) ? ep : "http://localhost:11434/v1/chat/completions");
+    ig_str_buf_append_cstr(&payload, "\x1f");
+    ig_str_buf_append_cstr(&payload, (mdl && mdl[0]) ? mdl : "qwen2.5-coder:7b");
+    ig_str_buf_append_cstr(&payload, "\x1f");
+    ig_str_buf_append_cstr(&payload, ps);
+    ig_str_buf_append_cstr(&payload, "\x1f");
+    ig_str_buf_append_cstr(&payload, cur_c ? cur_c : "");
+    ig_str_buf_append_cstr(&payload, "\x1f");
+    ig_str_buf_append_cstr(&payload, ig_str_buf_cstr(&ctx_b));
+    st->app->studio_ai_send_fn(STUDIO_AI_OP_SERVER, ig_str_buf_cstr(&payload), (uint32_t)payload.len);
 
     ig_str_buf_free(&prompt_b);
     ig_str_buf_free(&ep_b);
@@ -515,29 +502,21 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
     short_msg[sn] = '\0';
 
     if (kind == STUDIO_AI_EV_STATUS) {
-        float frac = (float)progress_pct / 100.0f;
-        if (frac < 0.0f) frac = 0.0f;
-        if (frac > 1.0f) frac = 1.0f;
-        IG_BATCH(ctx) {
-            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "Loading WebGPU model...");
-            ig_sig_set_i32(ctx, st->ai_status_tone, (int32_t)IG_TONE_ACCENT);
-            ig_sig_set_f32(ctx, st->ai_progress_sig, frac);
-            ig_sig_set_bool(ctx, st->ai_show_progress, true);
+        if (!st->ai_busy || st->ai_active_gen != st->ai_req_gen) return;
+        studio_streamer_t *sm = &st->streamer;
+        if (progress_pct > 0u) {
+            if ((double)progress_pct > sm->tokens_emitted) sm->tokens_emitted = (double)progress_pct;
+            double now = site_now_ms_f64(ctx);
+            double el  = (now > sm->t0_ms) ? ((now - sm->t0_ms) * 0.001) : 0.016;
+            sm->measured_tok_s = (el > 0.005) ? (sm->tokens_emitted / el) : 40.0;
+            char pill[64];
+            studio_format_tok_rate(sm->measured_tok_s, 0.4, true, pill, sizeof(pill));
+            ig_sig_set_str(ctx, st->telemetry_sig, pill);
         }
-    } else if (kind == STUDIO_AI_EV_WEBGPU_READY) {
-        st->ai_webgpu_ready   = true;
-        st->ai_webgpu_loading = false;
-        st->ai_busy           = false;
-        IG_BATCH(ctx) {
-            ig_sig_set_bool(ctx, st->ai_webgpu_ready_sig, true);
-            ig_sig_set_bool(ctx, st->ai_busy_sig, false);
-            ig_sig_set_str(ctx, st->ai_send_label_sig, "Send");
-            ig_sig_set_f32(ctx, st->ai_progress_sig, 1.0f);
-            ig_sig_set_bool(ctx, st->ai_show_progress, false);
-            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "WebGPU model ready");
-            ig_sig_set_i32(ctx, st->ai_status_tone, (int32_t)IG_TONE_SUCCESS);
+        if (short_msg[0] && sm->turn_idx < st->turn_count && st->ai_status_step_idx < STUDIO_MAX_TOOL_STEPS) {
+            studio_turn_update_step(st, sm->turn_idx, st->ai_status_step_idx,
+                                    STUDIO_STEP_ACTIVE, short_msg, NULL);
         }
-        studio_sync_model_btn_label(st);
     } else if (kind == STUDIO_AI_EV_CODE) {
         if (!st->ai_busy || st->ai_active_gen != st->ai_req_gen) return;
         st->ai_busy = false;
@@ -549,9 +528,6 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
         IG_BATCH(ctx) {
             ig_sig_set_bool(ctx, st->ai_busy_sig, false);
             ig_sig_set_str(ctx, st->ai_send_label_sig, "Send");
-            ig_sig_set_bool(ctx, st->ai_show_progress, false);
-            ig_sig_set_str(ctx, st->ai_status_sig, "Ready");
-            ig_sig_set_i32(ctx, st->ai_status_tone, (int32_t)IG_TONE_SUCCESS);
         }
 
         const char *full_raw = (text && len > 0u) ? text : ig_str_buf_cstr(&st->streamer.buf);
@@ -609,22 +585,15 @@ static void studio_on_ai_host_event(uint32_t kind, uint32_t progress_pct,
     } else {
         /* Error or native offline note — ignore stale chat errors after Stop! */
         bool was_chat = st->ai_busy && (st->ai_active_gen == st->ai_req_gen);
-        bool was_load = st->ai_webgpu_loading;
-        if (!was_chat && !was_load) return;
-        st->ai_busy           = false;
-        st->ai_webgpu_loading = false;
+        if (!was_chat) return;
+        st->ai_busy = false;
         uint32_t tidx = st->streamer.turn_idx;
-        if (was_chat) {
-            studio_stop_stream(st, "Local AI offline", IG_TONE_WARNING, true);
-        }
+        studio_stop_stream(st, "Local AI offline", IG_TONE_WARNING, true);
         IG_BATCH(ctx) {
             ig_sig_set_bool(ctx, st->ai_busy_sig, false);
             ig_sig_set_str(ctx, st->ai_send_label_sig, "Send");
-            ig_sig_set_bool(ctx, st->ai_show_progress, false);
-            ig_sig_set_str(ctx, st->ai_status_sig, short_msg[0] ? short_msg : "Local AI request failed.");
-            ig_sig_set_i32(ctx, st->ai_status_tone, (int32_t)IG_TONE_WARNING);
         }
-        if (was_chat && tidx < st->turn_count) {
+        if (tidx < st->turn_count) {
             studio_turn_update_step(st, tidx, st->compile_step_idx,
                                     STUDIO_STEP_WARN, "Local AI note", "offline");
             ig_sig_set_str(ctx, st->turns[tidx].text_sig, short_msg[0] ? short_msg : "Local AI request failed.");

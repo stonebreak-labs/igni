@@ -469,9 +469,7 @@ static void site_studio_ai_send(uint32_t op, const char *payload, uint32_t len) 
     (void)payload; (void)len;
     if (op == 4u) return; /* cancel */
     if (g_site_studio_ai_native_cb) {
-        const char *msg = (op == 2u || op == 3u)
-            ? "In-browser WebGPU LLM runs in the WebAssembly build (site/igni_host.js). In native desktop builds, pair `igni workbench --live` with your local coding agent."
-            : "Local Server HTTP fetch runs in the browser build (site/igni_host.js) so core native binaries stay zero-network. Run `igni workbench --live` locally to drive edits from Ollama, Claude Code, Codex, or Gemini CLI.";
+        const char *msg = "Local Server HTTP fetch runs in the browser build (site/igni_host.js) so core native binaries stay zero-network. Run `igni workbench --live` locally to drive edits from Ollama, llama.cpp, LM Studio, Claude Code, Codex, or Gemini CLI.";
         g_site_studio_ai_native_cb(4u, 0u, msg, (uint32_t)strlen(msg), g_site_studio_ai_native_ud);
     }
 #endif
