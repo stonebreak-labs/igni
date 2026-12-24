@@ -299,10 +299,38 @@
                   : appParam === "m2"    ? "./igni_m2.wasm"
                   : appParam === "m3"    ? "./igni_m3.wasm"
                   : "./igni_site.wasm";
+    const studioExtension = (hostCtx) => {
+      let bridgePromise = null;
+      const loadBridge = () => {
+        if (!bridgePromise) {
+          bridgePromise = import("./studio/studio_bridge.js")
+            .then((m) => m.createStudioBridge(hostCtx));
+        }
+        return bridgePromise;
+      };
+      return {
+        env: {
+          ig_studio_compile_run: (srcPtr, srcLen) => {
+            const source = hostCtx.readUtf8(srcPtr, srcLen);
+            loadBridge()
+              .then((b) => b.compileRun(source))
+              .catch((err) => console.error("Studio bridge load failed:", err));
+          },
+          ig_studio_ai_send: (op, payloadPtr, payloadLen) => {
+            const payload = hostCtx.readUtf8(payloadPtr, payloadLen);
+            if (op === 4 && !bridgePromise) return;
+            loadBridge()
+              .then((b) => b.aiSend(op, payload))
+              .catch((err) => console.error("Studio bridge load failed:", err));
+          },
+        },
+      };
+    };
     try {
       const app = await mountIgni(canvas, {
         wasmUrl,
         shadersUrl: "./shaders",
+        ...(wasmUrl === "./igni_site.wasm" ? { extraImports: studioExtension } : {}),
       });
       const ver = app.version ? "v" + app.version : "";
       const titleTag = ver ? ` ${ver}` : "";

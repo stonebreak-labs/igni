@@ -763,6 +763,20 @@ static bool has_fontcss_logical_px(const char *src) {
     return false;
 }
 
+static const char *find_substr_ci(const char *hay, const char *needle) {
+    if (!hay || !needle || !needle[0]) return NULL;
+    size_t nlen = strlen(needle);
+    for (const char *p = hay; *p; p++) {
+        size_t i = 0u;
+        while (i < nlen && p[i] &&
+               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
+            i++;
+        }
+        if (i == nlen) return p;
+    }
+    return NULL;
+}
+
 static bool has_md_http_link(const char *s) {
     const char *p = s;
     while ((p = strstr(p, "](http")) != NULL) {
@@ -914,6 +928,27 @@ static void check_web_shell_hygiene(const char *root) {
                         add_drift(js_path, line_number_at(js, pd), "WEB_ZOOM_WHEEL_HIJACK",
                                   "wheel listener calls preventDefault() without checking ev.ctrlKey (blocks native browser zoom/pinch)");
                     }
+                }
+            }
+        }
+
+        /* 6b. Generic Host Isolation: site/igni_host.js must stay 100% generic for EVERY Igni app
+         *     with zero flagship-site Studio compiler, Local AI, or app-specific symbols. */
+        {
+            static const char *const k_banned_host_tokens[] = {
+                "ig_studio_", "cc_worker", "studio_worker", "cc.wasm",
+                "STUDIO_AI_", "ollama", "llama.cpp", "studio_guest",
+                "sdk_headers", "igni_site.wasm", "studioWorker", "studioAi"
+            };
+            for (size_t i = 0u; i < sizeof(k_banned_host_tokens) / sizeof(k_banned_host_tokens[0]); i++) {
+                const char *hit = find_substr_ci(js, k_banned_host_tokens[i]);
+                if (hit) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "App-specific / flagship-site symbol '%s' found in generic site/igni_host.js "
+                             "(move behind mountIgni opts.extraImports)",
+                             k_banned_host_tokens[i]);
+                    add_drift(js_path, line_number_at(js, hit), "WEB_HOST_APP_LEAK", msg);
                 }
             }
         }
