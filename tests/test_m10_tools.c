@@ -452,6 +452,31 @@ static void test_doctor_cli(void) {
           "igni doctor --check-drift --json PASS (0 drift, 0 stale Clay/CLI refs)");
     if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
     proc_free(&r);
+
+    /* Negative check: WEB_HOST_APP_LEAK catches app-specific/Studio symbols in site/igni_host.js */
+    char tmp_root[] = "/tmp/ig_m10_host_leak_XXXXXX";
+    if (mkdtemp(tmp_root)) {
+        char site_dir[320], host_js[360];
+        snprintf(site_dir, sizeof(site_dir), "%s/site", tmp_root);
+        snprintf(host_js, sizeof(host_js), "%s/igni_host.js", site_dir);
+        mkdir(site_dir, 0755);
+        FILE *fp = fopen(host_js, "wb");
+        if (fp) {
+            fputs("const visualViewport = 1;\nconst ig_studio_compile_run = 1;\nconst ollama = 1;\n", fp);
+            fclose(fp);
+        }
+        char *neg_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", tmp_root, "--json", NULL };
+        proc_res_t nr = run_exec(neg_argv);
+        CHECK(nr.rc != 0 && nr.out &&
+              strstr(nr.out, "\"kind\":\"WEB_HOST_APP_LEAK\"") != NULL &&
+              strstr(nr.out, "ig_studio_") != NULL &&
+              strstr(nr.out, "ollama") != NULL,
+              "igni doctor --check-drift flags WEB_HOST_APP_LEAK on app-specific site/igni_host.js symbols");
+        proc_free(&nr);
+        unlink(host_js);
+        rmdir(site_dir);
+        rmdir(tmp_root);
+    }
 }
 
 /* ==================== 4. ignite-ui-init (hello, dashboard, editor) ==================== */
