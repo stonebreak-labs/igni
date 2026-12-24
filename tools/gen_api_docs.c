@@ -601,7 +601,61 @@ static const curated_meta_t k_curated[] = {
     { "ig_os_open_url",          "App & Events", "backends",     "Opens a validated http:// or https:// URL safely in the user's default browser." },
     { "ig_prefs_open",           "App & Events", "backends",     "Opens a scoped key-value preference store persisted under XDG config (Linux) or localStorage (Web)." },
     { "ig_prefs_flush",          "App & Events", "backends",     "Flushes dirty ig_prefs_t keys atomically to disk or browser storage." },
-    { "ig_prefs_close",          "App & Events", "backends",     "Flushes and closes an ig_prefs_t handle, releasing its in-memory table." }
+    { "ig_prefs_close",          "App & Events", "backends",     "Flushes and closes an ig_prefs_t handle, releasing its in-memory table." },
+
+    /* ---- AI & Agent (ig_agent.h) ---- */
+    { "ig_agent_t",              "AI & Agent",   "components",   "Opaque scope-owned OpenAI-compatible streaming agent and multi-step tool-call controller." },
+    { "ig_agent_turn_role_t",    "AI & Agent",   "components",   "Conversation turn role enum: IG_AGENT_USER, IG_AGENT_ASSISTANT, or IG_AGENT_SYSTEM." },
+    { "ig_agent_step_state_t",   "AI & Agent",   "components",   "Tool-step execution state enum: ACTIVE, DONE, WARN, or ERROR." },
+    { "ig_agent_tool_t",         "AI & Agent",   "components",   "Tool definition pairing name, description, JSON Schema parameters, and pure-C11 execute callback." },
+    { "ig_agent_desc_t",         "AI & Agent",   "components",   "Agent configuration descriptor specifying system prompt, endpoint, model, tools, and transport callbacks." },
+    { "ig_agent_turn_info_t",    "AI & Agent",   "components",   "Read-only snapshot of a conversation turn's role, reactive text_sig, text, and tool-step count." },
+    { "ig_agent_step_info_t",    "AI & Agent",   "components",   "Read-only snapshot of a tool step's reactive state, label, metric, code, expanded, and streaming signals." },
+    { "ig_tool_step_t",          "AI & Agent",   "components",   "Configuration struct for IG_TOOL_STEP (status icon, label, metric, and collapsible code drawer)." },
+    { "ig_chat_thread_t",        "AI & Agent",   "components",   "Configuration struct for IG_CHAT_THREAD (pin-to-bottom scroll, empty-state chips, and tool timelines)." },
+    { "ig_chat_composer_t",      "AI & Agent",   "components",   "Configuration struct for IG_CHAT_COMPOSER (auto-growing prompt editor, Send/Stop button, tok/s, slots)." },
+
+    { "ig_agent_create",         "AI & Agent",   "components",   "Creates a scope-owned ig_agent_t instance that cancels in-flight requests and frees memory on scope disposal." },
+    { "ig_agent_reset",          "AI & Agent",   "components",   "Cancels any active stream and clears all conversation history, turns, and tool steps." },
+    { "ig_agent_set_endpoint",   "AI & Agent",   "components",   "Updates the target OpenAI-compatible completion endpoint URL on an existing agent." },
+    { "ig_agent_set_model",      "AI & Agent",   "components",   "Updates the model identifier included in serialized completion request bodies." },
+    { "ig_agent_set_system_prompt","AI & Agent", "components",   "Updates the agent's system prompt and synchronizes the leading system message in history." },
+    { "ig_agent_endpoint",       "AI & Agent",   "components",   "Returns the agent's current endpoint URL string." },
+    { "ig_agent_model",          "AI & Agent",   "components",   "Returns the agent's current model identifier string." },
+    { "ig_agent_send",           "AI & Agent",   "components",   "Appends user and assistant turns, serializes the OpenAI JSON request body, and invokes send_request." },
+    { "ig_agent_cancel",         "AI & Agent",   "components",   "Increments the monotonic request token, invokes cancel_request, and marks the agent idle cleanly." },
+    { "ig_agent_feed_sse",       "AI & Agent",   "components",   "Feeds arbitrary 1-byte..64KB SSE, NDJSON, or JSON slices while suppressing mid-stream tool envelopes." },
+    { "ig_agent_feed_eof",       "AI & Agent",   "components",   "Signals end-of-stream for req_token, dispatching extracted tool calls or completing the turn." },
+    { "ig_agent_feed_error",     "AI & Agent",   "components",   "Reports a transport failure for req_token, rolling back uncommitted turn state and firing on_error." },
+    { "ig_agent_tool_finish",    "AI & Agent",   "components",   "Completes a synchronous or asynchronous tool call, appends role:\"tool\" JSON, and resumes the loop." },
+    { "ig_agent_append_turn",    "AI & Agent",   "components",   "Programmatically appends a user, assistant, or system turn to the agent's reactive timeline." },
+    { "ig_agent_set_turn_text",  "AI & Agent",   "components",   "Replaces a turn's text buffer and updates its reactive text signal in place." },
+    { "ig_agent_add_step",       "AI & Agent",   "components",   "Appends a reactive IG_TOOL_STEP row with optional collapsible code drawer to an assistant turn." },
+    { "ig_agent_update_step",    "AI & Agent",   "components",   "Updates an existing tool step's reactive state, label, and right-aligned metric inside a single batch." },
+    { "ig_agent_set_step_code",  "AI & Agent",   "components",   "Updates a tool step's code drawer payload and disclosure state (upgrading passive rows cleanly)." },
+    { "ig_agent_set_step_streaming","AI & Agent","components",   "Toggles a tool step's code drawer between live pin-to-bottom streaming text and syntax-highlighted IG_CODE_BLOCK." },
+    { "ig_agent_pop_step",       "AI & Agent",   "components",   "Removes a step row (such as a temporary placeholder status step) from an assistant turn." },
+    { "ig_agent_collapse_all_steps","AI & Agent","components",   "Collapses all open tool-step code drawers across the conversation inside one signal batch." },
+    { "ig_agent_json_get_str",   "AI & Agent",   "components",   "Extracts and unescapes a JSON string value by key into a growable ig_str_buf_t (pure ISO C11)." },
+    { "ig_agent_json_get_i32",   "AI & Agent",   "components",   "Extracts a signed 32-bit integer value by key from a JSON object string (pure ISO C11)." },
+    { "ig_agent_json_append_escaped","AI & Agent","components",  "Appends an RFC 8259 quoted and escaped JSON string literal onto an ig_str_buf_t." },
+    { "ig_agent_busy_sig",       "AI & Agent",   "components",   "Returns the reactive bool signal that is true while a request or tool round-trip is active." },
+    { "ig_agent_status_sig",     "AI & Agent",   "components",   "Returns the reactive string signal describing the agent's latest status line." },
+    { "ig_agent_tok_rate_sig",   "AI & Agent",   "components",   "Returns the reactive string signal holding the live streaming throughput readout (e.g. tok/s)." },
+    { "ig_agent_turns_rev_sig",  "AI & Agent",   "components",   "Returns the reactive int32 revision signal bumped when turns or steps are appended or removed." },
+    { "ig_agent_turn_count",     "AI & Agent",   "components",   "Returns the current number of turns stored in the agent's UI timeline." },
+    { "ig_agent_active_token",   "AI & Agent",   "components",   "Returns the monotonic uint64 request generation token used to discard stale stream callbacks." },
+    { "ig_agent_turn_info",      "AI & Agent",   "components",   "Populates ig_agent_turn_info_t with role, reactive text_sig, text pointer, and step_count." },
+    { "ig_agent_step_info",      "AI & Agent",   "components",   "Populates ig_agent_step_info_t with reactive signals and code drawer metadata for a tool step." },
+    { "ig_build_tool_step",      "AI & Agent",   "components",   "Builds a stepped tonal IG_TOOL_STEP row with reactive status icon, metric, and optional code drawer." },
+    { "ig_build_chat_thread",    "AI & Agent",   "components",   "Builds a zero-flicker pin-to-bottom IG_CHAT_THREAD bound to an ig_agent_t." },
+    { "ig_build_chat_composer",  "AI & Agent",   "components",   "Builds a fixed-height IG_CHAT_COMPOSER with soft-wrapping prompt input, Send/Stop, and tok/s readout." },
+    { "IG_TOOL_STEP",            "AI & Agent",   "components",   "Mounts a stepped tonal tool execution row with status icons, metrics, and optional collapsible code drawer." },
+    { "IG_CHAT_THREAD",          "AI & Agent",   "components",   "Mounts a zero-flicker pin-to-bottom conversation thread with streaming prose, prompt chips, and tool steps." },
+    { "IG_CHAT_COMPOSER",        "AI & Agent",   "components",   "Mounts a fixed-height prompt composer with Send/Stop toggle, paint-only tok/s readout, and accessory slots." },
+    { "TOOL_STEP",               "AI & Agent",   "short-syntax", "Struct-free IG_TOOL_STEP tool execution row wrapping ig_tool_step_t." },
+    { "CHAT_THREAD",             "AI & Agent",   "short-syntax", "Struct-free IG_CHAT_THREAD conversation viewport wrapping ig_chat_thread_t." },
+    { "CHAT_COMPOSER",           "AI & Agent",   "short-syntax", "Struct-free IG_CHAT_COMPOSER prompt footer wrapping ig_chat_composer_t." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -622,7 +676,8 @@ static int category_order(const char *cat) {
     if (strcmp(cat, "Components")   == 0) return 3;
     if (strcmp(cat, "Text")         == 0) return 4;
     if (strcmp(cat, "Rendering")    == 0) return 5;
-    return 6; /* App & Events */
+    if (strcmp(cat, "AI & Agent")   == 0) return 6;
+    return 7; /* App & Events */
 }
 
 static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, const char **out_chap) {
@@ -643,6 +698,8 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
                strcmp(hdr_file, "ig_anim.h") == 0 || strcmp(hdr_file, "ig_render_plan.h") == 0 ||
                strcmp(hdr_file, "ig_image.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "rendering";
+    } else if (strcmp(hdr_file, "ig_agent.h") == 0) {
+        *out_cat = "AI & Agent"; *out_chap = "components";
     } else if (strcmp(hdr_file, "ig_router.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "routing";
     } else if (strcmp(hdr_file, "ig_a11y.h") == 0) {
@@ -714,6 +771,27 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "row_height_rem") == 0)  return "Fixed height of each virtualized row in rem.";
     if (strcmp(pname, "overscan") == 0)     return "Extra rows kept mounted above and below the viewport.";
     if (strcmp(pname, "doc") == 0)          return "Target gap-buffer document handle.";
+    if (strcmp(pname, "agent") == 0)        return "Target scope-owned ig_agent_t controller.";
+    if (strcmp(pname, "req_token") == 0)    return "Monotonic uint64 request generation token matching ig_agent_active_token().";
+    if (strcmp(pname, "endpoint") == 0)     return "OpenAI-compatible completions endpoint URL.";
+    if (strcmp(pname, "model") == 0)        return "Model identifier sent in serialized completion payloads.";
+    if (strcmp(pname, "prompt") == 0 || strcmp(pname, "user_prompt") == 0) return "UTF-8 prompt text.";
+    if (strcmp(pname, "extra_context") == 0) return "Optional context appended to the user turn payload without cluttering visible chat text.";
+    if (strcmp(pname, "chunk") == 0)        return "Incoming SSE, NDJSON, or JSON byte slice.";
+    if (strcmp(pname, "err_msg") == 0)      return "Human-readable transport or server error message.";
+    if (strcmp(pname, "call_id") == 0)      return "Tool call identifier passed to ig_agent_tool_exec_fn.";
+    if (strcmp(pname, "result_json") == 0)  return "RFC 8259 JSON string returned as the tool execution output.";
+    if (strcmp(pname, "turn_idx") == 0)     return "Zero-based conversation turn index.";
+    if (strcmp(pname, "step_idx") == 0)     return "Zero-based tool-step index within a turn.";
+    if (strcmp(pname, "state") == 0)        return "Tool-step execution state (ACTIVE, DONE, WARN, or ERROR).";
+    if (strcmp(pname, "metric") == 0)       return "Optional right-aligned monospace metric badge text.";
+    if (strcmp(pname, "code_title") == 0)   return "Header title displayed on an expandable code drawer.";
+    if (strcmp(pname, "code_text") == 0)    return "Source code payload displayed inside a tool-step code drawer.";
+    if (strcmp(pname, "expanded") == 0)     return "True to expand the code drawer, false to collapse it.";
+    if (strcmp(pname, "streaming") == 0)    return "True for live pin-to-bottom streaming code view, false for syntax-highlighted IG_CODE_BLOCK.";
+    if (strcmp(pname, "json") == 0)         return "UTF-8 JSON object string to inspect.";
+    if (strcmp(pname, "out_buf") == 0)      return "Growable ig_str_buf_t receiving unescaped or escaped UTF-8 output.";
+    if (strcmp(pname, "out_val") == 0)      return "Output pointer receiving the parsed 32-bit integer.";
     if (strcmp(pname, "spec") == 0)         return "Designated-initializer configuration struct.";
     if (strcmp(pname, "desc") == 0)         return "Configuration descriptor struct.";
     if (strcmp(pname, "in") == 0)           return "Layout input struct (Flexbox, Grid, sizing, scroll).";
@@ -1034,6 +1112,12 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IG_POPOVER") == 0)   return "const ig_popover_t *spec";
     if (strcmp(mname, "IG_TEXTFIELD") == 0) return "const ig_textfield_t *spec";
     if (strcmp(mname, "IG_CODE_EDITOR") == 0) return "const ig_editor_t *spec";
+    if (strcmp(mname, "IG_TOOL_STEP") == 0)     return "const ig_tool_step_t *spec";
+    if (strcmp(mname, "IG_CHAT_THREAD") == 0)   return "const ig_chat_thread_t *spec";
+    if (strcmp(mname, "IG_CHAT_COMPOSER") == 0) return "const ig_chat_composer_t *spec";
+    if (strcmp(mname, "TOOL_STEP") == 0)        return "ig_tool_step_t fields";
+    if (strcmp(mname, "CHAT_THREAD") == 0)      return "ig_chat_thread_t fields";
+    if (strcmp(mname, "CHAT_COMPOSER") == 0)    return "ig_chat_composer_t fields";
     if (strcmp(mname, "APP_MAIN") == 0)          return "ig_app_desc_t fields";
     if (strcmp(mname, "BOX") == 0)               return "ig_box_t fields";
     if (strcmp(mname, "ROW") == 0)               return "ig_row_t fields";
@@ -1543,6 +1627,9 @@ static void link_related_symbols(void) {
         { "COLOR_PICKER",     "IG_COLOR_PICKER",      "POPOVER" },
         { "AVATAR",           "IG_AVATAR",            "IMAGE" },
         { "CHART",            "IG_CHART",             "SPARKLINE" },
+        { "TOOL_STEP",        "IG_TOOL_STEP",         "ig_agent_add_step" },
+        { "CHAT_THREAD",      "IG_CHAT_THREAD",       "ig_agent_create" },
+        { "CHAT_COMPOSER",    "IG_CHAT_COMPOSER",     "CHAT_THREAD" },
     };
     const int n_sl = (int)(sizeof(k_short_links) / sizeof(k_short_links[0]));
 

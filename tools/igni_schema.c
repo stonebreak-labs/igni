@@ -7,7 +7,7 @@
 #include <string.h>
 
 /*
- * igni schema — Machine-Readable Queryable JSON Design System & 56-Component Catalog
+ * igni schema — Machine-Readable Queryable JSON Design System & 59-Component Catalog
  *
  * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *

@@ -1,18 +1,19 @@
 ---
 name: igni-components
 description: >-
-  Composition playbook for all 56 retained Igni pure-C11 components (including
+  Composition playbook for all 59 retained Igni pure-C11 components (including
   IG_DATA_GRID, IG_SKELETON, IG_SPINNER, IG_ALERT, IG_EMPTY_STATE, IG_FORM_FIELD,
   IG_COMBOBOX, IG_NUMBER_INPUT, IG_DATE_PICKER, IG_MENU_BAR, IG_COLOR_PICKER,
-  IG_IMAGE, IG_AVATAR, IG_CHART, IG_PROSE, IG_TEXTAREA, IG_ROUTER, and
-  IG_SHADER_PLAYGROUND), signal bindings, .max_lines auto-tooltips, IG_ICON_BUTTON
+  IG_IMAGE, IG_AVATAR, IG_CHART, IG_PROSE, IG_TEXTAREA, IG_ROUTER,
+  IG_SHADER_PLAYGROUND, IG_CHAT_THREAD, IG_TOOL_STEP, IG_CHAT_COMPOSER, and
+  ig_agent_t), signal bindings, .max_lines auto-tooltips, IG_ICON_BUTTON
   tooltips, scope ownership safety, universal portal-root containment, auto WASM chunks,
   and WCAG/keyboard contracts. Backed directly by igni index, igni doc, igni schema & igni check.
 ---
 
 # Igni Component Composition Skill
 
-Igni ships **56 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
+Igni ships **59 retained pure-C11 components** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
 
 Orient, look up exact contracts, build, and verify directly via `igni`:
 ```bash
@@ -25,7 +26,7 @@ Orient, look up exact contracts, build, and verify directly via `igni`:
 
 ---
 
-## 1. Component Map (56 Retained Components across 11 Categories)
+## 1. Component Map (59 Retained Components across 12 Categories)
 
 | Category | Macros / Builders | Signal / Binding Contract |
 | :--- | :--- | :--- |
@@ -40,6 +41,7 @@ Orient, look up exact contracts, build, and verify directly via `igni`:
 | **Media & Charts** | `IG_IMAGE`, `IG_AVATAR`, `IG_CHART` | `IG_IMAGE` renders direct-to-metal `ig_image_t` GPU textures with `CONTAIN`/`COVER`/`FILL` fit, SDF rounded clipping, mipmaps, and 0-layout blurred/tinted backdrops (`ig_node_set_image_fx()`). `IG_AVATAR` displays GPU image or WCAG-contrasted initials/icon fallback with optional status dot. `IG_CHART` draws multi-series 4× MSAA line, area, and bar vector plots with gridlines, toggleable legend, and hover crosshair. |
 | **Overlays & Services** | `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette`, `ig_win_hints`, `ig_win_inspector` | Kawase frosted backdrop blur, analytical `erf` SDF shadows, universal containment & flip-clamping inside the nearest `ig_node_is_portal_root()` ancestor (enforced by `ig_audit_window()`), modal `Tab` traps, and `Esc` dismissal hierarchy. |
 | **Custom GPU Shaders** | `IG_SHADER_CANVAS`, `IG_SHADER_PLAYGROUND`, `IG_SHADER_PLAYGROUND_EDITOR`, `ig_shader_register`, `ig_shader_transpile_glsl`, `ig_shader_canvas_set_params`, `ig_shader_canvas_set_image`, `ig_on_frame` | Single-source GLSL 450 workflow auto-compiled by `igni build` (or manually via `igni shader init` -> `check` -> `compile`), plus live `IG_SHADER_PLAYGROUND` / `IG_SHADER_PLAYGROUND_EDITOR` and Workbench **Shaders** tab. 512 B `std140` UBO (96 custom floats) + optional `u_image` GPU texture sampling, 0-layout param updates, scope-owned `.animate_sig` pacing (`0%` idle CPU when paused). |
+| **AI & Agent** | `IG_CHAT_THREAD`, `IG_TOOL_STEP`, `IG_CHAT_COMPOSER`, `ig_agent_t` (`ig_agent_create`, `ig_agent_send`, `ig_agent_feed_sse`, `ig_agent_tool_finish`) | Pure-C11 transport-agnostic OpenAI SSE/NDJSON/JSON streaming + native & inline tool-call loop (`ig_agent_t` is scope-owned and dead-code strips to `0 B` when unused). `IG_CHAT_THREAD` pins to bottom post-layout with zero scroll lag and renders empty-state quick-prompt chips + chronological tool timelines; `IG_TOOL_STEP` shows `ACTIVE`/`DONE`/`WARN`/`ERROR` status icons, right-aligned metrics, and live-streaming or syntax-highlighted code drawers; `IG_CHAT_COMPOSER` keeps a fixed-height `Send`/`Stop` footer with paint-only `tok/s` readouts and optional `.mount_banner_slot` / `.mount_left_slot` accessories. |
 
 ---
 
@@ -76,3 +78,4 @@ IG_SWITCH(tab.sig) {
 - **Tables / Trees / Lists:** Wrap wide tables inside horizontal `IG_SCROLL` on narrow viewports (`IG_BP_XS`) so cells never clip or trigger `CHILD_OVERFLOW_X`.
 - **Modals / Drawers / Popovers / Portals:** Always bind `.open` to a `bool` signal, allow `Esc` dismissal, mount overlays inside the nearest `ig_node_is_portal_root()` ancestor (never overflowing an enclosing stage such as `igni workbench`), and verify every opened overlay automatically via `igni check <app> --stress-text --screenshots-dir /tmp/chk` (inspecting `/tmp/chk/contact_sheet.png`).
 - **Shader Canvas (`IG_SHADER_CANVAS`):** Read `skills/igni-shaders/SKILL.md` for the full single-source `igni shader` contract, linear-light compositing, DRS, and GPU tiering rules. Mark ambient backdrops `.decorative = true` (`IG_PE_NONE` + hidden from screen readers) and calibrate alpha so foreground text stays `>= 4.5:1` in all Dark & Light presets. Interactive canvases with `.on_click` automatically expose `IG_A11Y_ROLE_BUTTON`, focus ring, and `Enter`/`Space` activation. Always gate `.on_frame` with `.animate_sig` (`false` when paused -> `0%` idle CPU) and rely on `ig_ctx_has_active_frame_cbs()` for automatic `prefers-reduced-motion` pausing.
+- **AI & Agent (`IG_CHAT_THREAD`, `IG_TOOL_STEP`, `IG_CHAT_COMPOSER`, `ig_agent_t`):** Create `ig_agent_t` inside the owning view scope (`ig_agent_create()`) so in-flight requests auto-cancel via `cancel_request` on unmount. Feed host transport chunks with the monotonic `req_token` (`ig_agent_feed_sse` / `ig_agent_feed_eof` / `ig_agent_feed_error`) so late callbacks after `Stop` or route switches are ignored. `IG_CHAT_COMPOSER` submits on `Enter` (`Shift+Enter` inserts a newline), keeps `Send`/`Stop` height fixed (`0 px` layout jitter), and binds `tok/s` as `.fixed_box = true`. Expandable `IG_TOOL_STEP` rows expose focusable `IG_A11Y_ROLE_BUTTON` (`Enter`/`Space` toggle) while passive rows expose `IG_A11Y_ROLE_STATUS`.

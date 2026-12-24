@@ -3,10 +3,10 @@
 /* ==================== Section 3: 15-Chapter Reactive UI Handbook & Auto-Generated API Reference ==================== */
 
 /* ── Scope-Owned Docs Runtime (Quick-Doc Popover + Searchable API Reference, Zero Globals) ── */
-#define SITE_API_CAT_COUNT 8u
+#define SITE_API_CAT_COUNT 9u
 
 static const char *const k_site_api_cats[SITE_API_CAT_COUNT] = {
-    "All", "Core & Scene", "Signals", "Layout", "Components", "Text", "Rendering", "App & Events"
+    "All", "Core & Scene", "Signals", "Layout", "Components", "Text", "Rendering", "AI & Agent", "App & Events"
 };
 
 typedef struct {

@@ -5,11 +5,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_COMP_COUNT
-#define SITE_COMP_COUNT        15u
+#define SITE_COMP_COUNT        16u
 #undef SITE_COMP_CATALOG_MAX
-#define SITE_COMP_CATALOG_MAX  56u
+#define SITE_COMP_CATALOG_MAX  59u
 
-/* ==================== Searchable 56-Component Retained Catalog ==================== */
+/* ==================== Searchable 59-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -79,6 +79,10 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Image",             "Desktop & Media", 14u, "GPU + Blur",   "Direct-to-metal GPU texture surface with Contain/Cover/Fill fit, rounded clips & blurred backdrops.", IG_ICON_EYE },
     { "Avatar",            "Desktop & Media", 14u, "Fallback+Dot", "Circular or rounded-square avatar with GPU image, WCAG initials/icon fallback & status dot.", IG_ICON_MESSAGE },
     { "Chart",             "Desktop & Media", 14u, "Multi-Series", "Multi-series 4x MSAA line, area, and bar vector chart with gridlines, legend & hover crosshair.", IG_ICON_ZAP },
+    /* AI & Agent (Page 15: ai-chat) */
+    { "Chat Thread",       "AI & Agent",      15u, "Zero-Flicker", "Pin-to-bottom conversation thread with streaming prose, quick-prompt chips & tool timelines (IG_CHAT_THREAD).", IG_ICON_MESSAGE },
+    { "Tool Step",         "AI & Agent",      15u, "Code Drawer",  "Stepped tonal tool execution row with reactive status icons, metrics & collapsible code drawer (IG_TOOL_STEP).", IG_ICON_ZAP },
+    { "Chat Composer",     "AI & Agent",      15u, "Send/Stop",    "Fixed-height prompt composer with Send/Stop toggle, tok/s readout & accessory slots (IG_CHAT_COMPOSER).", IG_ICON_SPARKLES },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
@@ -241,7 +245,22 @@ static const site_comp_prop_t g_props_desktop_media[] = {
     { "y_unit / version_sig","const char * / i32",   "NULL",            "Axis & hover crosshair tooltip unit suffix plus zero-churn sample update trigger." },
 };
 
-/* ==================== 15 Dedicated Component Wiki Pages ==================== */
+static const site_comp_prop_t g_props_ai_chat[] = {
+    { "agent",              "ig_agent_t *",         "required",        "Scope-owned transport-agnostic OpenAI SSE and tool-call controller bound to thread and composer." },
+    { "send_request",       "ig_agent_transport_fn","required",        "Host transport callback receiving OpenAI JSON body and monotonic req_token (HTTP, fetch, or mock)." },
+    { "tools / tool_count", "ig_agent_tool_t *",    "NULL / 0",        "Registered C11 tools with JSON Schema parameters executed sequentially from native or inline calls." },
+    { "assistant_label",    "const char *",         "\"Agent\"",       "Header label shown above assistant turns inside IG_CHAT_THREAD." },
+    { "chips / on_chip_click","const char*const*",  "NULL",            "Quick-prompt action buttons shown in IG_CHAT_THREAD when turn_count == 0." },
+    { "no_pin_bottom",      "bool",                 "false",           "false keeps post-layout auto-scroll pinned until the reader manually scrolls upward." },
+    { "state / state_sig",  "ig_agent_step_state_t","ACTIVE",          "Static or reactive IG_TOOL_STEP state: ACTIVE, DONE, WARN, or ERROR." },
+    { "code / code_sig",    "const char * / str",   "NULL",            "Optional static or live-streaming code payload rendered inside an IG_TOOL_STEP drawer." },
+    { "expanded / _sig",    "bool / bool sig",      "false",           "Controls IG_TOOL_STEP code drawer visibility (Click or Enter/Space toggles)." },
+    { "streaming_sig",      "ig_sig_t (bool)",      "IG_SIG_NULL",     "Switches IG_TOOL_STEP drawer between pin-to-bottom live stream text and IG_CODE_BLOCK." },
+    { "min_rows / max_rows","uint32_t",             "2u / 5u",         "Auto-grow row range for the soft-wrapping IG_TEXTAREA inside IG_CHAT_COMPOSER." },
+    { "mount_left_slot",    "ig_mount_fn",          "NULL",            "Optional footer accessory slot on the left of IG_CHAT_COMPOSER (e.g. model picker or reset)." },
+};
+
+/* ==================== 16 Dedicated Component Wiki Pages ==================== */
 
 static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 0: overview */
@@ -684,6 +703,53 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .wcag_contract= "Avatar auto-computes >= 4.5:1 ink on initials badges via ig_wcag_on_color(). Blurred Image backdrops keep foreground overlays >= 4.5:1 across Dark and Light themes. Chart series use theme-calibrated high-contrast strokes and legible hover tooltips.",
         .props        = g_props_desktop_media,
         .prop_count   = (uint32_t)(sizeof(g_props_desktop_media) / sizeof(g_props_desktop_media[0])),
+    },
+    /* 15: ai-chat */
+    {
+        .slug         = "ai-chat",
+        .category     = "AI & Agent",
+        .title        = "AI & Agent",
+        .short_label  = "AI & Agent",
+        .subtitle     = "Transport-agnostic OpenAI SSE + tool-calling controller (ig_agent_t) paired with IG_CHAT_THREAD, IG_TOOL_STEP, and IG_CHAT_COMPOSER.",
+        .badge        = "Pure C11 SSE",
+        .overview     = "Build local or remote AI assistants in pure ISO C11 with zero HTTP, TLS, or OS headers in core. ig_agent_t parses byte-granular SSE, NDJSON, and single-JSON responses, suppresses inline tool-call envelopes mid-stream, and dispatches native or inline tool calls sequentially. IG_CHAT_THREAD stays pinned to the bottom without scroll lag, IG_TOOL_STEP shows chronological tool timelines with collapsible code drawers, and IG_CHAT_COMPOSER keeps a fixed-height Send/Stop footer with paint-only tok/s readouts.",
+        .code_title   = "components/ai_agent_example.c",
+        .code_snippet =
+            "#include <igni/short.h>\n"
+            "\n"
+            "static void tool_audit(ig_ctx_t *ctx, ig_agent_t *ag, const char *call_id,\n"
+            "                       const char *args_json, void *ud) {\n"
+            "    (void)args_json; (void)ud;\n"
+            "    uint32_t ti = ig_agent_turn_count(ag) - 1u;\n"
+            "    ig_agent_add_step(ctx, ag, ti, IG_AGENT_STEP_DONE,\n"
+            "                      \"ig_audit_window\", \"0 issues\", NULL, NULL);\n"
+            "    ig_agent_tool_finish(ctx, ag, call_id, \"{\\\"ok\\\":true,\\\"issues\\\":0}\");\n"
+            "}\n"
+            "\n"
+            "/* 1. Create scope-owned agent with pluggable transport (HTTP, fetch, or mock SSE) */\n"
+            "ig_agent_tool_t tools[1] = {\n"
+            "    { .name = \"audit_ui\", .description = \"Run WCAG audit\", .execute = tool_audit, .ud = app },\n"
+            "};\n"
+            "ig_agent_t *ag = ig_agent_create(ctx, &(ig_agent_desc_t){\n"
+            "    .system_prompt  = \"You are a concise C11 UI engineer.\",\n"
+            "    .endpoint       = \"http://localhost:11434/v1/chat/completions\",\n"
+            "    .model          = \"qwen2.5-coder:7b\",\n"
+            "    .tools          = tools, .tool_count = 1u,\n"
+            "    .send_request   = host_post_sse,\n"
+            "    .cancel_request = host_abort_sse,\n"
+            "    .ud             = app,\n"
+            "});\n"
+            "\n"
+            "/* 2. Mount thread, tool step timeline, and fixed-height composer */\n"
+            "COL(.w = pct(100.0f), .h = grow(1.0f), .gap = rem(0.65f)) {\n"
+            "    CHAT_THREAD(.agent = ag, .assistant_label = \"Igni Agent\",\n"
+            "                .empty_title = \"Ask the agent\", .h = grow(1.0f));\n"
+            "    CHAT_COMPOSER(.agent = ag, .placeholder = \"Message the agent...\");\n"
+            "}",
+        .kb_contract  = "Enter submits in IG_CHAT_COMPOSER while Shift+Enter inserts a newline. Clicking or pressing Enter/Space on any IG_TOOL_STEP row with attached code toggles its drawer. Quick-prompt chips, Send/Stop, and copy buttons follow visual Tab order.",
+        .wcag_contract= "IG_CHAT_THREAD exposes a labeled scroll region; IG_TOOL_STEP exposes STATUS for passive rows and focusable BUTTON with >= 24x24 px height for expandable code drawers; IG_CHAT_COMPOSER keeps Send/Stop and tok/s readouts >= 4.5:1 across all Dark and Light presets with 0 layout jitter.",
+        .props        = g_props_ai_chat,
+        .prop_count   = (uint32_t)(sizeof(g_props_ai_chat) / sizeof(g_props_ai_chat[0])),
     },
 };
 

@@ -366,9 +366,13 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 56 components in catalog (42 v0.3 + 14 v0.4.0 components) */
-        CHECK(strstr(sr.out, "\"component_count\": 56") != NULL, "schema declares component_count: 56");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 56u, "schema catalog exposes exact 56 retained components");
+        /* Verify all 59 components in catalog (42 v0.3 + 14 v0.4.0 + 3 AI & Agent components) */
+        CHECK(strstr(sr.out, "\"component_count\": 59") != NULL, "schema declares component_count: 59");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 59u, "schema catalog exposes exact 59 retained components");
+        CHECK(strstr(sr.out, "\"IG_CHAT_THREAD\"") != NULL &&
+              strstr(sr.out, "\"IG_TOOL_STEP\"") != NULL &&
+              strstr(sr.out, "\"IG_CHAT_COMPOSER\"") != NULL,
+              "schema exposes AI & Agent components (IG_CHAT_THREAD, IG_TOOL_STEP, IG_CHAT_COMPOSER)");
         CHECK(strstr(sr.out, "\"IG_SHADER_CANVAS\"") != NULL, "schema exposes IG_SHADER_CANVAS");
         CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND");
         CHECK(strstr(sr.out, "\"IG_SHADER_PLAYGROUND_EDITOR\"") != NULL, "schema exposes IG_SHADER_PLAYGROUND_EDITOR");
