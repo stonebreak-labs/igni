@@ -2666,6 +2666,7 @@ export async function mountIgni(canvas, opts = {}) {
   const skipLink = document.getElementById("ig-skip-to-main");
   let wasm = null;
   let scheduleFn = () => {};
+  let forcePresent = true;
   let inNativeClipboardEvent = false;
   let clipWriteSeq = 0;
   let hasUserThemeOverride = false;
@@ -2728,6 +2729,7 @@ export async function mountIgni(canvas, opts = {}) {
   if (!renderer) {
     renderer = await createWebGL2Renderer(canvas, shadersUrl, () => {
       if (atlas) atlas.markFullDirty();
+      forcePresent = true;
       scheduleFn();
     }, gpuTierOverride);
   }
@@ -4432,6 +4434,7 @@ export async function mountIgni(canvas, opts = {}) {
   let gpuBusySinceMs = 0;
   let gpuBusyDeferrals = 0;
   let frameCount = 0;
+  let presentedFrameCount = 0;
   let slowFrameStreak = 0;
   let lastActiveFrameMs = 0;
 
@@ -4466,6 +4469,7 @@ export async function mountIgni(canvas, opts = {}) {
         canvas.width  = vp.physW;
         canvas.height = vp.physH;
         wasm.ig_wasm_resize(logicalW, logicalH, dpr);
+        forcePresent = true;
         allowRtShrink = false;
         if (resizeSettleId) clearTimeout(resizeSettleId);
         resizeSettleId = setTimeout(() => {
@@ -4490,39 +4494,49 @@ export async function mountIgni(canvas, opts = {}) {
       wasm.ig_wasm_force_redraw();
       anim = wasm.ig_wasm_step_frame(stepNow) || anim;
     }
-    const clearPtr = wasm.ig_wasm_clear_rgba_ptr();
-    const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
-
-    const shaderCtx = wasm.ig_wasm_shader_ubo_ptr ? {
-      uboPtr:   wasm.ig_wasm_shader_ubo_ptr(),
-      uboCount: wasm.ig_wasm_shader_ubo_count(),
-      getVer:   (id) => wasm.ig_wasm_shader_ver(id),
-      getWgsl:  (id) => {
-        const p = wasm.ig_wasm_shader_wgsl_ptr(id);
-        const l = wasm.ig_wasm_shader_wgsl_len(id);
-        return (p && l > 0) ? dec.decode(new Uint8Array(mem.buffer, p, l)) : "";
-      },
-      getGlsl:  (id) => {
-        const p = wasm.ig_wasm_shader_glsl_ptr(id);
-        const l = wasm.ig_wasm_shader_glsl_len(id);
-        return (p && l > 0) ? dec.decode(new Uint8Array(mem.buffer, p, l)) : "";
-      },
-    } : null;
-
     const doShrink = allowRtShrink;
     allowRtShrink = false;
-    const rt0 = performance.now();
-    renderer.render(
-      atlas,
-      canvas.width, canvas.height, dpr, (stepNow - startMs) * 0.001, clearRgba, mem,
-      wasm.ig_wasm_quads_ptr(),     wasm.ig_wasm_quads_count(),
-      wasm.ig_wasm_vec_verts_ptr(), wasm.ig_wasm_vec_verts_count(),
-      wasm.ig_wasm_vec_idx_ptr(),   wasm.ig_wasm_vec_idx_count(),
-      wasm.ig_wasm_ops_ptr(),       wasm.ig_wasm_ops_count(),
-      shaderCtx,
-      doShrink
-    );
-    const renderMs = performance.now() - rt0;
+    const frameDirty = forcePresent || doShrink ||
+      !wasm.ig_wasm_frame_dirty || (wasm.ig_wasm_frame_dirty() !== 0) ||
+      Boolean(atlas && atlas.dirty);
+
+    let renderMs = 0;
+    if (frameDirty) {
+      forcePresent = false;
+      const clearPtr = wasm.ig_wasm_clear_rgba_ptr();
+      const clearRgba = new Float32Array(mem.buffer, clearPtr, 4);
+
+      const shaderCtx = wasm.ig_wasm_shader_ubo_ptr ? {
+        uboPtr:   wasm.ig_wasm_shader_ubo_ptr(),
+        uboCount: wasm.ig_wasm_shader_ubo_count(),
+        getVer:   (id) => wasm.ig_wasm_shader_ver(id),
+        getWgsl:  (id) => {
+          const p = wasm.ig_wasm_shader_wgsl_ptr(id);
+          const l = wasm.ig_wasm_shader_wgsl_len(id);
+          return (p && l > 0) ? dec.decode(new Uint8Array(mem.buffer, p, l)) : "";
+        },
+        getGlsl:  (id) => {
+          const p = wasm.ig_wasm_shader_glsl_ptr(id);
+          const l = wasm.ig_wasm_shader_glsl_len(id);
+          return (p && l > 0) ? dec.decode(new Uint8Array(mem.buffer, p, l)) : "";
+        },
+      } : null;
+
+      const rt0 = performance.now();
+      renderer.render(
+        atlas,
+        canvas.width, canvas.height, dpr, (stepNow - startMs) * 0.001, clearRgba, mem,
+        wasm.ig_wasm_quads_ptr(),     wasm.ig_wasm_quads_count(),
+        wasm.ig_wasm_vec_verts_ptr(), wasm.ig_wasm_vec_verts_count(),
+        wasm.ig_wasm_vec_idx_ptr(),   wasm.ig_wasm_vec_idx_count(),
+        wasm.ig_wasm_ops_ptr(),       wasm.ig_wasm_ops_count(),
+        shaderCtx,
+        doShrink
+      );
+      renderMs = performance.now() - rt0;
+      presentedFrameCount++;
+      if (window.__igni) window.__igni.presentedFrameCount = presentedFrameCount;
+    }
 
     const cur = wasm.ig_wasm_cursor();
     const curStr = CURSORS[cur] || "default";
@@ -4533,9 +4547,10 @@ export async function mountIgni(canvas, opts = {}) {
     syncVirtualKeyboard(false);
     const wantsFrame = wasm.ig_wasm_wants_frame ? (wasm.ig_wasm_wants_frame() !== 0) : false;
 
-    // Report live animated frame interval to C11 DRS controller + gate LOW_POWER watchdog
+    // Report live animated frame interval to C11 DRS controller + gate LOW_POWER watchdog.
+    // Skipped clean frames (e.g. 30 Hz throttled shaders) must not inflate activeGap / slowFrameStreak.
     const isVisible = !document.visibilityState || document.visibilityState === "visible";
-    if ((anim || wantsFrame) && isVisible) {
+    if (frameDirty && (anim || wantsFrame) && isVisible) {
       const activeGap = lastActiveFrameMs > 0 ? (now - lastActiveFrameMs) : 0;
       lastActiveFrameMs = now;
       if (wasm.ig_wasm_report_frame_ms) {
@@ -4554,11 +4569,14 @@ export async function mountIgni(canvas, opts = {}) {
             if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(1);
             if (renderer.setGpuTier) renderer.setGpuTier(1);
             if (window.__igni) window.__igni.gpuTier = 1;
+            forcePresent = true;
           }
         } else {
           slowFrameStreak = 0;
         }
       }
+    } else if (!frameDirty) {
+      lastActiveFrameMs = 0;
     } else {
       lastActiveFrameMs = 0;
       slowFrameStreak = 0;
@@ -5356,6 +5374,7 @@ export async function mountIgni(canvas, opts = {}) {
     registerExternalImage,
     unregisterExternalImage,
     frameCount,
+    presentedFrameCount,
     gpuBusyDeferrals,
     gpuTier: currentGpuTier,
     detectedGpuTier: renderer.detectedGpuTier !== undefined ? renderer.detectedGpuTier : 2,
@@ -5381,6 +5400,7 @@ export async function mountIgni(canvas, opts = {}) {
       if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(currentGpuTier);
       if (renderer.setGpuTier) renderer.setGpuTier(currentGpuTier);
       window.__igni.gpuTier = currentGpuTier;
+      forcePresent = true;
       schedule();
     },
     toggleTheme: () => { wasm.ig_wasm_toggle_theme(); schedule(); },
