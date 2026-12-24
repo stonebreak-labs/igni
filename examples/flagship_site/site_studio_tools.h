@@ -50,13 +50,14 @@ static void studio_tool_read_code_fn(ig_ctx_t *ctx, ig_agent_t *agent,
     if (!st || !ctx || !agent) return;
     uint32_t tidx = studio_tool_begin_step(st, false);
     const char *cur = ig_str_buf_cstr(&st->current_src);
-    if (!cur || !cur[0]) cur = k_studio_build_clean;
+    if (!cur) cur = "";
 
     ig_str_buf_t numbered, res_json;
     ig_str_buf_init(&numbered, ig_alloc_default());
     ig_str_buf_init(&res_json, ig_alloc_default());
-    uint32_t line_no = 1u;
+    uint32_t line_no = 0u;
     const char *p = cur;
+    if (*p) line_no = 1u;
     while (*p) {
         const char *nl = strchr(p, '\n');
         char lbuf[20];

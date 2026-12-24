@@ -838,7 +838,7 @@ static void studio_select_session(studio_wb_t *st, uint32_t session_idx, bool au
             }
         }
     } else if (!preserve_stage) {
-        studio_mount_default_guest(st);
+        studio_mount_empty_local_stage(st);
     }
     studio_sync_context_and_mobile(st);
 }

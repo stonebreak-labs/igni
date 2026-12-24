@@ -199,6 +199,57 @@ static void studio_mount_default_guest(studio_wb_t *st) {
     studio_sync_context_and_mobile(st);
 }
 
+static void studio_mount_empty_local_stage(studio_wb_t *st) {
+    if (!st || !st->ctx || !st->app || !st->real_wb) return;
+    ig_ctx_t *ctx = st->ctx;
+    site_app_t *app = st->app;
+    ig_node_t stage = ig_wb_stage_root(st->real_wb);
+    if (!ig_node_is_alive(ctx, stage)) return;
+
+    st->compile_gen++;
+    st->compile_in_flight   = false;
+    st->guided_wait_compile = false;
+    ig_ab_begin_reload(ctx);
+    if (app->studio_detach_fn) app->studio_detach_fn(ctx, app, stage);
+    app->studio_guest_host_scope = app->studio_host_scope;
+    app->studio_guest_root       = stage;
+    ig_scope_t parent_sc = ig_scope_is_alive(ctx, app->studio_host_scope)
+                         ? app->studio_host_scope : ig_scope_current(ctx);
+    app->studio_guest_scope = ig_scope_create(ctx, parent_sc);
+    ig_scope_push(ctx, app->studio_guest_scope);
+    app->studio_guest_scope_pushed = true;
+
+    IG_MOUNT(ctx, stage) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .w = ig_pct(100.0f), .min_h = ig_rem(18.0f),
+                        .pad = ig_pad_rem(1.25f) },
+        }) {
+            IG_EMPTY_STATE(&(ig_empty_state_t){
+                .icon        = IG_ICON_SPARKLES,
+                .title       = "Workbench Stage Ready",
+                .description = "Send a prompt or pick a starter chip on the left to compile and mount a live pure-C11 widget here.",
+                .a11y_label  = "Empty Local AI Workbench stage",
+            });
+        }
+    }
+
+    if (app->studio_guest_scope_pushed) { ig_scope_pop(ctx); app->studio_guest_scope_pushed = false; }
+    ig_ab_end_reload(ctx);
+    ig_str_buf_set_cstr(&st->current_src, "");
+
+    ig_wb_audit_summary_t aud;
+    st->last_compile_ok     = true;
+    st->last_compile_ms     = 0.0;
+    st->last_compile_err[0] = '\0';
+    st->last_audit_err[0]   = '\0';
+    st->last_audit_issues   = ig_wb_run_stage_audit(st->real_wb, &aud) ? aud.total_issues : 0u;
+    st->wb_stage_updated    = false;
+    ig_wb_notify_guest_reloaded(st->real_wb, ++st->reload_gen, 0.2, "Ready for Local AI", false);
+    ig_wb_set_status(st->real_wb, "Ready for Local AI", NULL);
+    studio_sync_context_and_mobile(st);
+}
+
 /* ==================== Modular Studio Sub-Headers (Unity Build) ==================== */
 
 #include "site_studio_exec.h"

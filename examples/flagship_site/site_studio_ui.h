@@ -33,7 +33,7 @@ static void studio_on_new_chat_click(ig_ev_t *ev, void *ud) {
 static void studio_on_try_local_ai_click(ig_ev_t *ev, void *ud) {
     (void)ev;
     studio_wb_t *st = (studio_wb_t *)ud;
-    if (st) studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, true);
+    if (st) studio_select_session(st, STUDIO_SESS_NEW_CHAT, false, false);
 }
 
 static void studio_on_replay_click(ig_ev_t *ev, void *ud) {
