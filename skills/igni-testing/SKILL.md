@@ -14,6 +14,8 @@ description: >-
 Every indexing, build, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `478 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 > **Hard Boundary (`igni` vs. `make`):** `make` is strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and core unit tests (`make check`). **Every app build, `.so` hot-reload, WASM bundle, lint, and verification pass goes through `igni` (`igni index` -> `igni build` / `igni workbench <app> --live` -> `igni check`).**
+>
+> **Native-First / Zero Throwaway Browser Scripts:** Never write ad-hoc `.mjs` / Node / Playwright / Puppeteer / Python headless browser-automation scripts. Keep all interactive, state, and visual verification native-first (`igni check`, `igni workbench --live`, `igni ctl`, and pure-C11 sanitizer tests) and use `igni verify --wasm` for browser parity. If a feature can only be tested by driving a browser from JS, move the logic into pure C11 behind a pluggable transport rather than spawning a throwaway browser script.
 
 ---
 

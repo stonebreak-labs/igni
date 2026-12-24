@@ -169,9 +169,10 @@ Then lock every approved result with **one command + one image read**:
 
 - **Scope `igni index` to `<subdir>` or start with `find`/`outline`:** Running `igni index examples/my-app --json` costs ~3k tokens (`find` / `outline` cost ~700–2k tokens) and finishes in `< 15 ms`. Never dump a 200-file monorepo root into context when you only need one feature!
 - **Never mix `make` and `igni` for apps:** `make` builds the Igni SDK (`libigni`, `bin/igni`) and core unit tests; `igni build` / `igni workbench` / `igni check` build and verify every app. Mixing them produces stale `.o` artifacts and wasted 10-second full rebuilds.
+- **Never write throwaway `.mjs` / Node / Playwright / Puppeteer / Python browser-automation scripts:** Keep all interactive, state, and visual verification native-first (`igni check`, `igni workbench --live`, `igni ctl`, and C11 sanitizer tests), and use `igni verify --wasm` for browser parity. If a feature can only be tested by driving a headless browser from JS, treat that as a sign the logic belongs in pure C11 behind a pluggable transport—not an excuse to spawn an ad-hoc browser script.
 - **Never write ad-hoc bash/`ctl` screenshot scripts:** `igni check --screenshots-dir /tmp/chk` captures every route AND every opened overlay automatically and stitches ONE labeled `contact_sheet.png`. Read that single image instead of burning 15 separate image reads!
 - **Stay on `-O0` dev builds (`< 1 s`) during inner loops:** `igni build` defaults to fast `-O0` incremental builds (`~0.8 s` `--mod`, `~0.22 s` incremental `--wasm` with auto-chunks & import-driven exports). Save `--release` (`-Os -flto` / `wasm-opt`) and multi-browser `--wasm` parity for final sign-off!
-- **Mechanical `PreToolUse` Harness Hook Recipe (Claude Code / Antigravity / Codex):** Enforce the loop automatically so agents never slip back into raw `grep`/`make`/screenshot loops:
+- **Mechanical `PreToolUse` Harness Hook Recipe (Claude Code / Antigravity / Codex):** Enforce the loop automatically so agents never slip back into raw `grep`/`make`/browser-script loops:
 ```bash
 #!/usr/bin/env bash
 # PreToolUse hook (reads tool JSON on stdin; exit 2 blocks with stderr guidance)
@@ -181,6 +182,8 @@ case "$cmd" in
     echo "Use \`igni index <subdir> --json\`, \`outline\`, or \`find\` (<15ms) first." >&2; exit 2 ;;
   *"make "*app*|*"make wasm-site"*|*"ctl run"*"screenshot"*)
     echo "Use \`igni build <app> [--mod|--wasm]\` and \`igni check <app> --stress-text --screenshots-dir /tmp/chk\`." >&2; exit 2 ;;
+  *playwright*|*puppeteer*|*"node "*".mjs"*)
+    echo "Stay native-first: use \`igni check\`, \`igni workbench --live\`, \`igni ctl\`, C11 tests, or \`igni verify --wasm\` — never throwaway browser scripts." >&2; exit 2 ;;
 esac
 ```
 
