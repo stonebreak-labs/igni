@@ -13,6 +13,7 @@
 
 #include <ctype.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <signal.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -1030,6 +1031,18 @@ static void test_ctl_cli(void) {
                   "igni ctl batch runs 5-step journey with 0 failures");
             proc_free(&r);
             unlink(bfile);
+        }
+
+        {
+            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "wait-visible", "Toggle Theme", "1000", NULL };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+                  strstr(r.out, "\"ok\":true") != NULL &&
+                  strstr(r.out, "\"cmd\":\"wait-visible\"") != NULL &&
+                  strstr(r.out, "\"label\":\"Toggle Theme\"") != NULL &&
+                  strstr(r.out, "\"node\":") != NULL,
+                  "igni ctl --sock wait-visible matches multi-word label with valid JSON");
+            proc_free(&r);
         }
 
         char *qv[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "quit", NULL };
@@ -2996,6 +3009,194 @@ static void test_workbench_shader_and_wasm_chunks(void) {
     }
 }
 
+static void test_ctl_async_wait_and_stale_native_sdk(void) {
+    /* 1. igni ctl run: wait-visible (immediate + post-click + alias wait-for + --exact)
+     *    and wait-hidden (timer-driven toast auto-dismiss + alias wait-gone + --exact) */
+    {
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-hello",
+            "--size", "800x600",
+            "--cmd",
+            "wait-visible \"Turbo Active\" 1500; "
+            "click-label \"Increment\"; "
+            "wait-visible \"Counter incremented!\" 1500; "
+            "wait-hidden \"Counter incremented!\" 3500; "
+            "click-label \"Turbo Springs\"; "
+            "wait-for --exact \"Calm Mode\" 1500; "
+            "wait-gone --exact \"Turbo Active\" 1500",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "\"failures\":0") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-visible\",\"label\":\"Turbo Active\"") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-visible\",\"label\":\"Counter incremented!\"") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-hidden\",\"label\":\"Counter incremented!\"") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-visible\",\"label\":\"Calm Mode\"") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-hidden\",\"label\":\"Turbo Active\"") != NULL,
+              "igni ctl run wait-visible/wait-for/wait-hidden/wait-gone pass immediate, post-click & timer-dismiss waits");
+        if (r.rc != 0 && r.out) fprintf(stderr, "async wait pass output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 2. igni ctl run: wait-visible timeout fails cleanly with non-zero exit & crisp JSON */
+    {
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-hello",
+            "--size", "800x600",
+            "--cmd", "wait-visible \"NonExistentLabel\" 150",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc != 0 && r.out &&
+              strstr(r.out, "\"ok\":false") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-visible\"") != NULL &&
+              strstr(r.out, "timeout waiting for visible 'NonExistentLabel'") != NULL &&
+              strstr(r.out, "\"waited_ms\":") != NULL &&
+              strstr(r.out, "\"failures\":1") != NULL,
+              "igni ctl run wait-visible timeout exits non-zero with structured JSON error");
+        if (r.rc == 0 && r.out) fprintf(stderr, "async wait-visible timeout output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 3. igni ctl run: wait-hidden timeout fails cleanly with non-zero exit & crisp JSON */
+    {
+        char *av[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-hello",
+            "--size", "800x600",
+            "--cmd", "wait-hidden \"Toggle Theme\" 150",
+            NULL
+        };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc != 0 && r.out &&
+              strstr(r.out, "\"ok\":false") != NULL &&
+              strstr(r.out, "\"cmd\":\"wait-hidden\"") != NULL &&
+              strstr(r.out, "timeout waiting for hidden 'Toggle Theme'") != NULL &&
+              strstr(r.out, "\"waited_ms\":") != NULL &&
+              strstr(r.out, "\"failures\":1") != NULL,
+              "igni ctl run wait-hidden timeout exits non-zero with structured JSON error");
+        if (r.rc == 0 && r.out) fprintf(stderr, "async wait-hidden timeout output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 4. igni build: in-repo stale native SDK guard (build/libigni.a & ig_workbench_ui.o) */
+    {
+        char sdir[] = "/tmp/igni-stale-native-XXXXXX";
+        char appdir[] = "/tmp/igni-stale-app-XXXXXX";
+        if (mkdtemp(sdir) != NULL && mkdtemp(appdir) != NULL) {
+            char p[512];
+            const char *dirs[] = {
+                "include", "include/igni", "include/igni/core", "include/igni/workbench",
+                "src", "src/core", "src/backends", "src/backends/wayland", "src/backends/wasm",
+                "src/workbench", "build", "build/gcc", "build/gcc/tools"
+            };
+            for (size_t i = 0u; i < sizeof(dirs) / sizeof(dirs[0]); i++) {
+                snprintf(p, sizeof(p), "%s/%s", sdir, dirs[i]);
+                (void)mkdir(p, 0755);
+            }
+            const char *files[] = {
+                "include/igni/igni.h",
+                "include/igni/core/ig_types.h",
+                "include/igni/workbench/ig_workbench.h",
+                "src/core/ig_types.c",
+                "src/backends/wayland/ig_wayland.c",
+                "src/backends/wasm/ig_wasm.c",
+                "src/workbench/ig_workbench_ui.c",
+                "build/libigni.a",
+                "build/gcc/tools/ig_workbench_ui.o"
+            };
+            struct timespec ts_old[2], ts_mid[2], ts_new[2];
+            clock_gettime(CLOCK_REALTIME, &ts_mid[0]);
+            ts_old[0] = ts_mid[0]; ts_old[0].tv_sec -= 120; ts_old[1] = ts_old[0];
+            ts_mid[0].tv_sec -= 60; ts_mid[1] = ts_mid[0];
+            clock_gettime(CLOCK_REALTIME, &ts_new[0]);
+            ts_new[0].tv_sec += 10; ts_new[1] = ts_new[0];
+
+            for (size_t i = 0u; i < sizeof(files) / sizeof(files[0]); i++) {
+                snprintf(p, sizeof(p), "%s/%s", sdir, files[i]);
+                FILE *tf = fopen(p, "wb");
+                if (tf) { fputs("/* stub */\n", tf); fclose(tf); }
+                (void)utimensat(AT_FDCWD, p, ts_old, 0);
+            }
+            snprintf(p, sizeof(p), "%s/build/libigni.a", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_mid, 0);
+            snprintf(p, sizeof(p), "%s/build/gcc/tools/ig_workbench_ui.o", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_mid, 0);
+
+            char main_c[512], out_bin[512];
+            snprintf(main_c, sizeof(main_c), "%s/main.c", appdir);
+            snprintf(out_bin, sizeof(out_bin), "%s/app", appdir);
+            FILE *mf = fopen(main_c, "wb");
+            if (mf) { fputs("int main(void) { return 0; }\n", mf); fclose(mf); }
+
+            /* 4a. Header under include/igni/core newer than build/libigni.a -> fail fast */
+            snprintf(p, sizeof(p), "%s/include/igni/core/ig_types.h", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_new, 0);
+            {
+                char *av[] = { "./bin/igni", "build", appdir, "--out", out_bin, "--sdk", sdir, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                CHECK(r.rc != 0 && r.out &&
+                      strstr(r.out, "\"ok\":false") != NULL &&
+                      strstr(r.out, "in-repo build/libigni.a is stale — run 'make build/libigni.a' first") != NULL,
+                      "igni build fails fast when include/igni/ header is newer than build/libigni.a");
+                proc_free(&r);
+            }
+            (void)utimensat(AT_FDCWD, p, ts_old, 0);
+
+            /* 4b. Source under src/backends/wayland newer than build/libigni.a -> fail fast */
+            snprintf(p, sizeof(p), "%s/src/backends/wayland/ig_wayland.c", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_new, 0);
+            {
+                char *av[] = { "./bin/igni", "build", appdir, "--out", out_bin, "--sdk", sdir, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                CHECK(r.rc != 0 && r.out &&
+                      strstr(r.out, "\"ok\":false") != NULL &&
+                      strstr(r.out, "in-repo build/libigni.a is stale — run 'make build/libigni.a' first") != NULL,
+                      "igni build fails fast when src/backends/wayland/ source is newer than build/libigni.a");
+                proc_free(&r);
+            }
+            (void)utimensat(AT_FDCWD, p, ts_old, 0);
+
+            /* 4c. Source under src/backends/wasm newer than build/libigni.a -> NOT flagged stale */
+            snprintf(p, sizeof(p), "%s/src/backends/wasm/ig_wasm.c", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_new, 0);
+            {
+                char *av[] = { "./bin/igni", "build", appdir, "--out", out_bin, "--sdk", sdir, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                CHECK(r.out && strstr(r.out, "in-repo build/libigni.a is stale") == NULL,
+                      "igni build ignores newer src/backends/wasm/ files for native libigni.a freshness");
+                proc_free(&r);
+            }
+            (void)utimensat(AT_FDCWD, p, ts_old, 0);
+
+            /* 4d. Workbench source newer than build/gcc/tools/ig_workbench_ui.o when app uses workbench */
+            mf = fopen(main_c, "wb");
+            if (mf) {
+                fputs("#include <igni/workbench/ig_workbench.h>\nint main(void) { return 0; }\n", mf);
+                fclose(mf);
+            }
+            snprintf(p, sizeof(p), "%s/src/workbench/ig_workbench_ui.c", sdir);
+            (void)utimensat(AT_FDCWD, p, ts_new, 0);
+            {
+                char *av[] = { "./bin/igni", "build", appdir, "--out", out_bin, "--sdk", sdir, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                CHECK(r.rc != 0 && r.out &&
+                      strstr(r.out, "\"ok\":false") != NULL &&
+                      strstr(r.out, "in-repo ig_workbench_ui.o is stale") != NULL,
+                      "igni build fails fast when src/workbench/ is newer than ig_workbench_ui.o");
+                proc_free(&r);
+            }
+
+            char *rm_av[] = { "rm", "-rf", sdir, appdir, NULL };
+            proc_res_t rr = run_exec(rm_av);
+            proc_free(&rr);
+        }
+    }
+}
+
 int main(void) {
     printf("=== Igni " IGNI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -3008,6 +3209,7 @@ int main(void) {
     test_lint_cli();
     test_igni_shader_cli();
     test_ctl_cli();
+    test_ctl_async_wait_and_stale_native_sdk();
     test_schema_cli();
     test_verify_and_workbench();
     test_sdk_install();

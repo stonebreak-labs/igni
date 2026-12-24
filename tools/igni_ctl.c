@@ -39,6 +39,20 @@ static void sleep_ms_ctl(int ms) {
     (void)nanosleep(&ts, NULL);
 }
 
+static int64_t now_ms_ctl(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
+}
+
+static bool is_uint_str_ctl(const char *s, size_t len) {
+    if (!s || len == 0u) return false;
+    for (size_t i = 0u; i < len; i++) {
+        if (!isdigit((unsigned char)s[i])) return false;
+    }
+    return true;
+}
+
 static void json_print_escaped(const char *s) {
     putchar('"');
     for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
@@ -616,24 +630,16 @@ static void strip_exact_flag_cli(const char *args, char *clean_out, size_t clean
 }
 
 /* Scan "locators":[{...}, ...] to check if `needle` is present and in_viewport */
-static int run_assert_visibility(const char *sock, const char *raw_label, bool want_visible) {
-    char clean[512], needle[256];
-    bool exact = false;
-    strip_exact_flag_cli(raw_label, clean, sizeof(clean), &exact);
-    unquote_trim(clean, needle, sizeof(needle));
-    if (!needle[0]) {
-        printf("{\"ok\":false,\"error\":\"missing label\"}\n");
-        return 1;
-    }
+static int ctl_query_visible_locator(const char *sock, const char *needle, bool exact,
+                                     bool *out_found, uint64_t *out_id) {
+    *out_found = false;
+    *out_id = 0u;
     char *resp = NULL;
     if (!sock_send_line(sock, "locators", &resp)) {
-        printf("{\"ok\":false,\"error\":\"locators query failed\"}\n");
         free(resp);
-        return 1;
+        return -1;
     }
 
-    bool found_in_vp = false;
-    uint64_t matched_id = 0u;
     const char *arr = strstr(resp, "\"locators\":[");
     if (arr) {
         const char *p = arr + strlen("\"locators\":[");
@@ -674,8 +680,8 @@ static int run_assert_visibility(const char *sock, const char *raw_label, bool w
                              ? ((lbl[0] && strcmp(lbl, needle) == 0) || (txt[0] && strcmp(txt, needle) == 0))
                              : (str_contains_ci(lbl, needle) || str_contains_ci(txt, needle));
                 if (in_vp && matched) {
-                    found_in_vp = true;
-                    matched_id  = id;
+                    *out_found = true;
+                    *out_id    = id;
                     free(obj);
                     break;
                 }
@@ -684,6 +690,24 @@ static int run_assert_visibility(const char *sock, const char *raw_label, bool w
         }
     }
     free(resp);
+    return 0;
+}
+
+static int run_assert_visibility(const char *sock, const char *raw_label, bool want_visible) {
+    char clean[512], needle[256];
+    bool exact = false;
+    strip_exact_flag_cli(raw_label, clean, sizeof(clean), &exact);
+    unquote_trim(clean, needle, sizeof(needle));
+    if (!needle[0]) {
+        printf("{\"ok\":false,\"error\":\"missing label\"}\n");
+        return 1;
+    }
+    bool found_in_vp = false;
+    uint64_t matched_id = 0u;
+    if (ctl_query_visible_locator(sock, needle, exact, &found_in_vp, &matched_id) != 0) {
+        printf("{\"ok\":false,\"error\":\"locators query failed\"}\n");
+        return 1;
+    }
 
     bool ok = want_visible ? found_in_vp : !found_in_vp;
     printf("{\"ok\":%s,\"assert\":\"%s\",\"label\":",
@@ -692,6 +716,110 @@ static int run_assert_visibility(const char *sock, const char *raw_label, bool w
     printf(",\"matched_id\":%llu,\"in_viewport\":%s}\n",
            (unsigned long long)matched_id, found_in_vp ? "true" : "false");
     return ok ? 0 : 1;
+}
+
+static int run_wait_visibility(const char *sock, const char *raw_args, bool want_visible) {
+    const char *cmd_name = want_visible ? "wait-visible" : "wait-hidden";
+    char clean[512], needle[256] = "";
+    bool exact = false;
+    int timeout_ms = 10000;
+
+    strip_exact_flag_cli(raw_args, clean, sizeof(clean), &exact);
+    const char *p = clean;
+    while (*p && isspace((unsigned char)*p)) p++;
+
+    if (*p == '"' || *p == '\'') {
+        if (!next_token_cli(&p, needle, sizeof(needle))) needle[0] = '\0';
+        char tok[64];
+        while (next_token_cli(&p, tok, sizeof(tok))) {
+            if (strcmp(tok, "--exact") == 0) {
+                exact = true;
+            } else if (is_uint_str_ctl(tok, strlen(tok))) {
+                long v = strtol(tok, NULL, 10);
+                if (v < 0L) v = 0L;
+                if (v > 180000L) v = 180000L;
+                timeout_ms = (int)v;
+            }
+        }
+    } else if (*p) {
+        const char *end = p + strlen(p);
+        while (end > p && isspace((unsigned char)end[-1])) end--;
+        const char *sp = end;
+        while (sp > p && !isspace((unsigned char)sp[-1])) sp--;
+        if (sp > p && is_uint_str_ctl(sp, (size_t)(end - sp))) {
+            char num[32];
+            size_t nlen = (size_t)(end - sp);
+            if (nlen >= sizeof(num)) nlen = sizeof(num) - 1u;
+            memcpy(num, sp, nlen);
+            num[nlen] = '\0';
+            long v = strtol(num, NULL, 10);
+            if (v < 0L) v = 0L;
+            if (v > 180000L) v = 180000L;
+            timeout_ms = (int)v;
+            end = sp;
+            while (end > p && isspace((unsigned char)end[-1])) end--;
+        }
+        char rem[512];
+        size_t rlen = (size_t)(end - p);
+        if (rlen >= sizeof(rem)) rlen = sizeof(rem) - 1u;
+        memcpy(rem, p, rlen);
+        rem[rlen] = '\0';
+        bool extra_exact = false;
+        char clean2[512];
+        strip_exact_flag_cli(rem, clean2, sizeof(clean2), &extra_exact);
+        if (extra_exact) exact = true;
+        unquote_trim(clean2, needle, sizeof(needle));
+    }
+
+    if (!needle[0]) {
+        printf("{\"ok\":false,\"cmd\":\"%s\",\"error\":\"missing label\",\"waited_ms\":0}\n", cmd_name);
+        return 1;
+    }
+
+    int64_t t0 = now_ms_ctl();
+    for (;;) {
+        bool found_in_vp = false;
+        uint64_t matched_id = 0u;
+        int qrc = ctl_query_visible_locator(sock, needle, exact, &found_in_vp, &matched_id);
+        int64_t waited = now_ms_ctl() - t0;
+        if (waited < 0) waited = 0;
+        if (qrc != 0) {
+            printf("{\"ok\":false,\"cmd\":\"%s\",\"error\":\"locators query failed\",\"waited_ms\":%lld}\n",
+                   cmd_name, (long long)waited);
+            return 1;
+        }
+        bool matched = want_visible ? found_in_vp : !found_in_vp;
+        if (matched) {
+            printf("{\"ok\":true,\"cmd\":\"%s\",\"label\":", cmd_name);
+            json_print_escaped(needle);
+            if (want_visible) {
+                printf(",\"waited_ms\":%lld,\"node\":%llu}\n",
+                       (long long)waited, (unsigned long long)matched_id);
+            } else {
+                printf(",\"waited_ms\":%lld}\n", (long long)waited);
+            }
+            return 0;
+        }
+        if (waited >= (int64_t)timeout_ms) {
+            char err_msg[320];
+            snprintf(err_msg, sizeof(err_msg), "timeout waiting for %s '%s'",
+                     want_visible ? "visible" : "hidden", needle);
+            printf("{\"ok\":false,\"cmd\":\"%s\",\"error\":", cmd_name);
+            json_print_escaped(err_msg);
+            printf(",\"waited_ms\":%lld}\n", (long long)waited);
+            return 1;
+        }
+        int64_t rem = (int64_t)timeout_ms - waited;
+        int step_ms = (rem < 50) ? (int)rem : 50;
+        if (step_ms < 1) step_ms = 1;
+        sleep_ms_ctl(step_ms);
+        /* Pump headless/live timers & ig_async_drain cleanly between locator polls */
+        char wcmd[32];
+        snprintf(wcmd, sizeof(wcmd), "wait %d", step_ms);
+        char *wresp = NULL;
+        (void)sock_send_line(sock, wcmd, &wresp);
+        free(wresp);
+    }
 }
 
 static int run_assert_cursor(const char *sock, const char *args) {
@@ -1099,6 +1227,24 @@ static int exec_single_ctl_line(const char *sock, const char *line) {
     if (strncmp(line, "assert-not-visible ", 19) == 0) {
         return run_assert_visibility(sock, line + 19, false);
     }
+    if (strcmp(line, "wait-visible") == 0 || strcmp(line, "wait-for") == 0) {
+        return run_wait_visibility(sock, "", true);
+    }
+    if (strncmp(line, "wait-visible ", 13) == 0) {
+        return run_wait_visibility(sock, line + 13, true);
+    }
+    if (strncmp(line, "wait-for ", 9) == 0) {
+        return run_wait_visibility(sock, line + 9, true);
+    }
+    if (strcmp(line, "wait-hidden") == 0 || strcmp(line, "wait-gone") == 0) {
+        return run_wait_visibility(sock, "", false);
+    }
+    if (strncmp(line, "wait-hidden ", 12) == 0) {
+        return run_wait_visibility(sock, line + 12, false);
+    }
+    if (strncmp(line, "wait-gone ", 10) == 0) {
+        return run_wait_visibility(sock, line + 10, false);
+    }
     if (strncmp(line, "wait-text ", 10) == 0) {
         return run_wait_text(sock, line + 10);
     }
@@ -1386,6 +1532,8 @@ static void print_help(void) {
         "  igni ctl filmstrip <out.png> <f1.png> [f2.png ...]\n\n"
         "PLAYWRIGHT-STYLE ASSERTIONS (STANDALONE, IN BATCH, OR IN RUN):\n"
         "  assert-visible [--exact] <label> | assert-not-visible [--exact] <label>\n"
+        "  wait-visible [--exact] <label> [timeout_ms] (alias: wait-for; default 10000ms)\n"
+        "  wait-hidden  [--exact] <label> [timeout_ms] (alias: wait-gone; default 10000ms)\n"
         "  assert-cursor [--exact] <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed|crosshair>\n"
         "  assert-tooltip-hidden | assert-tooltip-visible [substring]\n"
         "  assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]\n"
@@ -1416,7 +1564,11 @@ static bool cmd_needs_arg_quoting(const char *cmd) {
            strcmp(cmd, "scroll-label") == 0 ||
            strcmp(cmd, "screenshot-node") == 0 ||
            strcmp(cmd, "assert-cursor") == 0 ||
-           strcmp(cmd, "assert-pixel-changed") == 0;
+           strcmp(cmd, "assert-pixel-changed") == 0 ||
+           strcmp(cmd, "wait-visible") == 0 ||
+           strcmp(cmd, "wait-for") == 0 ||
+           strcmp(cmd, "wait-hidden") == 0 ||
+           strcmp(cmd, "wait-gone") == 0;
 }
 
 int igni_cmd_ctl(int argc, char **argv) {
