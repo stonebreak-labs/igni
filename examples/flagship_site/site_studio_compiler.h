@@ -450,4 +450,31 @@ static void site_studio_compile_and_mount(ig_ctx_t *ctx, site_app_t *app,
 #endif
 }
 
+static site_studio_ai_cb_fn g_site_studio_ai_native_cb = NULL;
+static void                *g_site_studio_ai_native_ud = NULL;
+
+static void site_studio_ai_register(site_studio_ai_cb_fn cb, void *ud) {
+#ifdef __wasm__
+    ig_wasm_studio_ai_register(cb, ud);
+#else
+    g_site_studio_ai_native_cb = cb;
+    g_site_studio_ai_native_ud = ud;
+#endif
+}
+
+static void site_studio_ai_send(uint32_t op, const char *payload, uint32_t len) {
+#ifdef __wasm__
+    ig_wasm_studio_ai_send(op, payload, len);
+#else
+    (void)payload; (void)len;
+    if (op == 4u) return; /* cancel */
+    if (g_site_studio_ai_native_cb) {
+        const char *msg = (op == 2u || op == 3u)
+            ? "In-browser WebGPU LLM runs in the WebAssembly build (site/igni_host.js). In native desktop builds, pair `igni workbench --live` with your local coding agent."
+            : "Local Server HTTP fetch runs in the browser build (site/igni_host.js) so core native binaries stay zero-network. Run `igni workbench --live` locally to drive edits from Ollama, Claude Code, Codex, or Gemini CLI.";
+        g_site_studio_ai_native_cb(4u, 0u, msg, (uint32_t)strlen(msg), g_site_studio_ai_native_ud);
+    }
+#endif
+}
+
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_COMPILER_H */

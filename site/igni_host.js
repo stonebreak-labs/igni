@@ -3105,6 +3105,239 @@ export async function mountIgni(canvas, opts = {}) {
     return studioWorker;
   }
 
+  /* ==================== Isolated On-Demand Studio Freeform AI Bridge ====================
+   * ZERO network fetches or model weights loaded on initial page load.
+   * Activated ONLY when the user explicitly clicks Generate (Local Server) or Load Local WebGPU Model.
+   */
+  const STUDIO_AI_SYSTEM_PROMPT = [
+    "You write pure ISO C11 UI code for the Igni framework using `#include <igni/short.h>`.",
+    "Output ONLY one valid C11 code block (no prose outside the block) defining:",
+    "  void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)",
+    "Rules:",
+    "- Start with `#include <igni/short.h>`.",
+    "- Allocate state via `my_state_t *s = STATE(ctx, my_state_t);` (never static mutable UI state).",
+    "- Use typed signals `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_memo_i32(ctx, fn, s)`, `ig_str_fmt(out, ...)`.",
+    "- Allowed widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, PROGRESS_RING, SEGMENTED, SELECT, DIVIDER, SHOW.",
+    "- Responsive craft: use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true` on rows and body text, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`, `IG_TOK_ACCENT_FG`).",
+    "- Never use raw colors or `px(>6)` for layout, never put `border_tok = IG_TOK_BORDER_SUBTLE` on CARD, never include OS/POSIX headers.",
+  ].join("\n");
+
+  const studioAiState = {
+    backend: "none",
+    webgpuLoaded: false,
+    webgpuModel: "",
+    fetchCount: 0,
+    lastError: "",
+  };
+  let studioAiAbort = null;
+  let studioWebllmEngine = null;
+  let studioWebllmModelId = "";
+  let studioWebllmLoading = false;
+
+  function sendStudioAiEvent(kind, progressPct, text) {
+    if (!wasm || !wasm.ig_wasm_studio_ai_event) return;
+    const str = String(text || "");
+    const bytes = enc.encode(str);
+    let ptr = 0;
+    let allocated = false;
+    if (bytes.length > 0) {
+      if (wasm.malloc) {
+        ptr = wasm.malloc(bytes.length + 1) >>> 0;
+        if (ptr) {
+          const view = new Uint8Array(mem.buffer, ptr, bytes.length + 1);
+          view.set(bytes, 0);
+          view[bytes.length] = 0;
+          allocated = true;
+        }
+      }
+      if (!ptr && wasm.ig_wasm_scratch_ptr) {
+        ptr = wasm.ig_wasm_scratch_ptr() >>> 0;
+        const n = Math.min(bytes.length, 3900);
+        new Uint8Array(mem.buffer, ptr, n).set(bytes.subarray(0, n));
+        wasm.ig_wasm_studio_ai_event(kind | 0, progressPct | 0, ptr, n);
+        scheduleFn();
+        return;
+      }
+    }
+    try {
+      wasm.ig_wasm_studio_ai_event(kind | 0, progressPct | 0, ptr, ptr ? bytes.length : 0);
+    } finally {
+      if (allocated && ptr && wasm.free) wasm.free(ptr);
+    }
+    scheduleFn();
+  }
+
+  function extractC11CodeBlock(raw) {
+    const text = String(raw || "").trim();
+    const fenceRe = /```(?:c|c11|cpp|clike)?\s*\n([\s\S]*?)```/i;
+    const m = text.match(fenceRe);
+    let code = m ? m[1].trim() : text;
+    if (!code.includes("on_mount") && text.includes("on_mount")) {
+      code = text;
+    }
+    if (code && !code.includes("#include")) {
+      code = "#include <igni/short.h>\n\n" + code;
+    }
+    return code;
+  }
+
+  function buildStudioAiMessages(prompt, curCode, errCtx) {
+    const parts = [];
+    if (curCode && curCode.trim()) {
+      parts.push("Current studio.c:\n```c\n" + curCode.trim() + "\n```");
+    }
+    if (errCtx && errCtx.trim()) {
+      parts.push("Compiler / WCAG audit errors to fix:\n" + errCtx.trim());
+    }
+    parts.push("User request:\n" + (prompt && prompt.trim() ? prompt.trim() : "Improve this Igni card cleanly."));
+    return [
+      { role: "system", content: STUDIO_AI_SYSTEM_PROMPT },
+      { role: "user", content: parts.join("\n\n") },
+    ];
+  }
+
+  async function runStudioLocalServerAi(payload) {
+    const segs = payload.split("\x1f");
+    const endpoint = (segs[0] || "http://localhost:11434/v1/chat/completions").trim();
+    const model    = (segs[1] || "qwen2.5-coder:7b").trim();
+    const prompt   = segs[2] || "";
+    const curCode  = segs[3] || "";
+    const errCtx   = segs[4] || "";
+
+    if (!/^https?:\/\//i.test(endpoint)) {
+      sendStudioAiEvent(4, 0, "Endpoint must start with http:// or https:// (e.g. http://localhost:11434/v1/chat/completions).");
+      return;
+    }
+    if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} }
+    studioAiAbort = new AbortController();
+    studioAiState.backend = "local-server";
+    studioAiState.lastError = "";
+    studioAiState.fetchCount++;
+
+    sendStudioAiEvent(1, 15, `Requesting ${model} at ${endpoint}...`);
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: studioAiAbort.signal,
+        body: JSON.stringify({
+          model,
+          messages: buildStudioAiMessages(prompt, curCode, errCtx),
+          temperature: 0.2,
+          stream: false,
+        }),
+      });
+      if (!resp.ok) {
+        const body = (await resp.text().catch(() => "")).slice(0, 220);
+        throw new Error(`HTTP ${resp.status} from ${endpoint}${body ? ": " + body : ""}`);
+      }
+      sendStudioAiEvent(1, 80, "Parsing C11 response...");
+      const data = await resp.json();
+      const raw = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content)
+               || (data && data.message && data.message.content)
+               || (data && data.response)
+               || "";
+      const code = extractC11CodeBlock(raw);
+      if (!code || !code.includes("on_mount")) {
+        throw new Error("Model response did not contain a complete `void on_mount(...)` Igni C11 function.");
+      }
+      sendStudioAiEvent(3, 100, code);
+    } catch (err) {
+      if (err && err.name === "AbortError") {
+        sendStudioAiEvent(4, 0, "AI generation cancelled.");
+        return;
+      }
+      const msg = (err && err.message) ? err.message : String(err);
+      const hint = /Failed to fetch|NetworkError|Load failed/i.test(msg)
+        ? `Could not reach ${endpoint}. Ensure Ollama or llama.cpp server is running locally with CORS enabled (e.g. OLLAMA_ORIGINS="*" ollama serve).`
+        : msg;
+      studioAiState.lastError = hint;
+      sendStudioAiEvent(4, 0, hint);
+    } finally {
+      studioAiAbort = null;
+    }
+  }
+
+  async function loadStudioWebGpuModel(modelId) {
+    const targetModel = (modelId || "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC").trim();
+    if (studioWebllmLoading) return;
+    if (studioWebllmEngine && studioWebllmModelId === targetModel) {
+      studioAiState.webgpuLoaded = true;
+      studioAiState.webgpuModel = targetModel;
+      sendStudioAiEvent(2, 100, `Loaded ${targetModel} (cached in WebGPU)`);
+      return;
+    }
+    if (!navigator.gpu || typeof navigator.gpu.requestAdapter !== "function") {
+      const msg = "WebGPU is not available in this browser. Switch to Local Server (Ollama / llama.cpp) or use Chromium/Chrome with WebGPU enabled.";
+      studioAiState.lastError = msg;
+      sendStudioAiEvent(4, 0, msg);
+      return;
+    }
+    studioWebllmLoading = true;
+    studioAiState.backend = "webgpu";
+    studioAiState.lastError = "";
+    try {
+      const adapter = await navigator.gpu.requestAdapter();
+      if (!adapter) {
+        throw new Error("No WebGPU adapter found on this device. Switch to Local Server (Ollama / llama.cpp).");
+      }
+      sendStudioAiEvent(1, 5, "Importing WebLLM runtime (on demand)...");
+      studioAiState.fetchCount++;
+      const webllm = await import("https://esm.run/@mlc-ai/web-llm");
+      sendStudioAiEvent(1, 10, `Initializing ${targetModel}...`);
+      const engine = await webllm.CreateMLCEngine(targetModel, {
+        initProgressCallback: (report) => {
+          const pct = Math.max(10, Math.min(99, Math.round((report && typeof report.progress === "number" ? report.progress : 0.1) * 100)));
+          const txt = (report && report.text) ? report.text : `Loading ${targetModel} (${pct}%)`;
+          sendStudioAiEvent(1, pct, txt);
+        },
+      });
+      studioWebllmEngine = engine;
+      studioWebllmModelId = targetModel;
+      studioAiState.webgpuLoaded = true;
+      studioAiState.webgpuModel = targetModel;
+      sendStudioAiEvent(2, 100, `Ready: ${targetModel} (cached locally)`);
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      studioAiState.lastError = msg;
+      sendStudioAiEvent(4, 0, `WebGPU model load failed: ${msg}`);
+    } finally {
+      studioWebllmLoading = false;
+    }
+  }
+
+  async function runStudioWebGpuGen(payload) {
+    const segs = payload.split("\x1f");
+    const modelId = (segs[0] || studioWebllmModelId || "Qwen2.5-Coder-1.5B-Instruct-q4f16_1-MLC").trim();
+    const prompt  = segs[1] || "";
+    const curCode = segs[2] || "";
+    const errCtx  = segs[3] || "";
+
+    if (!studioWebllmEngine || studioWebllmModelId !== modelId) {
+      sendStudioAiEvent(4, 0, "Click 'Load Local WebGPU Model' first to download and initialize the model on demand.");
+      return;
+    }
+    studioAiState.backend = "webgpu";
+    sendStudioAiEvent(1, 25, `Generating C11 with ${modelId} on WebGPU...`);
+    try {
+      const reply = await studioWebllmEngine.chat.completions.create({
+        messages: buildStudioAiMessages(prompt, curCode, errCtx),
+        temperature: 0.2,
+        max_tokens: 1200,
+      });
+      const raw = (reply && reply.choices && reply.choices[0] && reply.choices[0].message && reply.choices[0].message.content) || "";
+      const code = extractC11CodeBlock(raw);
+      if (!code || !code.includes("on_mount")) {
+        throw new Error("WebGPU model did not return a complete `void on_mount(...)` function.");
+      }
+      sendStudioAiEvent(3, 100, code);
+    } catch (err) {
+      const msg = (err && err.message) ? err.message : String(err);
+      studioAiState.lastError = msg;
+      sendStudioAiEvent(4, 0, `WebGPU generation failed: ${msg}`);
+    }
+  }
+
   const imports = {
     env: {
       ig_studio_compile_run: (srcPtr, srcLen) => {
@@ -3125,6 +3358,20 @@ export async function mountIgni(canvas, opts = {}) {
           tableBase: studioTableBase,
         };
         flushNextStudioCompile();
+      },
+      ig_studio_ai_send: (op, payloadPtr, payloadLen) => {
+        const payload = (payloadPtr && payloadLen > 0)
+          ? dec.decode(new Uint8Array(mem.buffer, payloadPtr, payloadLen))
+          : "";
+        if (op === 1) {
+          runStudioLocalServerAi(payload);
+        } else if (op === 2) {
+          loadStudioWebGpuModel(payload);
+        } else if (op === 3) {
+          runStudioWebGpuGen(payload);
+        } else if (op === 4) {
+          if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} }
+        }
       },
       ig_wasm_sinf:   Math.sin,
       ig_wasm_cosf:   Math.cos,
@@ -4730,6 +4977,7 @@ export async function mountIgni(canvas, opts = {}) {
     renderer: renderer.name,
     version: appVersion,
     wasm,
+    studioAi: studioAiState,
     registerExternalImage,
     unregisterExternalImage,
     frameCount,

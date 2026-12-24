@@ -753,6 +753,8 @@ SITE_SRCS := \
 	examples/flagship_site/site_api_data.h \
 	examples/flagship_site/site_components_data.h \
 	examples/flagship_site/site_studio_templates.h \
+	examples/flagship_site/site_studio_demos.h \
+	examples/flagship_site/site_studio_ai.h \
 	examples/flagship_site/site_studio_compiler.h \
 	examples/flagship_site/site_home_playground.h \
 	examples/flagship_site/site_home_agents.h \

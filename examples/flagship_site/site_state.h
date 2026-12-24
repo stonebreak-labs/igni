@@ -120,6 +120,10 @@ typedef void (*site_studio_compile_fn)(ig_ctx_t *ctx, struct site_app *app,
                                        const char *src, size_t src_len,
                                        site_studio_result_fn on_result, void *ud);
 typedef void (*site_studio_detach_fn)(ig_ctx_t *ctx, struct site_app *app, ig_node_t expected_root);
+typedef void (*site_studio_ai_cb_fn)(uint32_t kind, uint32_t progress_pct,
+                                     const char *text, uint32_t len, void *ud);
+typedef void (*site_studio_ai_reg_fn)(site_studio_ai_cb_fn cb, void *ud);
+typedef void (*site_studio_ai_send_fn)(uint32_t op, const char *payload, uint32_t len);
 
 typedef struct site_app {
     ig_ctx_t          *ctx;
@@ -136,6 +140,9 @@ typedef struct site_app {
 
     site_studio_compile_fn studio_compile_fn;
     site_studio_detach_fn  studio_detach_fn;
+    site_studio_ai_reg_fn  studio_ai_reg_fn;
+    site_studio_ai_send_fn studio_ai_send_fn;
+    void                  *studio_wb;
 
     /* Navigation & Browser Routing Signals */
     ig_sig_t           route_sig;        /* i32: site_route_t */
