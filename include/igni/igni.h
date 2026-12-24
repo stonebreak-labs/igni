@@ -13,6 +13,7 @@
 #include "core/ig_async.h"
 #include "core/ig_a11y.h"
 #include "core/ig_vector.h"
+#include "core/ig_image.h"
 #include "core/ig_shader.h"
 #include "core/ig_shader_transpile.h"
 #include "core/ig_render_plan.h"

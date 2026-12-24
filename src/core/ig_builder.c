@@ -897,6 +897,19 @@ ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *
             ig_node_set_style(ctx, node, &st);
         }
         ig_node_set_image(ctx, node, img_id, spec->tint, spec->fit, spec->dimmed);
+        if (spec->blur_px > 0.0f || spec->has_saturation || spec->saturation > 0.0f) {
+            uint32_t idx = 0u;
+            if (ig_node_resolve(ctx, node, &idx)) {
+                ig_node_content_t *c = ig_node_content_mut_if(ctx, idx);
+                if (c) {
+                    c->image_blur_px = spec->blur_px > 0.0f ? spec->blur_px : 0.0f;
+                    if (spec->has_saturation || spec->saturation > 0.0f) {
+                        c->image_saturation = ig_clampf(spec->saturation, 0.0f, 3.0f);
+                        c->image_has_sat    = true;
+                    }
+                }
+            }
+        }
         if (spec->a11y_label) ig_a11y_set_label(ctx, node, spec->a11y_label);
     } else {
         ig_node_set_image(ctx, node, img_id, ig_rgba(1, 1, 1, 1), IG_FIT_CONTAIN, false);

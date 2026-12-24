@@ -175,6 +175,9 @@ typedef struct {
     ig_rgba_t       image_tint;
     ig_image_fit_t  image_fit;
     bool             image_dimmed;
+    float            image_blur_px;
+    float            image_saturation;
+    bool             image_has_sat;
 
     ig_path_cmd_t  *path_cmds;
     uint32_t         path_count;
@@ -930,6 +933,12 @@ struct ig_ctx {
     bool               (*find_has_win)(const ig_ctx_t *ctx, ig_win_t win);
     bool               (*find_is_open_win)(const ig_ctx_t *ctx, ig_win_t win);
 
+    /* Optional GPU Image Registry (NULL when unused: dead-code strips ig_image.c to 0 B!) */
+    void                *image_reg;
+    void               (*image_shutdown)(ig_ctx_t *ctx);
+    void               (*image_fill_cmd)(const ig_ctx_t *ctx, ig_render_cmd_t *cmd,
+                                         ig_rect_t box, const ig_node_content_t *cn);
+
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;
 };
@@ -1284,6 +1293,8 @@ void  ig_trace_shutdown_ctx(ig_ctx_t *ctx);
 
 /* Optional Find-in-Page LTO dead-code-strip gate & render-plan quad helper */
 extern uint32_t g_ig_find_hooks_registered;
+/* Optional GPU Image Registry LTO dead-code-strip gate */
+extern uint32_t g_ig_image_hooks_registered;
 void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
                                          ig_rect_t rect, float radius,
                                          ig_rgba_t fill, float border_w, ig_rgba_t border);

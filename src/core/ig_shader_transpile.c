@@ -324,7 +324,8 @@ typedef enum {
     SHT_TY_BVEC4,
     SHT_TY_MAT2,
     SHT_TY_MAT3,
-    SHT_TY_MAT4
+    SHT_TY_MAT4,
+    SHT_TY_SAMPLER2D
 } sht_type_t;
 
 static bool sht_ty_is_scalar(sht_type_t t) {
@@ -369,23 +370,23 @@ static sht_type_t sht_ty_make_vec(sht_type_t elem, int dim) {
     if (elem == SHT_TY_BOOL)  return (dim == 2) ? SHT_TY_BVEC2 : (dim == 3) ? SHT_TY_BVEC3 : (dim == 4) ? SHT_TY_BVEC4 : SHT_TY_ERR;
     return SHT_TY_ERR;
 }
-static const char *const k_sht_glsl_types[21] = {
+static const char *const k_sht_glsl_types[22] = {
     "<error>", "void", "bool", "int", "uint", "float",
     "vec2", "vec3", "vec4", "ivec2", "ivec3", "ivec4",
     "uvec2", "uvec3", "uvec4", "bvec2", "bvec3", "bvec4",
-    "mat2", "mat3", "mat4"
+    "mat2", "mat3", "mat4", "sampler2D"
 };
-static const char *const k_sht_wgsl_types[21] = {
+static const char *const k_sht_wgsl_types[22] = {
     "f32", "", "bool", "i32", "u32", "f32",
     "vec2<f32>", "vec3<f32>", "vec4<f32>", "vec2<i32>", "vec3<i32>", "vec4<i32>",
     "vec2<u32>", "vec3<u32>", "vec4<u32>", "vec2<bool>", "vec3<bool>", "vec4<bool>",
-    "mat2x2<f32>", "mat3x3<f32>", "mat4x4<f32>"
+    "mat2x2<f32>", "mat3x3<f32>", "mat4x4<f32>", "texture_2d<f32>"
 };
 static const char *sht_ty_glsl_name(sht_type_t t) {
-    return ((unsigned)t < 21u) ? k_sht_glsl_types[(unsigned)t] : "<error>";
+    return ((unsigned)t < 22u) ? k_sht_glsl_types[(unsigned)t] : "<error>";
 }
 static const char *sht_ty_wgsl_name(sht_type_t t) {
-    return ((unsigned)t < 21u) ? k_sht_wgsl_types[(unsigned)t] : "f32";
+    return ((unsigned)t < 22u) ? k_sht_wgsl_types[(unsigned)t] : "f32";
 }
 
 static sht_type_t sht_parse_type_name(const char *s, size_t n) {
@@ -455,12 +456,11 @@ static void sht_lex_push(sht_lex_t *lx, sht_tk_kind_t k, const char *txt, size_t
 
 static bool sht_is_unsupported_keyword(const char *s, size_t n, const char **hint_out) {
     static const struct { const char *kw; const char *hint; } k_bad[] = {
-        { "sampler1D",    "IG_SHADER_CANVAS uses pure procedural math + 512B UBO (samplers are not bound)." },
-        { "sampler2D",    "IG_SHADER_CANVAS uses pure procedural math + 512B UBO (samplers are not bound)." },
-        { "sampler3D",    "IG_SHADER_CANVAS uses pure procedural math + 512B UBO (samplers are not bound)." },
-        { "samplerCube",  "IG_SHADER_CANVAS uses pure procedural math + 512B UBO (samplers are not bound)." },
-        { "isampler2D",   "IG_SHADER_CANVAS uses pure procedural math + 512B UBO (samplers are not bound)." },
-        { "usampler2D",   "IG_SHADER_CANVAS uses pure procedural math + 512B UBO (samplers are not bound)." },
+        { "sampler1D",    "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
+        { "sampler3D",    "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
+        { "samplerCube",  "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
+        { "isampler2D",   "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
+        { "usampler2D",   "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
         { "image2D",      "Storage images/compute shaders are not supported in IG_SHADER_CANVAS fragment shaders." },
         { "buffer",       "Storage buffers (SSBO) are not supported; pass custom data via u_params[0..23]." },
         { "shared",       "Compute shared memory is not supported in IG_SHADER_CANVAS fragment shaders." },
@@ -802,6 +802,7 @@ typedef struct sht_func_s {
 
 typedef struct {
     bool        has_ubo;
+    bool        has_image;
     bool        has_v_uv;
     bool        has_v_local_px;
     bool        has_v_screen_px;
@@ -1434,6 +1435,18 @@ static bool sht_parse_layout_decl(sht_parser_t *p, sht_prog_t *prog) {
 
     if (sht_tok_is_kw(sht_pk(p, 0u), "uniform")) {
         sht_adv(p);
+        if (sht_tok_is_kw(sht_pk(p, 0u), "sampler2D")) {
+            sht_adv(p);
+            const sht_tok_t *nm = sht_adv(p);
+            sht_expect(p, SHT_TK_SEMI, "';'");
+            if (has_std140 || set_val != 0 || bind_val != 1 || !sht_tok_is_kw(nm, "u_image")) {
+                sht_diag_add(p->diags, p->lx->file, lt->line, lt->col, false, "SH003",
+                         "image sampler must be declared as `layout(set = 0, binding = 1) uniform sampler2D u_image;`",
+                         "Bind an `ig_image_t` with `ig_shader_canvas_set_image()` and sample `u_image`.");
+            }
+            prog->has_image = true;
+            return true;
+        }
         if (!has_std140 || set_val != 0 || bind_val != 0) {
             sht_diag_add(p->diags, p->lx->file, lt->line, lt->col, false, "SH003",
                      "uniform block must use `layout(std140, set = 0, binding = 0)`",
@@ -2105,11 +2118,37 @@ static sht_type_t sht_check_builtin_call(sht_sema_t *s, sht_expr_t *e) {
         sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH008", "`all`/`any` expects a `bvecN`", "");
         return SHT_TY_ERR;
     }
-    if (strcmp(fn, "texture") == 0 || strcmp(fn, "texture2D") == 0 || strcmp(fn, "texelFetch") == 0) {
+    if (strcmp(fn, "texture") == 0) {
+        if (!s->prog->has_image) {
+            sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002",
+                     "`texture(u_image, uv)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;`",
+                     "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` at top level.");
+            return SHT_TY_ERR;
+        }
+        if (argc == 2u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_VEC2) return SHT_TY_VEC4;
+        sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH008",
+                 "`texture` expects `(u_image, vec2)`",
+                 "Sample the bound canvas image via `texture(u_image, v_uv)`.");
+        return SHT_TY_ERR;
+    }
+    if (strcmp(fn, "textureLod") == 0) {
+        if (!s->prog->has_image) {
+            sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002",
+                     "`textureLod(u_image, uv, lod)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;`",
+                     "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` at top level.");
+            return SHT_TY_ERR;
+        }
+        if (argc == 3u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_VEC2 && a2 == SHT_TY_FLOAT) return SHT_TY_VEC4;
+        sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH008",
+                 "`textureLod` expects `(u_image, vec2, float)`",
+                 "Sample a mip level via `textureLod(u_image, v_uv, lod)`.");
+        return SHT_TY_ERR;
+    }
+    if (strcmp(fn, "texture2D") == 0 || strcmp(fn, "texelFetch") == 0) {
         char msg[128];
         snprintf(msg, sizeof(msg), "texture sampling `%s()` is not supported in IG_SHADER_CANVAS", fn);
         sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002", msg,
-                 "Use analytical SDF / procedural noise math + `u_params[0..23]` uniforms.");
+                 "Use `texture(u_image, uv)` or `textureLod(u_image, uv, lod)` with `u_image`.");
         return SHT_TY_ERR;
     }
 
@@ -2675,6 +2714,11 @@ static bool sht_sema_check(sht_prog_t *prog, const char *file, sht_diags_t *diag
             });
         }
     }
+    if (prog->has_image) {
+        sht_sema_add(&s, (sht_sym_t){
+            .name = "u_image", .type = SHT_TY_SAMPLER2D, .is_uniform = true
+        });
+    }
     if (prog->has_v_uv)        sht_sema_add(&s, (sht_sym_t){ .name = "v_uv",        .type = SHT_TY_VEC2, .is_varying = true });
     if (prog->has_v_local_px)  sht_sema_add(&s, (sht_sym_t){ .name = "v_local_px",  .type = SHT_TY_VEC2, .is_varying = true });
     if (prog->has_v_screen_px) sht_sema_add(&s, (sht_sym_t){ .name = "v_screen_px", .type = SHT_TY_VEC2, .is_varying = true });
@@ -3087,6 +3131,20 @@ static void sht_wgsl_expr(sht_wgsl_em_t *em, const sht_expr_t *e, int parent_pre
                 break;
             }
             /* Mapped built-ins */
+            if (strcmp(fn, "texture") == 0 && argc == 2u) {
+                sht_sb_puts(em->sb, "textureSampleLevel(u_image,u_image_samp,");
+                sht_wgsl_expr(em, e->u.call.args[1], 0);
+                sht_sb_puts(em->sb, ",0.0)");
+                break;
+            }
+            if (strcmp(fn, "textureLod") == 0 && argc == 3u) {
+                sht_sb_puts(em->sb, "textureSampleLevel(u_image,u_image_samp,");
+                sht_wgsl_expr(em, e->u.call.args[1], 0);
+                sht_sb_putc(em->sb, ',');
+                sht_wgsl_expr(em, e->u.call.args[2], 0);
+                sht_sb_putc(em->sb, ')');
+                break;
+            }
             if (strcmp(fn, "mod") == 0 && argc == 2u) {
                 int dm = sht_ty_vec_dim(e->type);
                 if (dm == 1)      sht_sb_puts(em->sb, "_m1(");
@@ -3317,6 +3375,10 @@ static void sht_emit_wgsl(const sht_prog_t *prog, sht_sb_t *out) {
     sht_sb_init(out, 4096u);
     sht_wgsl_em_t em = { .sb = out, .prog = prog, .in_main = false, .depth = 0, .tmp_id = 0u };
 
+    if (prog->has_image) {
+        sht_sb_puts(out, "@group(0) @binding(2) var u_image:texture_2d<f32>;"
+                         "@group(0) @binding(3) var u_image_samp:sampler;");
+    }
     if (prog->uses_mod[1]) sht_sb_puts(out, "fn _m1(a:f32,b:f32)->f32{return a-b*floor(a/b);}");
     if (prog->uses_mod[2]) sht_sb_puts(out, "fn _m2(a:vec2<f32>,b:vec2<f32>)->vec2<f32>{return a-b*floor(a/b);}");
     if (prog->uses_mod[3]) sht_sb_puts(out, "fn _m3(a:vec3<f32>,b:vec3<f32>)->vec3<f32>{return a-b*floor(a/b);}");
@@ -3612,8 +3674,9 @@ static void sht_emit_webgl2(const sht_prog_t *prog, sht_sb_t *out) {
     sht_gl2_em_t em = { .sb = out, .prog = prog, .in_main = false, .use_local_out = use_local, .depth = 0 };
 
     sht_sb_puts(out, "#version 300 es\nprecision highp float;precision highp int;"
-                 "uniform vec4 u_ubo[32];uniform int u_linear_rt;"
-                 "in vec2 v_uv;in vec2 v_local_px;in vec2 v_screen_px;out vec4 ");
+                 "uniform vec4 u_ubo[32];uniform int u_linear_rt;");
+    if (prog->has_image) sht_sb_puts(out, "uniform sampler2D u_image;");
+    sht_sb_puts(out, "in vec2 v_uv;in vec2 v_local_px;in vec2 v_screen_px;out vec4 ");
     sht_sb_puts(out, prog->out_name ? prog->out_name : "out_color");
     sht_sb_puts(out, ";vec4 _ig_out(vec4 c){if(u_linear_rt!=0)return c;float a=c.a;"
                  "if(a<=1e-4)return vec4(0.,0.,0.,a);vec3 s=clamp(c.rgb/a,0.,1.);"

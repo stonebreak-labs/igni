@@ -85,7 +85,7 @@ void main() {
 
     v_local   = local_pos;
     v_size    = base_wh;
-    vec2 uv_t = (kind == 1 && is_xformed) ? (local_pos / max(base_wh, vec2(1.0))) : c;
+    vec2 uv_t = (kind == 4 || (kind == 1 && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
     v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
     v_frag_px = screen_px;
     v_idx     = uint(gl_InstanceIndex);

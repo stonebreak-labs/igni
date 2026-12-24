@@ -65,9 +65,15 @@ typedef struct {
     bool           monospace;
     bool           wrap;
 
-    /* Icon / Image */
+    /* Icon / Image (asset_id is also optional bound ig_image_t for IG_CMD_SHADER) */
     uint32_t        asset_id;
-    ig_image_fit_t image_fit;
+    ig_image_fit_t  image_fit;
+    float           img_uv[4];       /* fitted UV crop [u0, v0, u1, v1] for IG_CMD_IMAGE */
+    float           img_saturation;  /* 1.0 = neutral, 0.0 = grayscale, >1 = vibrant */
+    uint32_t        img_flags;       /* IG_IMAGE_* creation flags snapshot */
+    uint32_t        img_tex_w;       /* source texture width in px */
+    uint32_t        img_tex_h;       /* source texture height in px */
+    bool            img_dimmed;      /* optional dark-mode dimming */
 
     /* Vector path (offset into plan->path_cmds + pre-tessellated triangles in plan->vec_mesh) */
     uint32_t       path_offset;

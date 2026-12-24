@@ -5,6 +5,7 @@
 #include "ig_theme.h"
 #include "ig_layout.h"
 #include "ig_a11y.h"
+#include "ig_image.h"
 #include "ig_render_plan.h"
 #include "ig_os.h"
 
@@ -93,6 +94,14 @@ typedef struct ig_backend_vtable {
 
     bool (*prefs_load)(void *ud, const char *app_id, ig_str_buf_t *out_data);
     bool (*prefs_save)(void *ud, const char *app_id, const char *data, size_t len);
+
+    /* Optional direct GPU image & zero-copy external surface hooks */
+    bool (*image_create_rgba8)(void *ud, ig_image_t img, const uint8_t *pixels,
+                               uint32_t w, uint32_t h, uint32_t flags);
+    bool (*image_update_rgba8)(void *ud, ig_image_t img, const uint8_t *pixels,
+                               uint32_t w, uint32_t h);
+    bool (*image_create_external)(void *ud, ig_image_t img, const ig_external_image_desc_t *desc);
+    void (*image_destroy)(void *ud, ig_image_t img);
 } ig_backend_vtable_t;
 
 void                        ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend);
@@ -111,6 +120,9 @@ void                        ig_ctx_router_dispatch_chunk_error(ig_ctx_t *ctx, co
 /* Zero-cost backend->find queries (dead-code strips ig_find.c when unused) */
 bool                        ig_ctx_has_find_win(const ig_ctx_t *ctx, ig_win_t win);
 bool                        ig_ctx_find_is_open(const ig_ctx_t *ctx, ig_win_t win);
+
+/* Zero-cost backend->image query (dead-code strips ig_image.c + WASM image bridge when unused) */
+bool                        ig_ctx_has_images(const ig_ctx_t *ctx);
 
 #ifdef __cplusplus
 }

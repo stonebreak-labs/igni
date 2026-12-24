@@ -314,6 +314,7 @@ ig_node_t ig_build_sparkline(ig_ctx_t *ctx, const ig_sparkline_t *spec);
 /* Custom GPU Shader Canvas (Vulkan SPIR-V, WebGPU WGSL, WebGL2 GLSL ES 3.00) */
 typedef struct {
     ig_shader_t   shader;
+    uint32_t      image;               /* optional ig_image_t texture bound as u_image (0 = none) */
     ig_len_t      w;
     ig_len_t      h;
     ig_len_t      min_w;

@@ -12,6 +12,7 @@ uniform vec2      u_blur_uv_max;
 uniform sampler2D u_quad_tex;
 uniform sampler2D u_atlas;
 uniform sampler2D u_blur;
+uniform sampler2D u_image;
 uniform int       u_linear_rt; /* 1 = RGBA16F linear target, 0 = RGBA8 sRGB fallback */
 
 in vec2 v_local;
@@ -275,6 +276,68 @@ void main() {
 
         vec3 out_rgb = (u_linear_rt != 0) ? max(c, vec3(0.0)) : linToSrgb(max(c, vec3(0.0)));
         o_color = vec4(out_rgb * a, a);
+        return;
+    }
+
+    if (kind == 4) {
+        float blur_px = params.y;
+        float sat     = params.z;
+        int   img_flg = int(params.w + 0.5);
+        bool  tex_lin = (img_flg & 1) != 0;
+        bool  is_pm   = (img_flg & 2) != 0;
+        bool  dimmed  = (img_flg & 8) != 0;
+
+        vec4 tex_c;
+        if (blur_px > 0.5) {
+            vec2 uv_lo = border_rgba.xy;
+            vec2 uv_hi = border_rgba.zw;
+            vec2 uv_span = max(uv_hi - uv_lo, vec2(1e-4));
+            vec2 r_uv = (blur_px / max(v_size, vec2(1.0))) * uv_span;
+            float max_lod = max(xform_t.w, 0.0);
+            float lod = clamp(log2(max(blur_px * 0.45, 1.0)), 0.0, max_lod);
+            vec2 c_uv = clamp(v_uv, uv_lo, uv_hi);
+
+            vec4 acc = textureLod(u_image, c_uv, lod) * 0.20;
+            vec2 d1 = r_uv * 0.35355339;
+            acc += textureLod(u_image, clamp(c_uv + vec2(-d1.x, -d1.y), uv_lo, uv_hi), lod) * 0.10;
+            acc += textureLod(u_image, clamp(c_uv + vec2( d1.x, -d1.y), uv_lo, uv_hi), lod) * 0.10;
+            acc += textureLod(u_image, clamp(c_uv + vec2(-d1.x,  d1.y), uv_lo, uv_hi), lod) * 0.10;
+            acc += textureLod(u_image, clamp(c_uv + vec2( d1.x,  d1.y), uv_lo, uv_hi), lod) * 0.10;
+
+            vec2 d2 = r_uv * 0.70710678;
+            acc += textureLod(u_image, clamp(c_uv + vec2(-r_uv.x,  0.0   ), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2( r_uv.x,  0.0   ), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2( 0.0,    -r_uv.y), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2( 0.0,     r_uv.y), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2(-d2.x,   -d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2( d2.x,   -d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2(-d2.x,    d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            acc += textureLod(u_image, clamp(c_uv + vec2( d2.x,    d2.y  ), uv_lo, uv_hi), lod) * 0.05;
+            tex_c = acc;
+        } else {
+            tex_c = texture(u_image, v_uv);
+        }
+
+        float img_a = clamp(tex_c.a, 0.0, 1.0);
+        vec3 rgb = tex_c.rgb;
+        if (is_pm && img_a > 1e-4) {
+            rgb = rgb / img_a;
+        }
+        vec3 rgb_lin = tex_lin ? max(rgb, vec3(0.0)) : srgbToLin(clamp(rgb, vec3(0.0), vec3(1.0)));
+
+        if (abs(sat - 1.0) > 0.001) {
+            float luma = dot(rgb_lin, vec3(0.2126, 0.7152, 0.0722));
+            rgb_lin = max(mix(vec3(luma), rgb_lin, sat), vec3(0.0));
+        }
+
+        rgb_lin *= srgbToLin(clamp(fill_rgba.rgb, vec3(0.0), vec3(1.0)));
+        if (dimmed) {
+            rgb_lin *= 0.78;
+        }
+        vec3 out_rgb = (u_linear_rt != 0) ? rgb_lin : linToSrgb(rgb_lin);
+        float out_a = img_a * clamp(fill_rgba.a, 0.0, 1.0) * outer_cov * opacity;
+        if (out_a <= 0.001) discard;
+        o_color = vec4(out_rgb * out_a, out_a);
         return;
     }
 

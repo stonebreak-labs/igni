@@ -2017,6 +2017,33 @@ static bool wl_vtable_open_url(void *ud, const char *url) {
     return true;
 }
 
+static bool wl_vtable_image_create_rgba8(void *ud, ig_image_t img, const uint8_t *pixels,
+                                         uint32_t w, uint32_t h, uint32_t flags) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (!be) return false;
+    return ig_vk_image_create_rgba8(&be->vk, img, pixels, w, h, flags);
+}
+
+static bool wl_vtable_image_update_rgba8(void *ud, ig_image_t img, const uint8_t *pixels,
+                                         uint32_t w, uint32_t h) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (!be) return false;
+    return ig_vk_image_update_rgba8(&be->vk, img, pixels, w, h);
+}
+
+static bool wl_vtable_image_create_external(void *ud, ig_image_t img,
+                                            const ig_external_image_desc_t *desc) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (!be) return false;
+    return ig_vk_image_create_external(&be->vk, img, desc);
+}
+
+static void wl_vtable_image_destroy(void *ud, ig_image_t img) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    if (!be) return;
+    ig_vk_image_destroy(&be->vk, img);
+}
+
 static bool wl_vtable_compile_glsl_spv(void *ud, const char *glsl_src, size_t glsl_len,
                                        uint32_t **out_words, uint32_t *out_word_count,
                                        char *err_buf, size_t err_cap) {
@@ -2342,6 +2369,10 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
         .win_set_fullscreen = wl_vtable_win_set_fullscreen,
         .win_request_close  = wl_vtable_win_request_close,
         .win_get_state      = wl_vtable_win_get_state,
+        .image_create_rgba8    = wl_vtable_image_create_rgba8,
+        .image_update_rgba8    = wl_vtable_image_update_rgba8,
+        .image_create_external = wl_vtable_image_create_external,
+        .image_destroy         = wl_vtable_image_destroy,
     };
     if (IG_WL_HAS_FN(ig_linux_os_fill_vtable)) ig_linux_os_fill_vtable(&vt);
     ig_ctx_set_backend(ctx, &vt);

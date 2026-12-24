@@ -23,4 +23,5 @@
 #include "../../core/ig_find.c"
 #include "../../core/ig_shader_playground.c"
 #include "../../core/ig_router.c"
+#include "../../core/ig_image.c"
 #include "../../core/ig_trace.c"
