@@ -9,7 +9,7 @@
 /* ==================== Agentic UI Studio — Unified Token Streamer & Harness State ==================== */
 
 #define STUDIO_MAX_TURNS           16u
-#define STUDIO_MAX_TOOL_STEPS       8u
+#define STUDIO_MAX_TOOL_STEPS      12u
 #define STUDIO_PROMPT_CHIPS         4u
 #define STUDIO_WEBGPU_MODEL_COUNT   3u
 
@@ -17,7 +17,8 @@ typedef enum {
     STUDIO_AI_OP_SERVER      = 1u,
     STUDIO_AI_OP_WEBGPU_LOAD = 2u,
     STUDIO_AI_OP_WEBGPU_GEN  = 3u,
-    STUDIO_AI_OP_CANCEL      = 4u
+    STUDIO_AI_OP_CANCEL      = 4u, /* payload "reset" also clears JS multi-turn history */
+    STUDIO_AI_OP_TOOL_RESULT = 5u  /* payload: "<call_id>\x1f<result_json>" */
 } studio_ai_op_t;
 
 typedef enum {
@@ -25,7 +26,8 @@ typedef enum {
     STUDIO_AI_EV_WEBGPU_READY = 2u,
     STUDIO_AI_EV_CODE         = 3u,
     STUDIO_AI_EV_ERROR        = 4u,
-    STUDIO_AI_EV_DELTA        = 5u
+    STUDIO_AI_EV_DELTA        = 5u,
+    STUDIO_AI_EV_TOOL_CALL    = 6u  /* payload: "<call_id>\x1f<name>\x1f<args_json>" */
 } studio_ai_ev_t;
 
 typedef enum {
@@ -43,20 +45,18 @@ typedef enum {
 typedef enum {
     STUDIO_RATE_10  = 0,
     STUDIO_RATE_100 = 1,
-    STUDIO_RATE_1K  = 2,
-    STUDIO_RATE_10K = 3
+    STUDIO_RATE_1K  = 2
 } studio_rate_preset_t;
 
 typedef enum {
-    STUDIO_CTX_NONE        = 0,
-    STUDIO_CTX_WATCH_AUDIT = 1,
-    STUDIO_CTX_PINS        = 2,
-    STUDIO_CTX_AB_BAKE     = 3,
-    STUDIO_CTX_AUTOFIX     = 4
+    STUDIO_CTX_NONE    = 0,
+    STUDIO_CTX_PINS    = 1,
+    STUDIO_CTX_AB_BAKE = 2,
+    STUDIO_CTX_AUTOFIX = 3
 } studio_ctx_kind_t;
 
-static const char *const k_studio_rate_labels[4] = {
-    "10", "100", "1k", "10k"
+static const char *const k_studio_rate_labels[3] = {
+    "10", "100", "1k"
 };
 
 static const char *const k_studio_prompt_chip_labels[STUDIO_PROMPT_CHIPS] = {
@@ -226,6 +226,15 @@ typedef struct studio_wb {
     bool             ai_busy;
     bool             ai_webgpu_ready;
     bool             ai_webgpu_loading;
+
+    /* Multi-Turn OpenAI Tool-Calling Loop State */
+    bool             pending_tool_active;
+    bool             pending_tool_is_patch;
+    uint32_t         pending_tool_ai_gen;
+    char             pending_tool_call_id[96];
+    bool             ai_turn_used_tools;
+    bool             ai_need_prose_sep;
+    uint32_t         ai_status_step_idx;
 } studio_wb_t;
 
 static inline studio_wb_t *studio_wb_get(const site_app_t *app) {
@@ -237,7 +246,6 @@ static inline double studio_rate_target_tok_s(int32_t preset) {
         case STUDIO_RATE_10:  return 10.0;
         case STUDIO_RATE_100: return 100.0;
         case STUDIO_RATE_1K:  return 1000.0;
-        case STUDIO_RATE_10K: return 10000.0;
         default:              return 100.0;
     }
 }
@@ -404,7 +412,7 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
     char btn_lbl[64] = "";
     ig_tone_t tone = IG_TONE_ACCENT;
 
-    if (demo_busy) {
+    if (demo_busy || (is_demo && st->turn_count == 0u)) {
         kind = STUDIO_CTX_NONE;
     } else if (st->wb_open_pins > 0u) {
         kind = STUDIO_CTX_PINS;
@@ -438,11 +446,6 @@ static inline void studio_sync_context_and_mobile(studio_wb_t *st) {
             snprintf(btn_lbl, sizeof(btn_lbl), "Auto-fix WCAG issues");
             tone = IG_TONE_WARNING;
         }
-    } else if (sid == (int32_t)STUDIO_SESS_BUILD_AUDIT && !st->build_audit_ran) {
-        kind = STUDIO_CTX_WATCH_AUDIT;
-        snprintf(pill, sizeof(pill), "Live walkthrough");
-        snprintf(btn_lbl, sizeof(btn_lbl), "Watch live WCAG fix & XS check");
-        tone = IG_TONE_ACCENT;
     }
 
     st->ctx_kind = kind;
@@ -562,6 +565,169 @@ static inline void studio_parse_ai_response(const char *raw, ig_str_buf_t *out_p
     } else if (site_str_icontains(raw, "switch_theme=dark")) {
         act->set_theme = true; act->theme_dark = true;
     }
+}
+
+/* ==================== Pure ISO C11 JSON Helpers for Multi-Turn Tool Calls ==================== */
+
+static inline void studio_json_append_escaped(ig_str_buf_t *out, const char *s) {
+    if (!out) return;
+    ig_str_buf_append_cstr(out, "\"");
+    if (s) {
+        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+            unsigned char c = *p;
+            if (c == '"')       ig_str_buf_append_cstr(out, "\\\"");
+            else if (c == '\\') ig_str_buf_append_cstr(out, "\\\\");
+            else if (c == '\b') ig_str_buf_append_cstr(out, "\\b");
+            else if (c == '\f') ig_str_buf_append_cstr(out, "\\f");
+            else if (c == '\n') ig_str_buf_append_cstr(out, "\\n");
+            else if (c == '\r') ig_str_buf_append_cstr(out, "\\r");
+            else if (c == '\t') ig_str_buf_append_cstr(out, "\\t");
+            else if (c < 0x20u) {
+                char esc[8];
+                snprintf(esc, sizeof(esc), "\\u%04x", (unsigned)c);
+                ig_str_buf_append_cstr(out, esc);
+            } else {
+                char ch = (char)c;
+                ig_str_buf_append(out, &ch, 1u);
+            }
+        }
+    }
+    ig_str_buf_append_cstr(out, "\"");
+}
+
+static inline const char *studio_json_skip_ws(const char *p) {
+    while (p && (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')) p++;
+    return p;
+}
+
+static inline const char *studio_json_skip_string(const char *p) {
+    if (!p || *p != '"') return p;
+    p++;
+    while (*p && *p != '"') {
+        if (*p == '\\' && p[1]) p += 2;
+        else p++;
+    }
+    return (*p == '"') ? (p + 1) : p;
+}
+
+static inline const char *studio_json_skip_value(const char *p, int depth) {
+    if (!p || depth > 16) return p;
+    p = studio_json_skip_ws(p);
+    if (*p == '"') return studio_json_skip_string(p);
+    if (*p == '{' || *p == '[') {
+        char close_c = (*p == '{') ? '}' : ']';
+        p++;
+        while (*p && *p != close_c) {
+            p = studio_json_skip_ws(p);
+            if (*p == close_c) break;
+            if (*p == '"') p = studio_json_skip_string(p);
+            else if (*p == '{' || *p == '[') p = studio_json_skip_value(p, depth + 1);
+            else p++;
+        }
+        return (*p == close_c) ? (p + 1) : p;
+    }
+    while (*p && *p != ',' && *p != '}' && *p != ']' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') p++;
+    return p;
+}
+
+/* Find top-level key inside a JSON object, returning pointer to its value */
+static inline const char *studio_json_find_key(const char *json, const char *key) {
+    if (!json || !key || !key[0]) return NULL;
+    const char *p = studio_json_skip_ws(json);
+    if (*p != '{') return NULL;
+    p++;
+    size_t klen = strlen(key);
+    while (*p) {
+        p = studio_json_skip_ws(p);
+        if (*p == '}' || !*p) return NULL;
+        if (*p == ',') { p++; continue; }
+        if (*p != '"') return NULL;
+        const char *kstart = p + 1;
+        const char *kend   = studio_json_skip_string(p);
+        size_t actual_len  = (kend > kstart) ? (size_t)(kend - kstart - 1) : 0u;
+        bool match         = (actual_len == klen && strncmp(kstart, key, klen) == 0);
+        p = studio_json_skip_ws(kend);
+        if (*p != ':') return NULL;
+        p = studio_json_skip_ws(p + 1);
+        if (match) return p;
+        p = studio_json_skip_value(p, 0);
+    }
+    return NULL;
+}
+
+static inline int studio_hex_val(char c) {
+    if (c >= '0' && c <= '9') return (int)(c - '0');
+    if (c >= 'a' && c <= 'f') return 10 + (int)(c - 'a');
+    if (c >= 'A' && c <= 'F') return 10 + (int)(c - 'A');
+    return -1;
+}
+
+static inline bool studio_json_get_string(const char *json, const char *key, ig_str_buf_t *out) {
+    if (!out) return false;
+    ig_str_buf_set_cstr(out, "");
+    const char *p = studio_json_find_key(json, key);
+    if (!p || *p != '"') return false;
+    p++;
+    while (*p && *p != '"') {
+        if (*p == '\\') {
+            p++;
+            if (!*p) break;
+            char ch = *p++;
+            if (ch == '"')       ig_str_buf_append(out, "\"", 1u);
+            else if (ch == '\\') ig_str_buf_append(out, "\\", 1u);
+            else if (ch == '/')  ig_str_buf_append(out, "/", 1u);
+            else if (ch == 'b')  ig_str_buf_append(out, "\b", 1u);
+            else if (ch == 'f')  ig_str_buf_append(out, "\f", 1u);
+            else if (ch == 'n')  ig_str_buf_append(out, "\n", 1u);
+            else if (ch == 'r')  ig_str_buf_append(out, "\r", 1u);
+            else if (ch == 't')  ig_str_buf_append(out, "\t", 1u);
+            else if (ch == 'u' && p[0] && p[1] && p[2] && p[3]) {
+                int h0 = studio_hex_val(p[0]), h1 = studio_hex_val(p[1]);
+                int h2 = studio_hex_val(p[2]), h3 = studio_hex_val(p[3]);
+                if (h0 >= 0 && h1 >= 0 && h2 >= 0 && h3 >= 0) {
+                    uint32_t cp = (uint32_t)((h0 << 12) | (h1 << 8) | (h2 << 4) | h3);
+                    p += 4;
+                    char u8[4];
+                    size_t n = 0u;
+                    if (cp < 0x80u) {
+                        u8[n++] = (char)cp;
+                    } else if (cp < 0x800u) {
+                        u8[n++] = (char)(0xC0u | (cp >> 6));
+                        u8[n++] = (char)(0x80u | (cp & 0x3Fu));
+                    } else {
+                        u8[n++] = (char)(0xE0u | (cp >> 12));
+                        u8[n++] = (char)(0x80u | ((cp >> 6) & 0x3Fu));
+                        u8[n++] = (char)(0x80u | (cp & 0x3Fu));
+                    }
+                    ig_str_buf_append(out, u8, n);
+                }
+            } else {
+                ig_str_buf_append(out, &ch, 1u);
+            }
+        } else {
+            ig_str_buf_append(out, p, 1u);
+            p++;
+        }
+    }
+    return true;
+}
+
+static inline bool studio_json_get_int(const char *json, const char *key, int32_t *out) {
+    if (!out) return false;
+    const char *p = studio_json_find_key(json, key);
+    if (!p) return false;
+    if (*p == '"') p++;
+    bool neg = false;
+    if (*p == '-') { neg = true; p++; }
+    if (*p < '0' || *p > '9') return false;
+    int64_t val = 0;
+    while (*p >= '0' && *p <= '9') {
+        val = val * 10 + (int64_t)(*p - '0');
+        if (val > 100000000LL) break;
+        p++;
+    }
+    *out = (int32_t)(neg ? -val : val);
+    return true;
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_STUDIO_AI_H */

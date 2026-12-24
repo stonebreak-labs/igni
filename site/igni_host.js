@@ -3158,6 +3158,116 @@ export async function mountIgni(canvas, opts = {}) {
     "```",
   ].join("\n");
 
+  const STUDIO_AI_AGENT_SYSTEM_PROMPT = [
+    "You are an Igni pure-ISO-C11 UI coding agent paired with the live Igni Workbench.",
+    "You have real Workbench tools: read_studio_code, patch_studio_code, write_studio_code, workbench_set_breakpoint, workbench_get_pins, workbench_resolve_pin, and workbench_open_ab.",
+    "Workflow:",
+    "- Inspect existing code with read_studio_code() before making targeted edits with patch_studio_code({ search, replace }).",
+    "- For brand-new widgets or full rewrites, call write_studio_code({ code }).",
+    "- Every patch_studio_code / write_studio_code call compiles live via cc.wasm and runs ig_wb_run_stage_audit(), returning { ok, compile_ms, error, audit_issues, first_issue }.",
+    "- If ok is false or audit_issues > 0, fix the error or WCAG issue and re-verify before finishing.",
+    "- Use workbench_set_breakpoint({ breakpoint: \"xs\" }) to check narrow 310px layout and restore \"full\" when done.",
+    "- Use workbench_get_pins() and workbench_resolve_pin({ id, reply }) to read and resolve user review pins.",
+    "- After tools succeed, reply with 1-2 crisp sentences summarizing what changed and verified.",
+    "Igni C11 Rules:",
+    "- Always start studio.c with `#include <igni/short.h>` and define `void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)`.",
+    "- Allocate state via `my_t *s = STATE(ctx, my_t);` (never mutable static UI state).",
+    "- Use `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_bool`, `ig_get(ctx, s->x)`, `ig_set(ctx, s->x, v)`, `ig_memo_str(ctx, fn, s)`, `ig_str_fmt(b, ...)`.",
+    "- Widgets inside `MOUNT(ctx, root) { ... }`: CARD, BOX, ROW, COL, GRID, TEXT, TEXT_BIND, BADGE, BUTTON, SLIDER, TOGGLE_SWITCH, CHECKBOX, PROGRESS_BAR, SEGMENTED, SELECT, DIVIDER.",
+    "- Use `rem()`, `pct(100.0f)`, `pad_rem()`, `.wrap = true`, semantic tokens (`IG_TOK_SURFACE_ELEVATED`, `IG_TOK_SURFACE_TINTED`, `IG_TOK_FG_PRIMARY`, `IG_TOK_FG_SECONDARY`). Never include OS/POSIX headers.",
+  ].join("\n");
+
+  const STUDIO_AI_TOOLS = [
+    {
+      type: "function",
+      function: {
+        name: "read_studio_code",
+        description: "Read the current live studio.c source code with 1-based line numbers.",
+        parameters: { type: "object", properties: {}, required: [] },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "patch_studio_code",
+        description: "Apply a targeted in-place replacement in studio.c, compile live via cc.wasm, and run the WCAG/layout stage auditor.",
+        parameters: {
+          type: "object",
+          properties: {
+            search:  { type: "string", description: "Exact existing snippet in studio.c to replace." },
+            replace: { type: "string", description: "Replacement C11 snippet." },
+          },
+          required: ["search", "replace"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "write_studio_code",
+        description: "Write a complete studio.c file defining void on_mount(...), compile live via cc.wasm, and run the WCAG/layout stage auditor.",
+        parameters: {
+          type: "object",
+          properties: {
+            code: { type: "string", description: "Complete pure ISO C11 studio.c source starting with #include <igni/short.h>." },
+          },
+          required: ["code"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "workbench_set_breakpoint",
+        description: "Switch the real Igni Workbench viewport breakpoint and run the stage auditor.",
+        parameters: {
+          type: "object",
+          properties: {
+            breakpoint: { type: "string", enum: ["full", "xs", "sm", "md", "lg"], description: "Target Workbench breakpoint." },
+          },
+          required: ["breakpoint"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "workbench_get_pins",
+        description: "Read all open user Review Pins anchored on the Workbench stage as JSON.",
+        parameters: { type: "object", properties: {}, required: [] },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "workbench_resolve_pin",
+        description: "Resolve an open Workbench Review Pin by ID with a concise verification reply.",
+        parameters: {
+          type: "object",
+          properties: {
+            id:    { type: "integer", description: "Numeric Review Pin ID." },
+            reply: { type: "string",  description: "Short resolution note describing what was fixed." },
+          },
+          required: ["id"],
+        },
+      },
+    },
+    {
+      type: "function",
+      function: {
+        name: "workbench_open_ab",
+        description: "Open the Workbench A/B Review sidebar and optionally select variant index 0, 1, or 2.",
+        parameters: {
+          type: "object",
+          properties: {
+            option: { type: "integer", description: "Optional A/B option index (0=Original, 1=Option A, 2=Option B)." },
+          },
+          required: [],
+        },
+      },
+    },
+  ];
+
   const studioAiState = {
     backend: "none",
     webgpuLoaded: false,
@@ -3167,9 +3277,47 @@ export async function mountIgni(canvas, opts = {}) {
   };
   let studioAiAbort = null;
   let studioAiGenSeq = 0;
+  let studioAiMessages = [];
+  let studioAiPendingTool = null;
   let studioWebllmEngine = null;
   let studioWebllmModelId = "";
   let studioWebllmLoading = false;
+
+  function cancelPendingStudioAiTool() {
+    if (studioAiPendingTool) {
+      const pending = studioAiPendingTool;
+      studioAiPendingTool = null;
+      if (pending.timer) clearTimeout(pending.timer);
+      pending.resolve(null);
+    }
+  }
+
+  function resolveStudioAiToolResult(payload) {
+    const sep = payload.indexOf("\x1f");
+    const callId = sep >= 0 ? payload.slice(0, sep) : payload;
+    const resultJson = sep >= 0 ? payload.slice(sep + 1) : "{\"ok\":false}";
+    if (studioAiPendingTool && studioAiPendingTool.callId === callId) {
+      const pending = studioAiPendingTool;
+      studioAiPendingTool = null;
+      if (pending.timer) clearTimeout(pending.timer);
+      pending.resolve(resultJson);
+    }
+  }
+
+  function invokeStudioAiToolCall(callId, name, argsJson, mySeq) {
+    return new Promise((resolve) => {
+      if (mySeq !== studioAiGenSeq) { resolve(null); return; }
+      cancelPendingStudioAiTool();
+      const timer = setTimeout(() => {
+        if (studioAiPendingTool && studioAiPendingTool.callId === callId) {
+          studioAiPendingTool = null;
+          resolve(JSON.stringify({ ok: false, error: `Tool '${name}' timed out waiting for Workbench compile/audit.` }));
+        }
+      }, 30000);
+      studioAiPendingTool = { callId, resolve, timer };
+      sendStudioAiEvent(6, 50, `${callId}\x1f${name}\x1f${argsJson || "{}"}`);
+    });
+  }
 
   function sendStudioAiEvent(kind, progressPct, text) {
     if (!wasm || !wasm.ig_wasm_studio_ai_event) return;
@@ -3246,80 +3394,213 @@ export async function mountIgni(canvas, opts = {}) {
       return;
     }
     if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} }
+    cancelPendingStudioAiTool();
     const mySeq = ++studioAiGenSeq;
     const ctrl = new AbortController();
     studioAiAbort = ctrl;
     studioAiState.backend = "local-server";
     studioAiState.lastError = "";
-    studioAiState.fetchCount++;
 
+    if (studioAiMessages.length === 0) {
+      studioAiMessages.push({ role: "system", content: STUDIO_AI_AGENT_SYSTEM_PROMPT });
+    }
+    const userParts = [];
+    userParts.push(prompt && prompt.trim() ? prompt.trim() : "Inspect and improve studio.c cleanly.");
+    if (errCtx && errCtx.trim()) {
+      userParts.push("Current Workbench context:\n" + errCtx.trim());
+    }
+    const userMsgIdx = studioAiMessages.length;
+    studioAiMessages.push({ role: "user", content: userParts.join("\n\n") });
+
+    let useTools = true;
+    const maxSteps = 6;
     sendStudioAiEvent(1, 15, `Streaming ${model} from ${endpoint}...`);
     try {
-      const resp = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: ctrl.signal,
-        body: JSON.stringify({
-          model,
-          messages: buildStudioAiMessages(prompt, curCode, errCtx),
-          temperature: 0.2,
-          stream: true,
-        }),
-      });
-      if (mySeq !== studioAiGenSeq) return;
-      if (!resp.ok) {
-        const body = (await resp.text().catch(() => "")).slice(0, 220);
-        throw new Error(`HTTP ${resp.status} from ${endpoint}${body ? ": " + body : ""}`);
-      }
-      const ctype = (resp.headers.get("content-type") || "").toLowerCase();
-      let fullText = "";
-      if (resp.body && typeof resp.body.getReader === "function" &&
-          (ctype.includes("text/event-stream") || ctype.includes("ndjson") || !ctype.includes("application/json"))) {
-        const reader = resp.body.getReader();
-        const streamDec = new TextDecoder();
-        let lineBuf = "";
-        while (true) {
-          if (mySeq !== studioAiGenSeq) { try { reader.cancel(); } catch {} return; }
-          const { value, done } = await reader.read();
-          if (done || mySeq !== studioAiGenSeq) break;
-          lineBuf += streamDec.decode(value, { stream: true });
-          let nlIdx;
-          while ((nlIdx = lineBuf.indexOf("\n")) !== -1) {
-            const rawLine = lineBuf.slice(0, nlIdx).trim();
-            lineBuf = lineBuf.slice(nlIdx + 1);
-            if (!rawLine || rawLine.startsWith(":")) continue;
-            const jsonStr = rawLine.startsWith("data:") ? rawLine.slice(5).trim() : rawLine;
-            if (!jsonStr || jsonStr === "[DONE]") continue;
-            try {
-              const obj = JSON.parse(jsonStr);
-              const delta = (obj && obj.choices && obj.choices[0] && obj.choices[0].delta && obj.choices[0].delta.content)
-                         || (obj && obj.choices && obj.choices[0] && obj.choices[0].message && obj.choices[0].message.content)
-                         || (obj && obj.message && obj.message.content)
-                         || (obj && obj.response)
-                         || "";
-              if (delta) {
-                fullText += delta;
-                if (mySeq === studioAiGenSeq) sendStudioAiEvent(5, 50, delta);
-              }
-            } catch {}
+      for (let step = 0; step < maxSteps; step++) {
+        if (mySeq !== studioAiGenSeq) return;
+        const stepStartLen = studioAiMessages.length;
+        studioAiState.fetchCount++;
+
+        const buildReqBody = (withTools) => {
+          const reqMsgs = withTools
+            ? studioAiMessages
+            : buildStudioAiMessages(prompt, curCode, errCtx);
+          const bodyObj = {
+            model,
+            messages: reqMsgs,
+            temperature: 0.2,
+            stream: true,
+          };
+          if (withTools) bodyObj.tools = STUDIO_AI_TOOLS;
+          return JSON.stringify(bodyObj);
+        };
+
+        let resp = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: ctrl.signal,
+          body: buildReqBody(useTools),
+        });
+        if (mySeq !== studioAiGenSeq) return;
+
+        /* Graceful fallback if an older local model/server rejects OpenAI tools with HTTP 400 */
+        if (!resp.ok && useTools && step === 0 && resp.status === 400) {
+          const errBody = (await resp.text().catch(() => "")).slice(0, 320);
+          if (/tool|function/i.test(errBody)) {
+            useTools = false;
+            studioAiState.fetchCount++;
+            resp = await fetch(endpoint, {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              signal: ctrl.signal,
+              body: buildReqBody(false),
+            });
+            if (mySeq !== studioAiGenSeq) return;
+          } else {
+            throw new Error(`HTTP ${resp.status} from ${endpoint}${errBody ? ": " + errBody : ""}`);
           }
         }
-      } else {
-        const data = await resp.json();
+
+        if (!resp.ok) {
+          const body = (await resp.text().catch(() => "")).slice(0, 220);
+          throw new Error(`HTTP ${resp.status} from ${endpoint}${body ? ": " + body : ""}`);
+        }
+
+        const ctype = (resp.headers.get("content-type") || "").toLowerCase();
+        let stepContent = "";
+        const tcMap = new Map();
+
+        const mergeToolCalls = (arr) => {
+          if (!Array.isArray(arr)) return;
+          for (let i = 0; i < arr.length; i++) {
+            const tc = arr[i];
+            if (!tc || typeof tc !== "object") continue;
+            const idx = (typeof tc.index === "number") ? tc.index : i;
+            let rec = tcMap.get(idx);
+            if (!rec) {
+              rec = {
+                id: "",
+                type: "function",
+                function: { name: "", arguments: "" },
+              };
+              tcMap.set(idx, rec);
+            }
+            if (tc.id) rec.id = tc.id;
+            if (tc.function) {
+              if (tc.function.name) rec.function.name += tc.function.name;
+              if (typeof tc.function.arguments === "string") {
+                rec.function.arguments += tc.function.arguments;
+              } else if (tc.function.arguments && typeof tc.function.arguments === "object") {
+                rec.function.arguments = JSON.stringify(tc.function.arguments);
+              }
+            }
+          }
+        };
+
+        if (resp.body && typeof resp.body.getReader === "function" &&
+            (ctype.includes("text/event-stream") || ctype.includes("ndjson") || !ctype.includes("application/json"))) {
+          const reader = resp.body.getReader();
+          const streamDec = new TextDecoder();
+          let lineBuf = "";
+          while (true) {
+            if (mySeq !== studioAiGenSeq) { try { reader.cancel(); } catch {} return; }
+            const { value, done } = await reader.read();
+            if (done || mySeq !== studioAiGenSeq) break;
+            lineBuf += streamDec.decode(value, { stream: true });
+            let nlIdx;
+            while ((nlIdx = lineBuf.indexOf("\n")) !== -1) {
+              const rawLine = lineBuf.slice(0, nlIdx).trim();
+              lineBuf = lineBuf.slice(nlIdx + 1);
+              if (!rawLine || rawLine.startsWith(":")) continue;
+              const jsonStr = rawLine.startsWith("data:") ? rawLine.slice(5).trim() : rawLine;
+              if (!jsonStr || jsonStr === "[DONE]") continue;
+              try {
+                const obj = JSON.parse(jsonStr);
+                const ch0 = obj && obj.choices && obj.choices[0];
+                const dObj = ch0 && ch0.delta;
+                const mObj = (ch0 && ch0.message) || (obj && obj.message);
+                const delta = (dObj && dObj.content)
+                           || (mObj && mObj.content)
+                           || (obj && obj.response)
+                           || "";
+                if (delta) {
+                  stepContent += delta;
+                  if (mySeq === studioAiGenSeq) sendStudioAiEvent(5, 50, delta);
+                }
+                if (dObj && dObj.tool_calls) mergeToolCalls(dObj.tool_calls);
+                if (mObj && mObj.tool_calls) mergeToolCalls(mObj.tool_calls);
+              } catch {}
+            }
+          }
+        } else {
+          const data = await resp.json();
+          if (mySeq !== studioAiGenSeq) return;
+          const ch0 = data && data.choices && data.choices[0];
+          const mObj = (ch0 && ch0.message) || (data && data.message);
+          stepContent = (mObj && mObj.content) || (data && data.response) || "";
+          if (stepContent && mySeq === studioAiGenSeq) sendStudioAiEvent(5, 80, stepContent);
+          if (mObj && mObj.tool_calls) mergeToolCalls(mObj.tool_calls);
+        }
+
         if (mySeq !== studioAiGenSeq) return;
-        fullText = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content)
-                || (data && data.message && data.message.content)
-                || (data && data.response)
-                || "";
-        if (fullText && mySeq === studioAiGenSeq) sendStudioAiEvent(5, 80, fullText);
+
+        const toolCalls = Array.from(tcMap.entries())
+          .sort((a, b) => a[0] - b[0])
+          .map(([idx, rec]) => ({
+            id: rec.id || `call_${mySeq}_${step}_${idx}`,
+            type: "function",
+            function: {
+              name: rec.function.name || "",
+              arguments: rec.function.arguments || "{}",
+            },
+          }))
+          .filter((tc) => tc.function.name.length > 0);
+
+        if (toolCalls.length > 0) {
+          studioAiMessages.push({
+            role: "assistant",
+            content: stepContent || null,
+            tool_calls: toolCalls,
+          });
+          for (const tc of toolCalls) {
+            if (mySeq !== studioAiGenSeq) {
+              studioAiMessages.length = stepStartLen;
+              return;
+            }
+            const argsStr = typeof tc.function.arguments === "string"
+              ? tc.function.arguments
+              : JSON.stringify(tc.function.arguments || {});
+            const resultJson = await invokeStudioAiToolCall(tc.id, tc.function.name, argsStr, mySeq);
+            if (mySeq !== studioAiGenSeq || resultJson === null) {
+              studioAiMessages.length = stepStartLen;
+              return;
+            }
+            studioAiMessages.push({
+              role: "tool",
+              tool_call_id: tc.id,
+              content: resultJson,
+            });
+          }
+          if (step === maxSteps - 1) {
+            sendStudioAiEvent(3, 100, "");
+            return;
+          }
+          continue;
+        }
+
+        if (!stepContent.trim() && step === 0) {
+          throw new Error("Local server returned an empty response.");
+        }
+        studioAiMessages.push({ role: "assistant", content: stepContent });
+        sendStudioAiEvent(3, 100, stepContent);
+        return;
       }
-      if (mySeq !== studioAiGenSeq) return;
-      if (!fullText.trim()) {
-        throw new Error("Local server returned an empty response.");
-      }
-      sendStudioAiEvent(3, 100, fullText);
     } catch (err) {
       if (mySeq !== studioAiGenSeq || (err && err.name === "AbortError")) return;
+      /* Roll back unanswered user message on connection failure so retries stay clean */
+      if (studioAiMessages.length === userMsgIdx + 1) {
+        studioAiMessages.length = userMsgIdx;
+      }
       const msg = (err && err.message) ? err.message : String(err);
       const hint = /Failed to fetch|NetworkError|Load failed/i.test(msg)
         ? `Could not reach ${endpoint}. Ensure Ollama or llama.cpp server is running locally with CORS enabled (e.g. OLLAMA_ORIGINS="*" ollama serve).`
@@ -3456,9 +3737,15 @@ export async function mountIgni(canvas, opts = {}) {
         } else if (op === 4) {
           studioAiGenSeq++;
           if (studioAiAbort) { try { studioAiAbort.abort(); } catch {} studioAiAbort = null; }
+          cancelPendingStudioAiTool();
           if (studioWebllmEngine && typeof studioWebllmEngine.interruptGenerate === "function") {
             try { studioWebllmEngine.interruptGenerate(); } catch {}
           }
+          if (payload === "reset") {
+            studioAiMessages = [];
+          }
+        } else if (op === 5) {
+          resolveStudioAiToolResult(payload);
         }
       },
       ig_wasm_sinf:   Math.sin,
