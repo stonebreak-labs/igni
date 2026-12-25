@@ -566,8 +566,9 @@ static void dnd_build_ghost(ig_ctx_t *ctx, ig_dnd_rt_t *rt) {
         .layout = { .pos = IG_POS_ABSOLUTE, .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.75f, 0.45f),
                     .w = ig_rem(18.0f), .max_w = ig_rem(18.0f), .min_h = ig_rem(2.25f), .clip_overflow = true },
         .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f,
-                    .elev = IG_ELEV_2, .inner_rim = 0.14f, .opacity = 0.0f, .z_index = 900, .pointer_events = IG_PE_NONE },
+                    .elev = IG_ELEV_2, .inner_rim = 0.14f, .z_index = 900, .pointer_events = IG_PE_NONE },
     });
+    ig_node_set_opacity(ctx, rt->ghost, 0.0f);
     ig_builder_pop(ctx);
     ig_a11y_set_states(ctx, rt->ghost, IG_A11Y_STATE_HIDDEN, true);
     ig_builder_push(ctx, rt->ghost);

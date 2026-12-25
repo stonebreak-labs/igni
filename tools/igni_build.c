@@ -865,6 +865,14 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_sdk_t *s
     char out_dir[BLD_PATH_CAP];
     snprintf(out_dir, sizeof(out_dir), "%s/build/shaders", proj_dir);
     bool have_glslc = (opts->target != BLD_TARGET_WASM) && bld_find_in_path("glslc", NULL, 0u);
+    bool in_sdk = false;
+    if (sdk->build_inc[0]) {
+        char rp[PATH_MAX], rs[PATH_MAX];
+        if (realpath(proj_dir, rp) && realpath(sdk->root, rs)) {
+            size_t sl = strlen(rs);
+            if (strncmp(rp, rs, sl) == 0 && (rp[sl] == '/' || rp[sl] == '\0')) in_sdk = true;
+        }
+    }
 
     for (size_t i = 0u; i < frags.count; i++) {
         const char *frag = frags.items[i];
@@ -875,13 +883,19 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_sdk_t *s
         char *dot = strrchr(stem, '.');
         if (dot) *dot = '\0';
 
+        char out_h[BLD_PATH_CAP];
+        snprintf(out_h, sizeof(out_h), "%.880s/%.120s.h", out_dir, stem);
+
         int64_t mf = bld_mtime_ns(frag);
-        /* If repo SDK build/shaders/<stem>.h already exists and is up-to-date, reuse it without shadowing */
-        if (sdk->build_inc[0]) {
+        int64_t mh = bld_mtime_ns(out_h);
+        /* For in-SDK apps without an app-local build/shaders/<stem>.h yet, reuse an up-to-date
+         * repo SDK build/shaders/<stem>.h; external apps and modified shaders always emit locally. */
+        if (in_sdk && !opts->force && mh <= 0 && sdk->build_inc[0]) {
             char sdk_h[BLD_PATH_CAP];
             snprintf(sdk_h, sizeof(sdk_h), "%.880s/shaders/%.120s.h", sdk->build_inc, stem);
             int64_t msh = bld_mtime_ns(sdk_h);
-            if (msh >= mf && msh > 0) {
+            bool sdk_need_spv = have_glslc && msh > 0 && bld_file_contains(sdk_h, "Vulkan SPIR-V skipped");
+            if (!sdk_need_spv && msh >= mf && msh > 0) {
                 if (msh > *max_hdr_m) *max_hdr_m = msh;
                 continue;
             }
@@ -898,10 +912,6 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_sdk_t *s
         char pfx[128];
         bld_sanitize_ident(stem, pfx, sizeof(pfx));
 
-        char out_h[BLD_PATH_CAP];
-        snprintf(out_h, sizeof(out_h), "%.880s/%.120s.h", out_dir, stem);
-
-        int64_t mh = bld_mtime_ns(out_h);
         bool need_spv_upgrade = have_glslc && mh > 0 && bld_file_contains(out_h, "Vulkan SPIR-V skipped");
         if (!opts->force && !need_spv_upgrade && mh >= mf && mh > 0) {
             if (mh > *max_hdr_m) *max_hdr_m = mh;
@@ -1353,13 +1363,6 @@ static void bld_run_wasm_opt(const char *wasm_path) {
 
 static void bld_push_common_incs(bld_argv_t *a, const bld_sdk_t *sdk, const bld_opts_t *opts,
                                  bool has_sh_dir, const char *build_inc, const char *sh_inc) {
-    if (sdk->inc_dir[0]) {
-        char core_inc[BLD_PATH_CAP];
-        snprintf(core_inc, sizeof(core_inc), "%.900s/igni/core", sdk->inc_dir);
-        bld_argv_push_fmt(a, "-I", sdk->inc_dir);
-        bld_argv_push_fmt(a, "-I", core_inc);
-    }
-    if (sdk->build_inc[0]) bld_argv_push_fmt(a, "-I", sdk->build_inc);
     if (has_sh_dir) {
         bld_argv_push_fmt(a, "-I", build_inc);
         bld_argv_push_fmt(a, "-I", sh_inc);
@@ -1367,6 +1370,13 @@ static void bld_push_common_incs(bld_argv_t *a, const bld_sdk_t *sdk, const bld_
     for (size_t i = 0u; i < opts->extra_inc_count; i++) {
         bld_argv_push_fmt(a, "-I", opts->extra_incs[i]);
     }
+    if (sdk->inc_dir[0]) {
+        char core_inc[BLD_PATH_CAP];
+        snprintf(core_inc, sizeof(core_inc), "%.900s/igni/core", sdk->inc_dir);
+        bld_argv_push_fmt(a, "-I", sdk->inc_dir);
+        bld_argv_push_fmt(a, "-I", core_inc);
+    }
+    if (sdk->build_inc[0]) bld_argv_push_fmt(a, "-I", sdk->build_inc);
 }
 
 static int bld_wasm_compile_tu(const char *clang, const char *src, const char *obj, const char *dep,
@@ -1456,6 +1466,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     char build_inc[BLD_PATH_CAP], sh_inc[BLD_PATH_CAP];
     snprintf(build_inc, sizeof(build_inc), "%.900s/build", proj_dir);
     snprintf(sh_inc, sizeof(sh_inc), "%.900s/build/shaders", proj_dir);
+    if (!has_sh_dir && bld_dir_exists(sh_inc)) has_sh_dir = true;
 
     /* 2. Freestanding WASM build (automatic chunk discovery, .d depfiles & import parser) */
     if (opts->target == BLD_TARGET_WASM) {
@@ -1583,7 +1594,8 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
                 snprintf(chunk_wasms.items[chunk_wasms.count++], BLD_PATH_CAP, "%s", c_wasm);
 
                 bool obj_rebuilt = false;
-                if (opts->force || !bld_depfile_uptodate(c_dep, c_obj)) {
+                if (opts->force || (max_in_m > 0 && bld_mtime_ns(c_obj) < max_in_m) ||
+                    !bld_depfile_uptodate(c_dep, c_obj)) {
                     int rc = bld_wasm_compile_tu(clang, csrc, c_obj, c_dep, true, opts->release, chunk_lto,
                                                  &sdk, opts, has_sh_dir, build_inc, sh_inc,
                                                  res->error, sizeof(res->error));
@@ -1719,7 +1731,8 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
             char obj_path[BLD_PATH_CAP], dep_path[BLD_PATH_CAP];
             snprintf(obj_path, sizeof(obj_path), "%.900s/u_%zu.o", cache_dir, i);
             snprintf(dep_path, sizeof(dep_path), "%.900s/u_%zu.d", cache_dir, i);
-            if (opts->force || !bld_depfile_uptodate(dep_path, obj_path)) {
+            if (opts->force || (max_in_m > 0 && bld_mtime_ns(obj_path) < max_in_m) ||
+                !bld_depfile_uptodate(dep_path, obj_path)) {
                 int rc = bld_wasm_compile_tu(clang, srcs.items[i], obj_path, dep_path, false,
                                              opts->release, use_lto, &sdk, opts, has_sh_dir,
                                              build_inc, sh_inc, res->error, sizeof(res->error));

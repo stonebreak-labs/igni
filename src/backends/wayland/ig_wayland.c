@@ -4136,6 +4136,9 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                 be->sim_time_ms += 40u;
                 ig_input_pointer_move(ctx, win, x, y, be->sim_time_ms);
                 ig_input_pointer_down(ctx, win, x, y, btn, be->sim_time_ms);
+                if (btn == IG_MOUSE_RIGHT) {
+                    (void)ig_input_context_menu(ctx, win, x, y, be->mods, be->sim_time_ms);
+                }
                 be->sim_time_ms += 20u;
                 ig_input_pointer_up(ctx, win, x, y, btn, be->sim_time_ms);
             }
@@ -4197,6 +4200,9 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                 be->sim_time_ms += 40u;
                 ig_input_pointer_move(ctx, win, cx, cy, be->sim_time_ms);
                 ig_input_pointer_down(ctx, win, cx, cy, btn, be->sim_time_ms);
+                if (btn == IG_MOUSE_RIGHT) {
+                    (void)ig_input_context_menu(ctx, win, cx, cy, be->mods, be->sim_time_ms);
+                }
                 be->sim_time_ms += 20u;
                 ig_input_pointer_up(ctx, win, cx, cy, btn, be->sim_time_ms);
             }
