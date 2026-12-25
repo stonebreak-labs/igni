@@ -4,26 +4,28 @@
 #include <fontconfig/fontconfig.h>
 #include <string.h>
 
-static bool ig_fc_strcasecmp(const char *a, const char *b) {
+static bool ig_fc_name_eq(const char *a, const char *b) {
     if (!a || !b) return false;
-    while (*a && *b) {
+    while (*a || *b) {
+        while (*a == ' ' || *a == '\t') a++;
+        while (*b == ' ' || *b == '\t') b++;
         if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
-        a++;
-        b++;
+        if (*a) a++;
+        if (*b) b++;
     }
-    return *a == '\0' && *b == '\0';
+    return true;
 }
 
 static bool ig_fc_is_generic_family(const char *family) {
     if (!family || !family[0]) return true;
-    return ig_fc_strcasecmp(family, "sans-serif") ||
-           ig_fc_strcasecmp(family, "sans") ||
-           ig_fc_strcasecmp(family, "serif") ||
-           ig_fc_strcasecmp(family, "monospace") ||
-           ig_fc_strcasecmp(family, "mono") ||
-           ig_fc_strcasecmp(family, "system-ui") ||
-           ig_fc_strcasecmp(family, "ui-sans-serif") ||
-           ig_fc_strcasecmp(family, "ui-monospace");
+    return ig_fc_name_eq(family, "sans-serif") ||
+           ig_fc_name_eq(family, "sans") ||
+           ig_fc_name_eq(family, "serif") ||
+           ig_fc_name_eq(family, "monospace") ||
+           ig_fc_name_eq(family, "mono") ||
+           ig_fc_name_eq(family, "system-ui") ||
+           ig_fc_name_eq(family, "ui-sans-serif") ||
+           ig_fc_name_eq(family, "ui-monospace");
 }
 
 static bool ig_fc_match_matches_family(FcPattern *match, const char *requested) {
@@ -31,12 +33,12 @@ static bool ig_fc_match_matches_family(FcPattern *match, const char *requested) 
     for (int i = 0;; i++) {
         FcChar8 *fam = NULL;
         if (FcPatternGetString(match, FC_FAMILY, i, &fam) != FcResultMatch) break;
-        if (fam && ig_fc_strcasecmp((const char *)fam, requested)) return true;
+        if (fam && ig_fc_name_eq((const char *)fam, requested)) return true;
     }
     for (int i = 0;; i++) {
         FcChar8 *full = NULL;
         if (FcPatternGetString(match, FC_FULLNAME, i, &full) != FcResultMatch) break;
-        if (full && ig_fc_strcasecmp((const char *)full, requested)) return true;
+        if (full && ig_fc_name_eq((const char *)full, requested)) return true;
     }
     return false;
 }

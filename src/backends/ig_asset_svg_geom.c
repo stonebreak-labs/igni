@@ -168,6 +168,12 @@ void ig_svg_poly_quad(ig_svg_poly_t *p, ig_svg_mat_t m,
     ig_svg_pt_t a = ig_svg_mat_pt(m, sx, sy);
     ig_svg_pt_t c = ig_svg_mat_pt(m, cx, cy);
     ig_svg_pt_t b = ig_svg_mat_pt(m, ex, ey);
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(c.x) || !isfinite(c.y) ||
+        !isfinite(b.x) || !isfinite(b.y) ||
+        fabsf(a.x) > 1e6f || fabsf(a.y) > 1e6f || fabsf(c.x) > 1e6f ||
+        fabsf(c.y) > 1e6f || fabsf(b.x) > 1e6f || fabsf(b.y) > 1e6f) {
+        return;
+    }
     flatten_quad_px(p, a.x, a.y, c.x, c.y, b.x, b.y, 0);
 }
 
@@ -178,7 +184,14 @@ void ig_svg_poly_cubic(ig_svg_poly_t *p, ig_svg_mat_t m,
     ig_svg_pt_t c1 = ig_svg_mat_pt(m, c1x, c1y);
     ig_svg_pt_t c2 = ig_svg_mat_pt(m, c2x, c2y);
     ig_svg_pt_t b  = ig_svg_mat_pt(m, ex, ey);
-    flatten_cubic_px(p, a.x, a.y, c1.x, c1.y, c2.x, c2.y, b.x, b.y, 0);
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(c1.x) || !isfinite(c1.y) ||
+        !isfinite(c2.x) || !isfinite(c2.y) || !isfinite(b.x) || !isfinite(b.y) ||
+        fabsf(a.x) > 1e6f || fabsf(a.y) > 1e6f || fabsf(c1.x) > 1e6f ||
+        fabsf(c1.y) > 1e6f || fabsf(c2.x) > 1e6f || fabsf(c2.y) > 1e6f ||
+        fabsf(b.x) > 1e6f || fabsf(b.y) > 1e6f) {
+        return;
+    }
+    flatten_cubic_px(p, a.x, a.y, c1.x, c1y, c2.x, c2.y, b.x, b.y, 0);
 }
 
 static double vec_angle_2d(double ux, double uy, double vx, double vy) {
@@ -226,6 +239,12 @@ void ig_svg_poly_arc(ig_svg_poly_t *p, ig_svg_mat_t m,
 
     double cx = cphi * cxp - sphi * cyp + 0.5 * (sx + ex);
     double cy = sphi * cxp + cphi * cyp + 0.5 * (sy + ey);
+    if (!isfinite(cx) || !isfinite(cy) || !isfinite(rx) || !isfinite(ry) ||
+        fabs(cx) > 1e30 || fabs(cy) > 1e30 || rx > 1e30 || ry > 1e30) {
+        ig_svg_pt_t ep = ig_svg_mat_pt(m, ex_f, ey_f);
+        (void)ig_svg_poly_line(p, ep.x, ep.y);
+        return;
+    }
 
     double ux = (x1p - cxp) / rx, uy = (y1p - cyp) / ry;
     double vx = (-x1p - cxp) / rx, vy = (-y1p - cyp) / ry;
@@ -256,6 +275,12 @@ void ig_svg_poly_arc(ig_svg_poly_t *p, ig_svg_mat_t m,
         double c2y = cy + sphi * rx * q2x + cphi * ry * q2y;
         double nx  = (i + 1 == segs) ? ex : (cx + cphi * rx * ca1 - sphi * ry * sa1);
         double ny  = (i + 1 == segs) ? ey : (cy + sphi * rx * ca1 + cphi * ry * sa1);
+        if (!isfinite(cur_x) || !isfinite(cur_y) || !isfinite(c1x) || !isfinite(c1y) ||
+            !isfinite(c2x) || !isfinite(c2y) || !isfinite(nx) || !isfinite(ny) ||
+            fabs(cur_x) > 1e30 || fabs(cur_y) > 1e30 || fabs(c1x) > 1e30 || fabs(c1y) > 1e30 ||
+            fabs(c2x) > 1e30 || fabs(c2y) > 1e30 || fabs(nx) > 1e30 || fabs(ny) > 1e30) {
+            return;
+        }
         ig_svg_poly_cubic(p, m, (float)cur_x, (float)cur_y,
                           (float)c1x, (float)c1y, (float)c2x, (float)c2y,
                           (float)nx, (float)ny);
@@ -291,11 +316,12 @@ static void emit_join_pt(ig_svg_poly_t *dst, ig_svg_pt_t v,
     else (void)ig_svg_poly_line(dst, p0.x, p0.y);
 
     if (dot > 0.9995f) return;
-    if (cross > 1e-4f) {
+    if (cross < -1e-4f) {
         if (join == IG_SVG_JOIN_ROUND) {
             float a0 = atan2f(n0.y, n0.x), a1 = atan2f(n1.y, n1.x);
             float da = a1 - a0;
-            if (da < 0.0f) da += 2.0f * IG_SVG_PI;
+            if (da > 0.0f) da -= 2.0f * IG_SVG_PI;
+            if (da < -2.0f * IG_SVG_PI) da += 2.0f * IG_SVG_PI;
             emit_round_arc_pts(dst, v.x, v.y, hw, a0, da, false);
             return;
         }
@@ -362,6 +388,21 @@ static void expand_subpath(ig_svg_poly_t *dst, const ig_svg_pt_t *src,
             (void)ig_svg_poly_line(dst, pts[0].x + hw, pts[0].y - hw);
             (void)ig_svg_poly_line(dst, pts[0].x + hw, pts[0].y + hw);
             (void)ig_svg_poly_line(dst, pts[0].x - hw, pts[0].y + hw);
+            ig_svg_poly_close(dst);
+        }
+        if (pts != stack_pts) free(pts);
+        return;
+    }
+
+    if (closed && m == 2u) {
+        ig_svg_cap_t fold_cap = (join == IG_SVG_JOIN_ROUND) ? IG_SVG_CAP_ROUND : IG_SVG_CAP_BUTT;
+        ig_svg_pt_t d_ab, n_ab;
+        if (seg_dir_norm(pts[0], pts[1], &d_ab, &n_ab)) {
+            (void)ig_svg_poly_move(dst, pts[0].x + n_ab.x * hw, pts[0].y + n_ab.y * hw);
+            emit_cap_pts(dst, pts[1], d_ab, n_ab, hw, fold_cap);
+            ig_svg_pt_t d_ba = { -d_ab.x, -d_ab.y };
+            ig_svg_pt_t n_ba = { -n_ab.x, -n_ab.y };
+            emit_cap_pts(dst, pts[0], d_ba, n_ba, hw, fold_cap);
             ig_svg_poly_close(dst);
         }
         if (pts != stack_pts) free(pts);

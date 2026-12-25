@@ -3,6 +3,7 @@
 #include <igni/igni.h>
 #include <igni/backends/ig_asset_load.h>
 
+#include <fontconfig/fontconfig.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stdint.h>
@@ -173,6 +174,143 @@ static void test_svg_paths_shapes_and_transforms(void) {
     }
 }
 
+/* ==================== 1b. Joins, 2-Pt Closed Stroke, Post-Z, CSS, Nonzero & ViewBox ==================== */
+
+static void test_svg_joins_winding_and_spec_edge_cases(void) {
+    const ig_rgba_t white = test_rgba(1.0f, 1.0f, 1.0f, 1.0f);
+
+    /* 90-deg bend (6,20)->(20,20)->(20,34), sw=16 (hw=8): distinguish miter vs round vs bevel */
+    const char *miter_svg =
+        "<svg viewBox=\"0 0 40 40\">"
+        "<path d=\"M6 20 L20 20 L20 34\" fill=\"none\" stroke=\"#FFF\" stroke-width=\"16\" stroke-linejoin=\"miter\"/>"
+        "</svg>";
+    const char *round_svg =
+        "<svg viewBox=\"0 0 40 40\">"
+        "<path d=\"M6 20 L20 20 L20 34\" fill=\"none\" stroke=\"#FFF\" stroke-width=\"16\" stroke-linejoin=\"round\"/>"
+        "</svg>";
+    const char *bevel_svg =
+        "<svg viewBox=\"0 0 40 40\">"
+        "<path d=\"M6 20 L20 20 L20 34\" fill=\"none\" stroke=\"#FFF\" stroke-width=\"16\" stroke-linejoin=\"bevel\"/>"
+        "</svg>";
+
+    uint8_t *m_px = NULL, *r_px = NULL, *b_px = NULL;
+    CHECK(ig_svg_rasterize_rgba8(miter_svg, strlen(miter_svg), 40u, 40u, IG_SVG_COLOR_PRESERVE, white, true, &m_px),
+          "miter join rasterized");
+    CHECK(ig_svg_rasterize_rgba8(round_svg, strlen(round_svg), 40u, 40u, IG_SVG_COLOR_PRESERVE, white, true, &r_px),
+          "round join rasterized");
+    CHECK(ig_svg_rasterize_rgba8(bevel_svg, strlen(bevel_svg), 40u, 40u, IG_SVG_COLOR_PRESERVE, white, true, &b_px),
+          "bevel join rasterized");
+    if (m_px && r_px && b_px) {
+        uint8_t mt[4], rt[4], bt[4], mm[4], rm[4], bm[4];
+        px_at(m_px, 40u, 27u, 13u, mt); /* outer miter tip */
+        px_at(r_px, 40u, 27u, 13u, rt);
+        px_at(b_px, 40u, 27u, 13u, bt);
+        px_at(m_px, 40u, 25u, 15u, mm); /* round arc region, outside bevel */
+        px_at(r_px, 40u, 25u, 15u, rm);
+        px_at(b_px, 40u, 25u, 15u, bm);
+        CHECK(mt[3] > 240u && rt[3] == 0u && bt[3] == 0u,
+              "miter outer tip opaque while round & bevel are transparent");
+        CHECK(mm[3] > 240u && rm[3] > 200u && bm[3] == 0u,
+              "round outer corner opaque while bevel cuts it off");
+    }
+    ig_svg_free_rgba8(m_px);
+    ig_svg_free_rgba8(r_px);
+    ig_svg_free_rgba8(b_px);
+
+    /* 2-point closed stroke (`M 6 16 L 26 16 Z`) must render opaque stroked bar */
+    const char *two_pt =
+        "<svg viewBox=\"0 0 32 32\">"
+        "<path d=\"M6 16 L26 16 Z\" fill=\"none\" stroke=\"#00FF88\" stroke-width=\"6\"/>"
+        "</svg>";
+    uint8_t *rgba = NULL;
+    CHECK(ig_svg_rasterize_rgba8(two_pt, strlen(two_pt), 32u, 32u, IG_SVG_COLOR_PRESERVE, white, true, &rgba) && rgba,
+          "2-point closed stroke rasterized");
+    if (rgba) {
+        uint8_t mid[4];
+        px_at(rgba, 32u, 16u, 16u, mid);
+        CHECK(mid[3] > 240u && mid[1] > 220u, "2-point closed stroke is opaque without cancellation");
+        ig_svg_free_rgba8(rgba);
+    }
+
+    /* Post-Z drawing command starts new open subpath without corrupting closed square */
+    const char *post_z =
+        "<svg viewBox=\"0 0 32 32\">"
+        "<path d=\"M4 4 H14 V14 H4 Z L28 28\" fill=\"#2288FF\" stroke=\"#FFCC00\" stroke-width=\"3\"/>"
+        "</svg>";
+    rgba = NULL;
+    CHECK(ig_svg_rasterize_rgba8(post_z, strlen(post_z), 32u, 32u, IG_SVG_COLOR_PRESERVE, white, true, &rgba) && rgba,
+          "post-Z path rasterized");
+    if (rgba) {
+        uint8_t sq[4], diag[4], empty[4];
+        px_at(rgba, 32u, 9u, 9u, sq);
+        px_at(rgba, 32u, 22u, 22u, diag);
+        px_at(rgba, 32u, 26u, 6u, empty);
+        CHECK(sq[3] > 240u, "closed square before Z stays filled");
+        CHECK(diag[3] > 240u && diag[0] > 220u && diag[1] > 180u, "post-Z line stroked cleanly");
+        CHECK(empty[3] == 0u, "outside region unaffected by post-Z subpath");
+        ig_svg_free_rgba8(rgba);
+    }
+
+    /* Inline CSS style="..." overrides presentation attribute even when style appears first */
+    const char *css_prec =
+        "<svg viewBox=\"0 0 16 16\">"
+        "<rect style=\"fill:#00DD44\" fill=\"#FF0000\" x=\"2\" y=\"2\" width=\"12\" height=\"12\"/>"
+        "</svg>";
+    rgba = NULL;
+    CHECK(ig_svg_rasterize_rgba8(css_prec, strlen(css_prec), 16u, 16u, IG_SVG_COLOR_PRESERVE, white, true, &rgba) && rgba,
+          "CSS precedence SVG rasterized");
+    if (rgba) {
+        uint8_t p[4];
+        px_at(rgba, 16u, 8u, 8u, p);
+        CHECK(p[3] > 240u && p[1] > 200u && p[0] < 20u, "inline style beats earlier/later fill attribute");
+        ig_svg_free_rgba8(rgba);
+    }
+
+    /* Nonzero fill-rule compound holes: opposite winding cuts hole, same winding stays solid */
+    const char *nz_opp =
+        "<svg viewBox=\"0 0 40 40\">"
+        "<path fill=\"#FFFFFF\" fill-rule=\"nonzero\" "
+        "d=\"M4 4 H36 V36 H4 Z M12 12 V28 H28 V12 Z\"/>"
+        "</svg>";
+    const char *nz_same =
+        "<svg viewBox=\"0 0 40 40\">"
+        "<path fill=\"#FFFFFF\" fill-rule=\"nonzero\" "
+        "d=\"M4 4 H36 V36 H4 Z M12 12 H28 V28 H12 Z\"/>"
+        "</svg>";
+    uint8_t *opp = NULL, *same = NULL;
+    CHECK(ig_svg_rasterize_rgba8(nz_opp, strlen(nz_opp), 40u, 40u, IG_SVG_COLOR_PRESERVE, white, true, &opp) && opp,
+          "nonzero opposite-winding SVG rasterized");
+    CHECK(ig_svg_rasterize_rgba8(nz_same, strlen(nz_same), 40u, 40u, IG_SVG_COLOR_PRESERVE, white, true, &same) && same,
+          "nonzero same-winding SVG rasterized");
+    if (opp && same) {
+        uint8_t c_opp[4], r_opp[4], c_same[4];
+        px_at(opp, 40u, 20u, 20u, c_opp);
+        px_at(opp, 40u, 8u, 20u, r_opp);
+        px_at(same, 40u, 20u, 20u, c_same);
+        CHECK(c_opp[3] == 0u && r_opp[3] > 240u, "nonzero opposite winding cuts center hole");
+        CHECK(c_same[3] > 240u, "nonzero same winding keeps center solid");
+    }
+    ig_svg_free_rgba8(opp);
+    ig_svg_free_rgba8(same);
+
+    /* Non-zero viewBox origin (`-10 -20 40 40`): center is at (10, 0) */
+    const char *vb_off =
+        "<svg viewBox=\"-10 -20 40 40\">"
+        "<circle cx=\"10\" cy=\"0\" r=\"8\" fill=\"#FF4488\"/>"
+        "</svg>";
+    rgba = NULL;
+    CHECK(ig_svg_rasterize_rgba8(vb_off, strlen(vb_off), 40u, 40u, IG_SVG_COLOR_PRESERVE, white, true, &rgba) && rgba,
+          "offset viewBox SVG rasterized");
+    if (rgba) {
+        uint8_t mid[4], edge[4];
+        px_at(rgba, 40u, 20u, 20u, mid);
+        px_at(rgba, 40u, 2u, 2u, edge);
+        CHECK(mid[3] > 240u && mid[0] > 220u, "non-zero viewBox centers (10,0) at output (20,20)");
+        CHECK(edge[3] == 0u, "non-zero viewBox corner stays transparent");
+        ig_svg_free_rgba8(rgba);
+    }
+}
+
 /* ==================== 2. Theme-Aware Luminance Adaptation & Monochrome Mode ==================== */
 
 static void test_svg_theme_adaptation_and_load_apis(void) {
@@ -282,6 +420,14 @@ static void test_svg_theme_adaptation_and_load_apis(void) {
           "ig_svg_load_mem uploaded GPU texture on dark theme");
     CHECK(px_luma(be.center_rgba) > 0.75f, "ig_svg_load_mem adapted #111 to dark theme fg_primary");
 
+    /* IG_SVG_COLOR_MONOCHROME with default zero-alpha tint resolves to theme fg_primary */
+    ig_image_t img_mono = ig_svg_load_mem(ctx, dark_brand, strlen(dark_brand), 32u, 32u,
+                                          IG_SVG_COLOR_MONOCHROME, none_tint);
+    CHECK(!ig_image_is_null(img_mono) && be.creates == 2u &&
+          be.center_rgba[3] > 240u && px_luma(be.center_rgba) > 0.75f,
+          "ig_svg_load_mem MONOCHROME default tint falls back to theme fg_primary");
+    ig_image_destroy(ctx, img_mono);
+
     char tmp_path[] = "/tmp/igni_test_svg_XXXXXX";
     int fd = mkstemp(tmp_path);
     CHECK(fd >= 0, "temp SVG file created");
@@ -294,7 +440,7 @@ static void test_svg_theme_adaptation_and_load_apis(void) {
         ig_theme_commit_pending(ctx);
         ig_image_t img_file = ig_svg_load_file(ctx, tmp_path, 48u, 48u,
                                                IG_SVG_COLOR_THEME_ADAPT, none_tint);
-        CHECK(!ig_image_is_null(img_file) && be.creates == 2u && be.last_w == 48u && be.last_h == 48u,
+        CHECK(!ig_image_is_null(img_file) && be.creates == 3u && be.last_w == 48u && be.last_h == 48u,
               "ig_svg_load_file loaded and uploaded GPU texture");
         CHECK(px_luma(be.center_rgba) < 0.25f, "ig_svg_load_file adapted #FAFAFA to light theme fg_primary");
         ig_image_destroy(ctx, img_file);
@@ -329,6 +475,8 @@ static void test_svg_hostile_fuzz_inputs(void) {
     static const char *k_fuzz[] = {
         "<svg><path d=\"M0 0 L10 10",
         "<svg viewBox=\"0 0 0 0\"><path d=\"M NaN Inf L 1e999 -1e999 C 1e30 1e30 1e30 1e30 1e30 1e30\"/></svg>",
+        "<svg><path d=\"M0 0 L1e100 -1e100 A3e38 3e38 0 1110 10 Z\"/></svg>",
+        "<svg><g transform=\"scale(1e15)\"><path d=\"M0 0 A1e25 1e25 0 1110 10 Q1e25 1e25 5 5\"/></g></svg>",
         "<svg><path d=\"A 0 0 0 9 9 10 10 A 1e20 1e20 45 11 100 100 Z\"/></svg>",
         "<svg><rect width=\"-5\" height=\"NaN\" rx=\"999\" transform=\"matrix(1,2) rotate(abc) scale()\"/></svg>",
         "<svg><!-- unterminated comment",
@@ -377,6 +525,31 @@ static void test_fontconfig_pua_coverage(void) {
     CHECK(!ig_font_has_codepoint("__Igni_NonExistent_Font_Family_999__", (uint32_t)'A'),
           "nonexistent concrete family rejected (no fallback false positive)");
 
+    /* Blank-and-case-insensitive family matching (e.g. 'AdwaitaSans' <-> 'Adwaita Sans') */
+    if (FcInit()) {
+        FcPattern *p = FcPatternCreate();
+        FcPatternAddString(p, FC_FAMILY, (const FcChar8 *)"sans-serif");
+        FcConfigSubstitute(NULL, p, FcMatchPattern);
+        FcDefaultSubstitute(p);
+        FcResult res = FcResultNoMatch;
+        FcPattern *m = FcFontMatch(NULL, p, &res);
+        FcPatternDestroy(p);
+        if (m && res == FcResultMatch) {
+            FcChar8 *fam = NULL;
+            if (FcPatternGetString(m, FC_FAMILY, 0, &fam) == FcResultMatch && fam && fam[0]) {
+                char compact[128];
+                size_t wi = 0u;
+                for (const char *s = (const char *)fam; *s && wi + 1u < sizeof(compact); s++) {
+                    if (*s != ' ' && *s != '\t') compact[wi++] = *s;
+                }
+                compact[wi] = '\0';
+                CHECK(ig_font_has_codepoint(compact, (uint32_t)'A'),
+                      "space-stripped concrete family variant matches installed font");
+            }
+            FcPatternDestroy(m);
+        }
+    }
+
     const uint32_t ascii_set[4] = { (uint32_t)'I', (uint32_t)'g', (uint32_t)'n', (uint32_t)'i' };
     const uint32_t mixed_set[2] = { (uint32_t)'A', 0x10FFFDu };
     CHECK(ig_font_has_codepoints(NULL, ascii_set, 4u), "default sans covers ASCII set");
@@ -401,6 +574,7 @@ static void test_fontconfig_pua_coverage(void) {
 
 int main(void) {
     test_svg_paths_shapes_and_transforms();
+    test_svg_joins_winding_and_spec_edge_cases();
     test_svg_theme_adaptation_and_load_apis();
     test_svg_hostile_fuzz_inputs();
     test_fontconfig_pua_coverage();

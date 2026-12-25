@@ -4,6 +4,7 @@
 #include "igni/core/ig_theme.h"
 
 #include <ctype.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <stdlib.h>
 #include <string.h>
@@ -326,8 +327,10 @@ static bool walk_svg_document(ig_svg_canvas_t *cv, const char *svg, size_t len,
         if (is_skipped_container(tag)) st.hidden = true;
 
         for (uint32_t i = 0u; i < nattrs; i++) {
+            if (!ig_svg_slice_ieq(attrs[i].name, "style")) apply_style_prop(&st, attrs[i].name, attrs[i].val);
+        }
+        for (uint32_t i = 0u; i < nattrs; i++) {
             if (ig_svg_slice_ieq(attrs[i].name, "style")) apply_inline_css_style(&st, attrs[i].val);
-            else apply_style_prop(&st, attrs[i].name, attrs[i].val);
         }
         if (found_svg && overflow_depth == 0u) render_shape_tag(cv, tag, attrs, nattrs, &st, cur_col);
 
@@ -385,7 +388,8 @@ ig_image_t ig_svg_load_mem(ig_ctx_t *ctx, const char *svg_utf8, size_t svg_len,
     bool is_dark = tok ? tok->is_dark : true;
     ig_rgba_t eff_tint = tint;
     if (eff_tint.a <= 0.0f && tok &&
-        (mode == IG_SVG_COLOR_THEME_ADAPT || mode == IG_SVG_COLOR_PRESERVE)) {
+        (mode == IG_SVG_COLOR_THEME_ADAPT || mode == IG_SVG_COLOR_PRESERVE ||
+         mode == IG_SVG_COLOR_MONOCHROME)) {
         eff_tint = tok->fg_primary;
     }
 
@@ -423,7 +427,11 @@ ig_image_t ig_svg_load_file(ig_ctx_t *ctx, const char *path,
     size_t got = 0u;
     while (got < sz) {
         ssize_t n = read(fd, buf + got, sz - got);
-        if (n <= 0) { free(buf); close(fd); return IG_IMAGE_NULL; }
+        if (n < 0) {
+            if (errno == EINTR) continue;
+            free(buf); close(fd); return IG_IMAGE_NULL;
+        }
+        if (n == 0) { free(buf); close(fd); return IG_IMAGE_NULL; }
         got += (size_t)n;
     }
     close(fd);

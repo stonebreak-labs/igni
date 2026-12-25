@@ -57,7 +57,7 @@ bool ig_svg_parse_num(const char **pp, const char *end, float *out) {
     buf[len] = '\0';
     char *tail = NULL;
     double val = strtod(buf, &tail);
-    if (!tail || tail == buf || !isfinite(val)) return false;
+    if (!tail || tail == buf || !isfinite(val) || fabs(val) > 1e30) return false;
     *out = (float)val;
     *pp = p;
     return true;
@@ -267,6 +267,10 @@ void ig_svg_build_path_d(ig_svg_poly_t *poly, ig_svg_mat_t m, ig_svg_slice_t d) 
             prev_cmd = cmd;
             cmd = 0;
             continue;
+        }
+        if (u != 'M' && poly->sub_count > 0u && poly->subs[poly->sub_count - 1u].closed) {
+            ig_svg_pt_t sp = ig_svg_mat_pt(m, cx, cy);
+            (void)ig_svg_poly_move(poly, sp.x, sp.y);
         }
         if (u == 'M' || u == 'L' || u == 'T') {
             if (!ig_svg_parse_num(&p, end, &a) || !ig_svg_parse_num(&p, end, &b)) break;
