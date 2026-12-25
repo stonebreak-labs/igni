@@ -1501,6 +1501,11 @@ void ig_vk_destroy(ig_vk_t *v) {
         if (v->atlas_view)      vkDestroyImageView(v->device, v->atlas_view, NULL);
         if (v->atlas_img)       vkDestroyImage(v->device, v->atlas_img, NULL);
         if (v->atlas_mem)       vkFreeMemory(v->device, v->atlas_mem, NULL);
+        if (v->color_atlas_stage_buf) vkDestroyBuffer(v->device, v->color_atlas_stage_buf, NULL);
+        if (v->color_atlas_stage_mem) vkFreeMemory(v->device, v->color_atlas_stage_mem, NULL);
+        if (v->color_atlas_view)      vkDestroyImageView(v->device, v->color_atlas_view, NULL);
+        if (v->color_atlas_img)       vkDestroyImage(v->device, v->color_atlas_img, NULL);
+        if (v->color_atlas_mem)       vkFreeMemory(v->device, v->color_atlas_mem, NULL);
         if (v->linear_sampler)  vkDestroySampler(v->device, v->linear_sampler, NULL);
         for (uint32_t si = 0u; si < 6u; si++) {
             if (v->img_samplers[si]) vkDestroySampler(v->device, v->img_samplers[si], NULL);
@@ -2462,7 +2467,7 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
         int32_t qx = (int32_t)floorf(fx * 4.0f + 0.5f);
         int32_t int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
         uint8_t phase = (uint8_t)(qx - int_x * 4);
-        const ig_atlas_glyph_t *g = ig_text_atlas_get(atlas, slot, phys_px, sg->codepoint, phase);
+        const ig_atlas_glyph_t *g = ig_text_atlas_get(atlas, sg->font_id, phys_px, sg->codepoint, phase);
         if (g && g->w > 0u && g->h > 0u) {
             float gx = (float)int_x + (float)g->bearing_x;
             float gy = roundf(baseline_y_phys - (float)sg->y_offset / 64.0f) - (float)g->bearing_y;
@@ -2472,7 +2477,7 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
             q.uv[0] = g->u0; q.uv[1] = g->v0; q.uv[2] = g->u1; q.uv[3] = g->v1;
             q.fill_rgba[0] = col.r; q.fill_rgba[1] = col.g; q.fill_rgba[2] = col.b; q.fill_rgba[3] = col.a;
             memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
-            q.params[0] = 1.0f; /* kind = glyph */
+            q.params[0] = g->is_color ? 5.0f : 1.0f; /* 5 = color RGBA8 emoji, 1 = monochrome R8 glyph */
             q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
             q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = opacity;
             q.xform_t[3] = stem_dark ? 1.0f : 0.0f;
@@ -3747,6 +3752,51 @@ bool ig_vk_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t
 
 /* ==================== Frame Submission & Presentation ==================== */
 
+static bool vk_ensure_color_atlas(ig_vk_t *v) {
+    if (!v || !v->device) return false;
+    if (v->color_atlas_img != VK_NULL_HANDLE) return true;
+    VkMemoryPropertyFlags host_vis = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    VkDeviceSize stage_sz = (VkDeviceSize)IG_COLOR_ATLAS_W * (VkDeviceSize)IG_COLOR_ATLAS_H * 4u;
+    if (!vk_create_img2d(v, IG_COLOR_ATLAS_W, IG_COLOR_ATLAS_H, VK_FORMAT_R8G8B8A8_UNORM,
+                         VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
+                         &v->color_atlas_img, &v->color_atlas_mem, &v->color_atlas_view)) {
+        return false;
+    }
+    if (!vk_create_buf(v, stage_sz, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host_vis,
+                       &v->color_atlas_stage_buf, &v->color_atlas_stage_mem,
+                       (void **)&v->color_atlas_stage_map)) {
+        vkDestroyImageView(v->device, v->color_atlas_view, NULL); v->color_atlas_view = VK_NULL_HANDLE;
+        vkDestroyImage(v->device, v->color_atlas_img, NULL);      v->color_atlas_img  = VK_NULL_HANDLE;
+        vkFreeMemory(v->device, v->color_atlas_mem, NULL);        v->color_atlas_mem  = VK_NULL_HANDLE;
+        return false;
+    }
+    memset(v->color_atlas_stage_map, 0, (size_t)stage_sz);
+    VkDescriptorSetAllocateInfo ai = {
+        .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+        .descriptorPool = v->desc_pool,
+        .descriptorSetCount = 1u,
+        .pSetLayouts = &v->img_dsl,
+    };
+    if (vkAllocateDescriptorSets(v->device, &ai, &v->color_atlas_ds) != VK_SUCCESS) {
+        vkDestroyBuffer(v->device, v->color_atlas_stage_buf, NULL); v->color_atlas_stage_buf = VK_NULL_HANDLE;
+        vkFreeMemory(v->device, v->color_atlas_stage_mem, NULL);    v->color_atlas_stage_mem = VK_NULL_HANDLE;
+        v->color_atlas_stage_map = NULL;
+        vkDestroyImageView(v->device, v->color_atlas_view, NULL);   v->color_atlas_view = VK_NULL_HANDLE;
+        vkDestroyImage(v->device, v->color_atlas_img, NULL);        v->color_atlas_img  = VK_NULL_HANDLE;
+        vkFreeMemory(v->device, v->color_atlas_mem, NULL);          v->color_atlas_mem  = VK_NULL_HANDLE;
+        return false;
+    }
+    VkDescriptorImageInfo cii = { v->linear_sampler, v->color_atlas_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkWriteDescriptorSet cw = {
+        .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET,
+        .dstSet = v->color_atlas_ds, .dstBinding = 0u, .descriptorCount = 1u,
+        .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &cii,
+    };
+    vkUpdateDescriptorSets(v->device, 1u, &cw, 0u, NULL);
+    v->color_atlas_inited = false;
+    return true;
+}
+
 bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan,
                         float dpi_scale, bool is_dark, float time_sec,
                         const float clear_srgb[4],
@@ -3800,8 +3850,10 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
      * would reference cleared atlas UVs. Re-flatten once against the clean shelf
      * (bounded to 1 retry so an impossibly large single frame can never loop). */
     uint32_t atlas_gen = v->text_atlas ? v->text_atlas->reset_gen : 0u;
+    uint32_t color_gen = v->text_atlas ? v->text_atlas->color_reset_gen : 0u;
     vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
-    if (v->text_atlas && v->text_atlas->reset_gen != atlas_gen) {
+    if (v->text_atlas &&
+        (v->text_atlas->reset_gen != atlas_gen || v->text_atlas->color_reset_gen != color_gen)) {
         vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
     }
 
@@ -3868,6 +3920,53 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
                        0u, VK_ACCESS_SHADER_READ_BIT,
                        VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
         v->atlas_inited = true;
+    }
+
+    /* Lazily allocate & upload RGBA8 Color Emoji atlas rows ONLY if a color glyph was rasterized */
+    if (v->text_atlas && v->text_atlas->color_pixels &&
+        (!v->color_atlas_inited || v->text_atlas->color_dirty) &&
+        vk_ensure_color_atlas(v)) {
+        uint32_t other_fi = (fi + 1u) % IG_VK_FRAMES_IN_FLIGHT;
+        VkResult ofr = vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE,
+                                       s->headless ? UINT64_MAX : wait_ns);
+        if (ofr == VK_SUCCESS || !v->color_atlas_inited) {
+            if (ofr != VK_SUCCESS) {
+                vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE, UINT64_C(500000000));
+            }
+            int y0 = v->color_atlas_inited ? v->text_atlas->color_dirty_y0 : 0;
+            int y1 = v->color_atlas_inited ? v->text_atlas->color_dirty_y1 : IG_COLOR_ATLAS_H;
+            if (y0 < 0) y0 = 0;
+            if (y1 > IG_COLOR_ATLAS_H) y1 = IG_COLOR_ATLAS_H;
+            if (y1 <= y0) { y0 = 0; y1 = 4; }
+            size_t row_off = (size_t)y0 * (size_t)IG_COLOR_ATLAS_W * 4u;
+            size_t bytes = (size_t)(y1 - y0) * (size_t)IG_COLOR_ATLAS_W * 4u;
+            memcpy(v->color_atlas_stage_map + row_off, v->text_atlas->color_pixels + row_off, bytes);
+
+            vk_barrier_img(cmd, v->color_atlas_img,
+                           v->color_atlas_inited ? VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL : VK_IMAGE_LAYOUT_UNDEFINED,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                           v->color_atlas_inited ? VK_ACCESS_SHADER_READ_BIT : 0u, VK_ACCESS_TRANSFER_WRITE_BIT,
+                           v->color_atlas_inited ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT);
+            VkBufferImageCopy cbic = {
+                .bufferOffset = row_off,
+                .bufferRowLength = IG_COLOR_ATLAS_W,
+                .bufferImageHeight = (uint32_t)(y1 - y0),
+                .imageSubresource = { VK_IMAGE_ASPECT_COLOR_BIT, 0u, 0u, 1u },
+                .imageOffset = { 0, y0, 0 },
+                .imageExtent = { IG_COLOR_ATLAS_W, (uint32_t)(y1 - y0), 1u },
+            };
+            vkCmdCopyBufferToImage(cmd, v->color_atlas_stage_buf, v->color_atlas_img,
+                                   VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1u, &cbic);
+            vk_barrier_img(cmd, v->color_atlas_img,
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL,
+                           VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT,
+                           VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT);
+            v->color_atlas_inited = true;
+            v->text_atlas->color_dirty = false;
+            v->text_atlas->color_dirty_y0 = IG_COLOR_ATLAS_H;
+            v->text_atlas->color_dirty_y1 = 0;
+        }
     }
 
     /* Begin linear RGBA16F scene pass (clear in linear light; transparent surfaces clear to 0,0,0,0) */
@@ -3965,7 +4064,7 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
             vkCmdSetViewport(cmd, 0u, 1u, &vp);
             vkCmdSetScissor(cmd, 0u, 1u, &sc);
         } else if (op->kind == IG_VK_OP_QUADS) {
-            VkDescriptorSet sets[2] = { s->sdf_ds[fi], v->white_img_ds };
+            VkDescriptorSet sets[2] = { s->sdf_ds[fi], v->color_atlas_ds ? v->color_atlas_ds : v->white_img_ds };
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pipe);
             vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pl, 0u, 2u, sets, 0u, NULL);
             vkCmdPushConstants(cmd, v->sdf_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,

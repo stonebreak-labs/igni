@@ -337,7 +337,19 @@ static void ig_ta_on_text(ig_ev_t *ev, void *ud) {
 static void ig_ta_on_ime(ig_ev_t *ev, void *ud) {
     ig_ta_rt_t *rt = (ig_ta_rt_t *)ud;
     if (rt->disabled || rt->read_only) return;
-    ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
+    if (ev->type == IG_EV_IME_DELETE_SURROUNDING) {
+        ig_node_t box = rt->box;
+        ig_doc_t  doc = rt->doc;
+        ig_text_change_fn on_change = rt->on_change;
+        void *cb_ud = rt->ud;
+        rt->has_pref_x = false;
+        if (ig_doc_delete_surrounding(ev->ctx, doc, ev->ime_del_before, ev->ime_del_after, ev->time_ms) &&
+            on_change && ig_node_is_alive(ev->ctx, box)) {
+            on_change(ev->ctx, doc, cb_ud);
+        }
+    } else {
+        ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
+    }
     ev->prevent_default = true;
 }
 
@@ -510,6 +522,7 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
     ig_node_on(ctx, box, IG_EV_KEY_DOWN,      false, ig_ta_on_key,        rt);
     ig_node_on(ctx, box, IG_EV_TEXT_INPUT,    false, ig_ta_on_text,       rt);
     ig_node_on(ctx, box, IG_EV_IME_PREEDIT,   false, ig_ta_on_ime,        rt);
+    ig_node_on(ctx, box, IG_EV_IME_DELETE_SURROUNDING, false, ig_ta_on_ime, rt);
     ig_node_on(ctx, box, IG_EV_FOCUS,         false, ig_ta_on_focus_blur, rt);
     ig_node_on(ctx, box, IG_EV_BLUR,          false, ig_ta_on_focus_blur, rt);
     ig_node_on(ctx, box, IG_EV_POINTER_ENTER, false, ig_ta_on_hover,        rt);

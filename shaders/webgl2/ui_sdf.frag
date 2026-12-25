@@ -185,6 +185,17 @@ void main() {
         return;
     }
 
+    if (kind == 5) {
+        vec4 tex_c = texture(u_atlas, v_uv);
+        float ca = clamp(tex_c.a, 0.0, 1.0);
+        if (ca <= 0.002) discard;
+        vec3 col = (u_linear_rt != 0) ? srgbToLin(clamp(tex_c.rgb, vec3(0.0), vec3(1.0))) : tex_c.rgb;
+        float a = ca * opacity;
+        if (a <= 0.001) discard;
+        o_color = vec4(col * a, a);
+        return;
+    }
+
     vec2 half_sz = v_size * 0.5;
     vec2 p = v_local - half_sz;
 

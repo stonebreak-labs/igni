@@ -61,7 +61,7 @@ void main() {
                       abs(q.xform_mat.x - 1.0) > 1e-4 || abs(q.xform_mat.w - 1.0) > 1e-4;
     float pad = clamp(2.5 / min_sc, 2.0, 6.0);
 
-    if (kind == 1) {
+    if (kind == 1 || kind == 5) {
         /* Exact 1:1 when axis-aligned; 1px transparent-gutter apron when rotated/scaled */
         pad = is_xformed ? 1.0 : 0.0;
     } else if (kind == 2) {
@@ -86,7 +86,7 @@ void main() {
 
     v_local   = local_pos;
     v_size    = base_wh;
-    vec2 uv_t = (kind == 4 || (kind == 1 && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
+    vec2 uv_t = (kind == 4 || ((kind == 1 || kind == 5) && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
     v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
     v_frag_px  = screen_px;
     v_idx      = uint(gl_InstanceIndex);

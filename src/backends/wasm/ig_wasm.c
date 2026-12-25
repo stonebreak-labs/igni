@@ -442,10 +442,10 @@ void ig_wasm_push_glyph_quad(float x, float y, float w, float h,
     q.uv[0] = u0; q.uv[1] = v0; q.uv[2] = u1; q.uv[3] = v1;
     q.fill_rgba[0] = r; q.fill_rgba[1] = g; q.fill_rgba[2] = b; q.fill_rgba[3] = a;
     memcpy(q.clip_rect, g_cur_clip, sizeof(q.clip_rect));
-    q.params[0] = 1.0f; /* kind = glyph */
+    q.params[0] = (stem_dark > 1.5f) ? 5.0f : 1.0f; /* 5 = full-color RGBA8 emoji, 1 = monochrome glyph */
     memcpy(q.xform_mat, g_cur_mat, sizeof(q.xform_mat));
     q.xform_t[0] = g_cur_tx[0]; q.xform_t[1] = g_cur_tx[1]; q.xform_t[2] = g_cur_tx[2];
-    q.xform_t[3] = stem_dark;
+    q.xform_t[3] = (stem_dark > 1.5f) ? 0.0f : stem_dark;
     wasm_push_quad(&q);
 }
 

@@ -47,7 +47,7 @@ void main() {
     bool is_xformed = abs(xform_mat.y) > 1e-4 || abs(xform_mat.z) > 1e-4 ||
                       abs(xform_mat.x - 1.0) > 1e-4 || abs(xform_mat.w - 1.0) > 1e-4;
     float pad = clamp(2.5 / min_sc, 2.0, 6.0);
-    if (kind == 1) {
+    if (kind == 1 || kind == 5) {
         pad = is_xformed ? 1.0 : 0.0;
     } else if (kind == 2) {
         float sigma = max(uv.z * 0.5, 0.5);
@@ -69,7 +69,7 @@ void main() {
 
     v_local   = local_pos;
     v_size    = base_wh;
-    vec2 uv_t = (kind == 4 || (kind == 1 && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
+    vec2 uv_t = (kind == 4 || ((kind == 1 || kind == 5) && is_xformed)) ? (local_pos / max(base_wh, vec2(1.0))) : c;
     v_uv      = mix(uv.xy, uv.zw, uv_t);
     v_frag_px  = screen_px;
     v_idx      = qidx;

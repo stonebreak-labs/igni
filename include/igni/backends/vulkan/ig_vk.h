@@ -268,6 +268,16 @@ typedef struct ig_vk {
     bool                  atlas_inited;
     ig_text_atlas_t     *text_atlas;
 
+    /* Lazily allocated RGBA8 Color Emoji atlas texture + staging buffer (0 B VRAM until first color glyph!) */
+    VkImage               color_atlas_img;
+    VkDeviceMemory        color_atlas_mem;
+    VkImageView           color_atlas_view;
+    VkDescriptorSet       color_atlas_ds;
+    VkBuffer              color_atlas_stage_buf;
+    VkDeviceMemory        color_atlas_stage_mem;
+    uint8_t              *color_atlas_stage_map;
+    bool                  color_atlas_inited;
+
     /* 1x1 white fallback texture + dedicated upload command buffer + GPU image table */
     VkImage               white_img;
     VkDeviceMemory        white_mem;

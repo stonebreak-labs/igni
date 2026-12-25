@@ -11,6 +11,7 @@
  *   2 = Analytical single-quad Gaussian/erf rounded-box drop shadow
  *   3 = Multi-pass Kawase frosted backdrop blur clipped cleanly to 4-corner sdRoundBox
  *   4 = Rounded-rect clipped image
+ *   5 = Full-color RGBA8 emoji glyph (premultiplied sRGB in u_image color atlas, linear-light composited)
  */
 
 struct UiQuad {
@@ -209,6 +210,21 @@ void main() {
         float cov_light = pow(cov, 1.48);
         cov = mix(cov_dark, cov_light, fg_p);
         float a = cov * q.fill_rgba.a * opacity;
+        if (a <= 0.001) discard;
+        o_color = vec4(lin * a, a);
+        return;
+    }
+
+    if (kind == 5) {
+        /* Full-color RGBA8 emoji glyph (premultiplied sRGB in lazily bound color emoji atlas).
+         * Never tinted by foreground ink and never run through monochrome CIE L* coverage curve;
+         * modulated strictly by node opacity & clip mask. */
+        vec4 tex_c = texture(u_image, v_uv);
+        float ca = clamp(tex_c.a, 0.0, 1.0);
+        if (ca <= 0.002) discard;
+        vec3 rgb_srgb = clamp(tex_c.rgb / max(ca, 1e-4), vec3(0.0), vec3(1.0));
+        vec3 lin = srgbToLin(rgb_srgb);
+        float a = ca * opacity;
         if (a <= 0.001) discard;
         o_color = vec4(lin * a, a);
         return;

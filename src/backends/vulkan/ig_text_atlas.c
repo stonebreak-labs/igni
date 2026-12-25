@@ -357,6 +357,8 @@ static void apply_var_font_weight(FT_Library ft, FT_Face face, float wght_val) {
     FT_Done_MM_Var(ft, mm);
 }
 
+#include "ig_text_fallback.h"
+
 /* ==================== Init / Shutdown ==================== */
 
 bool ig_text_atlas_init_ex(ig_text_atlas_t *a,
@@ -471,6 +473,7 @@ void ig_text_atlas_destroy(ig_text_atlas_t *a) {
     free(a->shape_scratch.text);
     free(a->shape_scratch.glyphs);
     if (a->hb_buf) hb_buffer_destroy(a->hb_buf);
+    ig_fb_destroy_all(a);
     for (uint32_t i = 0u; i < IG_ATLAS_MAX_FONTS; i++) {
         if (a->hb_fonts[i]) hb_font_destroy(a->hb_fonts[i]);
         if (a->faces[i])    FT_Done_Face(a->faces[i]);
@@ -484,18 +487,12 @@ void ig_text_atlas_destroy(ig_text_atlas_t *a) {
 
 void ig_text_atlas_set_size(ig_text_atlas_t *a, uint16_t font_id, uint16_t px_size) {
     if (!a) return;
-    if (font_id >= IG_ATLAS_MAX_FONTS) font_id = 0u;
-    if (px_size < 8u) px_size = 8u;
-    if (px_size > 128u) px_size = 128u;
-    if (a->cur_px[font_id] != px_size) {
-        FT_Set_Pixel_Sizes(a->faces[font_id], 0, px_size);
-        hb_font_set_scale(a->hb_fonts[font_id], (int)px_size * 64, (int)px_size * 64);
-        a->cur_px[font_id] = px_size;
-    }
+    if (font_id >= IG_ATLAS_TOTAL_FONTS) font_id = 0u;
+    ig_fb_set_size(a, font_id, px_size);
 }
 
 static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx, uint8_t phase) {
-    uint32_t h = ((uint32_t)font_id << 27) ^ ((uint32_t)px_size << 18) ^
+    uint32_t h = ((uint32_t)font_id * 0x9e3779b1u) ^ ((uint32_t)px_size << 18) ^
                  ((uint32_t)(phase & 3u) << 16) ^ glyph_idx;
     h ^= h >> 16;
     h *= 0x7feb352du;
@@ -516,16 +513,28 @@ static void atlas_reset_shelf(ig_text_atlas_t *a) {
     a->dirty = true;
     a->dirty_y0 = 0;
     a->dirty_y1 = IG_ATLAS_H;
+    if (a->color_pixels) {
+        memset(a->color_pixels, 0, (size_t)IG_COLOR_ATLAS_W * (size_t)IG_COLOR_ATLAS_H * 4u);
+        a->color_glyph_count = 0u;
+        a->color_reset_gen++;
+        a->color_pen_x = 2;
+        a->color_pen_y = 2;
+        a->color_row_h = 2;
+        a->color_dirty = true;
+        a->color_dirty_y0 = 0;
+        a->color_dirty_y1 = IG_COLOR_ATLAS_H;
+    }
 }
 
 const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
                                             uint16_t px_size, uint32_t glyph_idx,
                                             uint8_t phase) {
     if (!a) return NULL;
-    if (font_id >= IG_ATLAS_MAX_FONTS) font_id = 0u;
+    if (font_id >= IG_ATLAS_TOTAL_FONTS) font_id = 0u;
     if (px_size < 8u) px_size = 8u;
     if (px_size > 128u) px_size = 128u;
-    phase &= 3u;
+    bool color_face = ig_fb_is_color_id(a, font_id);
+    phase = color_face ? 0u : (uint8_t)(phase & 3u);
 
     for (int attempt = 0; attempt < 2; attempt++) {
         uint32_t slot = glyph_hash(font_id, px_size, glyph_idx, phase);
@@ -543,8 +552,16 @@ const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
                 atlas_reset_shelf(a);
                 break; /* retry once on clean shelf */
             }
+            if (color_face) {
+                bool color_retry = false;
+                if (ig_fb_try_raster_color(a, font_id, px_size, glyph_idx, g, &color_retry)) {
+                    if (color_retry) break; /* retry once on clean shelf */
+                    return g;
+                }
+            }
             ig_text_atlas_set_size(a, font_id, px_size);
-            FT_Face face = a->faces[font_id];
+            FT_Face face = ig_fb_face_for_id(a, font_id);
+            if (!face) return NULL;
             /* OLED-ideal vertical-only light auto-hinting across all DPI scales with
              * 4-phase horizontal fractional positioning (0.00, 0.25, 0.50, 0.75 px). */
             FT_Vector delta = { (FT_Pos)phase * 16, 0 };
@@ -606,6 +623,7 @@ const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
             g->w         = (uint16_t)gw;
             g->h         = (uint16_t)gh;
             g->phase     = phase;
+            g->is_color  = false;
             g->used      = true;
             a->glyph_count++;
             return g;
@@ -636,24 +654,20 @@ static uint64_t shape_run_hash(uint16_t font_id, uint16_t px_size, uint8_t flags
     return h;
 }
 
+static bool shape_run_ensure_glyph_cap(ig_shaped_run_t *dst, uint32_t need) {
+    if (need <= dst->glyph_cap) return true;
+    uint32_t ncap = dst->glyph_cap ? dst->glyph_cap : 16u;
+    while (ncap < need) ncap *= 2u;
+    ig_shaped_glyph_t *ng = (ig_shaped_glyph_t *)realloc(dst->glyphs, (size_t)ncap * sizeof(ig_shaped_glyph_t));
+    if (!ng) return false;
+    dst->glyphs = ng;
+    dst->glyph_cap = ncap;
+    return true;
+}
+
 static bool shape_run_fill(ig_text_atlas_t *a, ig_shaped_run_t *dst,
                            uint64_t h, uint16_t font_id, uint16_t px_size, uint8_t flags,
                            const char *str, size_t len, bool save_text) {
-    ig_text_atlas_set_size(a, font_id, px_size);
-    hb_buffer_clear_contents(a->hb_buf);
-    hb_buffer_add_utf8(a->hb_buf, str, (int)len, 0, (int)len);
-    hb_buffer_guess_segment_properties(a->hb_buf);
-    if (flags & IG_TEXT_MEAS_TABULAR_NUMS) {
-        const hb_feature_t feat_tnum = { HB_TAG('t', 'n', 'u', 'm'), 1u, 0u, (unsigned int)-1 };
-        hb_shape(a->hb_fonts[font_id], a->hb_buf, &feat_tnum, 1u);
-    } else {
-        hb_shape(a->hb_fonts[font_id], a->hb_buf, NULL, 0u);
-    }
-
-    unsigned int count = 0u;
-    hb_glyph_info_t *info = hb_buffer_get_glyph_infos(a->hb_buf, &count);
-    hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(a->hb_buf, &count);
-
     if (save_text) {
         if ((uint32_t)len > dst->text_cap) {
             uint32_t ncap = (uint32_t)len;
@@ -666,32 +680,89 @@ static bool shape_run_fill(ig_text_atlas_t *a, ig_shaped_run_t *dst,
         memcpy(dst->text, str, len);
     }
 
-    if (count > dst->glyph_cap) {
-        uint32_t ncap = count < 16u ? 16u : count;
-        ig_shaped_glyph_t *ng = (ig_shaped_glyph_t *)realloc(dst->glyphs, (size_t)ncap * sizeof(ig_shaped_glyph_t));
-        if (!ng) return false;
-        dst->glyphs = ng;
-        dst->glyph_cap = ncap;
+    /* Zero-overhead pure-ASCII fast path (99%+ of UI runs skip UTF-8 fallback segmentation) */
+    bool ascii_only = true;
+    for (size_t i = 0u; i < len; i++) {
+        if ((uint8_t)str[i] >= 0x80u) { ascii_only = false; break; }
     }
 
+    ig_fb_subrun_t stack_runs[64];
+    ig_fb_subrun_t *runs = stack_runs;
+    uint32_t n_runs = 0u;
+    if (ascii_only) {
+        stack_runs[0].start   = 0u;
+        stack_runs[0].end     = (uint32_t)len;
+        stack_runs[0].font_id = font_id;
+        n_runs = 1u;
+    } else {
+        uint32_t max_runs = 64u;
+        if (len > 64u) {
+            max_runs = (uint32_t)(len > 1024u ? 1024u : len);
+            runs = (ig_fb_subrun_t *)malloc((size_t)max_runs * sizeof(ig_fb_subrun_t));
+            if (!runs) { runs = stack_runs; max_runs = 64u; }
+        }
+        n_runs = ig_fb_segment_runs(a, font_id, str, len, runs, max_runs);
+    }
+
+    uint32_t total_glyphs = 0u;
     float adv = 0.0f;
     uint32_t clusters = 0u;
-    for (unsigned int i = 0u; i < count; i++) {
-        dst->glyphs[i].codepoint = info[i].codepoint;
-        dst->glyphs[i].cluster   = info[i].cluster;
-        dst->glyphs[i].x_offset  = pos[i].x_offset;
-        dst->glyphs[i].y_offset  = pos[i].y_offset;
-        dst->glyphs[i].x_advance = pos[i].x_advance;
-        adv += (float)pos[i].x_advance / 64.0f;
-        if (i == 0u || info[i].cluster != info[i - 1u].cluster) clusters++;
+
+    for (uint32_t r = 0u; r < n_runs; r++) {
+        uint16_t fid = runs[r].font_id;
+        ig_text_atlas_set_size(a, fid, px_size);
+        hb_font_t *hbf = ig_fb_hb_for_id(a, fid);
+        if (!hbf) continue;
+
+        hb_buffer_clear_contents(a->hb_buf);
+        hb_buffer_add_utf8(a->hb_buf, str, (int)len,
+                           (unsigned int)runs[r].start,
+                           (int)(runs[r].end - runs[r].start));
+        hb_buffer_guess_segment_properties(a->hb_buf);
+        if ((flags & IG_TEXT_MEAS_TABULAR_NUMS) && fid < IG_ATLAS_MAX_FONTS) {
+            const hb_feature_t feat_tnum = { HB_TAG('t', 'n', 'u', 'm'), 1u, 0u, (unsigned int)-1 };
+            hb_shape(hbf, a->hb_buf, &feat_tnum, 1u);
+        } else {
+            hb_shape(hbf, a->hb_buf, NULL, 0u);
+        }
+
+        unsigned int count = 0u;
+        hb_glyph_info_t *info = hb_buffer_get_glyph_infos(a->hb_buf, &count);
+        hb_glyph_position_t *pos = hb_buffer_get_glyph_positions(a->hb_buf, &count);
+        if (count == 0u) continue;
+
+        if (!shape_run_ensure_glyph_cap(dst, total_glyphs + count)) {
+            if (runs != stack_runs) free(runs);
+            return false;
+        }
+
+        bool is_col = ig_fb_is_color_id(a, fid);
+        float pscale = ig_fb_uses_ot_funcs(a, fid) ? 1.0f : ig_fb_bitmap_scale_for_id(a, fid);
+        for (unsigned int i = 0u; i < count; i++) {
+            uint32_t oi = total_glyphs++;
+            int32_t xoff = (pscale != 1.0f) ? (int32_t)lroundf((float)pos[i].x_offset * pscale) : pos[i].x_offset;
+            int32_t yoff = (pscale != 1.0f) ? (int32_t)lroundf((float)pos[i].y_offset * pscale) : pos[i].y_offset;
+            int32_t xadv = (pscale != 1.0f) ? (int32_t)lroundf((float)pos[i].x_advance * pscale) : pos[i].x_advance;
+            dst->glyphs[oi].codepoint = info[i].codepoint;
+            dst->glyphs[oi].cluster   = info[i].cluster;
+            dst->glyphs[oi].x_offset  = xoff;
+            dst->glyphs[oi].y_offset  = yoff;
+            dst->glyphs[oi].x_advance = xadv;
+            dst->glyphs[oi].font_id   = fid;
+            dst->glyphs[oi].flags     = is_col ? (uint16_t)IG_SHAPED_GLYPH_COLOR : 0u;
+            adv += (float)xadv / 64.0f;
+            if (oi == 0u || dst->glyphs[oi].cluster != dst->glyphs[oi - 1u].cluster) clusters++;
+        }
     }
+
+    if (runs != stack_runs) free(runs);
 
     dst->hash           = h;
     dst->font_id        = font_id;
     dst->px_size        = px_size;
     dst->flags          = flags;
     dst->text_len       = (uint32_t)len;
-    dst->glyph_count    = count;
+    dst->glyph_count    = total_glyphs;
     dst->cluster_count  = clusters;
     dst->total_adv_phys = adv;
     dst->last_use       = ++a->shape_tick;

@@ -349,6 +349,7 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
     if (out.want_continuous && mapped_wl_wins == 0u) {
         out.any_inflight_cb = false;
     }
+    wl_ime_sync(be);
     return out;
 }
 
