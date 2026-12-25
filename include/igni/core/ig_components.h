@@ -350,9 +350,6 @@ ig_node_t ig_build_sparkline(ig_ctx_t *ctx, const ig_sparkline_t *spec);
 typedef struct {
     ig_shader_t   shader;
     uint32_t      image;               /* optional ig_image_t texture bound as u_image (0 = none) */
-    uint32_t      image_b;             /* optional secondary ig_image_t bound as u_image_b (0 = none) */
-    ig_sig_t      image_sig;           /* optional i32 signal carrying ig_image_t for u_image */
-    ig_sig_t      image_b_sig;         /* optional i32 signal carrying ig_image_t for u_image_b */
     ig_len_t      w;
     ig_len_t      h;
     ig_len_t      min_w;
@@ -377,28 +374,13 @@ typedef struct {
     ig_ev_fn      on_click;
     void          *on_click_ud;
     ig_cursor_t   cursor;
+    uint32_t      image_b;             /* optional secondary ig_image_t bound as u_image_b (0 = none) */
+    ig_sig_t      image_sig;           /* optional i32 signal carrying ig_image_t for u_image */
+    ig_sig_t      image_b_sig;         /* optional i32 signal carrying ig_image_t for u_image_b */
 } ig_shader_canvas_spec_t;
 
 ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,
                                    const ig_shader_canvas_spec_t *spec);
-#if defined(__GNUC__) || defined(__clang__)
-static __attribute__((always_inline)) inline
-#else
-static inline
-#endif
-ig_node_t ig_shader_canvas_mount_(ig_ctx_t *ctx, ig_node_t parent,
-                                  const ig_shader_canvas_spec_t *spec) {
-    uint32_t img_b     = spec ? spec->image_b     : 0u;
-    ig_sig_t img_sig   = spec ? spec->image_sig   : IG_SIG_NULL;
-    ig_sig_t img_b_sig = spec ? spec->image_b_sig : IG_SIG_NULL;
-    ig_node_t n = ig_build_shader_canvas(ctx, parent, spec);
-    if (!ig_node_is_null(n)) {
-        if (img_b != 0u)                ig_shader_canvas_set_image_b(ctx, n, img_b);
-        if (!ig_sig_is_null(img_sig))   ig_shader_canvas_bind_image(ctx, n, img_sig);
-        if (!ig_sig_is_null(img_b_sig)) ig_shader_canvas_bind_image_b(ctx, n, img_b_sig);
-    }
-    return n;
-}
 
 /* Interactive Live GLSL 450 Shader Playground (Editor + Transpiler + Live Canvas / External Canvas) */
 typedef bool (*ig_shader_compile_fn)(ig_ctx_t *ctx, const char *src, size_t src_len,
@@ -654,8 +636,8 @@ ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 #define IG_KV_ROW(...)        ig_build_kv_row(_ig_ctx, (__VA_ARGS__))
 #define IG_TABLE(...)         ig_build_table_dispatch_(_ig_ctx, (__VA_ARGS__))
 #define IG_SPARKLINE(...)     ig_build_sparkline(_ig_ctx, (__VA_ARGS__))
-#define IG_SHADER_CANVAS(...)                     ig_shader_canvas_mount_(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
-#define IG_SHADER_CANVAS_IN(ctx, parent, ...)     ig_shader_canvas_mount_((ctx), (parent), (__VA_ARGS__))
+#define IG_SHADER_CANVAS(...)                     ig_build_shader_canvas(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
+#define IG_SHADER_CANVAS_IN(ctx, parent, ...)     ig_build_shader_canvas((ctx), (parent), (__VA_ARGS__))
 #define IG_SHADER_PLAYGROUND(...)                        ig_build_shader_playground(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
 #define IG_SHADER_PLAYGROUND_IN(ctx, parent, ...)        ig_build_shader_playground((ctx), (parent), (__VA_ARGS__))
 #define IG_SHADER_PLAYGROUND_EDITOR(...)                 ig_build_shader_playground_editor(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))

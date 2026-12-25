@@ -8242,16 +8242,18 @@ ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,
     }
     ig_node_set_style(ctx, n, &st);
 
-    if (!ig_shader_is_null(spec->shader)) {
-        ig_shader_canvas_set_shader(ctx, n, spec->shader);
-    }
-    if (spec->image != 0u) {
+    {
         uint32_t idx = 0u;
         if (ig_node_resolve(ctx, n, &idx)) {
             ig_node_content_t *cn = ig_node_content_ensure(ctx, idx);
-            if (cn) cn->image_id = spec->image;
+            if (cn) {
+                cn->shader     = spec->shader;
+                cn->image_id   = spec->image;
+                cn->image_b_id = spec->image_b;
+            }
         }
     }
+    ig_shader_canvas_bind_imgs_(ctx, n, spec->image_sig, spec->image_b_sig);
     if (spec->initial_params && spec->initial_param_count > 0u) {
         ig_shader_canvas_set_params(ctx, n, spec->initial_params, spec->initial_param_count);
     }

@@ -776,6 +776,7 @@ void main() {
                 gl.activeTexture(gl.TEXTURE1);
                 gl.bindTexture(gl.TEXTURE_2D, shImgBEnt ? shImgBEnt.tex : whiteTex);
                 gl.uniform1i(sp.uImgB, 1);
+                gl.activeTexture(gl.TEXTURE0);
               }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -811,6 +812,7 @@ void main() {
                 gl.activeTexture(gl.TEXTURE1);
                 gl.bindTexture(gl.TEXTURE_2D, shImgBEnt ? shImgBEnt.tex : whiteTex);
                 gl.uniform1i(sp.uImgB, 1);
+                gl.activeTexture(gl.TEXTURE0);
               }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);

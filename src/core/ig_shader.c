@@ -784,46 +784,41 @@ void ig_shader_canvas_set_image_b(ig_ctx_t *ctx, ig_node_t node, ig_image_t img)
 
 typedef struct {
     ig_node_t node;
-    ig_sig_t  sig;
-    bool      is_b;
+    ig_sig_t  sig_a;
+    ig_sig_t  sig_b;
 } ig_shader_img_bind_t;
 
 static void ig_shader_img_bind_eff(ig_ctx_t *ctx, void *ud) {
-    ig_shader_img_bind_t *b = (ig_shader_img_bind_t *)ud;
-    if (!ctx || !b || !ig_node_is_alive(ctx, b->node)) return;
-    ig_image_t img = (ig_image_t)(uint32_t)ig_sig_get_i32(ctx, b->sig);
+    const ig_shader_img_bind_t *b = (const ig_shader_img_bind_t *)ud;
     uint32_t idx = 0u;
     if (!ig_node_resolve(ctx, b->node, &idx)) return;
     ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
     if (!c) return;
-    if (b->is_b) {
-        if (c->image_b_id == img) return;
-        c->image_b_id = img;
-    } else {
-        if (c->image_id == img) return;
-        c->image_id = img;
+    uint32_t a = b->sig_a.raw ? (uint32_t)ig_sig_get_i32(ctx, b->sig_a) : c->image_id;
+    uint32_t d = b->sig_b.raw ? (uint32_t)ig_sig_get_i32(ctx, b->sig_b) : c->image_b_id;
+    if (c->image_id != a || c->image_b_id != d) {
+        c->image_id   = a;
+        c->image_b_id = d;
+        ig_node_mark_dirty(ctx, b->node, IG_DIRTY_PAINT);
     }
-    ig_node_mark_dirty(ctx, b->node, IG_DIRTY_PAINT);
+}
+
+void ig_shader_canvas_bind_imgs_(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig_a, ig_sig_t sig_b) {
+    if (!sig_a.raw && !sig_b.raw) return;
+    ig_shader_img_bind_t *b = (ig_shader_img_bind_t *)ig_scope_alloc(ctx, sizeof(*b));
+    if (!b) return;
+    b->node  = node;
+    b->sig_a = sig_a;
+    b->sig_b = sig_b;
+    (void)ig_effect_create(ctx, ig_shader_img_bind_eff, b);
 }
 
 void ig_shader_canvas_bind_image(ig_ctx_t *ctx, ig_node_t node, ig_sig_t image_sig) {
-    if (!ctx || ig_node_is_null(node) || ig_sig_is_null(image_sig)) return;
-    ig_shader_img_bind_t *b = (ig_shader_img_bind_t *)ig_scope_alloc(ctx, sizeof(ig_shader_img_bind_t));
-    if (!b) return;
-    b->node = node;
-    b->sig  = image_sig;
-    b->is_b = false;
-    (void)ig_effect_create(ctx, ig_shader_img_bind_eff, b);
+    ig_shader_canvas_bind_imgs_(ctx, node, image_sig, IG_SIG_NULL);
 }
 
 void ig_shader_canvas_bind_image_b(ig_ctx_t *ctx, ig_node_t node, ig_sig_t image_b_sig) {
-    if (!ctx || ig_node_is_null(node) || ig_sig_is_null(image_b_sig)) return;
-    ig_shader_img_bind_t *b = (ig_shader_img_bind_t *)ig_scope_alloc(ctx, sizeof(ig_shader_img_bind_t));
-    if (!b) return;
-    b->node = node;
-    b->sig  = image_b_sig;
-    b->is_b = true;
-    (void)ig_effect_create(ctx, ig_shader_img_bind_eff, b);
+    ig_shader_canvas_bind_imgs_(ctx, node, IG_SIG_NULL, image_b_sig);
 }
 
 void ig_shader_canvas_set_params(ig_ctx_t *ctx, ig_node_t node,

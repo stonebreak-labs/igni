@@ -273,9 +273,12 @@ static void test_core_dual_tex_api(void) {
     ig_sig_i32_t sig_b = ig_tsig_i32(ctx, (int32_t)img_b);
     ig_node_t cv_static = IG_NODE_NULL;
     ig_node_t cv_sig    = IG_NODE_NULL;
+    ig_node_t cv_direct = IG_NODE_NULL;
+    ig_node_t row_node  = IG_NODE_NULL;
 
     IG_MOUNT(ctx, root) {
         IG_ROW(&(ig_row_t){ .fill = true, .gap = ig_rem(0.5f) }) {
+            row_node = ig_builder_parent(ctx);
             cv_static = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
                 .shader  = sh,
                 .image   = img_a,
@@ -294,6 +297,17 @@ static void test_core_dual_tex_api(void) {
             });
         }
     }
+    /* Direct ig_build_shader_canvas() caller (bypassing IG_SHADER_CANVAS macro) */
+    cv_direct = ig_build_shader_canvas(ctx, row_node, &(ig_shader_canvas_spec_t){
+        .shader      = sh,
+        .image       = img_a,
+        .image_b     = img_b,
+        .image_b_sig = sig_b.sig,
+        .w           = ig_rem(8.0f),
+        .h           = ig_rem(8.0f),
+        .a11y_label  = "Direct build dual texture canvas",
+    });
+    CHECK(!ig_node_is_null(cv_direct), "direct ig_build_shader_canvas() mounted");
 
     ig_frame_begin(ctx);
     ig_layout_solve(ctx, win);
@@ -303,7 +317,7 @@ static void test_core_dual_tex_api(void) {
     ig_render_plan_init(&plan, ig_alloc_default());
     CHECK(ig_render_plan_compile(ctx, win, &plan, true), "initial dual-tex render plan compiled");
 
-    bool found_static = false, found_sig = false;
+    bool found_static = false, found_sig = false, found_direct = false;
     for (uint32_t i = 0u; i < plan.cmd_count; i++) {
         const ig_render_cmd_t *c = &plan.cmds[i];
         if (c->kind == IG_CMD_SHADER && ig_node_eq(c->node, cv_static)) {
@@ -316,8 +330,13 @@ static void test_core_dual_tex_api(void) {
             CHECK(c->asset_id == img_a && c->image_b_id == img_b,
                   "reactive image_b_sig initialized image_b_id cleanly");
         }
+        if (c->kind == IG_CMD_SHADER && ig_node_eq(c->node, cv_direct)) {
+            found_direct = true;
+            CHECK(c->asset_id == img_a && c->image_b_id == img_b,
+                  "direct ig_build_shader_canvas() carries image and image_b");
+        }
     }
-    CHECK(found_static && found_sig, "both dual-tex IG_CMD_SHADER commands emitted");
+    CHECK(found_static && found_sig && found_direct, "all 3 dual-tex IG_CMD_SHADER commands emitted");
 
     /* Mutate via ig_shader_canvas_set_image_b and image_b_sig -> MUST be paint-only (0 layout passes!) */
     uint32_t lp_before = ig_layout_pass_count(ctx);
@@ -332,7 +351,7 @@ static void test_core_dual_tex_api(void) {
     CHECK(ig_render_plan_compile(ctx, win, &plan, false),
           "render plan recompiled on paint-only image_b update");
 
-    bool updated_static = false, updated_sig = false;
+    bool updated_static = false, updated_sig = false, updated_direct = false;
     for (uint32_t i = 0u; i < plan.cmd_count; i++) {
         const ig_render_cmd_t *c = &plan.cmds[i];
         if (c->kind == IG_CMD_SHADER && ig_node_eq(c->node, cv_static)) {
@@ -341,9 +360,13 @@ static void test_core_dual_tex_api(void) {
         if (c->kind == IG_CMD_SHADER && ig_node_eq(c->node, cv_sig)) {
             updated_sig = (c->image_b_id == img_c);
         }
+        if (c->kind == IG_CMD_SHADER && ig_node_eq(c->node, cv_direct)) {
+            updated_direct = (c->image_b_id == img_c);
+        }
     }
     CHECK(updated_static, "ig_shader_canvas_set_image_b updated IG_CMD_SHADER image_b_id");
     CHECK(updated_sig, "image_b_sig reactive update updated IG_CMD_SHADER image_b_id");
+    CHECK(updated_direct, "direct ig_build_shader_canvas() image_b_sig updated IG_CMD_SHADER image_b_id");
 
     ig_render_plan_free(&plan);
     ig_ctx_destroy(ctx);
@@ -583,6 +606,98 @@ static void test_vk_dual_tex_crossfade(void) {
     ig_ctx_destroy(ctx);
 }
 
+static void test_vk_70_distinct_pairs_single_frame(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_wl_backend_t be;
+    bool ok_init = ig_wl_backend_init(&be, ctx, true, "test-dual-tex-70-pairs");
+    CHECK(ok_init, "70-pair Vulkan backend init");
+    if (!ok_init) {
+        ig_ctx_destroy(ctx);
+        return;
+    }
+
+    uint32_t *spv_dual = NULL;
+    size_t spv_dual_n = 0u;
+    CHECK(compile_glsl_to_spv(k_dual_crossfade_glsl, "dual_xfade_70", &spv_dual, &spv_dual_n),
+          "70-pair compiled dual-tex shader");
+    ig_shader_desc_t desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.name             = "vk.dual_xfade_70";
+    desc.spirv_words      = spv_dual;
+    desc.spirv_word_count = (uint32_t)spv_dual_n;
+    ig_shader_t sh = ig_shader_register(ctx, &desc);
+    free(spv_dual);
+    CHECK(!ig_shader_is_null(sh), "70-pair registered shader");
+
+    /* Create 70 distinct u_image_b textures + 1 black u_image_a so all 70 pairs are unique! */
+    enum { N_PAIRS = 70 };
+    uint8_t px_blk[4u * 4u * 4u];
+    fill_solid(px_blk, 4u, 4u, 0u, 0u, 0u, 255u);
+    ig_image_t img_a = ig_image_create_rgba8(ctx, px_blk, 4u, 4u, IG_IMAGE_LINEAR);
+
+    ig_image_t imgs_b[N_PAIRS];
+    uint8_t px_b[4u * 4u * 4u];
+    for (int i = 0; i < N_PAIRS; i++) {
+        uint8_t r = 0u, g = 180u, b = 0u;
+        if (i == 0)       { r = 255u; g = 0u;   b = 0u;   } /* Canvas 0  = RED */
+        else if (i == 64) { r = 0u;   g = 0u;   b = 255u; } /* Canvas 64 = BLUE */
+        else if (i == 69) { r = 255u; g = 0u;   b = 255u; } /* Canvas 69 = MAGENTA */
+        else              { r = 40u;  g = (uint8_t)(80 + (i % 120)); b = 40u; }
+        fill_solid(px_b, 4u, 4u, r, g, b, 255u);
+        imgs_b[i] = ig_image_create_rgba8(ctx, px_b, 4u, 4u, IG_IMAGE_LINEAR);
+    }
+
+    const uint32_t W = 400u, H = 280u;
+    ig_win_t win   = ig_win_create(ctx, "70 Pairs Single Frame", (float)W, (float)H, 1.0f);
+    ig_node_t root = ig_win_root(ctx, win);
+
+    ig_node_t cvs[N_PAIRS];
+    float p1[4] = { 1.0f, 0.0f, 0.0f, 0.0f };
+    IG_MOUNT(ctx, root) {
+        IG_ROW(&(ig_row_t){ .wrap = true, .fill = true }) {
+            for (int i = 0; i < N_PAIRS; i++) {
+                cvs[i] = ig_build_shader_canvas(ctx, ig_builder_parent(ctx), &(ig_shader_canvas_spec_t){
+                    .shader              = sh,
+                    .image               = img_a,
+                    .image_b             = imgs_b[i],
+                    .w                   = ig_rem(2.5f),
+                    .h                   = ig_rem(2.5f),
+                    .initial_params      = p1,
+                    .initial_param_count = 4u,
+                    .a11y_label          = "70-pair stress canvas",
+                });
+            }
+        }
+    }
+
+    uint8_t *fb = (uint8_t *)malloc((size_t)W * (size_t)H * 4u);
+    CHECK(fb != NULL, "70-pair allocated framebuffer");
+
+    /* Render 2 consecutive frames (exercising both fi=0 and fi=1 per-frame banks!) */
+    for (int f = 0; f < 2; f++) {
+        CHECK(ig_wl_backend_render_win(&be, win, true, NULL, fb), "70-pair frame rendered cleanly");
+
+        ig_rect_t r0  = ig_node_rect(ctx, cvs[0]);
+        ig_rect_t r64 = ig_node_rect(ctx, cvs[64]);
+        ig_rect_t r69 = ig_node_rect(ctx, cvs[69]);
+        uint8_t c0[4], c64[4], c69[4];
+        sample_px(fb, W, H, r0.x + r0.w * 0.5f,   r0.y + r0.h * 0.5f,   c0);
+        sample_px(fb, W, H, r64.x + r64.w * 0.5f, r64.y + r64.h * 0.5f, c64);
+        sample_px(fb, W, H, r69.x + r69.w * 0.5f, r69.y + r69.h * 0.5f, c69);
+        printf("[VK 70-Pairs f=%d] c0=(%u,%u,%u) c64=(%u,%u,%u) c69=(%u,%u,%u)\n",
+               f, c0[0], c0[1], c0[2], c64[0], c64[1], c64[2], c69[0], c69[1], c69[2]);
+        CHECK(c0[0] > 240u && c0[1] < 15u && c0[2] < 15u, "70-pair Canvas 0 stays exact RED");
+        CHECK(c64[0] < 15u && c64[1] < 15u && c64[2] > 240u, "70-pair Canvas 64 stays exact BLUE");
+        CHECK(c69[0] > 240u && c69[1] < 15u && c69[2] > 240u, "70-pair Canvas 69 stays exact MAGENTA");
+    }
+
+    free(fb);
+    for (int i = 0; i < N_PAIRS; i++) ig_image_destroy(ctx, imgs_b[i]);
+    ig_image_destroy(ctx, img_a);
+    ig_wl_backend_destroy(&be);
+    ig_ctx_destroy(ctx);
+}
+
 #endif /* IG_TEST_DUAL_TEX_VK */
 
 int main(void) {
@@ -590,6 +705,7 @@ int main(void) {
     test_core_dual_tex_api();
 #if defined(IG_TEST_DUAL_TEX_VK)
     test_vk_dual_tex_crossfade();
+    test_vk_70_distinct_pairs_single_frame();
 #endif
     printf("test_v5_m2_dual_tex: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

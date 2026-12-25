@@ -1784,14 +1784,8 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                     so->count   = c->shader_id;
                     so->blur_px = use_drs ? 1.0f : 0.0f; /* 1.0 signals offscreen 1x DRS pass */
                     if (ig_ctx_has_images(g_ctx)) {
-                        if (c->asset_id != 0u) {
-                            uint32_t sh_img = c->asset_id;
-                            memcpy(&so->clip_rect[0], &sh_img, sizeof(uint32_t));
-                        }
-                        if (c->image_b_id != 0u) {
-                            uint32_t sh_img_b = c->image_b_id;
-                            memcpy(&so->clip_rect[1], &sh_img_b, sizeof(uint32_t));
-                        }
+                        uint32_t sh_imgs[2] = { c->asset_id, c->image_b_id };
+                        memcpy(&so->clip_rect[0], sh_imgs, sizeof(sh_imgs));
                     }
                     so->vp_scale_op[0] = drs_w;      so->vp_scale_op[1] = drs_h;
                     so->vp_scale_op[2] = scale * sr; so->vp_scale_op[3] = is_dark ? 1.0f : 0.0f;
