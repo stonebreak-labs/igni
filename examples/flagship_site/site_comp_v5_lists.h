@@ -357,8 +357,24 @@ static void cw_v5_vgrid_clear_sel(ig_ev_t *ev, void *ud) {
     cw_v5_grid_update_status(ev->ctx, rt);
 }
 
+static void cw_v5_vgrid_on_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    (void)node;
+    cw_v5_lists_rt_t *rt = (cw_v5_lists_rt_t *)ud;
+    if (!ctx || !rt || !rt->vg || rect.w <= 1.0f) return;
+    ig_vgrid_sync(ctx, rt->vg);
+    cw_v5_grid_update_status(ctx, rt);
+}
+
+static void cw_v5_vgrid_on_scroll(ig_ev_t *ev, void *ud) {
+    cw_v5_lists_rt_t *rt = (cw_v5_lists_rt_t *)ud;
+    if (!ev || !ev->ctx || !rt || !rt->vg) return;
+    cw_v5_grid_update_status(ev->ctx, rt);
+}
+
 static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
     ig_ctx_t *_ig_ctx = ctx;
+    ig_node_t grid_wrap = IG_NODE_NULL;
+    ig_node_t grid_scroll = IG_NODE_NULL;
 
     IG_CARD(&(ig_card_t){
         .title    = "IG_VGRID (100,000-Item 2D Responsive Virtual Grid) + ig_selection_t",
@@ -384,6 +400,7 @@ static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.55f },
         }) {
+            grid_wrap = ig_builder_parent(ctx);
             ig_vgrid_nodes_t vgn = IG_VGRID(&(ig_vgrid_t){
                 .total_count    = rt->total_sig,
                 .selection      = rt->grid_sel,
@@ -399,7 +416,14 @@ static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
                 .ud             = rt,
             });
             rt->vg = vgn.vg;
+            grid_scroll = vgn.scroll_box;
         }
+    }
+    if (!ig_node_is_null(grid_wrap)) {
+        ig_node_on_layout(ctx, grid_wrap, cw_v5_vgrid_on_layout, rt);
+    }
+    if (!ig_node_is_null(grid_scroll)) {
+        ig_node_on(ctx, grid_scroll, IG_EV_SCROLL, false, cw_v5_vgrid_on_scroll, rt);
     }
     ig_effect_create(ctx, cw_v5_grid_sync_effect, rt);
 }

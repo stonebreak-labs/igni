@@ -783,7 +783,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 16: lists-collections */
     {
         .slug         = "lists-collections",
-        .category     = "Data",
+        .category     = "Collections",
         .title        = "List Items, Inline Edit & 2D Virtual Grid",
         .short_label  = "Lists & VGrid",
         .subtitle     = "Multi-slot LIST_ITEM rows with hover-reveal actions, F2/double-click INLINE_EDIT, scoped ig_keymap_t, and 100k-item 2D responsive VGRID.",
@@ -811,7 +811,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 17: canvas-2d */
     {
         .slug         = "canvas-2d",
-        .category     = "Desktop & Media",
+        .category     = "2D Canvas",
         .title        = "Canvas2D Painter & Pan/Zoom Viewport",
         .short_label  = "Canvas2D",
         .subtitle     = "Immediate-inside-retained 2D vector/text/image painter (IG_CANVAS_2D) with zero-alloc hit regions and infinite ig_viewport_2d_t pan/zoom.",

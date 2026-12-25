@@ -8,8 +8,6 @@
  *   Page 11 (shader-playground) : Live Editable GLSL 450 Shader Playground (Chunk-Local WASM)
  */
 
-#include <stdlib.h>
-
 /* ── Page 8 Helper: 64-Bit Keyed Custom-Row IG_DND_LIST ── */
 typedef struct {
     uint64_t    key;

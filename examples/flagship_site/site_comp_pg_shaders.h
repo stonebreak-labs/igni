@@ -6,8 +6,6 @@
  *   Page 11 (shader-playground) : Live Editable GLSL 450 Shader Playground (Chunk-Local WASM)
  */
 
-#include <stdlib.h>
-
 #if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT)
 static const char k_cw_dual_tex_glsl[] =
     "#version 450\n"
@@ -59,35 +57,30 @@ static ig_shader_t cw_register_dual_tex_shader(ig_ctx_t *ctx) {
     ig_shader_t existing = ig_shader_find(ctx, "site.cw.dual_tex_xfade");
     if (!ig_shader_is_null(existing)) return existing;
 
-    ig_shader_transpile_result_t tres;
-    memset(&tres, 0, sizeof(tres));
-    if (!ig_shader_transpile_glsl(k_cw_dual_tex_glsl, strlen(k_cw_dual_tex_glsl),
-                                  "dual_tex_xfade.frag", true, &tres) || tres.error_count > 0u) {
-        ig_shader_transpile_result_free(&tres);
-        return IG_SHADER_NULL;
-    }
-
+    ig_shader_desc_t desc;
+    memset(&desc, 0, sizeof(desc));
+    desc.name        = "site.cw.dual_tex_xfade";
+    desc.glsl450_src = k_cw_dual_tex_glsl;
+#if !defined(__wasm__)
     uint32_t *spv_words = NULL;
     uint32_t  spv_count = 0u;
-#if !defined(__wasm__)
     const ig_backend_vtable_t *be = ig_ctx_backend(ctx);
     if (be && be->compile_glsl_spv) {
         char err[256];
-        (void)be->compile_glsl_spv(be->ud, k_cw_dual_tex_glsl, strlen(k_cw_dual_tex_glsl),
-                                   &spv_words, &spv_count, err, sizeof(err));
+        if (be->compile_glsl_spv(be->ud, k_cw_dual_tex_glsl, strlen(k_cw_dual_tex_glsl),
+                                 &spv_words, &spv_count, err, sizeof(err))) {
+            desc.spirv_words      = spv_words;
+            desc.spirv_word_count = spv_count;
+        }
     }
 #endif
-    ig_shader_desc_t desc;
-    memset(&desc, 0, sizeof(desc));
-    desc.name             = "site.cw.dual_tex_xfade";
-    desc.glsl450_src      = k_cw_dual_tex_glsl;
-    desc.spirv_words      = spv_words;
-    desc.spirv_word_count = spv_count;
-    desc.wgsl_src         = tres.wgsl;
-    desc.glsl_es300_src   = tres.webgl2;
-    ig_shader_t sh = ig_shader_register(ctx, &desc);
-    free(spv_words);
-    ig_shader_transpile_result_free(&tres);
+    ig_shader_t sh = ig_shader_register_glsl(ctx, &desc, NULL, 0u);
+#if !defined(__wasm__)
+    if (spv_words) {
+        ig_alloc_t a = ig_alloc_default();
+        ig_mem_free(&a, spv_words);
+    }
+#endif
     return sh;
 }
 
@@ -149,21 +142,42 @@ static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
             .initial_param_count = 4u,
             .a11y_label          = "Dual-texture GPU crossfade shader preview",
         });
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-            IG_TEXT("Mix", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true });
-            IG_SLIDER(&(ig_slider_t){
-                .variant    = IG_SLIDER_SLIM,
-                .a11y_label = "Dual-texture crossfade mix",
-                .value      = rt->mix_sig,
-                .min_val    = 0.0f,
-                .max_val    = 1.0f,
-                .step       = 0.05f,
-                .w          = ig_grow(1.0f),
-            });
-            IG_BUTTON(&(ig_btn_t){
-                .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
-                .on_click = cw_dual_tex_swap_b, .ud = rt,
-            });
+        if (compact) {
+            IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.65f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+                    IG_TEXT("Mix", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true });
+                    IG_SLIDER(&(ig_slider_t){
+                        .variant    = IG_SLIDER_SLIM,
+                        .a11y_label = "Dual-texture crossfade mix",
+                        .value      = rt->mix_sig,
+                        .min_val    = 0.0f,
+                        .max_val    = 1.0f,
+                        .step       = 0.05f,
+                        .w          = ig_grow(1.0f),
+                    });
+                }
+                IG_BUTTON(&(ig_btn_t){
+                    .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
+                    .on_click = cw_dual_tex_swap_b, .ud = rt,
+                });
+            }
+        } else {
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+                IG_TEXT("Mix", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true });
+                IG_SLIDER(&(ig_slider_t){
+                    .variant    = IG_SLIDER_SLIM,
+                    .a11y_label = "Dual-texture crossfade mix",
+                    .value      = rt->mix_sig,
+                    .min_val    = 0.0f,
+                    .max_val    = 1.0f,
+                    .step       = 0.05f,
+                    .w          = ig_grow(1.0f),
+                });
+                IG_BUTTON(&(ig_btn_t){
+                    .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
+                    .on_click = cw_dual_tex_swap_b, .ud = rt,
+                });
+            }
         }
         IG_TEXT_BIND(rt->status_sig, &(ig_text_t){
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
