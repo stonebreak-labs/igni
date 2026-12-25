@@ -820,7 +820,9 @@ $(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core
 $(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c tools/igni_check_dynamic.h tools/igni_audit_pixels.h $(IGNI_HDR) tools/ig_minipng.h | $(IGNI_OBJ_DIR)
+IGNI_AUDIT_HDRS := tools/igni_audit_common.h tools/igni_check_dynamic.h tools/igni_audit_pixels.h tools/igni_audit_explore.h tools/igni_audit_sheet.h
+
+$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_AUDIT_HDRS) $(IGNI_HDR) tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_check.o: tools/igni_check.c tools/igni_check_refdiff.h tools/ig_minipng.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -835,7 +837,9 @@ $(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c tools/igni_doc_bp.h $(IGNI_HDR) too
 $(IGNI_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h tools/igni_doctor_ubo.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+IGNI_DOCTOR_HDRS := tools/igni_doctor_common.h tools/igni_doctor_web.h tools/igni_doctor_drift.h tools/igni_doctor_wasm.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h
+
+$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -929,7 +933,7 @@ $(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o: src/core/ig_shader_transpile.c inclu
 $(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_audit.o: tools/igni_audit.c tools/igni_check_dynamic.h tools/igni_audit_pixels.h $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_AUDIT_HDRS) $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_check.o: tools/igni_check.c tools/igni_check_refdiff.h tools/ig_minipng.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
@@ -944,7 +948,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_doc.o: tools/igni_doc.c tools/igni_doc_bp.h $(IGNI_HDR
 $(MUSL_TOOL_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h tools/igni_doctor_ubo.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
