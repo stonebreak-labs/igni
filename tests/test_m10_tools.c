@@ -939,7 +939,9 @@ static void test_lint_cli(void) {
     char *repo_argv[] = {
         "./bin/igni", "lint", "--json",
         "src/core/ig_trace.c",
-        "src/core/ig_components.c",
+        "src/core/ig_comp_shared.c",
+        "src/core/ig_comp_buttons.c",
+        "src/core/ig_comp_sliders.c",
         "src/core/ig_doc.c",
         "src/core/ig_builder.c",
         "src/core/ig_shader_playground.c",

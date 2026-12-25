@@ -83,6 +83,7 @@ static bool is_toolkit_internal_path(const char *path) {
 
 static bool is_core_component_path(const char *path) {
     return strstr(path, "src/core/ig_components.c") != NULL ||
+           strstr(path, "src/core/ig_comp_") != NULL ||
            strstr(path, "src/core/ig_doc.c") != NULL ||
            strstr(path, "src/core/ig_builder.c") != NULL ||
            strstr(path, "src/core/ig_shader_playground.c") != NULL;

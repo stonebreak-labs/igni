@@ -79,14 +79,8 @@ typedef struct {
     void              *ud;
 } ig_radio_group_t;
 
-typedef struct {
-    const char *label;
-    ig_sig_t   value;   /* f32 reactive signal in [min..max] */
-    float       min_val;
-    float       max_val;
-    float       step;
-    ig_len_t   h;       /* default 9rem */
-} ig_slider_v_t;
+/* Vertical slider shares the full ig_slider_t spec (100% backward-compatible) */
+typedef ig_slider_t ig_slider_v_t;
 
 typedef struct {
     const char *const *labels;

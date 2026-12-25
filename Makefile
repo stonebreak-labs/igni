@@ -71,6 +71,10 @@ TEST_V5_M1B_BIN      := $(BIN_DIR)/test_v5_m1b
 TEST_V5_M1B_CLANG    := $(BIN_DIR)/test_v5_m1b_clang
 TEST_V5_M1B_MUSL     := $(BIN_DIR)/test_v5_m1b_musl
 TEST_V5_M1B_ASAN     := $(BIN_DIR)/test_v5_m1b_asan
+TEST_V5_M2_SL_BIN    := $(BIN_DIR)/test_v5_m2_slider
+TEST_V5_M2_SL_CLANG  := $(BIN_DIR)/test_v5_m2_slider_clang
+TEST_V5_M2_SL_MUSL   := $(BIN_DIR)/test_v5_m2_slider_musl
+TEST_V5_M2_SL_ASAN   := $(BIN_DIR)/test_v5_m2_slider_asan
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -109,7 +113,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_app.h \
 	include/igni/core/ig_workbench.h
 
-CORE_INTERNAL := src/core/ig_internal.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h
+CORE_INTERNAL := src/core/ig_internal.h src/core/ig_comp_internal.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
 
 CORE_SRCS := \
@@ -131,7 +135,21 @@ CORE_SRCS := \
 	src/core/ig_doc.c \
 	src/core/ig_shader.c \
 	src/core/ig_shader_transpile.c \
-	src/core/ig_components.c \
+	src/core/ig_comp_shared.c \
+	src/core/ig_comp_buttons.c \
+	src/core/ig_comp_rich.c \
+	src/core/ig_comp_inputs.c \
+	src/core/ig_comp_textarea_view.c \
+	src/core/ig_comp_textarea.c \
+	src/core/ig_comp_sliders.c \
+	src/core/ig_comp_nav.c \
+	src/core/ig_comp_nav_menu.c \
+	src/core/ig_comp_lists.c \
+	src/core/ig_comp_tree_dnd.c \
+	src/core/ig_comp_overlays.c \
+	src/core/ig_comp_menus.c \
+	src/core/ig_comp_palette.c \
+	src/core/ig_comp_inspector.c \
 	src/core/ig_keymap.c \
 	src/core/ig_collections.c \
 	src/core/ig_vgrid.c \
@@ -168,7 +186,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-wayland-session-lock test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-workbench-shared \
+        m2 test-m2 test-wayland-layer test-wayland-session-lock test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-workbench-shared \
         test-m4 test-m10 test-build-transforms test-igni-check test-igni-index test-text-stress pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -1644,13 +1662,32 @@ test-v5-m1b: $(TEST_V5_M1B_BIN) $(TEST_V5_M1B_CLANG) $(TEST_V5_M1B_MUSL) $(TEST_
 	./$(TEST_V5_M1B_MUSL)
 	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M1B_ASAN)
 
+# ── v0.5.0-M2: Media- & Inline-Ready IG_SLIDER / IG_SLIDER_V Suite ───────────
+$(TEST_V5_M2_SL_BIN): tests/test_v5_m2_slider.c $(GCC_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M2_SL_CLANG): tests/test_v5_m2_slider.c $(CLANG_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M2_SL_MUSL): tests/test_v5_m2_slider.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_V5_M2_SL_ASAN): tests/test_v5_m2_slider.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-v5-m2-slider: $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_SL_CLANG) $(TEST_V5_M2_SL_MUSL) $(TEST_V5_M2_SL_ASAN)
+	./$(TEST_V5_M2_SL_BIN)
+	./$(TEST_V5_M2_SL_CLANG)
+	./$(TEST_V5_M2_SL_MUSL)
+	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M2_SL_ASAN)
+
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
 	$(CORE_HEADERS) $(CORE_SRCS) \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -1666,6 +1703,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_AGENT_BIN)
 	./$(TEST_V5_M1A_BIN)
 	./$(TEST_V5_M1B_BIN)
+	./$(TEST_V5_M2_SL_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1688,7 +1726,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -1704,6 +1742,7 @@ clean-core:
 		$(TEST_AGENT_BIN) $(TEST_AGENT_CLANG) $(TEST_AGENT_MUSL) $(TEST_AGENT_ASAN) \
 		$(TEST_V5_M1A_BIN) $(TEST_V5_M1A_CLANG) $(TEST_V5_M1A_MUSL) $(TEST_V5_M1A_ASAN) \
 		$(TEST_V5_M1B_BIN) $(TEST_V5_M1B_CLANG) $(TEST_V5_M1B_MUSL) $(TEST_V5_M1B_ASAN) \
+		$(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_SL_CLANG) $(TEST_V5_M2_SL_MUSL) $(TEST_V5_M2_SL_ASAN) \
 		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:

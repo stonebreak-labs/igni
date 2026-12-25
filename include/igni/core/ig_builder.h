@@ -242,12 +242,26 @@ typedef struct {
     bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
 } ig_btn_t;
 
+typedef enum {
+    IG_SLIDER_DEFAULT = 0,
+    IG_SLIDER_SLIM    = 1
+} ig_slider_variant_t;
+
 typedef struct {
-    const char *label;
-    ig_sig_t   value;      /* f32 reactive signal in [min..max] */
-    float       min_val;    /* default 0.0f */
-    float       max_val;    /* default 1.0f if max_val <= min_val */
-    float       step;       /* keyboard step, default 0.05f */
+    const char         *label;
+    const char         *a11y_label;   /* accessible name; decoupled from visible label */
+    ig_sig_t            value;        /* f32 reactive signal in [min..max] */
+    ig_sig_t            buffered_sig; /* optional f32 reactive signal in [min..max] */
+    float               min_val;      /* default 0.0f */
+    float               max_val;      /* default 1.0f if max_val <= min_val */
+    float               step;         /* keyboard step, default 0.05f */
+    ig_len_t            w;            /* default 100% for IG_SLIDER */
+    ig_len_t            h;            /* default 8rem for IG_SLIDER_V */
+    ig_slider_variant_t variant;      /* IG_SLIDER_DEFAULT (0) or IG_SLIDER_SLIM (1) */
+    bool                show_value;   /* show numeric value readout even without .label */
+    void              (*on_input)(ig_ctx_t *ctx, float value, void *ud);
+    void              (*on_commit)(ig_ctx_t *ctx, float value, void *ud);
+    void               *ud;
 } ig_slider_t;
 
 typedef struct {
