@@ -225,6 +225,7 @@ typedef struct {
     float            shader_time_sec;
     float            shader_dt_sec;
     bool             shader_has_time;
+    uint32_t         image_b_id;
 } ig_node_content_t;
 
 typedef struct {
@@ -1452,5 +1453,7 @@ char *ig_strndup_alloc(const ig_alloc_t *a, const char *s, size_t len);
 void *ig_grow_array_raw(const ig_alloc_t *a, void *ptr, uint32_t old_cap, uint32_t new_cap, size_t elem_sz);
 bool  ig_u32_vec_push(const ig_alloc_t *a, ig_u32_vec_t *v, uint32_t val);
 void  ig_u32_vec_remove_swap(ig_u32_vec_t *v, uint32_t val);
+
+void ig_shader_canvas_bind_imgs_(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig_a, ig_sig_t sig_b);
 
 #endif /* IGNI_INTERNAL_H */

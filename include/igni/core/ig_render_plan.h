@@ -92,6 +92,9 @@ typedef struct {
 
     /* 2D Affine Layer (for IG_CMD_LAYER_PUSH) */
     ig_affine2d_t transform;
+
+    /* Optional secondary bound ig_image_t for IG_CMD_SHADER (u_image_b, 0 = none) */
+    uint32_t       image_b_id;
 } ig_render_cmd_t;
 
 typedef struct {

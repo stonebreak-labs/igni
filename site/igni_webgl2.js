@@ -392,7 +392,8 @@ void main() {
     entry.uXm  = gl.getUniformLocation(entry.prog, "u_xform_mat");
     entry.uXt  = gl.getUniformLocation(entry.prog, "u_xform_t");
     entry.uLn  = gl.getUniformLocation(entry.prog, "u_linear_rt");
-    entry.uImg = gl.getUniformLocation(entry.prog, "u_image");
+    entry.uImg  = gl.getUniformLocation(entry.prog, "u_image");
+    entry.uImgB = gl.getUniformLocation(entry.prog, "u_image_b");
     entry.pending = false;
     return true;
   }
@@ -466,7 +467,8 @@ void main() {
         uXm:  gl.getUniformLocation(prog, "u_xform_mat"),
         uXt:  gl.getUniformLocation(prog, "u_xform_t"),
         uLn:  gl.getUniformLocation(prog, "u_linear_rt"),
-        uImg: gl.getUniformLocation(prog, "u_image"),
+        uImg:  gl.getUniformLocation(prog, "u_image"),
+        uImgB: gl.getUniformLocation(prog, "u_image_b"),
       };
       glShaderProgs.set(shaderId, entry);
       return entry;
@@ -741,8 +743,10 @@ void main() {
           const sp = getGlShaderProg(count, shaderCtx);
           if (sp) {
             const pc = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
-            const shImgId = opView.getUint32(base + 32, true);
-            const shImgEnt = shImgId ? glImages.get(shImgId) : null;
+            const shImgId   = opView.getUint32(base + 32, true);
+            const shImgBId  = opView.getUint32(base + 36, true);
+            const shImgEnt  = shImgId  ? glImages.get(shImgId)  : null;
+            const shImgBEnt = shImgBId ? glImages.get(shImgBId) : null;
             const ubo = new Float32Array(mem.buffer, shaderCtx.uboPtr + first * 512, 128);
             const isDrs = blurPx > 0.5 && drsRT;
             if (isDrs) {
@@ -767,6 +771,12 @@ void main() {
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(gl.TEXTURE_2D, shImgEnt ? shImgEnt.tex : whiteTex);
                 gl.uniform1i(sp.uImg, 0);
+              }
+              if (sp.uImgB !== null) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, shImgBEnt ? shImgBEnt.tex : whiteTex);
+                gl.uniform1i(sp.uImgB, 1);
+                gl.activeTexture(gl.TEXTURE0);
               }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);
@@ -797,6 +807,12 @@ void main() {
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(gl.TEXTURE_2D, shImgEnt ? shImgEnt.tex : whiteTex);
                 gl.uniform1i(sp.uImg, 0);
+              }
+              if (sp.uImgB !== null) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, shImgBEnt ? shImgBEnt.tex : whiteTex);
+                gl.uniform1i(sp.uImgB, 1);
+                gl.activeTexture(gl.TEXTURE0);
               }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);

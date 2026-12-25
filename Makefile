@@ -75,6 +75,11 @@ TEST_V5_M2_SL_BIN    := $(BIN_DIR)/test_v5_m2_slider
 TEST_V5_M2_SL_CLANG  := $(BIN_DIR)/test_v5_m2_slider_clang
 TEST_V5_M2_SL_MUSL   := $(BIN_DIR)/test_v5_m2_slider_musl
 TEST_V5_M2_SL_ASAN   := $(BIN_DIR)/test_v5_m2_slider_asan
+TEST_V5_M2_DUAL_BIN   := $(BIN_DIR)/test_v5_m2_dual_tex
+TEST_V5_M2_DUAL_CLANG := $(BIN_DIR)/test_v5_m2_dual_tex_clang
+TEST_V5_M2_DUAL_MUSL  := $(BIN_DIR)/test_v5_m2_dual_tex_musl
+TEST_V5_M2_DUAL_ASAN  := $(BIN_DIR)/test_v5_m2_dual_tex_asan
+TEST_V5_M2_DUAL_VK    := $(BIN_DIR)/test_v5_m2_dual_tex_vk
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -1681,13 +1686,36 @@ test-v5-m2-slider: $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_SL_CLANG) $(TEST_V5_M2_SL_M
 	./$(TEST_V5_M2_SL_MUSL)
 	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M2_SL_ASAN)
 
+# ── v0.5.0-M2 Slice W3: Multi-Texture Custom Shaders (u_image + u_image_b) ──
+$(TEST_V5_M2_DUAL_BIN): tests/test_v5_m2_dual_tex.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M2_DUAL_CLANG): tests/test_v5_m2_dual_tex.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M2_DUAL_MUSL): tests/test_v5_m2_dual_tex.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_V5_M2_DUAL_ASAN): tests/test_v5_m2_dual_tex.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+$(TEST_V5_M2_DUAL_VK): tests/test_v5_m2_dual_tex.c $(FULL_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) -DIG_TEST_DUAL_TEX_VK $< $(FULL_LIB) -o $@ $(WL_LIBS) -ldl
+
+test-v5-m2-dual-tex: tools $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_CLANG) $(TEST_V5_M2_DUAL_MUSL) $(TEST_V5_M2_DUAL_ASAN) $(TEST_V5_M2_DUAL_VK)
+	./$(TEST_V5_M2_DUAL_BIN)
+	./$(TEST_V5_M2_DUAL_CLANG)
+	./$(TEST_V5_M2_DUAL_MUSL)
+	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M2_DUAL_ASAN)
+	./$(TEST_V5_M2_DUAL_VK)
+
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
 	$(CORE_HEADERS) $(CORE_SRCS) \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -1704,6 +1732,8 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_V5_M1A_BIN)
 	./$(TEST_V5_M1B_BIN)
 	./$(TEST_V5_M2_SL_BIN)
+	./$(TEST_V5_M2_DUAL_BIN)
+	./$(TEST_V5_M2_DUAL_VK)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1726,7 +1756,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -1743,6 +1773,7 @@ clean-core:
 		$(TEST_V5_M1A_BIN) $(TEST_V5_M1A_CLANG) $(TEST_V5_M1A_MUSL) $(TEST_V5_M1A_ASAN) \
 		$(TEST_V5_M1B_BIN) $(TEST_V5_M1B_CLANG) $(TEST_V5_M1B_MUSL) $(TEST_V5_M1B_ASAN) \
 		$(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_SL_CLANG) $(TEST_V5_M2_SL_MUSL) $(TEST_V5_M2_SL_ASAN) \
+		$(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_CLANG) $(TEST_V5_M2_DUAL_MUSL) $(TEST_V5_M2_DUAL_ASAN) $(TEST_V5_M2_DUAL_VK) \
 		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:

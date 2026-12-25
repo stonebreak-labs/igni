@@ -970,7 +970,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             shc->opacity             = push_layer ? 1.0f : st->opacity;
             shc->shader_id           = cn->shader.raw;
             if (g_ig_image_hooks_registered) {
-                shc->asset_id        = cn->image_id; /* optional bound ig_image_t for u_image */
+                shc->asset_id        = cn->image_id;   /* optional bound ig_image_t for u_image */
+                shc->image_b_id      = cn->image_b_id; /* optional secondary ig_image_t for u_image_b */
             }
             shc->shader_param_offset = ig_plan_copy_shader_params(plan, cn->shader_params, cn->shader_param_count);
             shc->shader_param_count  = cn->shader_param_count;

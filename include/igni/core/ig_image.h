@@ -128,9 +128,15 @@ void       ig_node_set_image_fx(ig_ctx_t *ctx, ig_node_t node,
 
 /* Bind an optional `ig_image_t` texture to an `IG_NODE_SHADER` (`IG_SHADER_CANVAS`) so custom
  * shaders can sample it via `u_image` (set=0, binding=1 in GLSL 450; binding=2/3 in WGSL;
- * `uniform sampler2D u_image` in WebGL2). Paint-only update (0 layout passes!).
+ * `uniform sampler2D u_image` unit 0 in WebGL2). For a secondary texture (`u_image_b`,
+ * set=0, binding=2 in GLSL 450; binding=4/5 in WGSL; unit 1 in WebGL2), use
+ * `ig_shader_canvas_set_image_b()`. Paint-only update (0 layout passes!).
  */
 void       ig_shader_canvas_set_image(ig_ctx_t *ctx, ig_node_t node, ig_image_t img);
+void       ig_shader_canvas_set_image_b(ig_ctx_t *ctx, ig_node_t node, ig_image_t img);
+/* Scope-owned reactive bindings from an i32 signal storing an ig_image_t handle (paint-only). */
+void       ig_shader_canvas_bind_image(ig_ctx_t *ctx, ig_node_t node, ig_sig_t image_sig);
+void       ig_shader_canvas_bind_image_b(ig_ctx_t *ctx, ig_node_t node, ig_sig_t image_b_sig);
 
 /* ==================== Deferred-Sync Backend Helper (WASM / Custom Backends) ==================== */
 

@@ -368,6 +368,9 @@ typedef struct {
     ig_ev_fn      on_click;
     void          *on_click_ud;
     ig_cursor_t   cursor;
+    uint32_t      image_b;             /* optional secondary ig_image_t bound as u_image_b (0 = none) */
+    ig_sig_t      image_sig;           /* optional i32 signal carrying ig_image_t for u_image */
+    ig_sig_t      image_b_sig;         /* optional i32 signal carrying ig_image_t for u_image_b */
 } ig_shader_canvas_spec_t;
 
 ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,

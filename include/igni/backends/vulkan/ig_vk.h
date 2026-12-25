@@ -87,6 +87,18 @@ typedef struct {
     VkDescriptorSet shader_ds[IG_VK_FRAMES_IN_FLIGHT];
 } ig_vk_image_t;
 
+typedef struct {
+    bool            in_use;
+    uint32_t        img_a_id;
+    uint32_t        img_b_id;
+    VkImageView     view_a;
+    VkSampler       samp_a;
+    VkImageView     view_b;
+    VkSampler       samp_b;
+    uint64_t        last_used_frame;
+    VkDescriptorSet ds;
+} ig_vk_shader_pair_ds_t;
+
 typedef enum {
     IG_VK_OP_QUADS = 0,
     IG_VK_OP_VECTOR,
@@ -100,6 +112,7 @@ typedef struct {
     uint32_t           first;
     uint32_t           count;
     uint32_t           image_id;
+    uint32_t           image_b_id;
     float              blur_px;
     float              blur_rect[4];
     uint32_t           drs_w;
@@ -207,6 +220,8 @@ typedef struct ig_vk {
     VkPipelineLayout      shader_pl;
     VkShaderModule        shader_vs;
     VkDescriptorSet       shader_ds[IG_VK_FRAMES_IN_FLIGHT];
+    ig_vk_shader_pair_ds_t shader_pair_ds[IG_VK_FRAMES_IN_FLIGHT][IG_VK_MAX_SHADER_DRAWS];
+    uint64_t              frame_counter;
     VkBuffer              shader_ubo_buf[IG_VK_FRAMES_IN_FLIGHT];
     VkDeviceMemory        shader_ubo_mem[IG_VK_FRAMES_IN_FLIGHT];
     uint8_t              *shader_ubo_map[IG_VK_FRAMES_IN_FLIGHT];
