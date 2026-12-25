@@ -1532,7 +1532,7 @@ static void test_keyboard_wcag_live_journeys(void) {
             "--size", "1280x760",
             "--cmd",
             "route \"#/\"; key Escape; "
-            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
+            "key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; key Tab; focus; "
             "click-label \"Try Pure C Live\"; key Tab; focus; assert-audit",
             "--", "--module", "build/flagship_site_mod.so",
             NULL

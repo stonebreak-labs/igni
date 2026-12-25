@@ -106,14 +106,26 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.55f },
         }) {
-            IG_ARC_TEXT(&(ig_arc_text_t){
-                .text              = compact ? "IGNI ARC" : "STONEBREAK EDITORIAL",
-                .rise_rem_sig      = app->cw_arc_rise,
-                .role              = compact ? IG_TYPE_H3 : IG_TYPE_H2,
-                .fg_tok            = IG_TOK_FG_PRIMARY,
-                .letter_spacing_em = 0.04f,
-                .a11y_label        = "Interactive arched headline preview",
-            });
+            IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
+                IG_ARC_TEXT(&(ig_arc_text_t){
+                    .text              = "STONEBREAK EDITORIAL",
+                    .rise_rem_sig      = app->cw_arc_rise,
+                    .role              = IG_TYPE_H2,
+                    .fg_tok            = IG_TOK_FG_PRIMARY,
+                    .letter_spacing_em = 0.04f,
+                    .a11y_label        = "Interactive arched headline preview",
+                });
+            }
+            IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
+                IG_ARC_TEXT(&(ig_arc_text_t){
+                    .text              = "IGNI ARC",
+                    .rise_rem_sig      = app->cw_arc_rise,
+                    .role              = IG_TYPE_H3,
+                    .fg_tok            = IG_TOK_FG_PRIMARY,
+                    .letter_spacing_em = 0.04f,
+                    .a11y_label        = "Compact arched headline preview",
+                });
+            }
         }
         IG_SLIDER(&(ig_slider_t){
             .label   = "Arc Rise (rem)",
@@ -125,8 +137,8 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true }) {
                 IG_BUTTON(&(ig_btn_t){ .label = "Flat 0.0",   .variant = IG_BTN_SURFACE, .on_click = cw_arc_set_flat,  .ud = app });
-                IG_BUTTON(&(ig_btn_t){ .label = "Arch +1.25", .variant = IG_BTN_TINTED,  .on_click = cw_arc_set_arch,  .ud = app });
-                IG_BUTTON(&(ig_btn_t){ .label = "Smile -1.05",.variant = IG_BTN_SURFACE, .on_click = cw_arc_set_smile, .ud = app });
+                IG_BUTTON(&(ig_btn_t){ .label = "Arch +1.2",  .variant = IG_BTN_TINTED,  .on_click = cw_arc_set_arch,  .ud = app });
+                IG_BUTTON(&(ig_btn_t){ .label = "Smile -1.0", .variant = IG_BTN_SURFACE, .on_click = cw_arc_set_smile, .ud = app });
             }
             IG_TEXT_BIND(app->cw_arc_readout, &(ig_text_t){
                 .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
@@ -202,6 +214,45 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
             });
             IG_TEXT("Latin  \xC2\xB7  \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E  \xC2\xB7  \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4  \xC2\xB7  \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0  \xC2\xB7  \xF0\x9F\x94\xA5 \xE2\x9A\xA1 \xF0\x9F\x8E\xA8 \xF0\x9F\xA7\xAD", &(ig_text_t){
+                .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
+            });
+        }
+
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.60f), .w = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
+        }) {
+            IG_TEXT("Native & OLED Text Clarity (ig_theme_set_text_clarity — 0 layout passes, 0 LSB chroma)", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
+            });
+            static const char *const k_clarity_full[3] = {
+                "Balanced (Default)", "Crisp Stems", "Soft (v0.4.1)"
+            };
+            static const char *const k_clarity_short[3] = {
+                "Balanced", "Crisp", "Soft"
+            };
+            IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
+                IG_SEGMENTED(&(ig_segmented_t){
+                    .labels     = k_clarity_full,
+                    .count      = 3u,
+                    .active     = app->cw_clarity_mode,
+                    .a11y_label = "Native and OLED text clarity mode",
+                    .on_change  = cw_clarity_on_change,
+                    .ud         = app,
+                });
+            }
+            IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
+                IG_SEGMENTED(&(ig_segmented_t){
+                    .labels     = k_clarity_short,
+                    .count      = 3u,
+                    .active     = app->cw_clarity_mode,
+                    .a11y_label = "Text clarity mode compact",
+                    .on_change  = cw_clarity_on_change,
+                    .ud         = app,
+                });
+            }
+            IG_TEXT("Il1|HMN EFG 0123456789  \xC2\xB7  ig_scope_alloc(ctx, sizeof(app_t))  \xC2\xB7  1.0x/1.25x stem grid-fit", &(ig_text_t){
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
             });
         }

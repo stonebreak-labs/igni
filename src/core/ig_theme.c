@@ -446,6 +446,7 @@ void ig_theme_init_ctx(ig_ctx_t *ctx) {
     ctx->pending_dark          = ctx->theme.is_dark;
     ctx->high_contrast         = false;
     ctx->pending_high_contrast = false;
+    ctx->text_clarity          = (uint8_t)IG_TEXT_CLARITY_BALANCED;
     ctx->pending_base_font     = ctx->theme.base_font_px;
     ctx->pending_zoom          = ctx->theme.zoom;
     ctx->pending_corner_radius = ctx->theme.corner_radius;
@@ -571,6 +572,23 @@ void ig_theme_set_high_contrast(ig_ctx_t *ctx, bool enabled) {
 bool ig_theme_high_contrast(const ig_ctx_t *ctx) {
     if (!ctx) return false;
     return ctx->pending_theme_change ? ctx->pending_high_contrast : ctx->high_contrast;
+}
+
+void ig_theme_set_text_clarity(ig_ctx_t *ctx, ig_text_clarity_t mode) {
+    if (!ctx) return;
+    uint8_t m = ((uint32_t)mode <= (uint32_t)IG_TEXT_CLARITY_SOFT_EDITORIAL)
+              ? (uint8_t)mode : (uint8_t)IG_TEXT_CLARITY_BALANCED;
+    if (ctx->text_clarity == m) return;
+    ctx->text_clarity = m;
+    /* Paint-only invalidation across all windows (0 layout passes!) */
+    for (uint32_t i = 0u; i < ctx->wins.count; i++) {
+        if (!ctx->wins.alive[i]) continue;
+        ig_node_mark_dirty(ctx, ctx->wins.root[i], (uint8_t)IG_DIRTY_PAINT);
+    }
+}
+
+ig_text_clarity_t ig_theme_text_clarity(const ig_ctx_t *ctx) {
+    return ctx ? (ig_text_clarity_t)ctx->text_clarity : IG_TEXT_CLARITY_BALANCED;
 }
 
 void ig_theme_set_loader(ig_ctx_t *ctx, ig_theme_loader_fn loader, void *ud) {

@@ -115,6 +115,13 @@ typedef enum {
     IG_PRESET_WARM_PAPER       = 3  /* Editorial warm ivory paper + terracotta ink */
 } ig_theme_preset_t;
 
+/* Native & OLED desktop text clarity calibration (paint-only, 0 layout passes) */
+typedef enum {
+    IG_TEXT_CLARITY_BALANCED       = 0, /* DPI/PPI-aware 1.0x/1.25x stem alignment + HiDPI smooth 4-phase (default) */
+    IG_TEXT_CLARITY_CRISP_STEMS    = 1, /* Integer-snapped horizontal/vertical stem grid-fitting + high-acuity CIE L* curve */
+    IG_TEXT_CLARITY_SOFT_EDITORIAL = 2  /* Unhinted-X 4-phase FT_LOAD_TARGET_LIGHT + v0.4.1 editorial CIE L* curve */
+} ig_text_clarity_t;
+
 /* Initialize Stonebreak Core Dark or Light defaults (zero I/O) */
 void        ig_theme_init_defaults(ig_theme_t *theme, bool is_dark);
 void        ig_theme_init_preset(ig_theme_t *theme, ig_theme_preset_t preset);
@@ -154,6 +161,8 @@ void                ig_theme_set_reduced_motion(ig_ctx_t *ctx, bool enabled);
 bool                ig_theme_reduced_motion(const ig_ctx_t *ctx);
 void                ig_theme_set_high_contrast(ig_ctx_t *ctx, bool enabled);
 bool                ig_theme_high_contrast(const ig_ctx_t *ctx);
+void                ig_theme_set_text_clarity(ig_ctx_t *ctx, ig_text_clarity_t mode);
+ig_text_clarity_t  ig_theme_text_clarity(const ig_ctx_t *ctx);
 void                ig_theme_set_loader(ig_ctx_t *ctx, ig_theme_loader_fn loader, void *ud);
 void                ig_theme_reload(ig_ctx_t *ctx);
 void                ig_theme_commit_pending(ig_ctx_t *ctx);

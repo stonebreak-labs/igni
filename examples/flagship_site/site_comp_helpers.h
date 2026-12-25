@@ -290,8 +290,14 @@ static void cw_prose_on_link(ig_ctx_t *ctx, ig_node_t node, uint32_t link_id, vo
 }
 
 static void cw_arc_set_flat(ig_ev_t *ev, void *ud)  { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise,  0.00f); }
-static void cw_arc_set_arch(ig_ev_t *ev, void *ud)  { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise,  1.25f); }
-static void cw_arc_set_smile(ig_ev_t *ev, void *ud) { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise, -1.05f); }
+static void cw_arc_set_arch(ig_ev_t *ev, void *ud)  { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise,  1.20f); }
+static void cw_arc_set_smile(ig_ev_t *ev, void *ud) { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise, -1.00f); }
+
+static void cw_clarity_on_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
+    (void)ud;
+    if (idx < 0 || idx > 2) idx = 0;
+    ig_theme_set_text_clarity(ctx, (ig_text_clarity_t)idx);
+}
 
 static void cw_tnum_on_step(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;

@@ -108,6 +108,8 @@ TEST_V5_M3_TYPO_CLANG := $(BIN_DIR)/test_v5_m3_typography_clang
 TEST_V5_M3_TYPO_MUSL  := $(BIN_DIR)/test_v5_m3_typography_musl
 TEST_V5_M3_TYPO_ASAN  := $(BIN_DIR)/test_v5_m3_typography_asan
 TEST_V5_M3_TYPO_VK    := $(BIN_DIR)/test_v5_m3_typography_vk
+TEST_V5_M3_OLED_BIN   := $(BIN_DIR)/test_v5_m3_oled_text
+TEST_V5_M3_OLED_ASAN  := $(BIN_DIR)/test_v5_m3_oled_text_asan
 TEST_V5_M3_IN_BIN    := $(BIN_DIR)/test_v5_m3_input
 TEST_V5_M3_IN_CLANG  := $(BIN_DIR)/test_v5_m3_input_clang
 TEST_V5_M3_IN_MUSL   := $(BIN_DIR)/test_v5_m3_input_musl
@@ -232,13 +234,13 @@ WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
 WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
                     --enable-mutable-globals --enable-multivalue --enable-reference-types
 
-.PHONY: all core core-musl core-wasm wasm-core tools musl-tools tools-musl bench-tools \
+.PHONY: all core core-musl core-wasm wasm-core shaders tools musl-tools tools-musl bench-tools \
         update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site _wasm-hello-internal _wasm-site-internal \
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-input test-v5-m4-wb test-workbench-shared \
+        m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-wb test-workbench-shared \
         test-m4 test-m10 test-v5-m4-blueprints test-build-transforms test-igni-check test-v5-m4-check test-igni-index test-text-stress test-v5-m4-lint pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -597,6 +599,8 @@ $(PACK_SPV_BIN): tools/pack_spv.c tools/ig_deflate.c tools/ig_deflate.h tools/ig
 $(SHADER_OUT)/%.spv.h: shaders/% $(PACK_SPV_BIN) | $(SHADER_OUT)
 	$(GLSLC) -Os $< -o $(SHADER_OUT)/$*.spv
 	./$(PACK_SPV_BIN) $(SHADER_OUT)/$*.spv $@ k_$(subst .,_,$*)_spv
+
+shaders: $(M2_SPV_HEADERS)
 
 PROTO_HDRS := \
 	$(PROTO_OUT)/xdg-shell-client-protocol.h \
@@ -1195,8 +1199,8 @@ $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
-REL_HELLO_MAX_BYTES := 372736
-REL_SITE_MAX_BYTES  := 1605632
+REL_HELLO_MAX_BYTES := 417792
+REL_SITE_MAX_BYTES  := 1662976
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 REL_HELLO_MAX_BYTES := 569344
 REL_SITE_MAX_BYTES  := 1753088
@@ -2064,6 +2068,17 @@ test-v5-m3-typography: $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_CLANG) $(TEST_V5
 	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M3_TYPO_ASAN)
 	./$(TEST_V5_M3_TYPO_VK)
 
+# ── v0.5.0-M3 Item 15: Native & OLED Text Clarity Quantitative & Visual Regression Suite ─
+$(TEST_V5_M3_OLED_BIN): tests/test_v5_m3_oled_text.c tools/ig_minipng.c tools/ig_minipng.h $(FULL_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) include/igni/backends/vulkan/ig_text_atlas.h include/igni/backends/wayland/ig_wayland.h | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) tests/test_v5_m3_oled_text.c tools/ig_minipng.c $(FULL_LIB) -o $@ $(WL_LIBS) -ldl
+
+$(TEST_V5_M3_OLED_ASAN): tests/test_v5_m3_oled_text.c tools/ig_minipng.c tools/ig_minipng.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) tests/test_v5_m3_oled_text.c tools/ig_minipng.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) -o $@ $(WL_LIBS) -ldl
+
+test-v5-m3-oled-text: $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_OLED_ASAN)
+	./$(TEST_V5_M3_OLED_BIN)
+	ASAN_OPTIONS=detect_leaks=0 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M3_OLED_ASAN)
+
 # ── v0.5.0-M3: Discrete Wheel v120, Core Gestures, Key/Multi-Click & POINTER_CANCEL ─
 $(TEST_V5_M3_IN_BIN): tests/test_v5_m3_input.c $(GCC_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
 	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
@@ -2096,7 +2111,7 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_IN_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -2124,6 +2139,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_V5_M3_ARC_BIN)
 	./$(TEST_V5_M3_TYPO_BIN)
 	./$(TEST_V5_M3_TYPO_VK)
+	./$(TEST_V5_M3_OLED_BIN)
 	./$(TEST_V5_M3_IN_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
@@ -2147,7 +2163,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \

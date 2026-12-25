@@ -491,9 +491,10 @@ void ig_text_atlas_set_size(ig_text_atlas_t *a, uint16_t font_id, uint16_t px_si
     ig_fb_set_size(a, font_id, px_size);
 }
 
-static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx, uint8_t phase) {
+static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx,
+                           uint8_t phase, bool grid_fit_stems) {
     uint32_t h = ((uint32_t)font_id * 0x9e3779b1u) ^ ((uint32_t)px_size << 18) ^
-                 ((uint32_t)(phase & 3u) << 16) ^ glyph_idx;
+                 ((uint32_t)((phase & 3u) | (grid_fit_stems ? 4u : 0u)) << 15) ^ glyph_idx;
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
@@ -526,24 +527,26 @@ static void atlas_reset_shelf(ig_text_atlas_t *a) {
     }
 }
 
-const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
-                                            uint16_t px_size, uint32_t glyph_idx,
-                                            uint8_t phase) {
+const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_id,
+                                              uint16_t px_size, uint32_t glyph_idx,
+                                              uint8_t phase, bool grid_fit_stems) {
     if (!a) return NULL;
     if (font_id >= IG_ATLAS_TOTAL_FONTS) font_id = 0u;
     if (px_size < 8u) px_size = 8u;
     if (px_size > 128u) px_size = 128u;
     bool color_face = ig_fb_is_color_id(a, font_id);
     phase = color_face ? 0u : (uint8_t)(phase & 3u);
+    if (color_face) grid_fit_stems = false;
 
     for (int attempt = 0; attempt < 2; attempt++) {
-        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx, phase);
+        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx, phase, grid_fit_stems);
         for (uint32_t probe = 0u; probe < IG_ATLAS_MAX_GLYPHS; probe++) {
             uint32_t idx = (slot + probe) & (IG_ATLAS_MAX_GLYPHS - 1u);
             ig_atlas_glyph_t *g = &a->table[idx];
             if (g->used) {
                 if (g->font_id == font_id && g->px_size == px_size &&
-                    g->glyph_idx == glyph_idx && g->phase == phase) {
+                    g->glyph_idx == glyph_idx && g->phase == phase &&
+                    g->grid_fit_stems == grid_fit_stems) {
                     return g;
                 }
                 continue;
@@ -556,19 +559,24 @@ const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
                 bool color_retry = false;
                 if (ig_fb_try_raster_color(a, font_id, px_size, glyph_idx, g, &color_retry)) {
                     if (color_retry) break; /* retry once on clean shelf */
+                    g->grid_fit_stems = false;
                     return g;
                 }
             }
             ig_text_atlas_set_size(a, font_id, px_size);
             FT_Face face = ig_fb_face_for_id(a, font_id);
             if (!face) return NULL;
-            /* OLED-ideal vertical-only light auto-hinting across all DPI scales with
-             * 4-phase horizontal fractional positioning (0.00, 0.25, 0.50, 0.75 px). */
+            /* Pure 8-bit grayscale rasterization (0 RGB subpixel channels -> 0 LSB QD-OLED/WOLED fringing):
+             *   - grid_fit_stems == false: FT_LOAD_TARGET_LIGHT vertical-only auto-hinting + 4-phase X
+             *   - grid_fit_stems == true : FT_LOAD_TARGET_NORMAL 2D stem grid-fitting for crisp 1.0x/1.25x stems */
             FT_Vector delta = { (FT_Pos)phase * 16, 0 };
             FT_Set_Transform(face, NULL, &delta);
-            FT_Error ft_err = FT_Load_Glyph(face, glyph_idx, FT_LOAD_NO_BITMAP | FT_LOAD_TARGET_LIGHT);
+            FT_Int32 load_flags = FT_LOAD_NO_BITMAP |
+                                  (grid_fit_stems ? FT_LOAD_TARGET_NORMAL : FT_LOAD_TARGET_LIGHT);
+            FT_Render_Mode render_mode = grid_fit_stems ? FT_RENDER_MODE_NORMAL : FT_RENDER_MODE_LIGHT;
+            FT_Error ft_err = FT_Load_Glyph(face, glyph_idx, load_flags);
             if (ft_err == 0 && face->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
-                ft_err = FT_Render_Glyph(face->glyph, FT_RENDER_MODE_LIGHT);
+                ft_err = FT_Render_Glyph(face->glyph, render_mode);
             }
             FT_Set_Transform(face, NULL, NULL);
             if (ft_err != 0) {
@@ -615,21 +623,28 @@ const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
             } else {
                 g->u0 = g->v0 = g->u1 = g->v1 = 0.0f;
             }
-            g->font_id   = font_id;
-            g->px_size   = px_size;
-            g->glyph_idx = glyph_idx;
-            g->bearing_x = (int16_t)gs->bitmap_left;
-            g->bearing_y = (int16_t)gs->bitmap_top;
-            g->w         = (uint16_t)gw;
-            g->h         = (uint16_t)gh;
-            g->phase     = phase;
-            g->is_color  = false;
-            g->used      = true;
+            g->font_id        = font_id;
+            g->px_size        = px_size;
+            g->glyph_idx      = glyph_idx;
+            g->bearing_x      = (int16_t)gs->bitmap_left;
+            g->bearing_y      = (int16_t)gs->bitmap_top;
+            g->w              = (uint16_t)gw;
+            g->h              = (uint16_t)gh;
+            g->phase          = phase;
+            g->grid_fit_stems = grid_fit_stems;
+            g->is_color       = false;
+            g->used           = true;
             a->glyph_count++;
             return g;
         }
     }
     return NULL;
+}
+
+const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
+                                            uint16_t px_size, uint32_t glyph_idx,
+                                            uint8_t phase) {
+    return ig_text_atlas_get_ex(a, font_id, px_size, glyph_idx, phase, false);
 }
 
 /* ==================== HarfBuzz Shaped-Run Cache & Measurement (v1.0) ==================== */

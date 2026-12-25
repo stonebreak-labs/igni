@@ -174,8 +174,11 @@ void main() {
         if (u_linear_rt != 0) {
             float fg_luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
             float fg_p = pow(clamp(fg_luma, 0.0, 1.0), 1.0 / 3.0);
-            float cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), 1.95);
-            float cov_light = pow(cov, 1.48);
+            float sharp = clamp(params.y, 0.0, 1.0);
+            float exp_dark  = mix(1.95, 2.18, sharp);
+            float exp_light = mix(1.48, 1.16, sharp);
+            float cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), exp_dark);
+            float cov_light = pow(cov, exp_light);
             cov = mix(cov_dark, cov_light, fg_p);
         }
         float a = cov * fill_rgba.a * opacity;

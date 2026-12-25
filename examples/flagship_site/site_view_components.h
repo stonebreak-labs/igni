@@ -512,11 +512,12 @@ static void components_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
     app->cw_ed_stats = ig_memo_str(ctx, cw_ed_compute_stats, app);
 
     app->cw_prose_status = ig_sig_str(ctx, "Click any highlighted inline code chip above to inspect its signature.");
-    app->cw_arc_rise     = ig_sig_f32(ctx, 1.15f);
+    app->cw_arc_rise     = ig_sig_f32(ctx, 1.20f);
     app->cw_arc_readout  = ig_memo_str(ctx, cw_arc_compute_readout, app);
     app->cw_tnum_enabled = ig_sig_bool(ctx, true);
     app->cw_tnum_counter = ig_sig_i32(ctx, 42);
     app->cw_tnum_text    = ig_memo_str(ctx, cw_tnum_compute_text, app);
+    app->cw_clarity_mode = ig_sig_i32(ctx, (int32_t)ig_theme_text_clarity(ctx));
     app->cw_ta_doc       = ig_doc_create(ctx,
         "IG_TEXTAREA soft-wraps proportional UTF-8 text cleanly across 310px mobile tiles and wide desktop panels.\n"
         "Edit here, try Ctrl+Z / Ctrl+Y undo/redo, or press Ctrl+Enter to submit.");

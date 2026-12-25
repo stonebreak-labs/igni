@@ -233,8 +233,11 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         let lin = srgbToLin(q.fill_rgba.rgb);
         let fg_luma = dot(lin, vec3<f32>(0.2126, 0.7152, 0.0722));
         let fg_p = pow(clamp(fg_luma, 0.0, 1.0), 1.0 / 3.0);
-        let cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), 1.95);
-        let cov_light = pow(cov, 1.48);
+        let sharp = clamp(q.params.y, 0.0, 1.0);
+        let exp_dark  = mix(1.95, 2.18, sharp);
+        let exp_light = mix(1.48, 1.16, sharp);
+        let cov_dark  = 1.0 - pow(max(1.0 - cov, 0.0), exp_dark);
+        let cov_light = pow(cov, exp_light);
         cov = mix(cov_dark, cov_light, fg_p);
         let a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.001) { discard; }

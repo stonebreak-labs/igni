@@ -208,6 +208,7 @@ static float g_cur_clip[4]       = { 0.0f, 0.0f, 4096.0f, 4096.0f };
 static float g_cur_clip_radii[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 static float g_cur_mat[4]        = { 1.0f, 0.0f, 0.0f, 1.0f };
 static float g_cur_tx[3]         = { 0.0f, 0.0f, 1.0f };
+static float g_cur_text_sharp    = 0.0f;
 
 void ig_wasm_register_v1_app(const ig_wasm_app_t *app) {
     if (!app) return;
@@ -438,6 +439,7 @@ void ig_wasm_push_glyph_quad(float x, float y, float w, float h,
     q.fill_rgba[0] = r; q.fill_rgba[1] = g; q.fill_rgba[2] = b; q.fill_rgba[3] = a;
     memcpy(q.clip_rect, g_cur_clip, sizeof(q.clip_rect));
     q.params[0] = (stem_dark > 1.5f) ? 5.0f : 1.0f; /* 5 = full-color RGBA8 emoji, 1 = monochrome glyph */
+    q.params[1] = (stem_dark > 1.5f) ? 0.0f : g_cur_text_sharp;
     memcpy(q.xform_mat, g_cur_mat, sizeof(q.xform_mat));
     q.xform_t[0] = g_cur_tx[0]; q.xform_t[1] = g_cur_tx[1]; q.xform_t[2] = g_cur_tx[2];
     q.xform_t[3] = (stem_dark > 1.5f) ? 0.0f : stem_dark;

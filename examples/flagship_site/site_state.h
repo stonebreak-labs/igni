@@ -214,6 +214,7 @@ typedef struct site_app {
     ig_sig_t           cw_tnum_enabled;     /* bool: toggle tabular_nums on live counter */
     ig_sig_t           cw_tnum_counter;     /* i32: stepped editorial telemetry counter */
     ig_sig_t           cw_tnum_text;        /* memo str: live formatted clock/FPS counter */
+    ig_sig_t           cw_clarity_mode;     /* i32: 0=Balanced, 1=Crisp Stems, 2=Soft Editorial */
     ig_doc_t           cw_ta_doc;
     ig_sig_t           cw_ta_val;           /* str */
     ig_sig_t           cw_ta_stats;         /* memo str */

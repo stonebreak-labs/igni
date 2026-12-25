@@ -764,6 +764,7 @@ struct ig_ctx {
     bool                 pending_dark;
     bool                 high_contrast;
     bool                 pending_high_contrast;
+    uint8_t              text_clarity;
     float                pending_base_font;
     float                pending_zoom;
     float                pending_corner_radius;
