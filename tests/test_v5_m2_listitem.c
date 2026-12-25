@@ -666,24 +666,11 @@ static void test_small_font_10px_wcag_audit(void) {
 
         MOUNT(ctx, ig_win_root(ctx, win)) {
             COL(.pad = pad_rem(1.0f), .gap = rem(0.5f), .w = pct(100.0f)) {
-                li_norm = LIST_ITEM(
-                    .leading_icon = IG_ICON_PLAY,
-                    .title        = "Standard List Item",
-                    .subtitle     = "Secondary line",
-                    .meta         = "12:00",
-                    .on_click     = noop_click
-                );
-                li_comp = LIST_ITEM(
-                    .leading_icon = IG_ICON_CHECK,
-                    .title        = "Compact List Item",
-                    .meta         = "Now",
-                    .compact      = true,
-                    .on_click     = noop_click
-                );
-                ie_node = INLINE_EDIT(
-                    .value_sig  = s.sig,
-                    .a11y_label = "Board name"
-                );
+                li_norm = LIST_ITEM(.leading_icon = IG_ICON_PLAY, .title = "Standard List Item",
+                                    .subtitle = "Secondary line", .meta = "12:00", .on_click = noop_click);
+                li_comp = LIST_ITEM(.leading_icon = IG_ICON_CHECK, .title = "Compact List Item",
+                                    .meta = "Now", .compact = true, .on_click = noop_click);
+                ie_node = INLINE_EDIT(.value_sig = s.sig, .a11y_label = "Board name");
             }
         }
 
@@ -728,11 +715,280 @@ static void test_small_font_10px_wcag_audit(void) {
     }
 }
 
+/* ── 5. Adversarial Regressions (All 5 Reviewer Findings) ── */
+
+typedef struct {
+    int       rc_hits;
+    ig_node_t trail_btn;
+} rc_guard_ud_t;
+
+static void on_rc_guard_cb(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    rc_guard_ud_t *r = (rc_guard_ud_t *)ud;
+    r->rc_hits++;
+}
+
+static void mount_rc_trail(ig_ctx_t *ctx, void *ud) {
+    rc_guard_ud_t *r = (rc_guard_ud_t *)ud;
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        r->trail_btn = ICON_BUTTON(
+            .icon       = IG_ICON_CLOSE,
+            .a11y_label = "Delete item",
+            .variant    = IG_BTN_GHOST,
+            .on_click   = noop_click
+        );
+    }
+}
+
+static void test_reg_uaf_ovl_and_rightclick(void) {
+    /* Reg 1: ASan Heap-UAF in ig_ie_disabled_effect when on_cancel disposes scope mid-edit */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "Reg1 UAF", 480.0f, 320.0f, 1.0f);
+        ig_sig_bool_t dis = ig_tsig_bool(ctx, false);
+        ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ie_uaf_ud_t u = { .scope = sc, .commits = 0, .cancels = 0 };
+        ig_node_t ie  = IG_NODE_NULL;
+
+        ig_scope_push(ctx, sc);
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            ie = INLINE_EDIT(.initial_text = "Live Item", .disabled_sig = dis.sig,
+                             .on_cancel = on_ie_uaf_cancel, .ud = &u);
+        }
+        ig_scope_pop(ctx);
+        ig_layout_solve(ctx, win);
+        ig_focus_set(ctx, ie);
+        ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 10u);
+        ig_set(ctx, dis, true); /* cancels edit -> on_cancel disposes sc -> 0 Heap-UAF! */
+        CHECK(u.cancels == 1 && !ig_node_is_alive(ctx, ie),
+              "Reg1: disabled_sig mid-edit with scope-disposing on_cancel completes with 0 Heap-UAF");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* Reg 2: ig_node_destroy & ig_win_destroy mid-edit MUST NOT leak IG_OVL_SELECT */
+    {
+        ig_ctx_t *ctx  = ig_ctx_create();
+        ig_win_t  win1 = ig_win_create(ctx, "Win1", 560.0f, 400.0f, 1.0f);
+        ig_win_t  win2 = ig_win_create(ctx, "Win2", 400.0f, 300.0f, 1.0f);
+        ig_sig_bool_t mop = ig_tsig_bool(ctx, false);
+        ig_node_t ie1 = IG_NODE_NULL;
+        ig_node_t ie2 = IG_NODE_NULL;
+
+        MOUNT(ctx, ig_win_root(ctx, win1)) {
+            COL(.pad = pad_rem(1.0f), .gap = rem(0.5f), .w = pct(100.0f)) {
+                ie1 = INLINE_EDIT(.initial_text = "Destroy Me", .a11y_label = "Win1 item");
+            }
+            MODAL(.title = "Modal Check", .open = mop.sig) {
+                BUTTON(.label = "Inside Modal");
+            }
+        }
+        MOUNT(ctx, ig_win_root(ctx, win2)) {
+            COL(.pad = pad_rem(1.0f), .w = pct(100.0f)) {
+                ie2 = INLINE_EDIT(.initial_text = "Win2 Item", .a11y_label = "Win2 item");
+            }
+        }
+        ig_layout_solve(ctx, win1);
+        ig_layout_solve(ctx, win2);
+
+        /* 2a: ig_node_destroy(ctx, ie1) mid-edit */
+        ig_focus_set(ctx, ie1);
+        ig_input_key(ctx, win1, IG_KEY_F2, 0u, true, 10u);
+        ig_node_destroy(ctx, ie1);
+        ig_set(ctx, mop, true);
+        ig_layout_solve(ctx, win1);
+        ig_input_key(ctx, win1, IG_KEY_ESCAPE, 0u, true, 20u);
+        CHECK(ig_get(ctx, mop) == false,
+              "Reg2a: ig_node_destroy mid-edit releases IG_OVL_SELECT so Modal Esc still works");
+
+        /* 2b: ig_win_destroy(ctx, win2) mid-edit */
+        ig_focus_set(ctx, ie2);
+        ig_input_key(ctx, win2, IG_KEY_F2, 0u, true, 30u);
+        ig_win_destroy(ctx, win2);
+        ig_set(ctx, mop, true);
+        ig_layout_solve(ctx, win1);
+        ig_input_key(ctx, win1, IG_KEY_ESCAPE, 0u, true, 40u);
+        CHECK(ig_get(ctx, mop) == false,
+              "Reg2b: ig_win_destroy mid-edit releases IG_OVL_SELECT so Modal Esc on win1 still works");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* Reg 3: Right-click nested child isolation & disabled .menu_items guard */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "Reg3 RightClick", 480.0f, 320.0f, 1.0f);
+        ig_sig_bool_t dis_rc = ig_tsig_bool(ctx, false);
+        ig_sig_bool_t dis_m  = ig_tsig_bool(ctx, false);
+        rc_guard_ud_t rc1 = { 0, IG_NODE_NULL };
+        rc_guard_ud_t rc2 = { 0, IG_NODE_NULL };
+        ig_node_t row_rc = IG_NODE_NULL;
+        ig_node_t row_m  = IG_NODE_NULL;
+        static const ig_menu_item_t k_m[1] = { { .label = "Action" } };
+
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            COL(.pad = pad_rem(1.0f), .gap = rem(0.5f), .w = pct(100.0f)) {
+                row_rc = LIST_ITEM(.title = "Right Click Callback Row", .mount_trailing = mount_rc_trail,
+                                   .on_right_click = on_rc_guard_cb, .disabled_sig = dis_rc.sig, .ud = &rc1);
+                row_m = LIST_ITEM(.title = "Menu Items Row", .mount_trailing = mount_rc_trail,
+                                  .menu_items = k_m, .menu_count = 1u, .disabled_sig = dis_m.sig, .ud = &rc2);
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Right-clicking nested trailing button must NOT trigger row on_right_click or row menu_items */
+        ig_rect_t tb1 = ig_node_rect(ctx, rc1.trail_btn);
+        ig_rect_t tb2 = ig_node_rect(ctx, rc2.trail_btn);
+        (void)ig_input_context_menu(ctx, win, tb1.x + tb1.w * 0.5f, tb1.y + tb1.h * 0.5f, 0u, 10u);
+        CHECK(rc1.rc_hits == 0, "Reg3a: right-clicking trailing button does not fire row on_right_click");
+        (void)ig_input_context_menu(ctx, win, tb2.x + tb2.w * 0.5f, tb2.y + tb2.h * 0.5f, 0u, 20u);
+        ig_context_menu_t *cm = ig_win_menu(ctx, win);
+        CHECK(!cm || !ig_context_menu_is_open(cm),
+              "Reg3b: right-clicking trailing button does not open row menu_items");
+
+        /* Disabled row must NOT open menu_items or fire on_right_click */
+        ig_set(ctx, dis_rc, true);
+        ig_set(ctx, dis_m,  true);
+        ig_rect_t r_rc = ig_node_rect(ctx, row_rc);
+        ig_rect_t r_m  = ig_node_rect(ctx, row_m);
+        (void)ig_input_context_menu(ctx, win, r_rc.x + 20.0f, r_rc.y + r_rc.h * 0.5f, 0u, 30u);
+        CHECK(rc1.rc_hits == 0, "Reg3c: disabled row blocks on_right_click");
+        (void)ig_input_context_menu(ctx, win, r_m.x + 20.0f, r_m.y + r_m.h * 0.5f, 0u, 40u);
+        CHECK(!cm || !ig_context_menu_is_open(cm),
+              "Reg3d: disabled row blocks menu_items context menu");
+
+        /* Re-enabling restores normal right-click behavior */
+        ig_set(ctx, dis_rc, false);
+        ig_set(ctx, dis_m,  false);
+        (void)ig_input_context_menu(ctx, win, r_rc.x + 20.0f, r_rc.y + r_rc.h * 0.5f, 0u, 50u);
+        CHECK(rc1.rc_hits == 1, "Reg3e: re-enabled row fires on_right_click cleanly");
+        (void)ig_input_context_menu(ctx, win, r_m.x + 20.0f, r_m.y + r_m.h * 0.5f, 0u, 60u);
+        CHECK(cm && ig_context_menu_is_open(cm), "Reg3f: re-enabled row opens menu_items cleanly");
+        if (cm) ig_context_menu_close(cm);
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
+static void test_reg_narrow_stress_and_mid_edit_sig(void) {
+    /* Reg 4: Narrow 240px --stress-text meta_sig & 22px font INLINE_EDIT zero CHILD_OVERFLOW_X */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_theme_set_base_font(ctx, 22.0f);
+        ig_theme_commit_pending(ctx);
+        ig_win_t win = ig_win_create(ctx, "Reg4 Narrow22px", 320.0f, 400.0f, 1.0f);
+
+        char long_meta[96];
+        for (int i = 0; i < 80; i++) long_meta[i] = (char)('0' + (i % 10));
+        long_meta[80] = '\0';
+        ig_sig_str_t meta_s = ig_tsig_str(ctx, long_meta);
+        ig_sig_str_t ie_s   = ig_tsig_str(ctx, "Editable Title Inside Narrow Row");
+        rc_guard_ud_t ru = { 0, IG_NODE_NULL };
+        ig_node_t box240 = IG_NODE_NULL;
+        ig_node_t ie22   = IG_NODE_NULL;
+
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            BOX(.layout = { .dir = IG_DIR_COL, .w = px(240.0f), /* ig-lint-ok: 240px stress test */
+                            .pad = pad_rem(0.35f), .gap = rem(0.4f) }) {
+                box240 = ig_builder_parent(ctx);
+                (void)LIST_ITEM(
+                    .leading_icon   = IG_ICON_PLAY,
+                    .title          = "Track With Hostile Meta",
+                    .meta_sig       = meta_s.sig,
+                    .mount_trailing = mount_rc_trail,
+                    .ud             = &ru
+                );
+                ROW(.gap = rem(0.35f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+                    ICON(IG_ICON_FILE, .size_rem = 1.0f, .fg_tok = IG_TOK_FG_SECONDARY);
+                    ie22 = INLINE_EDIT(
+                        .value_sig  = ie_s.sig,
+                        .a11y_label = "Narrow 22px rename",
+                        .w          = grow(1.0f)
+                    );
+                    ICON_BUTTON(.icon = IG_ICON_CHECK, .a11y_label = "Apply", .variant = IG_BTN_GHOST);
+                }
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_focus_set(ctx, ie22);
+        ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 10u);
+        ig_layout_solve(ctx, win);
+
+        ig_rect_t b240 = ig_node_rect(ctx, box240);
+        ig_rect_t tb   = ig_node_rect(ctx, ru.trail_btn);
+        CHECK(tb.x + tb.w <= b240.x + b240.w + 0.5f,
+              "Reg4a: 80-char meta_sig ellipsizes and keeps trailing button inside 240px container");
+
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        (void)ig_audit_window(ctx, win, &rep);
+        uint32_t overflow_x = 0u;
+        for (uint32_t i = 0u; i < rep.count; i++) {
+            if (rep.issues[i].code == IG_AUDIT_CHILD_OVERFLOW_X) {
+                overflow_x++;
+                fprintf(stderr, "  Reg4 overflow_x: %s\n", rep.issues[i].detail);
+            }
+        }
+        CHECK(overflow_x == 0u,
+              "Reg4b: 240px narrow 22px [ICON | INLINE_EDIT(edit) | BTN] + 80-char meta_sig has 0 CHILD_OVERFLOW_X");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* Reg 5: External .value_sig mutations during edit mode preserved on cancel / unchanged / empty reject */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "Reg5 MidEditSig", 480.0f, 320.0f, 1.0f);
+        ig_sig_str_t vs = ig_tsig_str(ctx, "Initial");
+        ie_log_t log = {0};
+        ig_node_t ie = IG_NODE_NULL;
+
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            COL(.pad = pad_rem(1.0f), .w = pct(100.0f)) {
+                ie = INLINE_EDIT(.value_sig = vs.sig, .a11y_label = "Synced Name",
+                                 .on_commit = on_ie_commit, .on_cancel = on_ie_cancel, .ud = &log);
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_node_t disp_txt = nth_child(ctx, nth_child(ctx, ie, 0u), 0u);
+
+        /* 5a: Esc cancel preserves external update */
+        ig_focus_set(ctx, ie);
+        ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 10u);
+        ig_set(ctx, vs, "Server Synced");
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 20u);
+        CHECK(strcmp(ig_get(ctx, vs), "Server Synced") == 0 &&
+              strcmp(ig_node_get_text(ctx, disp_txt), "Server Synced") == 0,
+              "Reg5a: Esc cancel preserves mid-edit external value_sig update");
+
+        /* 5b: Unchanged Enter commit preserves external update without clobbering or firing on_commit */
+        ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 30u);
+        ig_set(ctx, vs, "Live Update 2");
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 40u);
+        CHECK(strcmp(ig_get(ctx, vs), "Live Update 2") == 0 &&
+              strcmp(ig_node_get_text(ctx, disp_txt), "Live Update 2") == 0 &&
+              log.commit_count == 0,
+              "Reg5b: unchanged Enter commit preserves external value_sig update with 0 clobber");
+
+        /* 5c: Rejected empty commit preserves external update */
+        ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 50u);
+        ig_set(ctx, vs, "Live Update 3");
+        ig_input_text(ctx, win, "   ", 55u);
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 60u);
+        CHECK(strcmp(ig_get(ctx, vs), "Live Update 3") == 0 &&
+              strcmp(ig_node_get_text(ctx, disp_txt), "Live Update 3") == 0 &&
+              log.commit_count == 0,
+              "Reg5c: rejected empty commit preserves external value_sig update");
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_list_item_narrow_ellipsis_and_slots();
     test_list_item_selection_hover_menu_and_uaf();
     test_inline_edit_interactions_and_modal_esc();
     test_small_font_10px_wcag_audit();
+    test_reg_uaf_ovl_and_rightclick();
+    test_reg_narrow_stress_and_mid_edit_sig();
 
     printf("test_v5_m2_listitem: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

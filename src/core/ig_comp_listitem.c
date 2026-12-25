@@ -142,9 +142,13 @@ static void ig_li_on_dblclick(ig_ev_t *ev, void *ud) {
 static void ig_li_on_right_click(ig_ev_t *ev, void *ud) {
     ig_li_rt_t *rt = (ig_li_rt_t *)ud;
     if (!rt || rt->is_disabled || ev->prevent_default) return;
+    if (ig_li_target_is_nested_interactive(ev->ctx, ev->target, rt->row)) return;
     ig_ev_fn cb    = rt->on_right_click;
     void    *cb_ud = rt->ud;
-    if (cb) cb(ev, cb_ud);
+    if (cb) {
+        cb(ev, cb_ud);
+        ev->prevent_default = true;
+    }
 }
 
 static void ig_li_set_shrink_zero(ig_ctx_t *ctx, ig_node_t node) {
@@ -321,7 +325,7 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
                 .interactive     = true,
                 .on_click        = (spec->on_click || spec->selection) ? ig_li_on_click : NULL,
                 .on_double_click = spec->on_double_click ? ig_li_on_dblclick : NULL,
-                .on_right_click  = spec->on_right_click ? ig_li_on_right_click : NULL,
+                .on_right_click  = NULL,
                 .ud              = rt,
                 .menu_items      = spec->menu_items,
                 .menu_count      = spec->menu_count,
@@ -338,6 +342,9 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
             }
         }
 
+        if (spec->on_right_click) {
+            ig_node_on(ctx, row, IG_EV_CONTEXT_MENU, false, ig_li_on_right_click, rt);
+        }
         if (spec->tooltip && spec->tooltip[0]) {
             ig_build_attach_tooltip_(ctx, row, spec->tooltip);
         }
@@ -362,10 +369,14 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
             .no_shrink      = true,
             .non_selectable = true,
         };
-        if (!ig_sig_is_null(spec->meta_sig)) {
-            ig_build_text_bind(ctx, spec->meta_sig, &mspec);
-        } else {
-            ig_build_text(ctx, spec->meta, &mspec);
+        ig_node_t mnode = !ig_sig_is_null(spec->meta_sig)
+                        ? ig_build_text_bind(ctx, spec->meta_sig, &mspec)
+                        : ig_build_text(ctx, spec->meta, &mspec);
+        if (!ig_node_is_null(mnode)) {
+            ig_layout_in_t mli = *ig_node_get_layout(ctx, mnode);
+            mli.max_w = ig_pct(38.0f);
+            mli.min_w = ig_px(0.0f);
+            ig_node_set_layout(ctx, mnode, &mli);
         }
     }
 
@@ -485,6 +496,20 @@ static void ig_ie_begin_edit(ig_ctx_t *ctx, ig_ie_rt_t *rt) {
     ig_focus_set(ctx, rt->input_node);
 }
 
+static void ig_ie_restore_live_text(ig_ctx_t *ctx, ig_ie_rt_t *rt, const ig_alloc_t *alloc,
+                                    ig_doc_t doc, ig_sig_t val_sig, const char *fallback) {
+    const char *live = NULL;
+    if (!ig_sig_is_null(val_sig)) {
+        ig_untrack_begin(ctx);
+        live = ig_sig_get_str(ctx, val_sig);
+        ig_untrack_end(ctx);
+    }
+    const char *keep = live ? live : (fallback ? fallback : "");
+    ig_ie_set_str_copy(alloc, &rt->current_text, keep);
+    (void)ig_doc_set_text(ctx, doc, keep, strlen(keep));
+    ig_ie_sync_display(ctx, rt);
+}
+
 static void ig_ie_finish_edit(ig_ctx_t *ctx, ig_ie_rt_t *rt, bool commit, bool restore_focus) {
     if (!ctx || !rt || !rt->editing) return;
 
@@ -538,31 +563,33 @@ static void ig_ie_finish_edit(ig_ctx_t *ctx, ig_ie_rt_t *rt, bool commit, bool r
             const char *final_str = ig_str_buf_cstr(&final_buf);
             bool changed = (strcmp(final_str, ig_str_buf_cstr(&pre_copy)) != 0);
 
-            ig_ie_set_str_copy(&alloc, &rt->current_text, final_str);
-            ig_ie_sync_display(ctx, rt);
-
-            if (!ig_sig_is_null(val_sig)) {
-                ig_sig_set_str(ctx, val_sig, final_str);
-            }
-            if (restore_focus && ig_node_is_alive(ctx, display_node)) {
-                ig_focus_set(ctx, display_node);
-            }
-            if (changed && on_commit && ig_node_is_alive(ctx, root)) {
-                on_commit(ctx, final_str, cb_ud);
+            if (changed) {
+                ig_ie_set_str_copy(&alloc, &rt->current_text, final_str);
+                ig_ie_sync_display(ctx, rt);
+                if (!ig_sig_is_null(val_sig)) {
+                    ig_sig_set_str(ctx, val_sig, final_str);
+                }
+                if (restore_focus && ig_node_is_alive(ctx, display_node)) {
+                    ig_focus_set(ctx, display_node);
+                }
+                if (on_commit && ig_node_is_alive(ctx, root)) {
+                    on_commit(ctx, final_str, cb_ud);
+                }
+            } else {
+                ig_ie_restore_live_text(ctx, rt, &alloc, doc, val_sig, ig_str_buf_cstr(&pre_copy));
+                if (restore_focus && ig_node_is_alive(ctx, display_node)) {
+                    ig_focus_set(ctx, display_node);
+                }
             }
             ig_str_buf_free(&final_buf);
         } else {
-            const char *prev = ig_str_buf_cstr(&pre_copy);
-            (void)ig_doc_set_text(ctx, doc, prev, strlen(prev));
-            ig_ie_sync_display(ctx, rt);
+            ig_ie_restore_live_text(ctx, rt, &alloc, doc, val_sig, ig_str_buf_cstr(&pre_copy));
             if (restore_focus && ig_node_is_alive(ctx, display_node)) {
                 ig_focus_set(ctx, display_node);
             }
         }
     } else {
-        const char *prev = ig_str_buf_cstr(&pre_copy);
-        (void)ig_doc_set_text(ctx, doc, prev, strlen(prev));
-        ig_ie_sync_display(ctx, rt);
+        ig_ie_restore_live_text(ctx, rt, &alloc, doc, val_sig, ig_str_buf_cstr(&pre_copy));
         if (restore_focus && ig_node_is_alive(ctx, display_node)) {
             ig_focus_set(ctx, display_node);
         }
@@ -604,6 +631,7 @@ static void ig_ie_value_effect(ig_ctx_t *ctx, void *ud) {
 static void ig_ie_disabled_effect(ig_ctx_t *ctx, void *ud) {
     ig_ie_rt_t *rt = (ig_ie_rt_t *)ud;
     if (!rt || !ig_node_is_alive(ctx, rt->root)) return;
+    ig_node_t root = rt->root;
     bool dis = rt->base_disabled;
     if (!ig_sig_is_null(rt->disabled_sig)) {
         dis = dis || ig_sig_get_bool(ctx, rt->disabled_sig);
@@ -611,7 +639,7 @@ static void ig_ie_disabled_effect(ig_ctx_t *ctx, void *ud) {
     rt->is_disabled = dis;
     if (dis && rt->editing) {
         ig_ie_finish_edit(ctx, rt, false, false);
-        if (!ig_node_is_alive(ctx, rt->root)) return;
+        if (!ig_node_is_alive(ctx, root)) return;
     }
     ig_a11y_set_states(ctx, rt->display_node, IG_A11Y_STATE_DISABLED, dis);
     ig_a11y_set_states(ctx, rt->display_node, IG_A11Y_STATE_FOCUSABLE, !dis);
@@ -710,8 +738,15 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
     });
     if (ig_node_is_null(root)) return root;
 
+    ig_scope_t own_sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_signal_attach_owned_scope(ctx, root, own_sc);
+    ig_scope_push(ctx, own_sc);
+
     ig_ie_rt_t *rt = (ig_ie_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_ie_rt_t));
-    if (!rt) return root;
+    if (!rt) {
+        ig_scope_pop(ctx);
+        return root;
+    }
 
     const char *init = "";
     if (spec && !ig_sig_is_null(spec->value_sig)) {
@@ -788,7 +823,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
         ig_layout_in_t ili = *ig_node_get_layout(ctx, rt->input_node);
         ili.display = IG_DISPLAY_NONE;
         ili.min_h   = ig_rem(2.45f);
-        ili.min_w   = ig_rem(6.0f);
+        ili.min_w   = min_target_px;
         ig_node_set_layout(ctx, rt->input_node, &ili);
     }
 
@@ -818,6 +853,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
         ig_node_on(ctx, rt->input_node, IG_EV_BLUR, false, ig_ie_input_on_blur, rt);
     }
 
+    ig_scope_pop(ctx);
     ctx->build_last = root;
     return root;
 }
