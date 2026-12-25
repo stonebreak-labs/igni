@@ -104,6 +104,7 @@
                             })
 
 #define PROSE(...)          IG_PROSE(IG_SH_SPEC(ig_prose_t, __VA_ARGS__))
+#define ARC_TEXT(...)       IG_ARC_TEXT(IG_SH_SPEC(ig_arc_text_t, __VA_ARGS__))
 #define BUTTON(...)         IG_BUTTON(IG_SH_SPEC(ig_btn_t, __VA_ARGS__))
 #define ICON_BUTTON(...)    IG_ICON_BUTTON(IG_SH_SPEC(ig_icon_btn_t, __VA_ARGS__))
 #define BADGE(...)          IG_BADGE(IG_SH_SPEC(ig_badge_t, __VA_ARGS__))
