@@ -328,6 +328,10 @@ static void free_skills(void) {
     g_skill_count = 0;
 }
 
+/* ==================== Blueprint Helpers ==================== */
+
+#include "igni_doc_bp.h"
+
 /* ==================== Subcommands ==================== */
 
 static int cmd_list(bool json) {
@@ -335,9 +339,11 @@ static int cmd_list(bool json) {
 
     if (json) {
         printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"docs\":[");
+        uint32_t doc_emitted = 0u;
         for (uint32_t i = 0u; i < h->doc_count; i++) {
             const ig_doc_rec_t *p = &g_store.docs[i];
-            if (i > 0u) putchar(',');
+            if (is_blueprint_slug(blob_str(p->slug))) continue;
+            if (doc_emitted++ > 0u) putchar(',');
             putchar('{');
             json_kv("slug",    blob_str(p->slug),    false);
             json_kv("section", blob_str(p->section), true);
@@ -379,15 +385,45 @@ static int cmd_list(bool json) {
             json_kv("path",        g_skills[i].path,        true);
             putchar('}');
         }
+        printf("],\"blueprints\":[");
+        uint32_t bp_emitted = 0u;
+        for (uint32_t i = 0u; i < h->doc_count; i++) {
+            const ig_doc_rec_t *p = &g_store.docs[i];
+            const char *slug = blob_str(p->slug);
+            if (!is_blueprint_slug(slug)) continue;
+            if (bp_emitted++ > 0u) putchar(',');
+            putchar('{');
+            json_kv("slug",     slug,                       false);
+            json_kv("name",     blueprint_short_name(slug), true);
+            json_kv("title",    blob_str(p->title),         true);
+            json_kv("subtitle", blob_str(p->subtitle),      true);
+            json_kv("badge",    blob_str(p->badge),         true);
+            putchar('}');
+        }
         printf("]}\n");
         return 0;
     }
 
+    uint32_t guide_n = 0u, bp_n = 0u;
+    for (uint32_t i = 0u; i < h->doc_count; i++) {
+        if (is_blueprint_slug(blob_str(g_store.docs[i].slug))) bp_n++;
+        else guide_n++;
+    }
     printf("Igni " IGNI_VERSION_TAG " Documentation Index\n\n");
-    printf("Guides (%u):\n", (unsigned)h->doc_count);
+    printf("Guides (%u):\n", (unsigned)guide_n);
     for (uint32_t i = 0u; i < h->doc_count; i++) {
         const ig_doc_rec_t *p = &g_store.docs[i];
+        if (is_blueprint_slug(blob_str(p->slug))) continue;
         printf("  %-18s  [%s] %s\n", blob_str(p->slug), blob_str(p->section), blob_str(p->title));
+    }
+    if (bp_n > 0u) {
+        printf("\nApp Blueprints (%u):\n", (unsigned)bp_n);
+        for (uint32_t i = 0u; i < h->doc_count; i++) {
+            const ig_doc_rec_t *p = &g_store.docs[i];
+            const char *slug = blob_str(p->slug);
+            if (!is_blueprint_slug(slug)) continue;
+            printf("  %-26s  %s\n", slug, blob_str(p->title));
+        }
     }
     printf("\nComponent Wiki Pages (%u pages, %u components):\n",
            (unsigned)h->comp_page_count, (unsigned)h->comp_cat_count);
@@ -401,7 +437,7 @@ static int cmd_list(bool json) {
     for (int i = 0; i < g_skill_count; i++) {
         printf("  %-22s  %s\n", g_skills[i].name, g_skills[i].path);
     }
-    printf("\nTip: run `igni doc show <slug|symbol|component|skill>`, `igni doc api`, or `igni doc search <query>`.\n");
+    printf("\nTip: run `igni doc show <slug|blueprint/<name>|symbol|component|skill>`, `igni doc api`, or `igni doc search <query>`.\n");
     return 0;
 }
 
@@ -645,11 +681,19 @@ static void print_doc_page(const ig_doc_rec_t *p, bool json) {
 static int cmd_show(const char *topic, bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
 
-    /* 1. Exact doc page slug or title */
+    /* 1. Exact doc page slug or title (including blueprint/<name> or bare <name>) */
+    {
+        const ig_doc_rec_t *bp = find_blueprint_rec(topic);
+        if (bp) {
+            print_blueprint_page(bp, json);
+            return 0;
+        }
+    }
     for (uint32_t i = 0u; i < h->doc_count; i++) {
         const ig_doc_rec_t *p = &g_store.docs[i];
         if (str_ieq(blob_str(p->slug), topic) || str_ieq(blob_str(p->title), topic)) {
-            print_doc_page(p, json);
+            if (is_blueprint_slug(blob_str(p->slug))) print_blueprint_page(p, json);
+            else print_doc_page(p, json);
             return 0;
         }
     }
@@ -754,12 +798,13 @@ static int cmd_search(const char *query, bool json) {
             str_icontains(blob_str(p->code_snippet), query)) {
             if (json) {
                 if (hits > 0) putchar(',');
-                printf("{\"kind\":\"doc\",\"id\":"); json_str(slug);
-                printf(",\"title\":");               json_str(tit);
-                printf(",\"summary\":");             json_str(sub);
+                printf("{\"kind\":"); json_str(is_blueprint_slug(slug) ? "blueprint" : "doc");
+                printf(",\"id\":");   json_str(slug);
+                printf(",\"title\":"); json_str(tit);
+                printf(",\"summary\":"); json_str(sub);
                 putchar('}');
             } else {
-                printf("[doc]       %-20s  %s\n", slug, tit);
+                printf("%-12s%-24s  %s\n", is_blueprint_slug(slug) ? "[blueprint]" : "[doc]", slug, tit);
             }
             hits++;
         }

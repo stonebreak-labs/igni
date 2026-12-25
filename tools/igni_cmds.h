@@ -27,7 +27,14 @@ int igni_cmd_schema(int argc, char **argv);
 int igni_cmd_doctor(int argc, char **argv);
 int igni_cmd_learn(int argc, char **argv);
 
+#include <stdbool.h>
+
 /* Shared inflated template/schema text blob (owned by tools/igni_init.c; caller frees). */
 char *igni_blob_inflate(const unsigned int **out_offs);
+
+/* Blueprint lookup & extraction from the compressed offline docs blob (owned by tools/igni_doc.c). */
+bool  igni_doc_is_blueprint(const char *name);
+bool  igni_doc_copy_blueprint(const char *name, char **out_main,
+                              char **out_extra_path, char **out_extra_src);
 
 #endif /* IGNI_CMDS_H */

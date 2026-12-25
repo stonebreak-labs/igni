@@ -224,7 +224,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-workbench-shared \
-        test-m4 test-m10 test-build-transforms test-igni-check test-igni-index test-text-stress pkgconfig install check clean clean-core
+        test-m4 test-m10 test-v5-m4-blueprints test-build-transforms test-igni-check test-igni-index test-text-stress pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -734,7 +734,8 @@ DOC_BLOB_DEPS    := examples/flagship_site/site_nav_meta.h \
                     examples/flagship_site/site_components_data.h \
                     examples/flagship_site/site_api_data.h \
                     examples/flagship_site/site_benchmarks_data.h \
-                    tools/ig_doc_blob.h tools/ig_minipng.h tools/igni_init_templates.h
+                    tools/ig_doc_blob.h tools/ig_minipng.h tools/igni_init_templates.h \
+                    tools/igni_blueprints.h $(sort $(wildcard tools/igni_bp_*.h))
 
 $(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
@@ -801,7 +802,7 @@ $(IGNI_OBJ_DIR)/igni_check.o: tools/igni_check.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 $(IGNI_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.h tools/ig_minipng.h $(DOC_BLOB_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c tools/igni_doc_bp.h $(IGNI_HDR) tools/ig_doc_blob.h tools/ig_minipng.h $(DOC_BLOB_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -I$(BUILD_DIR) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
@@ -910,7 +911,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_check.o: tools/igni_check.c $(IGNI_HDR) | $(MUSL_TOOL_
 $(MUSL_TOOL_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.h tools/ig_minipng.h $(DOC_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_doc.o: tools/igni_doc.c tools/igni_doc_bp.h $(IGNI_HDR) tools/ig_doc_blob.h tools/ig_minipng.h $(DOC_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
@@ -928,9 +929,9 @@ $(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
-MUSL_IGNI_MAX_BYTES := 589824
+MUSL_IGNI_MAX_BYTES := 614400
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
-MUSL_IGNI_MAX_BYTES := 671744
+MUSL_IGNI_MAX_BYTES := 696320
 endif
 
 musl-tools: $(MUSL_IGNI_BIN)
@@ -1697,6 +1698,15 @@ $(TEST_M10_BIN): tests/test_m10_tools.c tools/ig_minipng.c tools/ig_minipng.h to
 test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(PC_UNINSTALLED_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
 
+# ── v0.5.0-M4 Item 28: <igni/short.h> Default & 5 App Blueprints Suite ───────
+TEST_V5_M4_BP_BIN := $(BIN_DIR)/test_v5_m4_blueprints
+
+$(TEST_V5_M4_BP_BIN): tests/test_v5_m4_blueprints.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) tests/test_v5_m4_blueprints.c -o $@
+
+test-v5-m4-blueprints: tools musl-tools $(FULL_LIB) wasm-sdk-objs $(TEST_V5_M4_BP_BIN)
+	./$(TEST_V5_M4_BP_BIN)
+
 # ── Shared Pure-C11 Workbench UI Suite (gcc, clang, musl, ASan, freestanding wasm32) ─
 TEST_WB_BIN   := $(BIN_DIR)/test_workbench_shared
 TEST_WB_CLANG := $(BIN_DIR)/test_workbench_shared_clang
@@ -2012,7 +2022,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-v5-m3-wayland test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-v5-m3-wayland test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-m4 test-m10 test-v5-m4-blueprints test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \

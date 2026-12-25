@@ -615,9 +615,27 @@ static void test_init_templates(void) {
             "--json", NULL
         };
         proc_res_t ir = run_exec(init_argv);
-        CHECK(ir.rc == 0 && ir.out && is_valid_json(ir.out) && strstr(ir.out, "\"ok\":true") != NULL,
-              "igni init scaffolds template cleanly");
+        CHECK(ir.rc == 0 && ir.out && is_valid_json(ir.out) &&
+              strstr(ir.out, "\"ok\":true") != NULL &&
+              strstr(ir.out, "\"syntax\":\"short\"") != NULL,
+              "igni init scaffolds template cleanly with default <igni/short.h>");
         proc_free(&ir);
+
+        /* Verify default template uses <igni/short.h> idioms */
+        {
+            FILE *fm = fopen(main_c, "rb");
+            char srcbuf[8192] = "";
+            if (fm) {
+                size_t sn = fread(srcbuf, 1u, sizeof(srcbuf) - 1u, fm);
+                srcbuf[sn] = '\0';
+                fclose(fm);
+            }
+            CHECK(strstr(srcbuf, "#include <igni/short.h>") != NULL &&
+                  strstr(srcbuf, "STATE(") != NULL &&
+                  strstr(srcbuf, "MOUNT_WIN(") != NULL &&
+                  strstr(srcbuf, "APP_MAIN(") != NULL,
+                  "default scaffolded template uses <igni/short.h>, STATE, MOUNT_WIN, APP_MAIN");
+        }
 
         /* Compile with strict -Wall -Wextra -Werror */
         char *mk_argv[] = { "make", "-C", out_dir, NULL };
@@ -680,6 +698,32 @@ static void test_init_templates(void) {
 
         proc_res_t rm2 = run_exec(rm_argv);
         proc_free(&rm2);
+    }
+
+    /* v0.5.0-M4 Item 28: Verify --canonical and --blueprint flags in igni init */
+    {
+        const char *can_dir = "/tmp/ig_m10_init_canonical";
+        const char *bp_dir  = "/tmp/ig_m10_init_bp_popout";
+        char *rm_c[] = { "rm", "-rf", (char *)can_dir, (char *)bp_dir, NULL };
+        proc_res_t rm1 = run_exec(rm_c); proc_free(&rm1);
+
+        char *av_c[] = { "./bin/igni", "init", (char *)can_dir, "--canonical", "--json", NULL };
+        proc_res_t rc = run_exec(av_c);
+        CHECK(rc.rc == 0 && rc.out && is_valid_json(rc.out) &&
+              strstr(rc.out, "\"syntax\":\"canonical\"") != NULL &&
+              file_exists("/tmp/ig_m10_init_canonical/main.c"),
+              "igni init <dir> --canonical scaffolds <igni/igni.h> template cleanly");
+        proc_free(&rc);
+
+        char *av_b[] = { "./bin/igni", "init", (char *)bp_dir, "--blueprint", "utility-popout", "--json", NULL };
+        proc_res_t rb = run_exec(av_b);
+        CHECK(rb.rc == 0 && rb.out && is_valid_json(rb.out) &&
+              strstr(rb.out, "\"blueprint\":\"utility-popout\"") != NULL &&
+              file_exists("/tmp/ig_m10_init_bp_popout/main.c"),
+              "igni init <dir> --blueprint utility-popout scaffolds cleanly");
+        proc_free(&rb);
+
+        proc_res_t rm2 = run_exec(rm_c); proc_free(&rm2);
     }
 
     /* P2-B1: `igni init --template hello /tmp/...` treats path as out_dir with zero `./tmp` leak in CWD */

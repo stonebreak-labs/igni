@@ -17,6 +17,7 @@
 #include <igni/core/ig_version.h>
 #include "../examples/flagship_site/site_benchmarks_data.h"
 #include "igni_init_templates.h"
+#include "igni_blueprints.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -298,6 +299,44 @@ static int emit_init_blob(const char *out_path) {
     return 0;
 }
 
+static uint32_t collect_merged_docs(const site_doc_page_t **out_docs,
+                                    site_doc_page_t *bp_docs) {
+    uint32_t doc_n = 0u;
+    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+        const site_doc_page_t *p = site_get_doc_page(i);
+        const site_doc_page_t *ov = find_extra_doc(p->slug);
+        out_docs[doc_n++] = ov ? ov : p;
+    }
+    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
+        bool in_base = false;
+        for (uint32_t j = 0u; j < SITE_DOC_COUNT; j++) {
+            if (strcmp(site_get_doc_page(j)->slug, k_extra_docs[i].slug) == 0) {
+                in_base = true;
+                break;
+            }
+        }
+        if (!in_base) out_docs[doc_n++] = &k_extra_docs[i];
+    }
+    for (uint32_t i = 0u; i < IGNI_BLUEPRINT_COUNT; i++) {
+        const igni_blueprint_def_t *b = &k_igni_blueprints[i];
+        bp_docs[i].slug         = b->slug;
+        bp_docs[i].section      = "Blueprints";
+        bp_docs[i].title        = b->title;
+        bp_docs[i].subtitle     = b->subtitle;
+        bp_docs[i].badge        = b->badge;
+        bp_docs[i].lead         = b->architecture;
+        bp_docs[i].body_a       = b->responsive;
+        bp_docs[i].heading_b    = "Key v0.5.0 Idioms";
+        bp_docs[i].body_b       = b->idioms;
+        bp_docs[i].code_title   = "main.c";
+        bp_docs[i].code_snippet = b->main_src;
+        bp_docs[i].demo_title   = b->extra_path;
+        bp_docs[i].demo_caption = b->extra_src;
+        out_docs[doc_n++]       = &bp_docs[i];
+    }
+    return doc_n;
+}
+
 int main(int argc, char **argv) {
     if (argc == 3 && strcmp(argv[1], "--init-blob") == 0) {
         return emit_init_blob(argv[2]);
@@ -308,7 +347,7 @@ int main(int argc, char **argv) {
     }
     const char *out_path = argv[1];
 
-    /* 1. Merge g_site_docs + k_extra_docs in exact `igni doc` display order */
+    /* 1. Merge g_site_docs + k_extra_docs + 5 app blueprints in exact `igni doc` display order */
     (void)k_site_ex_meta;
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         if (strcmp(k_site_doc_meta[i].slug, site_get_doc_page(i)->slug) != 0) {
@@ -324,20 +363,9 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    const site_doc_page_t *merged_docs[SITE_DOC_COUNT + EXTRA_DOC_COUNT];
-    uint32_t doc_n = 0u;
-    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
-        const site_doc_page_t *p = site_get_doc_page(i);
-        const site_doc_page_t *ov = find_extra_doc(p->slug);
-        merged_docs[doc_n++] = ov ? ov : p;
-    }
-    for (uint32_t i = 0u; i < EXTRA_DOC_COUNT; i++) {
-        bool in_base = false;
-        for (uint32_t j = 0u; j < SITE_DOC_COUNT; j++) {
-            if (strcmp(site_get_doc_page(j)->slug, k_extra_docs[i].slug) == 0) { in_base = true; break; }
-        }
-        if (!in_base) merged_docs[doc_n++] = &k_extra_docs[i];
-    }
+    const site_doc_page_t *merged_docs[SITE_DOC_COUNT + EXTRA_DOC_COUNT + IGNI_BLUEPRINT_COUNT];
+    site_doc_page_t bp_docs[IGNI_BLUEPRINT_COUNT];
+    uint32_t doc_n = collect_merged_docs(merged_docs, bp_docs);
 
     uint32_t cat_n = 0u;
     const site_comp_catalog_item_t *cat = site_get_comp_catalog(&cat_n);
