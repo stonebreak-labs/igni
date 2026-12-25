@@ -36,127 +36,54 @@ static bool ig_nodes_grow_to(ig_ctx_t *ctx, uint32_t ncap) {
     if (ncap > IG_HANDLE_MAX_SLOTS) return false;
 
     const ig_alloc_t *a = &ctx->alloc;
-    uint32_t ocap  = n->cap;
     uint32_t copy_n = n->count;
 
-    /* Compute 64-byte aligned offsets for ALL hot SoA arrays inside ONE single slab! */
+    void **fields[25] = {
+        (void **)&n->alive,          (void **)&n->dirty,         (void **)&n->kind,
+        (void **)&n->draggable,      (void **)&n->generation,    (void **)&n->window_idx,
+        (void **)&n->parent,         (void **)&n->first_child,   (void **)&n->last_child,
+        (void **)&n->prev_sib,       (void **)&n->next_sib,      (void **)&n->child_count,
+        (void **)&n->scope,          (void **)&n->scope_prev,    (void **)&n->scope_next,
+        (void **)&n->owned_scope,    (void **)&n->ev_head,       (void **)&n->content_idx,
+        (void **)&n->a11y_idx,       (void **)&n->style_ext_idx, (void **)&n->layout_ext_idx,
+        (void **)&n->meta_idx,       (void **)&n->layout_hot,    (void **)&n->layout_out,
+        (void **)&n->style_hot
+    };
+    static const uint16_t k_sz[25] = {
+        (uint16_t)sizeof(uint8_t),         (uint16_t)sizeof(uint8_t),         (uint16_t)sizeof(uint8_t),
+        (uint16_t)sizeof(uint8_t),         (uint16_t)sizeof(uint16_t),        (uint16_t)sizeof(uint16_t),
+        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),
+        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),
+        (uint16_t)sizeof(ig_scope_t),      (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),
+        (uint16_t)sizeof(ig_scope_t),      (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),
+        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(uint32_t),
+        (uint16_t)sizeof(uint32_t),        (uint16_t)sizeof(ig_layout_hot_t), (uint16_t)sizeof(ig_layout_out_t),
+        (uint16_t)sizeof(ig_style_hot_t)
+    };
+    size_t offs[25];
     size_t off = 0u;
-    size_t o_alive      = off; off = ig_align64(off + (size_t)ncap * sizeof(uint8_t));
-    size_t o_dirty      = off; off = ig_align64(off + (size_t)ncap * sizeof(uint8_t));
-    size_t o_kind       = off; off = ig_align64(off + (size_t)ncap * sizeof(uint8_t));
-    size_t o_draggable  = off; off = ig_align64(off + (size_t)ncap * sizeof(uint8_t));
-    size_t o_gen        = off; off = ig_align64(off + (size_t)ncap * sizeof(uint16_t));
-    size_t o_win        = off; off = ig_align64(off + (size_t)ncap * sizeof(uint16_t));
-    size_t o_parent     = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_fchild     = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_lchild     = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_psib       = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_nsib       = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_ccount     = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_scope      = off; off = ig_align64(off + (size_t)ncap * sizeof(ig_scope_t));
-    size_t o_sprev      = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_snext      = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_owned      = off; off = ig_align64(off + (size_t)ncap * sizeof(ig_scope_t));
-    size_t o_ev         = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_cidx       = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_aidx       = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_sxidx      = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_lxidx      = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_midx       = off; off = ig_align64(off + (size_t)ncap * sizeof(uint32_t));
-    size_t o_lhot       = off; off = ig_align64(off + (size_t)ncap * sizeof(ig_layout_hot_t));
-    size_t o_lout       = off; off = ig_align64(off + (size_t)ncap * sizeof(ig_layout_out_t));
-    size_t o_shot       = off; off = ig_align64(off + (size_t)ncap * sizeof(ig_style_hot_t));
-
+    for (uint32_t k = 0u; k < 25u; k++) {
+        offs[k] = off;
+        off = ig_align64(off + (size_t)ncap * (size_t)k_sz[k]);
+    }
     uint8_t *slab = (uint8_t *)ig_mem_realloc(a, NULL, off);
     if (!slab) return false;
 
-    uint8_t          *n_alive      = (uint8_t *)(slab + o_alive);
-    uint8_t          *n_dirty      = (uint8_t *)(slab + o_dirty);
-    uint8_t          *n_kind       = (uint8_t *)(slab + o_kind);
-    uint8_t          *n_draggable  = (uint8_t *)(slab + o_draggable);
-    uint16_t         *n_gen        = (uint16_t *)(slab + o_gen);
-    uint16_t         *n_win        = (uint16_t *)(slab + o_win);
-    uint32_t         *n_parent     = (uint32_t *)(slab + o_parent);
-    uint32_t         *n_fchild     = (uint32_t *)(slab + o_fchild);
-    uint32_t         *n_lchild     = (uint32_t *)(slab + o_lchild);
-    uint32_t         *n_psib       = (uint32_t *)(slab + o_psib);
-    uint32_t         *n_nsib       = (uint32_t *)(slab + o_nsib);
-    uint32_t         *n_ccount     = (uint32_t *)(slab + o_ccount);
-    ig_scope_t      *n_scope      = (ig_scope_t *)(slab + o_scope);
-    uint32_t         *n_sprev      = (uint32_t *)(slab + o_sprev);
-    uint32_t         *n_snext      = (uint32_t *)(slab + o_snext);
-    ig_scope_t      *n_owned      = (ig_scope_t *)(slab + o_owned);
-    uint32_t         *n_ev         = (uint32_t *)(slab + o_ev);
-    uint32_t         *n_cidx       = (uint32_t *)(slab + o_cidx);
-    uint32_t         *n_aidx       = (uint32_t *)(slab + o_aidx);
-    uint32_t         *n_sxidx      = (uint32_t *)(slab + o_sxidx);
-    uint32_t         *n_lxidx      = (uint32_t *)(slab + o_lxidx);
-    uint32_t         *n_midx       = (uint32_t *)(slab + o_midx);
-    ig_layout_hot_t *n_lhot       = (ig_layout_hot_t *)(slab + o_lhot);
-    ig_layout_out_t *n_lout       = (ig_layout_out_t *)(slab + o_lout);
-    ig_style_hot_t  *n_shot       = (ig_style_hot_t *)(slab + o_shot);
-
-    if (copy_n > 0u && n->hot_slab) {
-        memcpy(n_alive,     n->alive,          (size_t)copy_n * sizeof(uint8_t));
-        memcpy(n_dirty,     n->dirty,          (size_t)copy_n * sizeof(uint8_t));
-        memcpy(n_kind,      n->kind,           (size_t)copy_n * sizeof(uint8_t));
-        memcpy(n_draggable, n->draggable,      (size_t)copy_n * sizeof(uint8_t));
-        memcpy(n_gen,       n->generation,     (size_t)copy_n * sizeof(uint16_t));
-        memcpy(n_win,       n->window_idx,     (size_t)copy_n * sizeof(uint16_t));
-        memcpy(n_parent,    n->parent,         (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_fchild,    n->first_child,    (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_lchild,    n->last_child,     (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_psib,      n->prev_sib,       (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_nsib,      n->next_sib,       (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_ccount,    n->child_count,    (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_scope,     n->scope,          (size_t)copy_n * sizeof(ig_scope_t));
-        memcpy(n_sprev,     n->scope_prev,     (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_snext,     n->scope_next,     (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_owned,     n->owned_scope,    (size_t)copy_n * sizeof(ig_scope_t));
-        memcpy(n_ev,        n->ev_head,        (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_cidx,      n->content_idx,    (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_aidx,      n->a11y_idx,       (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_sxidx,     n->style_ext_idx,  (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_lxidx,     n->layout_ext_idx, (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_midx,      n->meta_idx,       (size_t)copy_n * sizeof(uint32_t));
-        memcpy(n_lhot,      n->layout_hot,     (size_t)copy_n * sizeof(ig_layout_hot_t));
-        memcpy(n_lout,      n->layout_out,     (size_t)copy_n * sizeof(ig_layout_out_t));
-        memcpy(n_shot,      n->style_hot,      (size_t)copy_n * sizeof(ig_style_hot_t));
+    for (uint32_t k = 0u; k < 25u; k++) {
+        uint8_t *dst = slab + offs[k];
+        if (copy_n > 0u && n->hot_slab) {
+            memcpy(dst, *fields[k], (size_t)copy_n * (size_t)k_sz[k]);
+        }
+        *fields[k] = dst;
     }
     if (ncap > copy_n) {
-        memset(n_alive + copy_n, 0, (size_t)(ncap - copy_n) * sizeof(uint8_t));
-        for (uint32_t i = copy_n; i < ncap; i++) n_gen[i] = 1u;
+        memset(n->alive + copy_n, 0, (size_t)(ncap - copy_n) * sizeof(uint8_t));
+        for (uint32_t i = copy_n; i < ncap; i++) n->generation[i] = 1u;
     }
-    (void)ocap;
 
     ig_mem_free(a, n->hot_slab);
-    n->hot_slab       = slab;
-    n->alive          = n_alive;
-    n->dirty          = n_dirty;
-    n->kind           = n_kind;
-    n->draggable      = n_draggable;
-    n->generation     = n_gen;
-    n->window_idx     = n_win;
-    n->parent         = n_parent;
-    n->first_child    = n_fchild;
-    n->last_child     = n_lchild;
-    n->prev_sib       = n_psib;
-    n->next_sib       = n_nsib;
-    n->child_count    = n_ccount;
-    n->scope          = n_scope;
-    n->scope_prev     = n_sprev;
-    n->scope_next     = n_snext;
-    n->owned_scope    = n_owned;
-    n->ev_head        = n_ev;
-    n->content_idx    = n_cidx;
-    n->a11y_idx       = n_aidx;
-    n->style_ext_idx  = n_sxidx;
-    n->layout_ext_idx = n_lxidx;
-    n->meta_idx       = n_midx;
-    n->layout_hot     = n_lhot;
-    n->layout_out     = n_lout;
-    n->style_hot      = n_shot;
-    n->cap            = ncap;
+    n->hot_slab = slab;
+    n->cap      = ncap;
     return true;
 }
 
@@ -1623,7 +1550,7 @@ static inline bool ig_edges_has_any(ig_edges_t e) {
            e.bottom.unit != IG_LEN_AUTO || e.left.unit != IG_LEN_AUTO;
 }
 
-void ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in) {
+void ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in) {
     uint32_t idx = 0u;
     if (!in || !ig_node_resolve(ctx, node, &idx)) return;
     ig_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
@@ -1675,6 +1602,7 @@ void ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
                      in->min_w.unit != IG_LEN_AUTO || in->max_w.unit != IG_LEN_AUTO ||
                      in->min_h.unit != IG_LEN_AUTO || in->max_h.unit != IG_LEN_AUTO ||
                      in->inset_x.unit != IG_LEN_AUTO || in->inset_y.unit != IG_LEN_AUTO ||
+                     ig_edges_has_any(in->inset) || in->aspect_ratio > 0.0f ||
                      !ig_node_is_null(in->anchor) || in->anchor_offset_px != 0.0f ||
                      in->anchor_side != IG_SIDE_BOTTOM || in->anchor_align != IG_ALIGN_AUTO ||
                      ig_edges_has_any(in->margin);
@@ -1688,6 +1616,8 @@ void ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
             lx->min_h            = in->min_h;
             lx->max_h            = in->max_h;
             lx->margin           = in->margin;
+            lx->inset            = in->inset;
+            lx->aspect_ratio     = in->aspect_ratio;
             lx->inset_x          = in->inset_x;
             lx->inset_y          = in->inset_y;
             lx->anchor           = in->anchor;
@@ -1722,6 +1652,11 @@ void ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
     if (!ig_node_is_null(ctx->focus_node) && !ig_node_is_effectively_visible(ctx, ctx->focus_node)) {
         ig_focus_clear(ctx);
     }
+}
+
+void (ig_node_set_layout)(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in) {
+    ig_node_set_layout_core_(ctx, node, in);
+    if (ctx && in && in->pos == IG_POS_STICKY) ig_sticky_register_(ctx);
 }
 
 const ig_layout_in_t *ig_node_get_layout(const ig_ctx_t *ctx, ig_node_t node) {
@@ -1768,6 +1703,8 @@ const ig_layout_in_t *ig_node_get_layout(const ig_ctx_t *ctx, ig_node_t node) {
         out->min_h            = lx->min_h;
         out->max_h            = lx->max_h;
         out->margin           = lx->margin;
+        out->inset            = lx->inset;
+        out->aspect_ratio     = lx->aspect_ratio;
         out->inset_x          = lx->inset_x;
         out->inset_y          = lx->inset_y;
         out->anchor           = lx->anchor;
@@ -1799,7 +1736,12 @@ ig_rect_t ig_node_rect(const ig_ctx_t *ctx, ig_node_t node) {
         ig_rect_t z = { 0, 0, 0, 0 };
         return z;
     }
-    return ctx->nodes.layout_out[idx].rect;
+    ig_rect_t r = ctx->nodes.layout_out[idx].rect;
+    float sdx = 0.0f, sdy = 0.0f;
+    ig_node_sticky_total_offset(ctx, idx, &sdx, &sdy);
+    r.x += sdx;
+    r.y += sdy;
+    return r;
 }
 
 /* Paint-only style mutators: mark ONLY IG_DIRTY_PAINT (0 layout work!) */
@@ -1824,7 +1766,9 @@ void ig_node_set_style(ig_ctx_t *ctx, ig_node_t node, const ig_style_t *style) {
     sh->elev           = (uint8_t)style->elev;
     sh->pointer_events = (uint8_t)style->pointer_events;
     sh->cursor         = (uint8_t)style->cursor;
-    sh->flags          = (uint8_t)((style->focus_ring_enabled ? IG_SH_FOCUS_RING    : 0u) |
+    uint8_t keep_flags = (uint8_t)(sh->flags & (IG_SH_HOVER_REVEAL | IG_SH_INTERACTIVE));
+    sh->flags          = (uint8_t)(keep_flags |
+                                   (style->focus_ring_enabled ? IG_SH_FOCUS_RING    : 0u) |
                                    (custom_rad                ? IG_SH_CUSTOM_RADII  : 0u) |
                                    (has_bcol                  ? IG_SH_BORDER_COLOR  : 0u) |
                                    (style->tactile_sheen      ? IG_SH_TACTILE_SHEEN : 0u));

@@ -214,7 +214,7 @@ void ig_event_shutdown_ctx(ig_ctx_t *ctx) {
 
 typedef struct {
     uint32_t idx;
-    int16_t  z;
+    int32_t  z;
     uint32_t order;
 } ig_z_child_t;
 
@@ -235,6 +235,7 @@ static void ig_sort_z_children(ig_z_child_t *arr, uint32_t n) {
 }
 
 static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
+                             float sticky_dx, float sticky_dy,
                              ig_node_t exclude_subtree, ig_node_t *out_hit,
                              ig_vec2_t *out_local) {
     const ig_nodes_soa_t *n = &ctx->nodes;
@@ -246,30 +247,44 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
     const ig_style_hot_t  *st = &n->style_hot[idx];
     const ig_style_ext_t  *sx = ig_node_style_ext_ro(ctx, idx);
 
+    /* Skip hover-reveal children from pointer hit-test while faded out (still reachable by Tab!) */
+    if ((st->flags & IG_SH_HOVER_REVEAL) && st->opacity < 0.05f) return false;
+
     /* Clip test in parent's coordinate space */
     if (!ig_rect_contains(lo->clip_rect, pt.x, pt.y)) return false;
+
+    float sdx = 0.0f, sdy = 0.0f;
+    if (n->layout_hot[idx].pos == (uint8_t)IG_POS_STICKY) {
+        ig_node_sticky_offset(ctx, idx, &sdx, &sdy);
+    }
+    float next_sdx = sticky_dx + sdx;
+    float next_sdy = sticky_dy + sdy;
+    ig_rect_t eff_rect = { lo->rect.x + next_sdx, lo->rect.y + next_sdy, lo->rect.w, lo->rect.h };
 
     /* Apply inverse 2D affine transform if this node is transformed */
     ig_vec2_t local_pt = pt;
     if (sx && sx->has_transform) {
-        if (!ig_affine_invert_rect(sx->transform, lo->rect, pt, &local_pt)) return false;
+        if (!ig_affine_invert_rect(sx->transform, eff_rect, pt, &local_pt)) return false;
     }
 
-    bool inside_self = ig_rect_contains(lo->rect, local_pt.x, local_pt.y);
+    bool inside_self = ig_rect_contains(eff_rect, local_pt.x, local_pt.y);
 
     /* If this node clips its own overflow/scroll, skip children when outside self */
     bool clips_children = (n->layout_hot[idx].flags & (IG_LH_SCROLL_X | IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW)) != 0u;
 
     if (st->pointer_events != (uint8_t)IG_PE_BOX_ONLY && (!clips_children || inside_self) &&
         n->first_child[idx] != IG_INVALID_IDX) {
-        bool any_nonzero_z = false;
+        bool need_z_sort = false;
         for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
-            if (n->style_hot[c].z_index != 0) { any_nonzero_z = true; break; }
+            if (n->style_hot[c].z_index != 0 || n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY) {
+                need_z_sort = true;
+                break;
+            }
         }
-        if (!any_nonzero_z) {
+        if (!need_z_sort) {
             /* Fast path (99% of containers): O(C), 0 allocations — walk reverse DOM order (topmost first) */
             for (uint32_t c = n->last_child[idx]; c != IG_INVALID_IDX; c = n->prev_sib[c]) {
-                if (ig_hit_test_rec(ctx, c, local_pt, exclude_subtree, out_hit, out_local)) {
+                if (ig_hit_test_rec(ctx, c, local_pt, next_sdx, next_sdy, exclude_subtree, out_hit, out_local)) {
                     return true;
                 }
             }
@@ -284,13 +299,14 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
                 uint32_t k = 0u;
                 for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX && k < cc; c = n->next_sib[c]) {
                     arr[k].idx   = c;
-                    arr[k].z     = n->style_hot[c].z_index;
+                    arr[k].z     = (int32_t)n->style_hot[c].z_index * 2 +
+                                   (n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY ? 1 : 0);
                     arr[k].order = k;
                     k++;
                 }
                 ig_sort_z_children(arr, k);
                 for (uint32_t i = 0; i < k; i++) {
-                    if (ig_hit_test_rec(ctx, arr[i].idx, local_pt, exclude_subtree, out_hit, out_local)) {
+                    if (ig_hit_test_rec(ctx, arr[i].idx, local_pt, next_sdx, next_sdy, exclude_subtree, out_hit, out_local)) {
                         if (arr != stack_buf) ig_mem_free(&ctx->alloc, arr);
                         return true;
                     }
@@ -303,8 +319,8 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
     if (inside_self && st->pointer_events != (uint8_t)IG_PE_NONE) {
         if (out_hit) *out_hit = h;
         if (out_local) {
-            out_local->x = local_pt.x - lo->rect.x;
-            out_local->y = local_pt.y - lo->rect.y;
+            out_local->x = local_pt.x - eff_rect.x;
+            out_local->y = local_pt.y - eff_rect.y;
         }
         return true;
     }
@@ -318,7 +334,7 @@ static ig_node_t ig_hit_test_ex(const ig_ctx_t *ctx, ig_win_t win, float x, floa
     if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IG_NODE_NULL;
     ig_node_t hit = IG_NODE_NULL;
     ig_vec2_t pt  = { x, y };
-    if (ig_hit_test_rec(ctx, ridx, pt, exclude_subtree, &hit, out_local_pt)) return hit;
+    if (ig_hit_test_rec(ctx, ridx, pt, 0.0f, 0.0f, exclude_subtree, &hit, out_local_pt)) return hit;
     return IG_NODE_NULL;
 }
 
@@ -415,11 +431,12 @@ bool ig_event_dispatch(ig_ctx_t *ctx, ig_ev_t *ev) {
     ig_node_t *chain = heap_chain ? heap_chain : stack_chain;
     if (len == 0u) return false;
 
-    bool bubbles = ig_ev_bubbles(ev->type);
+    bool bubbles     = ig_ev_bubbles(ev->type);
+    bool has_capture = bubbles || ev->type == IG_EV_FOCUS || ev->type == IG_EV_BLUR;
 
     IG_BATCH(ctx) {
         /* 1. CAPTURE phase: root -> parent */
-        if (bubbles) {
+        if (has_capture) {
             ev->phase = IG_PHASE_CAPTURE;
             for (uint32_t i = 0; i + 1u < len && !ev->stop_propagation; i++) {
                 uint32_t nidx = 0u;
@@ -2304,7 +2321,25 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
             ctx->key_entered_kb_mode = false;
             return;
         }
-        if (key == IG_KEY_TAB && (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
+        if (key == IG_KEY_F10 && (mods & IG_MOD_SHIFT) != 0u &&
+            (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
+            ig_node_is_alive(ctx, ctx->focus_node)) {
+            ig_rect_t fr = ig_node_rect(ctx, ctx->focus_node);
+            ig_ev_t cev;
+            memset(&cev, 0, sizeof(cev));
+            cev.win     = win;
+            cev.type    = IG_EV_CONTEXT_MENU;
+            cev.target  = ctx->focus_node;
+            cev.x       = fr.x + fr.w * 0.5f;
+            cev.y       = fr.y + fr.h;
+            cev.button  = 0u; /* keyboard-triggered context menu */
+            cev.mods    = mods;
+            cev.time_ms = time_ms;
+            ig_event_dispatch(ctx, &cev);
+            if (cev.prevent_default || cev.stop_propagation || ig_win_has_open_menu(ctx, win)) {
+                ctx->last_key_consumed = true;
+            }
+        } else if (key == IG_KEY_TAB && (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
             bool tab_consumed = false;
             (void)ig_focus_step_ex(ctx, win, (mods & IG_MOD_SHIFT) ? -1 : +1,
                                    ctx->tab_yield_at_boundary, &tab_consumed);
@@ -2583,7 +2618,8 @@ bool ig_node_is_effectively_visible(const ig_ctx_t *ctx, ig_node_t node) {
         if (!ig_node_resolve(ctx, cur, &idx)) return false;
         if (ig_node_is_display_hidden(ctx, idx)) return false;
         if ((ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN) != 0u) return false;
-        if (ctx->nodes.style_hot[idx].opacity <= 0.001f) return false;
+        if (ctx->nodes.style_hot[idx].opacity <= 0.001f &&
+            !(ctx->nodes.style_hot[idx].flags & IG_SH_HOVER_REVEAL)) return false;
         cur = ig_node_parent(ctx, cur);
     }
     return true;
@@ -2683,7 +2719,8 @@ static void ig_collect_focusables_rec(const ig_ctx_t *ctx, uint32_t idx,
     if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return;
     uint32_t st = ig_node_a11y_states(ctx, idx);
     if (st & IG_A11Y_STATE_HIDDEN) return;
-    if (n->style_hot[idx].opacity <= 0.001f) return;
+    if (n->style_hot[idx].opacity <= 0.001f &&
+        !(n->style_hot[idx].flags & IG_SH_HOVER_REVEAL)) return;
 
     bool deg_bounds = false;
     if (require_bounds && !(n->dirty[idx] & IG_DIRTY_LAYOUT)) {
@@ -2756,7 +2793,8 @@ static void ig_anchor_walk_rec(const ig_ctx_t *ctx, uint32_t idx, ig_anchor_walk
     if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return;
     uint32_t st = ig_node_a11y_states(ctx, idx);
     if (st & IG_A11Y_STATE_HIDDEN) return;
-    if (n->style_hot[idx].opacity <= 0.001f) return;
+    if (n->style_hot[idx].opacity <= 0.001f &&
+        !(n->style_hot[idx].flags & IG_SH_HOVER_REVEAL)) return;
 
     ig_node_t h = ig_node_from_idx(ctx, idx);
     bool is_anchor = ig_node_eq(h, w->anchor);

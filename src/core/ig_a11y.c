@@ -1387,7 +1387,10 @@ static bool ig_audit_node_vis_rect(const ig_ctx_t *ctx, uint32_t idx, ig_rect_t 
     }
     const ig_layout_out_t *lo = &n->layout_out[idx];
     if (lo->rect.w <= 0.5f || lo->rect.h <= 0.5f) return false;
-    ig_rect_t vis = ig_rect_intersect(ig_rect_intersect(lo->rect, lo->clip_rect), vp);
+    float sdx = 0.0f, sdy = 0.0f;
+    ig_node_sticky_total_offset(ctx, idx, &sdx, &sdy);
+    ig_rect_t r = { lo->rect.x + sdx, lo->rect.y + sdy, lo->rect.w, lo->rect.h };
+    ig_rect_t vis = ig_rect_intersect(ig_rect_intersect(r, lo->clip_rect), vp);
     if (vis.w <= 0.5f || vis.h <= 0.5f) return false;
     if (out_vis) *out_vis = vis;
     return true;

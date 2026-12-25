@@ -64,7 +64,7 @@ void ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
 
 static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
                                          ig_node_t h, const ig_node_content_t *cn,
-                                         const ig_layout_out_t *lo,
+                                         ig_rect_t rect,
                                          float fpx, bool mono, bool overlay_pills) {
     if (!cn || cn->sel_anchor == cn->sel_cursor) return;
     if (overlay_pills && !ig_text_range_overlaps_pill(cn, 0u, cn->text_len)) return;
@@ -76,7 +76,7 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
     if (overlay_pills && !ig_text_range_overlaps_pill(cn, slo, shi)) return;
 
     float line_h = ceilf(fpx * 1.38f);
-    float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
+    float max_w = rect.w > 1.0f ? rect.w : 1e6f;
     uint8_t sel_wt = ig_type_role_weight(cn->type_role);
     ig_rgba_t sel_col = overlay_pills
         ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.40f : 0.34f)
@@ -84,7 +84,7 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
     float y_off = overlay_pills ? 0.5f : 0.0f;
     float h_pad = overlay_pills ? 1.0f : 0.0f;
 
-    float ly = lo->rect.y;
+    float ly = rect.y;
     uint32_t pos = 0u;
     uint32_t lnum = 0u;
     ig_text_line_t ln;
@@ -97,9 +97,9 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
             float align_dx = 0.0f;
             if (cn->text_align != 0u && le > ls) {
                 if (cn->text_align == (uint8_t)IG_TEXT_CENTER) {
-                    align_dx = fmaxf(0.0f, (lo->rect.w - ln.width) * 0.5f);
+                    align_dx = fmaxf(0.0f, (rect.w - ln.width) * 0.5f);
                 } else if (cn->text_align == (uint8_t)IG_TEXT_RIGHT) {
-                    align_dx = fmaxf(0.0f, lo->rect.w - ln.width);
+                    align_dx = fmaxf(0.0f, rect.w - ln.width);
                 }
             }
             if (cn->spans && cn->span_count > 0u) {
@@ -119,7 +119,7 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
                         float x0 = 0.0f, x1 = 0.0f;
                         ig_text_measure_highlight_x(ctx, cn, fpx, mono, sel_wt, ls, p, seg_end, &x0, &x1);
                         if (x1 > x0 + 0.5f) {
-                            ig_rect_t sr = { lo->rect.x + align_dx + x0, ly + y_off, x1 - x0, line_h - h_pad };
+                            ig_rect_t sr = { rect.x + align_dx + x0, ly + y_off, x1 - x0, line_h - h_pad };
                             ig_render_plan_push_highlight_rect(plan, h, sr, 3.0f, sel_col, 0.0f,
                                                                ig_rgba(0.0f, 0.0f, 0.0f, 0.0f));
                         }
@@ -130,7 +130,7 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
                 float x0 = 0.0f, x1 = 0.0f;
                 ig_text_measure_highlight_x(ctx, cn, fpx, mono, sel_wt, ls, r0, r1, &x0, &x1);
                 if (x1 > x0 + 0.5f) {
-                    ig_rect_t sr = { lo->rect.x + align_dx + x0, ly, x1 - x0, line_h };
+                    ig_rect_t sr = { rect.x + align_dx + x0, ly, x1 - x0, line_h };
                     ig_render_plan_push_highlight_rect(plan, h, sr, 3.0f, sel_col, 0.0f,
                                                        ig_rgba(0.0f, 0.0f, 0.0f, 0.0f));
                 }
@@ -214,7 +214,7 @@ static uint32_t ig_plan_copy_shader_params(ig_render_plan_t *plan, const float *
 
 typedef struct {
     uint32_t idx;
-    int16_t  z;
+    int32_t  z;
     uint32_t order;
 } ig_paint_child_t;
 
@@ -356,12 +356,16 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     n->dirty[idx] &= (uint8_t)~(IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE);
     if (st->opacity <= 0.001f) return;
 
-    /* Compute paint-only modulated rect (zero-layout slider fills/thumbs & progress bars) */
+    /* Compute paint-only modulated rect (zero-layout sticky offsets, slider fills/thumbs & progress bars) */
+    float sdx = 0.0f, sdy = 0.0f;
+    if (li->pos == (uint8_t)IG_POS_STICKY) {
+        ig_node_sticky_offset(ctx, idx, &sdx, &sdy);
+    }
     ig_rect_t eff_rect = lo->rect;
-    eff_rect.x += slide_dx;
-    eff_rect.y += slide_dy;
-    float child_dx = slide_dx;
-    float child_dy = slide_dy;
+    float child_dx = slide_dx + sdx;
+    float child_dy = slide_dy + sdy;
+    eff_rect.x += child_dx;
+    eff_rect.y += child_dy;
     if (stx) {
         if (stx->use_paint_frac) {
             float wf = ig_clampf(stx->paint_w_frac, 0.0f, 1.0f);
@@ -415,7 +419,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     /* Check tactile hover/press state once so shadow, inner rim, sheen, and overlay stay in lockstep */
     bool is_hov = false;
     bool is_prs = false;
-    bool tactile_node = self_vis && eff_rect.w > 0.0f && eff_rect.h > 0.0f && ig_node_is_tactile(ctx, idx);
+    bool tactile_node = self_vis && eff_rect.w > 0.0f && eff_rect.h > 0.0f &&
+                        !(st->flags & IG_SH_INTERACTIVE) && ig_node_is_tactile(ctx, idx);
     if (tactile_node) {
         for (uint32_t hi = 0u; hi < ctx->hover_chain_len; hi++) {
             if (ig_node_eq(ctx->hover_chain[hi], h)) { is_hov = true; break; }
@@ -660,13 +665,13 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
     /* 5. Leaf Content Primitives (culled cleanly when completely outside clip_rect) */
     if (cn && n->kind[idx] == IG_NODE_TEXT && cn->text_len > 0u &&
-        (child_xform || ig_rects_overlap_pad(lo->rect, lo->clip_rect, 8.0f))) {
+        (child_xform || ig_rects_overlap_pad(eff_rect, lo->clip_rect, 8.0f))) {
         float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
         bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
 
         /* Emit translucent selection highlight rects behind non-pill text (0 layout passes!) */
         if (cn->sel_anchor != cn->sel_cursor) {
-            ig_emit_text_selection_rects(ctx, plan, h, cn, lo, fpx, mono, false);
+            ig_emit_text_selection_rects(ctx, plan, h, cn, eff_rect, fpx, mono, false);
         }
 
         /* Optional Find-in-Page match highlights behind non-pill text (0 B when ig_win_find() is unused!) */
@@ -676,7 +681,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
         ig_render_cmd_t *tc = ig_plan_push_cmd(plan, IG_CMD_TEXT, h);
         if (tc) {
-            tc->rect        = lo->rect;
+            tc->rect        = eff_rect;
             tc->color       = (cn->fg_tok != IG_TOK_NONE)
                             ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
             tc->font_px     = fpx;
@@ -840,7 +845,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         /* Post-text overlay highlights for ranges overlapping opaque IG_PROSE code-chip pills */
         if (cn->span_count > 0u) {
             if (cn->sel_anchor != cn->sel_cursor) {
-                ig_emit_text_selection_rects(ctx, plan, h, cn, lo, fpx, mono, true);
+                ig_emit_text_selection_rects(ctx, plan, h, cn, eff_rect, fpx, mono, true);
             }
             if (g_ig_find_hooks_registered && ctx->find_emit_highlights) {
                 ctx->find_emit_highlights(ctx, idx, plan, true);
@@ -849,7 +854,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     } else if (cn && n->kind[idx] == IG_NODE_ICON && cn->icon != IG_ICON_NONE && self_vis) {
         ig_render_cmd_t *ic = ig_plan_push_cmd(plan, IG_CMD_ICON, h);
         if (ic) {
-            ic->rect           = lo->rect;
+            ic->rect           = eff_rect;
             ic->asset_id       = (uint32_t)cn->icon;
             ic->color          = (cn->fg_tok != IG_TOK_NONE)
                                ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
@@ -857,12 +862,12 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             ic->vec_idx_offset = plan->vec_mesh.idx_count;
             bool hit = cn->vec_cache_valid &&
                        cn->vec_cache_gen == (uint32_t)cn->icon &&
-                       fabsf(cn->vec_cache_w - lo->rect.w) < 1e-4f &&
-                       fabsf(cn->vec_cache_h - lo->rect.h) < 1e-4f &&
+                       fabsf(cn->vec_cache_w - eff_rect.w) < 1e-4f &&
+                       fabsf(cn->vec_cache_h - eff_rect.h) < 1e-4f &&
                        ig_rgba_eq_exact(cn->vec_cache_fill, ic->color);
             if (hit) {
-                float dx = lo->rect.x - cn->vec_cache_ox;
-                float dy = lo->rect.y - cn->vec_cache_oy;
+                float dx = eff_rect.x - cn->vec_cache_ox;
+                float dy = eff_rect.y - cn->vec_cache_oy;
                 if (ig_vec_mesh_append_cached(&plan->vec_mesh,
                                                cn->vec_cache_verts, cn->vec_cache_vtx_count,
                                                cn->vec_cache_indices, cn->vec_cache_idx_count,
@@ -872,9 +877,9 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             } else {
                 uint32_t v0 = plan->vec_mesh.vtx_count;
                 uint32_t i0 = plan->vec_mesh.idx_count;
-                if (ig_icon_tessellate(cn->icon, lo->rect, ic->color, 0.85f, &plan->vec_mesh)) {
+                if (ig_icon_tessellate(cn->icon, eff_rect, ic->color, 0.85f, &plan->vec_mesh)) {
                     ic->vec_idx_count = plan->vec_mesh.idx_count - ic->vec_idx_offset;
-                    ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, lo->rect,
+                    ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, eff_rect,
                                         (uint32_t)cn->icon, ic->color,
                                         ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), 0.0f, 0.0f, 0.0f);
                 }
@@ -902,10 +907,10 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             }
         }
     } else if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u &&
-               (child_xform || ig_rects_overlap_pad(lo->rect, lo->clip_rect, cn->vec_stroke_w + 4.0f))) {
+               (child_xform || ig_rects_overlap_pad(eff_rect, lo->clip_rect, cn->vec_stroke_w + 4.0f))) {
         ig_render_cmd_t *vc = ig_plan_push_cmd(plan, IG_CMD_VECTOR_PATH, h);
         if (vc) {
-            vc->rect           = lo->rect;
+            vc->rect           = eff_rect;
             vc->color          = cn->vec_fill;
             vc->border_color   = cn->vec_stroke;
             vc->stroke_w       = cn->vec_stroke_w;
@@ -915,16 +920,16 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             vc->vec_idx_offset = plan->vec_mesh.idx_count;
             bool hit = cn->vec_cache_valid &&
                        cn->vec_cache_gen == cn->vec_path_gen &&
-                       fabsf(cn->vec_cache_w - lo->rect.w) < 1e-4f &&
-                       fabsf(cn->vec_cache_h - lo->rect.h) < 1e-4f &&
+                       fabsf(cn->vec_cache_w - eff_rect.w) < 1e-4f &&
+                       fabsf(cn->vec_cache_h - eff_rect.h) < 1e-4f &&
                        fabsf(cn->vec_cache_vb_w - cn->vec_viewbox_w) < 1e-4f &&
                        fabsf(cn->vec_cache_vb_h - cn->vec_viewbox_h) < 1e-4f &&
                        fabsf(cn->vec_cache_stroke_w - cn->vec_stroke_w) < 1e-4f &&
                        ig_rgba_eq_exact(cn->vec_cache_fill, cn->vec_fill) &&
                        ig_rgba_eq_exact(cn->vec_cache_stroke, cn->vec_stroke);
             if (hit) {
-                float dx = lo->rect.x - cn->vec_cache_ox;
-                float dy = lo->rect.y - cn->vec_cache_oy;
+                float dx = eff_rect.x - cn->vec_cache_ox;
+                float dy = eff_rect.y - cn->vec_cache_oy;
                 (void)ig_vec_mesh_append_cached(&plan->vec_mesh,
                                                  cn->vec_cache_verts, cn->vec_cache_vtx_count,
                                                  cn->vec_cache_indices, cn->vec_cache_idx_count,
@@ -932,22 +937,22 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             } else {
                 uint32_t v0 = plan->vec_mesh.vtx_count;
                 uint32_t i0 = plan->vec_mesh.idx_count;
-                float sx = (cn->vec_viewbox_w > 1e-4f && lo->rect.w > 1e-4f)
-                         ? (lo->rect.w / cn->vec_viewbox_w) : 1.0f;
-                float sy = (cn->vec_viewbox_h > 1e-4f && lo->rect.h > 1e-4f)
-                         ? (lo->rect.h / cn->vec_viewbox_h) : 1.0f;
+                float sx = (cn->vec_viewbox_w > 1e-4f && eff_rect.w > 1e-4f)
+                         ? (eff_rect.w / cn->vec_viewbox_w) : 1.0f;
+                float sy = (cn->vec_viewbox_h > 1e-4f && eff_rect.h > 1e-4f)
+                         ? (eff_rect.h / cn->vec_viewbox_h) : 1.0f;
                 if (cn->vec_fill.a > 1e-4f) {
                     (void)ig_vec_tessellate_fill(cn->path_cmds, cn->path_count,
-                                                  lo->rect.x, lo->rect.y, sx, sy,
+                                                  eff_rect.x, eff_rect.y, sx, sy,
                                                   cn->vec_fill, 0.9f, &plan->vec_mesh);
                 }
                 if (cn->vec_stroke.a > 1e-4f && cn->vec_stroke_w > 0.0f) {
                     (void)ig_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
-                                                    lo->rect.x, lo->rect.y, sx, sy,
+                                                    eff_rect.x, eff_rect.y, sx, sy,
                                                     cn->vec_stroke_w, cn->vec_stroke,
                                                     0.9f, &plan->vec_mesh);
                 }
-                ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, lo->rect,
+                ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, eff_rect,
                                     cn->vec_path_gen, cn->vec_fill, cn->vec_stroke,
                                     cn->vec_stroke_w, cn->vec_viewbox_w, cn->vec_viewbox_h);
             }
@@ -1008,11 +1013,14 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     }
 
     if (!clip_empty && n->first_child[idx] != IG_INVALID_IDX) {
-        bool any_nonzero_z = false;
+        bool need_z_sort = false;
         for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
-            if (n->style_hot[c].z_index != 0) { any_nonzero_z = true; break; }
+            if (n->style_hot[c].z_index != 0 || n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY) {
+                need_z_sort = true;
+                break;
+            }
         }
-        if (!any_nonzero_z) {
+        if (!need_z_sort) {
             /* Fast path (99% of containers): O(C), 0 allocations — direct forward DOM order */
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
                 ig_compile_node(ctx, c, plan, child_xform, child_dx, child_dy);
@@ -1028,7 +1036,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 uint32_t k = 0u;
                 for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX && k < cc; c = n->next_sib[c]) {
                     arr[k].idx   = c;
-                    arr[k].z     = n->style_hot[c].z_index;
+                    arr[k].z     = (int32_t)n->style_hot[c].z_index * 2 +
+                                   (n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY ? 1 : 0);
                     arr[k].order = k;
                     k++;
                 }
@@ -1090,14 +1099,14 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         ig_render_cmd_t *fr = ig_plan_push_cmd(plan, IG_CMD_RECT, h);
         if (fr) {
             bool outset_clipped =
-                (lo->rect.x - 2.0f < lo->clip_rect.x - 0.25f) ||
-                (lo->rect.y - 2.0f < lo->clip_rect.y - 0.25f) ||
-                (lo->rect.x + lo->rect.w + 2.0f > lo->clip_rect.x + lo->clip_rect.w + 0.25f) ||
-                (lo->rect.y + lo->rect.h + 2.0f > lo->clip_rect.y + lo->clip_rect.h + 0.25f);
+                (eff_rect.x - 2.0f < lo->clip_rect.x - 0.25f) ||
+                (eff_rect.y - 2.0f < lo->clip_rect.y - 0.25f) ||
+                (eff_rect.x + eff_rect.w + 2.0f > lo->clip_rect.x + lo->clip_rect.w + 0.25f) ||
+                (eff_rect.y + eff_rect.h + 2.0f > lo->clip_rect.y + lo->clip_rect.h + 0.25f);
             if (outset_clipped) {
-                float ins = (lo->rect.w > 8.0f && lo->rect.h > 8.0f) ? 1.0f : 0.0f;
-                fr->rect   = (ig_rect_t){ lo->rect.x + ins, lo->rect.y + ins,
-                                           lo->rect.w - 2.0f * ins, lo->rect.h - 2.0f * ins };
+                float ins = (eff_rect.w > 8.0f && eff_rect.h > 8.0f) ? 1.0f : 0.0f;
+                fr->rect   = (ig_rect_t){ eff_rect.x + ins, eff_rect.y + ins,
+                                           eff_rect.w - 2.0f * ins, eff_rect.h - 2.0f * ins };
                 fr->radius = (ig_radii_t){
                     eff_rad.tl > ins ? (eff_rad.tl - ins) : 0.0f,
                     eff_rad.tr > ins ? (eff_rad.tr - ins) : 0.0f,
@@ -1105,8 +1114,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                     eff_rad.bl > ins ? (eff_rad.bl - ins) : 0.0f,
                 };
             } else {
-                fr->rect   = (ig_rect_t){ lo->rect.x - 2.0f, lo->rect.y - 2.0f,
-                                           lo->rect.w + 4.0f, lo->rect.h + 4.0f };
+                fr->rect   = (ig_rect_t){ eff_rect.x - 2.0f, eff_rect.y - 2.0f,
+                                           eff_rect.w + 4.0f, eff_rect.h + 4.0f };
                 fr->radius = (ig_radii_t){ eff_rad.tl + 2.0f, eff_rad.tr + 2.0f,
                                             eff_rad.br + 2.0f, eff_rad.bl + 2.0f };
             }

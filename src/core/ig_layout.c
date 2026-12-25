@@ -515,6 +515,10 @@ static inline float ig_clamp_axis_ext(float v, const ig_layout_ext_t *lx, bool i
 
 /* ==================== Intrinsic Measurement & Recursive Solver ==================== */
 
+static inline bool ig_pos_is_in_flow(uint8_t pos) {
+    return pos == (uint8_t)IG_POS_RELATIVE || pos == (uint8_t)IG_POS_STICKY;
+}
+
 typedef struct {
     ig_ctx_t *ctx;
     float      rem_px;
@@ -806,7 +810,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
             uint32_t g_items = 0u;
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
                 if (n->alive[c] && !ig_env_node_hidden(env, c) &&
-                    n->layout_hot[c].pos == (uint8_t)IG_POS_RELATIVE) g_items++;
+                    ig_pos_is_in_flow(n->layout_hot[c].pos)) g_items++;
             }
             float mn = fmaxf(1.0f, ig_track_min_px(gd->grid_auto_fit_track, inner_avail_w, env->rem_px));
             float raw_cols = floorf((inner_avail_w + gx) / fmaxf(1.0f, mn + gx));
@@ -834,7 +838,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
         uint32_t col_i = 0u, rows_n = 0u;
         for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
             if (!n->alive[c] || ig_env_node_hidden(env, c)) continue;
-            if (n->layout_hot[c].pos != (uint8_t)IG_POS_RELATIVE) continue;
+            if (!ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
             uint32_t span = n->layout_hot[c].grid_col_span > 1u ? n->layout_hot[c].grid_col_span : 1u;
             if (col_i + span > ncol && col_i > 0u) {
                 tot_h += row_h + (rows_n > 0u ? gy : 0.0f);
@@ -889,7 +893,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
             uint32_t n_flow = 0u;
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
                 if (n->alive[c] && !ig_env_node_hidden(env, c) &&
-                    n->layout_hot[c].pos == (uint8_t)IG_POS_RELATIVE) n_flow++;
+                    ig_pos_is_in_flow(n->layout_hot[c].pos)) n_flow++;
             }
             mrow_item_t stack_m[32];
             mrow_item_t *mit = stack_m;
@@ -902,7 +906,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
                 float grow_sum = 0.0f;
                 for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
                     if (!n->alive[c] || ig_env_node_hidden(env, c)) continue;
-                    if (n->layout_hot[c].pos != (uint8_t)IG_POS_RELATIVE) continue;
+                    if (!ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
                     const ig_layout_hot_t *cli = &n->layout_hot[c];
                     const ig_layout_ext_t *clx = ig_node_layout_ext_ro(ctx, c);
                     mrow_item_t *it = &mit[fi++];
@@ -970,7 +974,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
         } else {
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
                 if (!n->alive[c] || ig_env_node_hidden(env, c)) continue;
-                if (n->layout_hot[c].pos != (uint8_t)IG_POS_RELATIVE) continue;
+                if (!ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
                 float mt, mr, mb, ml;
                 ig_resolve_margin(ig_node_layout_ext_ro(ctx, c), inner_avail_w, inner_avail_h, env->rem_px, &mt, &mr, &mb, &ml);
                 ig_vec2_t cs = ig_measure_node(env, c, inner_avail_w, inner_avail_h);
@@ -1008,6 +1012,25 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
     if (has_h) out_h = def_h;
     else if (li->height_u == (uint8_t)IG_LEN_GROW && avail_h > 0.0f) {
         out_h = (li->flags & IG_LH_SCROLL_Y) ? avail_h : fmaxf(out_h, avail_h);
+    }
+
+    if (lx && lx->aspect_ratio > 0.001f) {
+        bool w_known = has_w || (li->width_u == (uint8_t)IG_LEN_GROW && avail_w > 0.0f);
+        bool h_known = has_h || (li->height_u == (uint8_t)IG_LEN_GROW && avail_h > 0.0f);
+        if (w_known && !h_known) {
+            out_w = ig_clamp_axis_ext(out_w, lx, true, avail_w, env->rem_px);
+            out_h = out_w / lx->aspect_ratio;
+        } else if (h_known && !w_known) {
+            out_h = ig_clamp_axis_ext(out_h, lx, false, avail_h, env->rem_px);
+            out_w = out_h * lx->aspect_ratio;
+        } else if (!w_known && !h_known) {
+            if (out_w > 0.5f && out_h <= 0.5f)      out_h = out_w / lx->aspect_ratio;
+            else if (out_h > 0.5f && out_w <= 0.5f) out_w = out_h * lx->aspect_ratio;
+            else if (avail_w > 0.5f && out_w <= 0.5f && out_h <= 0.5f) {
+                out_w = avail_w;
+                out_h = out_w / lx->aspect_ratio;
+            }
+        }
     }
 
     out_w = ig_clamp_axis_ext(out_w, lx, true,  avail_w, env->rem_px);
@@ -1079,7 +1102,7 @@ static void ig_layout_flex_children(ig_solve_env_t *env, uint32_t idx,
             ig_layout_clear_hidden_rect(ctx, c);
             continue;
         }
-        if (n->layout_hot[c].pos == (uint8_t)IG_POS_RELATIVE) n_flow++;
+        if (ig_pos_is_in_flow(n->layout_hot[c].pos)) n_flow++;
     }
 
     ig_flex_item_t stack_items[32];
@@ -1094,7 +1117,7 @@ static void ig_layout_flex_children(ig_solve_env_t *env, uint32_t idx,
     while (iter != IG_INVALID_IDX) {
         uint32_t next = is_rev ? n->prev_sib[iter] : n->next_sib[iter];
         if (n->alive[iter] && !ig_env_node_hidden(env, iter) &&
-            n->layout_hot[iter].pos == (uint8_t)IG_POS_RELATIVE) {
+            ig_pos_is_in_flow(n->layout_hot[iter].pos)) {
             const ig_layout_hot_t *cli = &n->layout_hot[iter];
             const ig_layout_ext_t *clx = ig_node_layout_ext_ro(ctx, iter);
             ig_flex_item_t *it = &items[fi++];
@@ -1280,7 +1303,11 @@ static void ig_layout_flex_children(ig_solve_env_t *env, uint32_t idx,
             float c_trail = is_row ? it->mb : it->mr;
 
             float c_size = it->cross_size;
-            bool cross_def = is_row ? ig_unit_is_definite(cli->height_u) : ig_unit_is_definite(cli->width_u);
+            const ig_layout_ext_t *clx_ar = ig_node_layout_ext_ro(ctx, it->idx);
+            bool has_ar = (clx_ar && clx_ar->aspect_ratio > 0.001f);
+            bool cross_def = is_row
+                           ? (ig_unit_is_definite(cli->height_u) || (has_ar && ig_unit_is_definite(cli->width_u)))
+                           : (ig_unit_is_definite(cli->width_u)  || (has_ar && ig_unit_is_definite(cli->height_u)));
             if (al == IG_STRETCH && !cross_def) {
                 float stretch_t = ln->cross_size - c_lead - c_trail;
                 if (stretch_t > 0.0f) {
@@ -1355,7 +1382,7 @@ static void ig_layout_grid_children(ig_solve_env_t *env, uint32_t idx,
         uint32_t g_items = 0u;
         for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
             if (n->alive[c] && !ig_env_node_hidden(env, c) &&
-                n->layout_hot[c].pos == (uint8_t)IG_POS_RELATIVE) g_items++;
+                ig_pos_is_in_flow(n->layout_hot[c].pos)) g_items++;
         }
         float mn = fmaxf(1.0f, ig_track_min_px(gd->grid_auto_fit_track, inner_w, env->rem_px));
         float raw_cols = floorf((inner_w + gx) / fmaxf(1.0f, mn + gx));
@@ -1403,7 +1430,7 @@ static void ig_layout_grid_children(ig_solve_env_t *env, uint32_t idx,
             ig_layout_clear_hidden_rect(ctx, c);
             continue;
         }
-        if (n->layout_hot[c].pos == (uint8_t)IG_POS_RELATIVE) n_flow++;
+        if (ig_pos_is_in_flow(n->layout_hot[c].pos)) n_flow++;
     }
     if (n_flow == 0u) {
         lo->content_w = pl + pr;
@@ -1417,7 +1444,7 @@ static void ig_layout_grid_children(ig_solve_env_t *env, uint32_t idx,
     uint32_t cur_col = 0u, cur_row = 0u, max_row = 0u, ci = 0u;
     for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
         if (!n->alive[c] || ig_env_node_hidden(env, c)) continue;
-        if (n->layout_hot[c].pos != (uint8_t)IG_POS_RELATIVE) continue;
+        if (!ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
         const ig_layout_hot_t *cli = &n->layout_hot[c];
         uint32_t cspan = cli->grid_col_span > 1u ? cli->grid_col_span : 1u;
         uint32_t rspan = cli->grid_row_span > 1u ? cli->grid_row_span : 1u;
@@ -1489,6 +1516,70 @@ static void ig_layout_grid_children(ig_solve_env_t *env, uint32_t idx,
     ig_mem_free(&ctx->alloc, row_h);
     ig_mem_free(&ctx->alloc, row_y);
     ig_mem_free(&ctx->alloc, cells);
+}
+
+static void ig_layout_node(ig_solve_env_t *env, uint32_t idx, float x, float y,
+                            float w, float h, ig_rect_t clip);
+
+static void ig_abs_axis_measure(ig_len_t a, ig_len_t b, uint8_t u, float parent_sz, float rem_px,
+                                float *out_a, float *out_b, bool *out_has_a, bool *out_has_b,
+                                bool *out_stretch, float *out_avail) {
+    bool ha = (a.unit != IG_LEN_AUTO);
+    bool hb = (b.unit != IG_LEN_AUTO);
+    float ap = ha ? ig_len_resolve(a, parent_sz, rem_px, 0.0f) : 0.0f;
+    float bp = hb ? ig_len_resolve(b, parent_sz, rem_px, 0.0f) : 0.0f;
+    bool st = (ha && hb && !ig_unit_is_definite(u));
+    *out_a = ap; *out_b = bp; *out_has_a = ha; *out_has_b = hb; *out_stretch = st;
+    *out_avail = st ? fmaxf(0.0f, parent_sz - ap - bp) : parent_sz;
+}
+
+static float ig_abs_axis_size(bool stretch, float meas_avail, float val, uint8_t u,
+                              float meas_sz, float parent_sz, const ig_layout_ext_t *clx,
+                              bool is_x, float rem_px) {
+    if (stretch) return ig_clamp_axis_ext(meas_avail, clx, is_x, parent_sz, rem_px);
+    return ig_unit_is_definite(u) ? ig_val_resolve(val, u, parent_sz, rem_px, meas_sz) : meas_sz;
+}
+
+static void ig_layout_abs_child(ig_solve_env_t *env, uint32_t idx, uint32_t c,
+                                float x, float y, float w, float h,
+                                ig_rect_t clip, ig_rect_t child_clip) {
+    ig_ctx_t *ctx = env->ctx;
+    ig_nodes_soa_t *n = &ctx->nodes;
+    const ig_layout_hot_t *li  = &n->layout_hot[idx];
+    ig_layout_out_t       *lo  = &n->layout_out[idx];
+    const ig_layout_hot_t *cli = &n->layout_hot[c];
+    const ig_layout_ext_t *clx = ig_node_layout_ext_ro(ctx, c);
+    ig_len_t l_in = clx ? clx->inset.left   : ig_auto();
+    ig_len_t r_in = clx ? clx->inset.right  : ig_auto();
+    ig_len_t t_in = clx ? clx->inset.top    : ig_auto();
+    ig_len_t b_in = clx ? clx->inset.bottom : ig_auto();
+    float l_px, r_px, t_px, b_px, meas_aw, meas_ah;
+    bool has_l, has_r, has_t, has_b, stretch_w, stretch_h;
+    ig_abs_axis_measure(l_in, r_in, cli->width_u,  w, env->rem_px, &l_px, &r_px, &has_l, &has_r, &stretch_w, &meas_aw);
+    ig_abs_axis_measure(t_in, b_in, cli->height_u, h, env->rem_px, &t_px, &b_px, &has_t, &has_b, &stretch_h, &meas_ah);
+    ig_vec2_t cs = ig_measure_node(env, c, meas_aw, meas_ah);
+    float cw = ig_abs_axis_size(stretch_w, meas_aw, cli->width_val,  cli->width_u,  cs.x, w, clx, true,  env->rem_px);
+    float ch = ig_abs_axis_size(stretch_h, meas_ah, cli->height_val, cli->height_u, cs.y, h, clx, false, env->rem_px);
+    if (clx && clx->aspect_ratio > 0.001f) {
+        if (stretch_w && !stretch_h && !ig_unit_is_definite(cli->height_u)) {
+            ch = ig_clamp_axis_ext(cw / clx->aspect_ratio, clx, false, h, env->rem_px);
+        } else if (stretch_h && !stretch_w && !ig_unit_is_definite(cli->width_u)) {
+            cw = ig_clamp_axis_ext(ch * clx->aspect_ratio, clx, true, w, env->rem_px);
+        }
+    }
+    float ix = has_l ? l_px : (has_r ? (w - r_px - cw) : (clx ? ig_len_resolve(clx->inset_x, w, env->rem_px, 0.0f) : 0.0f));
+    float iy = has_t ? t_px : (has_b ? (h - b_px - ch) : (clx ? ig_len_resolve(clx->inset_y, h, env->rem_px, 0.0f) : 0.0f));
+    bool is_portal_root = (li->flags & IG_LH_PORTAL_ROOT) != 0u;
+    ig_rect_t abs_clip = is_portal_root ? ig_rect_intersect(clip, lo->rect) : child_clip;
+    float abs_x = is_portal_root ? (x + ix) : (x + ix - lo->scroll_x);
+    float abs_y = is_portal_root ? (y + iy) : (y + iy - lo->scroll_y);
+    ig_layout_node(env, c, abs_x, abs_y, cw, ch, abs_clip);
+    if (!is_portal_root) {
+        float abs_r = ix + fmaxf(cw, n->layout_out[c].content_w);
+        float abs_b = iy + fmaxf(ch, n->layout_out[c].content_h);
+        if (abs_r > lo->content_w) lo->content_w = abs_r;
+        if (abs_b > lo->content_h) lo->content_h = abs_b;
+    }
 }
 
 static void ig_layout_node(ig_solve_env_t *env, uint32_t idx, float x, float y,
@@ -1591,7 +1682,7 @@ static void ig_layout_node(ig_solve_env_t *env, uint32_t idx, float x, float y,
         if (fabsf(clamp_dx) > 1e-4f || fabsf(clamp_dy) > 1e-4f) {
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
                 if (!n->alive[c] || ig_env_node_hidden(env, c)) continue;
-                if (n->layout_hot[c].pos != (uint8_t)IG_POS_RELATIVE) continue;
+                if (!ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
                 ig_shift_subtree(ctx, c, clamp_dx, clamp_dy, child_clip);
             }
         }
@@ -1604,26 +1695,7 @@ static void ig_layout_node(ig_solve_env_t *env, uint32_t idx, float x, float y,
                 continue;
             }
             if (n->layout_hot[c].pos == (uint8_t)IG_POS_ABSOLUTE) {
-                const ig_layout_hot_t *cli = &n->layout_hot[c];
-                const ig_layout_ext_t *clx = ig_node_layout_ext_ro(ctx, c);
-                float ix = clx ? ig_len_resolve(clx->inset_x, w, env->rem_px, 0.0f) : 0.0f;
-                float iy = clx ? ig_len_resolve(clx->inset_y, h, env->rem_px, 0.0f) : 0.0f;
-                ig_vec2_t cs = ig_measure_node(env, c, w, h);
-                float cw = ig_unit_is_definite(cli->width_u)
-                         ? ig_val_resolve(cli->width_val, cli->width_u, w, env->rem_px, cs.x) : cs.x;
-                float ch = ig_unit_is_definite(cli->height_u)
-                         ? ig_val_resolve(cli->height_val, cli->height_u, h, env->rem_px, cs.y) : cs.y;
-                bool is_portal_root = (li->flags & IG_LH_PORTAL_ROOT) != 0u;
-                ig_rect_t abs_clip = is_portal_root ? ig_rect_intersect(clip, lo->rect) : child_clip;
-                float abs_x = is_portal_root ? (x + ix) : (x + ix - lo->scroll_x);
-                float abs_y = is_portal_root ? (y + iy) : (y + iy - lo->scroll_y);
-                ig_layout_node(env, c, abs_x, abs_y, cw, ch, abs_clip);
-                if (!is_portal_root) {
-                    float abs_r = ix + fmaxf(cw, n->layout_out[c].content_w);
-                    float abs_b = iy + fmaxf(ch, n->layout_out[c].content_h);
-                    if (abs_r > lo->content_w) lo->content_w = abs_r;
-                    if (abs_b > lo->content_h) lo->content_h = abs_b;
-                }
+                ig_layout_abs_child(env, idx, c, x, y, w, h, clip, child_clip);
             } else if (n->layout_hot[c].pos == (uint8_t)IG_POS_ANCHORED) {
                 ig_env_record_anchored(env, c);
             }
@@ -2048,7 +2120,110 @@ bool ig_layout_solve(ig_ctx_t *ctx, ig_win_t win) {
     if (ctx->router_post_layout) {
         ctx->router_post_layout(ctx);
     }
+    if (ctx->flip_flush) {
+        ctx->flip_flush(ctx, win);
+    }
     return true;
+}
+
+static float ig_sticky_clamp_axis(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
+                                  uint32_t sidx, float top_px, float trail_pad, bool horiz) {
+    const ig_nodes_soa_t  *n   = &ctx->nodes;
+    const ig_layout_out_t *lo  = &n->layout_out[idx];
+    const ig_layout_out_t *slo = &n->layout_out[sidx];
+    const ig_layout_out_t *plo = &n->layout_out[pidx];
+    float cur    = horiz ? lo->rect.x  : lo->rect.y;
+    float size   = horiz ? lo->rect.w  : lo->rect.h;
+    float s_pos  = horiz ? slo->rect.x : slo->rect.y;
+    float s_size = horiz ? slo->rect.w : slo->rect.h;
+    float s_cont = horiz ? slo->content_w : slo->content_h;
+    float s_scr  = horiz ? slo->scroll_x  : slo->scroll_y;
+    float p_pos  = horiz ? plo->rect.x : plo->rect.y;
+    float p_size = horiz ? plo->rect.w : plo->rect.h;
+    float target = s_pos + top_px;
+    if (cur >= target) return 0.0f;
+
+    float parent_end = (pidx == sidx)
+        ? (s_pos + fmaxf(s_size, s_cont) - s_scr - trail_pad)
+        : (p_pos + p_size - trail_pad);
+    float max_p = parent_end - size;
+    for (uint32_t sib = n->next_sib[idx]; sib != IG_INVALID_IDX; sib = n->next_sib[sib]) {
+        if (!n->alive[sib] || ig_node_is_display_hidden(ctx, sib)) continue;
+        if (n->layout_hot[sib].pos == (uint8_t)IG_POS_STICKY) {
+            float sib_pos = horiz ? n->layout_out[sib].rect.x : n->layout_out[sib].rect.y;
+            if (sib_pos - size < max_p) max_p = sib_pos - size;
+            break;
+        }
+    }
+    float vis = target < max_p ? target : max_p;
+    return vis > cur ? (vis - cur) : 0.0f;
+}
+
+static void ig_node_sticky_single_(const ig_ctx_t *ctx, uint32_t idx, float *out_dx, float *out_dy) {
+    float dx = 0.0f, dy = 0.0f;
+    if (ctx && idx < ctx->nodes.count && ctx->nodes.alive[idx] &&
+        ctx->nodes.layout_hot[idx].pos == (uint8_t)IG_POS_STICKY) {
+        const ig_nodes_soa_t *n = &ctx->nodes;
+        uint32_t pidx = n->parent[idx];
+        uint32_t sidx = IG_INVALID_IDX;
+        for (uint32_t anc = pidx, g = 0u; anc != IG_INVALID_IDX && g < 64u && n->alive[anc];
+             anc = n->parent[anc], g++) {
+            if (n->layout_hot[anc].flags & (IG_LH_SCROLL_Y | IG_LH_SCROLL_X)) { sidx = anc; break; }
+        }
+        if (sidx != IG_INVALID_IDX && pidx != IG_INVALID_IDX && n->alive[pidx]) {
+            const ig_layout_out_t *slo = &n->layout_out[sidx];
+            const ig_layout_hot_t *sli = &n->layout_hot[sidx];
+            const ig_layout_out_t *plo = &n->layout_out[pidx];
+            const ig_layout_ext_t *lx  = ig_node_layout_ext_ro(ctx, idx);
+            float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+            float pt, pr, pb, pl;
+            ig_resolve_pad(&n->layout_hot[pidx], plo->rect.w, plo->rect.h, rem_px, &pt, &pr, &pb, &pl);
+            if ((sli->flags & IG_LH_SCROLL_Y) &&
+                (!lx || lx->inset.top.unit != IG_LEN_AUTO || lx->inset_y.unit != IG_LEN_AUTO ||
+                 (lx->inset.bottom.unit == IG_LEN_AUTO && lx->inset.left.unit == IG_LEN_AUTO &&
+                  lx->inset.right.unit == IG_LEN_AUTO))) {
+                ig_len_t ty_len = (lx && lx->inset.top.unit != IG_LEN_AUTO) ? lx->inset.top
+                                : ((lx && lx->inset_y.unit != IG_LEN_AUTO) ? lx->inset_y : ig_px(0.0f));
+                dy = ig_sticky_clamp_axis(ctx, idx, pidx, sidx,
+                                          ig_len_resolve(ty_len, slo->rect.h, rem_px, 0.0f), pb, false);
+            }
+            if ((sli->flags & IG_LH_SCROLL_X) && lx && lx->inset.left.unit != IG_LEN_AUTO) {
+                dx = ig_sticky_clamp_axis(ctx, idx, pidx, sidx,
+                                          ig_len_resolve(lx->inset.left, slo->rect.w, rem_px, 0.0f), pr, true);
+            }
+        }
+    }
+    if (out_dx) *out_dx = dx;
+    if (out_dy) *out_dy = dy;
+}
+
+static void ig_node_sticky_eval_(const ig_ctx_t *ctx, uint32_t idx, bool include_ancestors,
+                                 float *out_dx, float *out_dy) {
+    if (!include_ancestors) {
+        ig_node_sticky_single_(ctx, idx, out_dx, out_dy);
+        return;
+    }
+    float tx = 0.0f, ty = 0.0f;
+    if (ctx) {
+        const ig_nodes_soa_t *n = &ctx->nodes;
+        uint32_t cur = idx;
+        int guard = 0;
+        while (cur != IG_INVALID_IDX && cur < n->count && n->alive[cur] && guard++ < 128) {
+            if (n->layout_hot[cur].pos == (uint8_t)IG_POS_STICKY) {
+                float sx = 0.0f, sy = 0.0f;
+                ig_node_sticky_single_(ctx, cur, &sx, &sy);
+                tx += sx;
+                ty += sy;
+            }
+            cur = n->parent[cur];
+        }
+    }
+    if (out_dx) *out_dx = tx;
+    if (out_dy) *out_dy = ty;
+}
+
+void ig_sticky_register_(ig_ctx_t *ctx) {
+    if (ctx && !ctx->sticky_offset_fn) ctx->sticky_offset_fn = ig_node_sticky_eval_;
 }
 
 ig_layout_stats_t ig_layout_stats(const ig_ctx_t *ctx) {
@@ -2146,7 +2321,7 @@ bool ig_scroll_apply_offset(ig_ctx_t *ctx, uint32_t idx, float nx, float ny, boo
     for (uint32_t c = ctx->nodes.first_child[idx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
         if (!ctx->nodes.alive[c] || ig_node_is_display_hidden(ctx, c)) continue;
         uint8_t cpos = ctx->nodes.layout_hot[c].pos;
-        if (cpos == (uint8_t)IG_POS_RELATIVE ||
+        if (ig_pos_is_in_flow(cpos) ||
             (cpos == (uint8_t)IG_POS_ABSOLUTE && !is_portal_root)) {
             ig_shift_subtree(ctx, c, ddx, ddy, child_clip);
         }

@@ -20,40 +20,32 @@ static bool ig_scopes_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     if (ncap > IG_HANDLE_MAX_SLOTS) return false;
     const ig_alloc_t *a = &ctx->alloc;
     uint32_t ocap = s->cap;
-    IG_SIG_GROW(a, s->alive,         ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, s->generation,    ocap, ncap, uint16_t);
-    IG_SIG_GROW(a, s->parent,        ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_child,   ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->last_child,    ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->prev_sib,      ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->next_sib,      ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_sig,     ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_eff,     ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_cleanup, ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_timer,   ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_kv,       ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_node,      ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_listener,  ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_frame_sub, ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, s->first_layout_obs, ocap, ncap, uint32_t);
-    for (uint32_t i = ocap; i < ncap; i++) {
-        s->generation[i]      = 1u;
-        s->parent[i]          = IG_INVALID_IDX;
-        s->first_child[i]     = IG_INVALID_IDX;
-        s->last_child[i]      = IG_INVALID_IDX;
-        s->prev_sib[i]        = IG_INVALID_IDX;
-        s->next_sib[i]        = IG_INVALID_IDX;
-        s->first_sig[i]       = IG_INVALID_IDX;
-        s->first_eff[i]       = IG_INVALID_IDX;
-        s->first_cleanup[i]   = IG_INVALID_IDX;
-        s->first_timer[i]     = IG_INVALID_IDX;
-        s->first_kv[i]        = IG_INVALID_IDX;
-        s->first_node[i]      = IG_INVALID_IDX;
-        s->first_listener[i]  = IG_INVALID_IDX;
-        s->first_frame_sub[i] = IG_INVALID_IDX;
-        s->first_layout_obs[i] = IG_INVALID_IDX;
+    IG_SIG_GROW(a, s->alive,      ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, s->generation, ocap, ncap, uint16_t);
+    uint32_t **u32s[14] = {
+        &s->parent,        &s->first_child,     &s->last_child,   &s->prev_sib,
+        &s->next_sib,      &s->first_sig,       &s->first_eff,    &s->first_cleanup,
+        &s->first_timer,   &s->first_kv,        &s->first_node,   &s->first_listener,
+        &s->first_frame_sub, &s->first_layout_obs
+    };
+    for (uint32_t k = 0u; k < 14u; k++) {
+        uint32_t *np = (uint32_t *)ig_grow_array_raw(a, *u32s[k], ocap, ncap, sizeof(uint32_t));
+        if (!np) return false;
+        memset(np + ocap, 0xFF, (size_t)(ncap - ocap) * sizeof(uint32_t));
+        *u32s[k] = np;
     }
+    for (uint32_t i = ocap; i < ncap; i++) s->generation[i] = 1u;
     s->cap = ncap;
+    return true;
+}
+
+static bool ig_grow_ptr_table(const ig_alloc_t *a, void ***ptrs, const uint8_t *sz,
+                              uint32_t count, uint32_t ocap, uint32_t ncap) {
+    for (uint32_t k = 0u; k < count; k++) {
+        void *np = ig_grow_array_raw(a, *ptrs[k], ocap, ncap, (size_t)sz[k]);
+        if (!np) return false;
+        *ptrs[k] = np;
+    }
     return true;
 }
 
@@ -63,27 +55,26 @@ static bool ig_sigs_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     uint32_t ncap = g->cap ? g->cap * 2u : 128u;
     while (ncap < min_cap) ncap *= 2u;
     if (ncap > IG_HANDLE_MAX_SLOTS) return false;
-    const ig_alloc_t *a = &ctx->alloc;
+    void **ptrs[19] = {
+        (void **)&g->alive,      (void **)&g->generation, (void **)&g->kind,
+        (void **)&g->is_memo,    (void **)&g->state,      (void **)&g->version,
+        (void **)&g->depth,      (void **)&g->owner_scope,(void **)&g->scope_next,
+        (void **)&g->val_bool,   (void **)&g->val_i32,    (void **)&g->val_f32,
+        (void **)&g->val_rgba,   (void **)&g->val_str,    (void **)&g->val_ptr,
+        (void **)&g->memo_fn,    (void **)&g->memo_ud,    (void **)&g->subs,
+        (void **)&g->deps
+    };
+    static const uint8_t k_sz[19] = {
+        (uint8_t)sizeof(uint8_t),      (uint8_t)sizeof(uint16_t),   (uint8_t)sizeof(ig_val_kind_t),
+        (uint8_t)sizeof(uint8_t),      (uint8_t)sizeof(uint8_t),    (uint8_t)sizeof(uint64_t),
+        (uint8_t)sizeof(uint32_t),     (uint8_t)sizeof(uint32_t),   (uint8_t)sizeof(uint32_t),
+        (uint8_t)sizeof(uint8_t),      (uint8_t)sizeof(int32_t),    (uint8_t)sizeof(float),
+        (uint8_t)sizeof(ig_rgba_t),    (uint8_t)sizeof(ig_str_buf_t),(uint8_t)sizeof(void *),
+        (uint8_t)sizeof(ig_memo_fn_u), (uint8_t)sizeof(void *),     (uint8_t)sizeof(ig_u32_vec_t),
+        (uint8_t)sizeof(ig_dep_vec_t)
+    };
     uint32_t ocap = g->cap;
-    IG_SIG_GROW(a, g->alive,       ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, g->generation,  ocap, ncap, uint16_t);
-    IG_SIG_GROW(a, g->kind,        ocap, ncap, ig_val_kind_t);
-    IG_SIG_GROW(a, g->is_memo,     ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, g->state,       ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, g->version,     ocap, ncap, uint64_t);
-    IG_SIG_GROW(a, g->depth,       ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, g->owner_scope, ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, g->scope_next,  ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, g->val_bool,    ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, g->val_i32,     ocap, ncap, int32_t);
-    IG_SIG_GROW(a, g->val_f32,     ocap, ncap, float);
-    IG_SIG_GROW(a, g->val_rgba,    ocap, ncap, ig_rgba_t);
-    IG_SIG_GROW(a, g->val_str,     ocap, ncap, ig_str_buf_t);
-    IG_SIG_GROW(a, g->val_ptr,     ocap, ncap, void *);
-    IG_SIG_GROW(a, g->memo_fn,     ocap, ncap, ig_memo_fn_u);
-    IG_SIG_GROW(a, g->memo_ud,     ocap, ncap, void *);
-    IG_SIG_GROW(a, g->subs,        ocap, ncap, ig_u32_vec_t);
-    IG_SIG_GROW(a, g->deps,        ocap, ncap, ig_dep_vec_t);
+    if (!ig_grow_ptr_table(&ctx->alloc, ptrs, k_sz, 19u, ocap, ncap)) return false;
     for (uint32_t i = ocap; i < ncap; i++) {
         g->generation[i]  = 1u;
         g->owner_scope[i] = IG_INVALID_IDX;
@@ -99,19 +90,20 @@ static bool ig_effs_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     uint32_t ncap = e->cap ? e->cap * 2u : 64u;
     while (ncap < min_cap) ncap *= 2u;
     if (ncap > IG_HANDLE_MAX_SLOTS) return false;
-    const ig_alloc_t *a = &ctx->alloc;
+    void **ptrs[11] = {
+        (void **)&e->alive,      (void **)&e->generation, (void **)&e->state,
+        (void **)&e->queued,     (void **)&e->depth,      (void **)&e->fn,
+        (void **)&e->ud,         (void **)&e->owner_scope,(void **)&e->inner_scope,
+        (void **)&e->scope_next, (void **)&e->deps
+    };
+    static const uint8_t k_sz[11] = {
+        (uint8_t)sizeof(uint8_t),     (uint8_t)sizeof(uint16_t),   (uint8_t)sizeof(uint8_t),
+        (uint8_t)sizeof(uint8_t),     (uint8_t)sizeof(uint32_t),   (uint8_t)sizeof(ig_effect_fn),
+        (uint8_t)sizeof(void *),      (uint8_t)sizeof(uint32_t),   (uint8_t)sizeof(ig_scope_t),
+        (uint8_t)sizeof(uint32_t),    (uint8_t)sizeof(ig_dep_vec_t)
+    };
     uint32_t ocap = e->cap;
-    IG_SIG_GROW(a, e->alive,       ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, e->generation,  ocap, ncap, uint16_t);
-    IG_SIG_GROW(a, e->state,       ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, e->queued,      ocap, ncap, uint8_t);
-    IG_SIG_GROW(a, e->depth,       ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, e->fn,          ocap, ncap, ig_effect_fn);
-    IG_SIG_GROW(a, e->ud,          ocap, ncap, void *);
-    IG_SIG_GROW(a, e->owner_scope, ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, e->inner_scope, ocap, ncap, ig_scope_t);
-    IG_SIG_GROW(a, e->scope_next,  ocap, ncap, uint32_t);
-    IG_SIG_GROW(a, e->deps,        ocap, ncap, ig_dep_vec_t);
+    if (!ig_grow_ptr_table(&ctx->alloc, ptrs, k_sz, 11u, ocap, ncap)) return false;
     for (uint32_t i = ocap; i < ncap; i++) {
         e->generation[i]  = 1u;
         e->owner_scope[i] = IG_INVALID_IDX;
@@ -194,65 +186,23 @@ void ig_signal_shutdown_ctx(ig_ctx_t *ctx) {
         ig_mem_free(a, ctx->effs.deps[i].data);
     }
 
-    ig_mem_free(a, ctx->scopes.free_stack);
-    ig_mem_free(a, ctx->scopes.alive);
-    ig_mem_free(a, ctx->scopes.generation);
-    ig_mem_free(a, ctx->scopes.parent);
-    ig_mem_free(a, ctx->scopes.first_child);
-    ig_mem_free(a, ctx->scopes.last_child);
-    ig_mem_free(a, ctx->scopes.prev_sib);
-    ig_mem_free(a, ctx->scopes.next_sib);
-    ig_mem_free(a, ctx->scopes.first_sig);
-    ig_mem_free(a, ctx->scopes.first_eff);
-    ig_mem_free(a, ctx->scopes.first_cleanup);
-    ig_mem_free(a, ctx->scopes.first_timer);
-    ig_mem_free(a, ctx->scopes.first_kv);
-    ig_mem_free(a, ctx->scopes.first_node);
-    ig_mem_free(a, ctx->scopes.first_listener);
-    ig_mem_free(a, ctx->scopes.first_frame_sub);
-    ig_mem_free(a, ctx->scopes.first_layout_obs);
-
-    ig_mem_free(a, ctx->sigs.free_stack);
-    ig_mem_free(a, ctx->sigs.alive);
-    ig_mem_free(a, ctx->sigs.generation);
-    ig_mem_free(a, ctx->sigs.kind);
-    ig_mem_free(a, ctx->sigs.is_memo);
-    ig_mem_free(a, ctx->sigs.state);
-    ig_mem_free(a, ctx->sigs.version);
-    ig_mem_free(a, ctx->sigs.depth);
-    ig_mem_free(a, ctx->sigs.owner_scope);
-    ig_mem_free(a, ctx->sigs.scope_next);
-    ig_mem_free(a, ctx->sigs.val_bool);
-    ig_mem_free(a, ctx->sigs.val_i32);
-    ig_mem_free(a, ctx->sigs.val_f32);
-    ig_mem_free(a, ctx->sigs.val_rgba);
-    ig_mem_free(a, ctx->sigs.val_str);
-    ig_mem_free(a, ctx->sigs.val_ptr);
-    ig_mem_free(a, ctx->sigs.memo_fn);
-    ig_mem_free(a, ctx->sigs.memo_ud);
-    ig_mem_free(a, ctx->sigs.subs);
-    ig_mem_free(a, ctx->sigs.deps);
-
-    ig_mem_free(a, ctx->effs.free_stack);
-    ig_mem_free(a, ctx->effs.alive);
-    ig_mem_free(a, ctx->effs.generation);
-    ig_mem_free(a, ctx->effs.state);
-    ig_mem_free(a, ctx->effs.queued);
-    ig_mem_free(a, ctx->effs.depth);
-    ig_mem_free(a, ctx->effs.fn);
-    ig_mem_free(a, ctx->effs.ud);
-    ig_mem_free(a, ctx->effs.owner_scope);
-    ig_mem_free(a, ctx->effs.inner_scope);
-    ig_mem_free(a, ctx->effs.scope_next);
-    ig_mem_free(a, ctx->effs.deps);
-
-    ig_mem_free(a, ctx->cleanups);
-    ig_mem_free(a, ctx->cleanup_free);
-    ig_mem_free(a, ctx->kvs);
-    ig_mem_free(a, ctx->kv_free);
-    ig_mem_free(a, ctx->scope_stack);
-    ig_mem_free(a, ctx->obs_stack);
-    ig_mem_free(a, ctx->pending_effs);
+    void *ptrs[56] = {
+        ctx->scopes.free_stack, ctx->scopes.alive, ctx->scopes.generation, ctx->scopes.parent,
+        ctx->scopes.first_child, ctx->scopes.last_child, ctx->scopes.prev_sib, ctx->scopes.next_sib,
+        ctx->scopes.first_sig, ctx->scopes.first_eff, ctx->scopes.first_cleanup, ctx->scopes.first_timer,
+        ctx->scopes.first_kv, ctx->scopes.first_node, ctx->scopes.first_listener,
+        ctx->scopes.first_frame_sub, ctx->scopes.first_layout_obs,
+        ctx->sigs.free_stack, ctx->sigs.alive, ctx->sigs.generation, ctx->sigs.kind, ctx->sigs.is_memo,
+        ctx->sigs.state, ctx->sigs.version, ctx->sigs.depth, ctx->sigs.owner_scope, ctx->sigs.scope_next,
+        ctx->sigs.val_bool, ctx->sigs.val_i32, ctx->sigs.val_f32, ctx->sigs.val_rgba, ctx->sigs.val_str,
+        ctx->sigs.val_ptr, ctx->sigs.memo_fn, ctx->sigs.memo_ud, ctx->sigs.subs, ctx->sigs.deps,
+        ctx->effs.free_stack, ctx->effs.alive, ctx->effs.generation, ctx->effs.state, ctx->effs.queued,
+        ctx->effs.depth, ctx->effs.fn, ctx->effs.ud, ctx->effs.owner_scope, ctx->effs.inner_scope,
+        ctx->effs.scope_next, ctx->effs.deps,
+        ctx->cleanups, ctx->cleanup_free, ctx->kvs, ctx->kv_free,
+        ctx->scope_stack, ctx->obs_stack, ctx->pending_effs
+    };
+    for (uint32_t k = 0u; k < 56u; k++) ig_mem_free(a, ptrs[k]);
 }
 
 /* ==================== Owned Reactive Scopes ==================== */
@@ -1960,6 +1910,11 @@ static void ig_for_reconcile(ig_ctx_t *ctx, void *ud) {
 
     ig_untrack_begin(ctx);
     uint32_t new_n = st->count_fn ? st->count_fn(list_ptr, st->ud) : 0u;
+    bool flip_recorded = false;
+    if (st->count > 0u && !ctx->calm_motion && ctx->layout_stats.layout_pass_count > 0u) {
+        ig_anim_flip_record(ctx, st->host);
+        flip_recorded = true;
+    }
 
     /* Build O(old) open-addressing map from key -> old index */
     uint32_t map_cap = 16u;
@@ -1978,6 +1933,7 @@ static void ig_for_reconcile(ig_ctx_t *ctx, void *ud) {
     }
 
     /* Match existing keys or mount newly inserted keys in fresh scopes */
+    bool any_kept = false;
     for (uint32_t i = 0; i < new_n; i++) {
         uint64_t k = st->key_fn ? st->key_fn(list_ptr, i, st->ud) : (uint64_t)i;
         uint32_t found = IG_INVALID_IDX;
@@ -1992,6 +1948,7 @@ static void ig_for_reconcile(ig_ctx_t *ctx, void *ud) {
             st->entries[found].kept = true;
             next_entries[i] = st->entries[found];
             ig_sig_set_i32(ctx, next_entries[i].index_sig, (int32_t)i);
+            any_kept = true;
         } else {
             ig_scope_t rsc = ig_scope_create(ctx, st->owner_scope);
             ig_scope_push(ctx, rsc);
@@ -2017,6 +1974,7 @@ static void ig_for_reconcile(ig_ctx_t *ctx, void *ud) {
     }
 
     /* Reorder scene children to match `next_entries[0..new_n-1]` without recreating nodes */
+    bool any_reordered = (new_n != st->count);
     ig_node_t cursor = ig_node_first_child(ctx, st->host);
     for (uint32_t i = 0; i < new_n; i++) {
         ig_node_t want = next_entries[i].node;
@@ -2024,6 +1982,15 @@ static void ig_for_reconcile(ig_ctx_t *ctx, void *ud) {
             cursor = ig_node_next_sibling(ctx, cursor);
         } else {
             ig_node_insert_before(ctx, st->host, want, cursor);
+            any_reordered = true;
+        }
+    }
+
+    if (flip_recorded) {
+        if (any_kept && any_reordered) {
+            ig_anim_flip_play(ctx, st->host, 0.16f, IG_EASE_OUT_CUBIC);
+        } else {
+            ig_anim_flip_play(ctx, st->host, 0.0f, IG_EASE_LINEAR);
         }
     }
 

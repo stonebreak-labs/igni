@@ -18,6 +18,7 @@
 #include "ig_temporal.c"
 #include "ig_render_plan.c"
 #include "ig_builder.c"
+#include "ig_interactive.c"
 #include "ig_doc.c"
 #include "ig_shader.c"
 #include "ig_shader_transpile.c"
