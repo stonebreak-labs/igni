@@ -24,13 +24,22 @@ typedef struct {
     const char       *a11y_label; /* REQUIRED for WCAG 2.2 AA+ */
     const char       *tooltip;
     ig_btn_variant_t variant;
+    ig_tone_t        tone;
     bool              disabled;
     ig_ev_fn         on_click;
     void             *ud;
     ig_bp_rule_t     show_from_bp;
     ig_bp_rule_t     show_until_bp;
     ig_sig_t         icon_sig;   /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
+    ig_sig_t         tone_sig;   /* optional reactive i32 (ig_tone_t) signal -> paint-only (0 layout!) */
+    ig_sig_t         disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
+    ig_sig_t         active_sig; /* optional reactive bool signal -> active highlight (0 layout!) */
     bool             show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
+    ig_btn_shape_t   shape;      /* IG_BTN_RECT (0) or IG_BTN_CIRCLE (1, ig_radius_pill()) */
+    float            size_rem;   /* 0 = default; >0 sets square box ig_rem(size_rem) (WCAG >= 24px enforced) */
+    float            icon_rem;   /* 0 = optical default (~52% of button size or 1.125rem) */
+    ig_vec_paint_fn  on_paint_vec; /* optional custom 24x24 vector icon painter */
+    void            *vec_ud;     /* userdata for on_paint_vec (falls back to .ud if NULL) */
 } ig_icon_btn_t;
 
 typedef struct {

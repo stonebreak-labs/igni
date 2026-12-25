@@ -4160,6 +4160,7 @@ static void w4_ch_sync(ig_ctx_t *ctx, void *ud) {
         ig_rgba_t gcol = ig_rgba_a(tok->fg_primary, tok->is_dark ? 0.10f : 0.12f);
         ig_node_set_vector(ctx, rt->grid_vec, gp.cmds, gp.count, ig_rgba(0, 0, 0, 0), gcol, 1.0f);
         ig_node_set_vector_viewbox(ctx, rt->grid_vec, vb_w, vb_h);
+        ig_node_set_vector_stroke_mode(ctx, rt->grid_vec, IG_STROKE_RAW_PX);
         ig_path_free(&gp);
     }
 
@@ -4228,6 +4229,7 @@ static void w4_ch_sync(ig_ctx_t *ctx, void *ud) {
             ig_node_set_vector(ctx, rt->line_vecs[s], lp.cmds, lp.count,
                                ig_rgba(0, 0, 0, 0), col, 2.0f);
             ig_node_set_vector_viewbox(ctx, rt->line_vecs[s], vb_w, vb_h);
+            ig_node_set_vector_stroke_mode(ctx, rt->line_vecs[s], IG_STROKE_RAW_PX);
 
             if (rt->mode == IG_CHART_AREA && cnt >= 2u) {
                 ig_path_line_to(&lp, pad_x + plot_w, pad_y + plot_h);

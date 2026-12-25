@@ -198,6 +198,7 @@ typedef struct {
     float            vec_viewbox_w; /* 0 = 1:1 logical pixels; >0 = scale path to solved rect */
     float            vec_viewbox_h;
     uint32_t         vec_path_gen;
+    uint8_t          vec_stroke_mode; /* ig_stroke_mode_t: 0 = IG_STROKE_VIEWBOX, 1 = IG_STROKE_RAW_PX */
 
     /* Cached tessellated mesh for ICON & VECTOR (translated O(V) on scroll/move, 0 Bezier work!) */
     ig_vec_vtx_t   *vec_cache_verts;

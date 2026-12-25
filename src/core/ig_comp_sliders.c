@@ -770,6 +770,7 @@ static void ig_spark_sync(ig_ctx_t *ctx, void *ud) {
     ig_rgba_t fill = rt->area_fill ? ig_rgba_a(col, tok->is_dark ? 0.22f : 0.16f) : ig_rgba(0, 0, 0, 0);
     ig_node_set_vector(ctx, rt->vec_node, p.cmds, p.count, fill, col, 2.0f);
     ig_node_set_vector_viewbox(ctx, rt->vec_node, vb_w, vb_h);
+    ig_node_set_vector_stroke_mode(ctx, rt->vec_node, IG_STROKE_RAW_PX);
     ig_path_free(&p);
 }
 

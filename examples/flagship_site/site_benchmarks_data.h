@@ -168,8 +168,8 @@
 #define IG_BENCH_TOOL_COUNT_STR        "15"
 #define IG_BENCH_AUDIT_RULE_COUNT      20u
 #define IG_BENCH_AUDIT_RULE_COUNT_STR  "20"
-#define IG_BENCH_ICON_COUNT            33u
-#define IG_BENCH_ICON_COUNT_STR        "33"
+#define IG_BENCH_ICON_COUNT            65u
+#define IG_BENCH_ICON_COUNT_STR        "65"
 #define IG_BENCH_SKILL_COUNT           5u
 #define IG_BENCH_SKILL_COUNT_STR       "5"
 #define IG_BENCH_API_SYM_COUNT         479u

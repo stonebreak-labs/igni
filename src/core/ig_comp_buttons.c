@@ -10,23 +10,36 @@
 ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
     ig_btn_t bs;
     memset(&bs, 0, sizeof(bs));
-    bs.icon       = spec ? spec->icon : IG_ICON_NONE;
-    bs.a11y_label = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Action";
-    bs.variant    = spec ? spec->variant : IG_BTN_SURFACE;
-    bs.disabled   = spec ? spec->disabled : false;
-    bs.on_click   = spec ? spec->on_click : NULL;
-    bs.ud         = spec ? spec->ud : NULL;
+    bs.icon         = spec ? spec->icon : IG_ICON_NONE;
+    bs.a11y_label   = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Action";
+    bs.variant      = spec ? spec->variant : IG_BTN_SURFACE;
+    bs.tone         = spec ? spec->tone : IG_TONE_DEFAULT;
+    bs.disabled     = spec ? spec->disabled : false;
+    bs.disabled_sig = spec ? spec->disabled_sig : IG_SIG_NULL;
+    bs.tone_sig     = spec ? spec->tone_sig : IG_SIG_NULL;
+    bs.active_sig   = spec ? spec->active_sig : IG_SIG_NULL;
+    bs.on_click     = spec ? spec->on_click : NULL;
+    bs.ud           = spec ? spec->ud : NULL;
     bs.show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY;
     bs.show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY;
     bs.show_on_parent_hover = spec ? spec->show_on_parent_hover : false;
+    bs.shape        = spec ? spec->shape : IG_BTN_RECT;
+    bs.size_rem     = spec ? spec->size_rem : 0.0f;
+    bs.icon_rem     = (spec && spec->icon_rem > 0.0f)
+                    ? spec->icon_rem
+                    : ((spec && spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f) : 1.125f);
+    bs.on_paint_vec = spec ? spec->on_paint_vec : NULL;
+    bs.vec_ud       = (spec && spec->vec_ud) ? spec->vec_ud : (spec ? spec->ud : NULL);
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {
-        ig_lh_set_pad(&ctx->nodes.layout_hot[idx], ig_pad_rem(0.45f));
-        ig_layout_ext_t *ilx = ig_node_layout_ext_ensure(ctx, idx);
-        if (ilx) {
-            ilx->min_w = ig_rem(2.35f);
-            ilx->min_h = ig_rem(2.35f);
+        if (!spec || spec->size_rem <= 0.0f) {
+            ig_lh_set_pad(&ctx->nodes.layout_hot[idx], ig_pad_rem(0.45f));
+            ig_layout_ext_t *ilx = ig_node_layout_ext_ensure(ctx, idx);
+            if (ilx) {
+                ilx->min_w = ig_rem(2.40f);
+                ilx->min_h = ig_rem(2.40f);
+            }
         }
         if (spec && spec->tooltip && spec->tooltip[0]) {
             ig_a11y_set_description(ctx, btn, spec->tooltip);
@@ -43,7 +56,7 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
 }
 
 ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
-    if (!spec || ig_sig_is_null(spec->icon_sig)) {
+    if (!spec || ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL) {
         return ig_build_icon_button_plain_(ctx, spec);
     }
     ig_icon_btn_t copy = *spec;
