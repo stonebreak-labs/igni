@@ -557,6 +557,9 @@ typedef struct {
     float            *target_val;
     ig_rgba_t       *start_rgba;
     ig_rgba_t       *target_rgba;
+    uint8_t         *start_bg_tok;
+    uint8_t         *target_bg_tok;
+    uint8_t         *target_bg_kind;
     float            *elapsed;
     float            *duration;
     ig_ease_t       *ease;
@@ -1278,6 +1281,10 @@ void  ig_anim_init_ctx(ig_ctx_t *ctx);
 void  ig_anim_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_anim_cancel_for_node(ig_ctx_t *ctx, ig_node_t node);
 void  ig_anim_flip_flush_after_layout(ig_ctx_t *ctx, ig_win_t win);
+ig_anim_t ig_transition_bg_tok(ig_ctx_t *ctx, ig_node_t node,
+                               ig_color_tok_t target_tok, ig_bg_kind_t final_kind,
+                               ig_rgba_t fallback_rgba, float duration_sec, ig_ease_t ease);
+ig_color_tok_t ig_anim_active_bg_tok(const ig_ctx_t *ctx, ig_node_t node);
 
 /* Sticky positioning dynamic scroll offset helpers (0 layout passes on scroll, 0 B when unused!) */
 static inline void ig_node_sticky_offset(const ig_ctx_t *ctx, uint32_t idx, float *out_dx, float *out_dy) {
