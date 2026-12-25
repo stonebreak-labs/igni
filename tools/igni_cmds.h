@@ -7,6 +7,7 @@
 #ifndef IGNI_CMDS_H
 #define IGNI_CMDS_H
 
+#include <stdint.h>
 #include "../include/igni/core/ig_version.h"
 
 #define IGNI_VERSION IGNI_VERSION_STRING
@@ -29,5 +30,23 @@ int igni_cmd_learn(int argc, char **argv);
 
 /* Shared inflated template/schema text blob (owned by tools/igni_init.c; caller frees). */
 char *igni_blob_inflate(const unsigned int **out_offs);
+
+/* Shared contact-sheet raster & JSON primitives (owned by tools/igni_audit.c; zero duplication). */
+void ig_cs_fill_rect(uint8_t *dst, uint32_t w, uint32_t h,
+                     int rx, int ry, int rw, int rh,
+                     uint8_t r, uint8_t g, uint8_t b);
+void ig_cs_draw_dot(uint8_t *dst, uint32_t w, uint32_t h,
+                    int cx, int cy, int rad,
+                    uint8_t r, uint8_t g, uint8_t b);
+void ig_cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
+                     int x, int y, int scale, int max_px,
+                     const char *text, uint8_t r, uint8_t g, uint8_t b);
+void ig_cs_blit_downscale(uint8_t *dst, uint32_t dw, uint32_t dh,
+                          int dx0, int dy0, uint32_t tw, uint32_t th,
+                          const uint8_t *src, uint32_t sw, uint32_t sh);
+void ig_tool_json_str(const char *s);
+const char *ig_tool_json_skip_str(const char *p);
+int ig_tool_json_parse_str(const char *p, char *out, unsigned long cap);
+const char *ig_tool_json_find_key(const char *start, const char *end, const char *key);
 
 #endif /* IGNI_CMDS_H */

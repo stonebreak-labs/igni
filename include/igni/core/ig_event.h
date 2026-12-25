@@ -205,6 +205,7 @@ void       ig_pointer_capture(ig_ctx_t *ctx, ig_node_t node);
 void       ig_pointer_release(ig_ctx_t *ctx);
 ig_node_t   ig_pointer_captured_node(const ig_ctx_t *ctx);
 ig_node_t   ig_hovered_node(const ig_ctx_t *ctx);
+ig_node_t   ig_pressed_node(const ig_ctx_t *ctx);
 ig_cursor_t ig_node_effective_cursor(const ig_ctx_t *ctx, ig_node_t node);
 ig_cursor_t ig_effective_cursor(const ig_ctx_t *ctx);
 

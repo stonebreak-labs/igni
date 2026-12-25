@@ -239,7 +239,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-input test-v5-m4-wb test-workbench-shared \
-        test-m4 test-m10 test-build-transforms test-igni-check test-igni-index test-text-stress test-v5-m4-lint pkgconfig install check clean clean-core
+        test-m4 test-m10 test-build-transforms test-igni-check test-v5-m4-check test-igni-index test-text-stress test-v5-m4-lint pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -819,10 +819,10 @@ $(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core
 $(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) tools/ig_minipng.h | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_audit.o: tools/igni_audit.c tools/igni_check_dynamic.h tools/igni_audit_pixels.h $(IGNI_HDR) tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $(PNG_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_check.o: tools/igni_check.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_check.o: tools/igni_check.c tools/igni_check_refdiff.h tools/ig_minipng.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -928,10 +928,10 @@ $(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o: src/core/ig_shader_transpile.c inclu
 $(MUSL_TOOL_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -pthread -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_audit.o: tools/igni_audit.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_audit.o: tools/igni_audit.c tools/igni_check_dynamic.h tools/igni_audit_pixels.h $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIG_MINIPNG -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_check.o: tools/igni_check.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_check.o: tools/igni_check.c tools/igni_check_refdiff.h tools/ig_minipng.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_ctl.o: tools/igni_ctl.c $(IGNI_HDR) tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
@@ -1770,6 +1770,15 @@ $(TEST_CHECK_BIN): tests/test_igni_check.c tools/ig_minipng.c tools/ig_minipng.h
 test-igni-check: tools $(FULL_LIB) $(SITE_APP_BIN) $(TEST_CHECK_BIN)
 	./$(TEST_CHECK_BIN)
 
+# ── v0.5.0-M4 Items 25 & 27: Dynamic Tick Gate, Pixel Shader/Vector Audit & --ref Diff ─
+TEST_V5_M4_CHK_BIN := $(BIN_DIR)/test_v5_m4_check
+
+$(TEST_V5_M4_CHK_BIN): tests/test_v5_m4_check.c tools/ig_minipng.c tools/ig_minipng.h | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) tests/test_v5_m4_check.c tools/ig_minipng.c -o $@
+
+test-v5-m4-check: tools musl-tools $(FULL_LIB) $(HELLO_APP_BIN) $(NOTES_APP_BIN) $(SYSMON_APP_BIN) $(SITE_APP_BIN) $(TEST_V5_M4_CHK_BIN)
+	./$(TEST_V5_M4_CHK_BIN)
+
 # ── Pure-C11 Codebase & UI Indexer (`igni index`) Suite (gcc, clang, musl, ASan) ─
 TEST_INDEX_BIN   := $(BIN_DIR)/test_igni_index
 TEST_INDEX_CLANG := $(BIN_DIR)/test_igni_index_clang
@@ -2110,7 +2119,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-v5-m3-wayland test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-v5-m3-wayland test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \

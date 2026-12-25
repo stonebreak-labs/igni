@@ -1516,7 +1516,7 @@ static void print_help(void) {
         "  hover <x> <y> | hover-label [--exact] <label> | move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>\n"
         "  click | rclick | mclick | dblclick (double-click) | tripleclick <x> <y>\n"
         "  click-label | rclick-label | dblclick-label (double-click-label) | tripleclick-label [--exact] <label>\n"
-        "  mouse-down <x> <y> [btn] | mouse-up <x> <y> [btn] | pointer-cancel\n"
+        "  mouse-down <x> <y> [btn] | mouse-up <x> <y> [btn] | pointer-cancel (aliases: pointer-down, pointer-up)\n"
         "  drag <x0> <y0> <x1> <y1> [steps] | drag-label [--exact] <label> <from> <to> [steps]\n"
         "  drag-between <src_label> <dst_label> [steps]\n"
         "  touch-down <id> <x> <y> | touch-move <id> <x> <y> | touch-up <id> <x> <y> | touch-cancel <id>\n"
