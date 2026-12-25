@@ -602,7 +602,7 @@ static void check_snprintf_self(const char *path, const lex_result_t *lr, size_t
 
 #include "igni_lint_offroad.h"
 
-static void lint_file(const char *path) {
+static void lint_file(const char *path, bool inherited_short_names) {
     FILE *fp = fopen(path, "rb");
     if (!fp) {
         add_finding(path, 0, "IO_ERROR", "Unable to open file", "Check path");
@@ -621,26 +621,18 @@ static void lint_file(const char *path) {
     bool core_file       = is_core_path(path);
     bool internal_file   = is_toolkit_internal_path(path);
     bool component_file  = is_core_component_path(path);
-    bool has_short_names = false;
 
     lex_result_t lr;
     lex_c11(src, &lr);
     check_hygiene_limits(path, &lr);
+    bool has_short_names = inherited_short_names ||
+                           offroad_detect_short_names(&lr, offroad_is_header_path(path));
 
     for (size_t i = 0u; i < lr.count; i++) {
         const token_t *t = &lr.items[i];
 
         if (t->kind == TOK_PP_LINE) {
             check_pp_line(path, core_file, &lr, t);
-            char pp_buf[256];
-            size_t cp = t->len < sizeof(pp_buf) - 1u ? t->len : sizeof(pp_buf) - 1u;
-            memcpy(pp_buf, t->start, cp);
-            pp_buf[cp] = '\0';
-            if (strstr(pp_buf, "IG_SHORT_NAMES") != NULL ||
-                strstr(pp_buf, "igni/short.h") != NULL ||
-                strstr(pp_buf, "\"short.h\"") != NULL) {
-                has_short_names = true;
-            }
             continue;
         }
 
@@ -862,6 +854,32 @@ int igni_cmd_lint(int argc, char **argv) {
         }
     }
 
+    /* Pass 1.5: propagate <igni/short.h> from .c entry points to sibling/nested .h headers */
+    char   short_dirs[64][256];
+    size_t short_dir_cnt = 0u;
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--json") == 0 || strcmp(argv[i], "--strict-hygiene") == 0) continue;
+        if (strcmp(argv[i], "--max-file-lines") == 0 || strcmp(argv[i], "--max-fn-lines") == 0) { i++; continue; }
+        if (!offroad_is_header_path(argv[i]) && offroad_file_pp_uses_short_names(argv[i]) &&
+            short_dir_cnt < 64u) {
+            const char *sl = strrchr(argv[i], '/');
+            size_t dlen = sl ? (size_t)(sl - argv[i] + 1) : 0u;
+            if (dlen >= sizeof(short_dirs[0])) dlen = sizeof(short_dirs[0]) - 1u;
+            bool dup = false;
+            for (size_t d = 0u; d < short_dir_cnt; d++) {
+                if (strlen(short_dirs[d]) == dlen && memcmp(short_dirs[d], argv[i], dlen) == 0) {
+                    dup = true;
+                    break;
+                }
+            }
+            if (!dup) {
+                memcpy(short_dirs[short_dir_cnt], argv[i], dlen);
+                short_dirs[short_dir_cnt][dlen] = '\0';
+                short_dir_cnt++;
+            }
+        }
+    }
+
     /* Pass 2: lint input files */
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0 || strcmp(argv[i], "--strict-hygiene") == 0) {
@@ -871,7 +889,17 @@ int igni_cmd_lint(int argc, char **argv) {
             i++;
             continue;
         }
-        lint_file(argv[i]);
+        bool inherited_short = false;
+        if (offroad_is_header_path(argv[i])) {
+            for (size_t d = 0u; d < short_dir_cnt; d++) {
+                size_t dlen = strlen(short_dirs[d]);
+                if (dlen == 0u || strncmp(argv[i], short_dirs[d], dlen) == 0) {
+                    inherited_short = true;
+                    break;
+                }
+            }
+        }
+        lint_file(argv[i], inherited_short);
         files_checked++;
     }
 

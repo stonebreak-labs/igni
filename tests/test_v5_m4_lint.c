@@ -635,6 +635,224 @@ static void test_internal_exemption_and_speed(const char *igni_bin, int pid) {
     free(rr.out);
 }
 
+/* ==================== 7. Adversarial Review Regressions ==================== */
+
+static void test_adversarial_regressions(const char *igni_bin, int pid) {
+    char f_cv[128], f_sc[128], f_col[128], f_fs[128], f_hdr[128];
+    char dir_mf[128], f_mf_c[160], f_mf_h[160];
+    snprintf(f_cv,   sizeof(f_cv),   "/tmp/ig_m4l_adv_canvas_%d.c", pid);
+    snprintf(f_sc,   sizeof(f_sc),   "/tmp/ig_m4l_adv_scope_%d.c",  pid);
+    snprintf(f_col,  sizeof(f_col),  "/tmp/ig_m4l_adv_col_%d.c",    pid);
+    snprintf(f_fs,   sizeof(f_fs),   "/tmp/ig_m4l_adv_fscope_%d.c", pid);
+    snprintf(f_hdr,  sizeof(f_hdr),  "/tmp/ig_m4l_adv_split_%d.h",  pid);
+    snprintf(dir_mf, sizeof(dir_mf), "/tmp/ig_m4l_adv_mf_%d",       pid);
+    snprintf(f_mf_c, sizeof(f_mf_c), "%s/main.c",                   dir_mf);
+    snprintf(f_mf_h, sizeof(f_mf_h), "%s/section.h",                dir_mf);
+
+    /* 7a. Zero-FP on IG_CANVAS_2D .on_hit / .on_pointer / .on_paint & non-event helpers */
+    write_file_str(f_cv,
+        "#include <igni/short.h>\n"
+        "static float helper_norm(const pt_t *pt, ig_rect_t r) {\n"
+        "    return (pt->x - r.x) / r.w;\n"
+        "}\n"
+        "static void on_paint(ig_ctx_t *ctx, ig_painter_t *p, ig_rect_t r, void *ud) {\n"
+        "    float fx = (p->x - r.x) / r.w;\n"
+        "    (void)ctx; (void)fx; (void)ud;\n"
+        "}\n"
+        "static void on_hit_sig(ig_ctx_t *ctx, uint64_t hit_id, ig_ev_t *ev, void *ud) {\n"
+        "    ig_rect_t r = ig_node_rect(ctx, ev->target);\n"
+        "    float fx = (ev->x - r.x) / r.w;\n"
+        "    float fy = ev->local_y / r.h;\n"
+        "    (void)hit_id; (void)fx; (void)fy; (void)ud;\n"
+        "}\n"
+        "static void on_canvas_ptr(ig_ev_t *ev, void *ud) {\n"
+        "    ig_rect_t r = ig_node_rect(ev->ctx, ev->target);\n"
+        "    float fx = (ev->x - r.x) / r.w;\n"
+        "    (void)fx; (void)ud;\n"
+        "}\n"
+        "static void on_short_ptr(ig_ev_t *ev, void *ud) {\n"
+        "    ig_rect_t r = ig_node_rect(ev->ctx, ev->target);\n"
+        "    float fy = (ev->y - r.y) / r.h;\n"
+        "    (void)fy; (void)ud;\n"
+        "}\n"
+        "static void mount_canvases(ig_ctx_t *ctx, void *ud) {\n"
+        "    IG_CANVAS_2D(&(ig_canvas_2d_t){ .on_paint = on_paint, .on_hit = on_hit_sig,\n"
+        "                                    .on_pointer = on_canvas_ptr, .ud = ud });\n"
+        "    CANVAS_2D(.on_paint = on_paint, .on_pointer = &on_short_ptr, .ud = ud);\n"
+        "}\n");
+    {
+        char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_cv, NULL };
+        proc_out_t r = run_cmd(av);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"findings\":[]") != NULL,
+              "Adv #1: IG_CANVAS_2D .on_hit/.on_pointer/.on_paint & non-event helpers produce 0 FP");
+        if (r.rc != 0) fprintf(stderr, "Adv #1 out: %s\n", r.out ? r.out : "(null)");
+        free(r.out);
+    }
+
+    /* 7b. Accurate container-scope stack & ig_builder_last() tracking */
+    write_file_str(f_sc,
+        "static void mount_nested_clean(ig_ctx_t *ctx, void *ud) {\n"
+        "    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f) } }) {\n"
+        "        IG_CANVAS_2D(&(ig_canvas_2d_t){ .a11y_label = \"Graph\" });\n"
+        "        ig_node_on(ctx, ig_builder_last(ctx), IG_EV_POINTER_DOWN, false, on_d, ud);\n"
+        "        ig_node_on(ctx, ig_builder_last(ctx), IG_EV_POINTER_MOVE, false, on_m, ud);\n"
+        "        IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){ .decorative = true });\n"
+        "        ig_node_t sh = ig_builder_last(ctx);\n"
+        "        ig_node_on(ctx, sh, IG_EV_POINTER_DOWN, false, on_d, ud);\n"
+        "        ig_node_on(ctx, sh, IG_EV_POINTER_MOVE, false, on_m, ud);\n"
+        "        IG_CARD(&(ig_card_t){ .title = \"Card\" }) {\n"
+        "            ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_DOWN, false, on_d, ud);\n"
+        "            ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_MOVE, false, on_m, ud);\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "static void mount_last_raw_bad(ig_ctx_t *ctx, void *ud) {\n"
+        "    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f) } }) {\n"
+        "        ig_node_on(ctx, ig_builder_last(ctx), IG_EV_POINTER_DOWN, false, on_d, ud);\n"
+        "        ig_node_on(ctx, ig_builder_last(ctx), IG_EV_POINTER_MOVE, false, on_m, ud);\n"
+        "    }\n"
+        "}\n");
+    {
+        char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_sc, NULL };
+        proc_out_t r = run_cmd(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"errors\":1") != NULL &&
+              strstr(r.out, "\"RAW_BOX_SLIDER\"") != NULL,
+              "Adv #2: IG_BOX{IG_CANVAS_2D;last} & IG_BOX{IG_CARD{parent}} = 0 FP; IG_BOX{last} = 1 error");
+        if (r.rc != 1 || !r.out || strstr(r.out, "\"errors\":1") == NULL) {
+            fprintf(stderr, "Adv #2 out: %s\n", r.out ? r.out : "(null)");
+        }
+        free(r.out);
+    }
+
+    /* 7c. IG_COL / COL / ig_build_col vertical slider + indexed array rt->bars[i] */
+    write_file_str(f_col,
+        "#include <igni/short.h>\n"
+        "static void mount_col_and_arr(ig_ctx_t *ctx, my_rt_t *rt, int i) {\n"
+        "    rt->bars[i] = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });\n"
+        "    ig_node_on(ctx, rt->bars[i], IG_EV_POINTER_DOWN, false, on_d, rt);\n"
+        "    ig_node_on(ctx, rt->bars[i], IG_EV_POINTER_MOVE, false, on_m, rt);\n"
+        "    rt->cols[i] = ig_build_col(ctx, &(ig_col_t){ .h = ig_pct(100.0f) });\n"
+        "    ig_node_on(ctx, rt->cols[i], IG_EV_POINTER_DOWN, false, on_d, rt);\n"
+        "    ig_node_on(ctx, rt->cols[i], IG_EV_POINTER_MOVE, false, on_m, rt);\n"
+        "    IG_COL(&(ig_col_t){ .h = ig_pct(100.0f) }) {\n"
+        "        ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_DOWN, false, on_d, rt);\n"
+        "        ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_MOVE, false, on_m, rt);\n"
+        "    }\n"
+        "    COL(.h = pct(100.0f)) {\n"
+        "        ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_DOWN, false, on_d, rt);\n"
+        "        ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_MOVE, false, on_m, rt);\n"
+        "    }\n"
+        "}\n");
+    {
+        char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_col, NULL };
+        proc_out_t r = run_cmd(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"errors\":4") != NULL &&
+              strstr(r.out, "\"RAW_BOX_SLIDER\"") != NULL,
+              "Adv #4: catches rt->bars[i], rt->cols[i], IG_COL, and COL vertical slider evasions");
+        if (r.rc != 1 || !r.out || strstr(r.out, "\"errors\":4") == NULL) {
+            fprintf(stderr, "Adv #4 out: %s\n", r.out ? r.out : "(null)");
+        }
+        free(r.out);
+    }
+
+    /* 7d. File-scope IG_STROKE_RAW_PX / IG_STROKE_LOCAL_PX + &cb in IG_REACTIVE_SLOT */
+    write_file_str(f_fs,
+        "#include <igni/short.h>\n"
+        "static const vec_cfg_t k_bad_a = { .mode = IG_STROKE_RAW_PX };\n"
+        "static const vec_cfg_t k_bad_b = { .mode = IG_STROKE_LOCAL_PX };\n"
+        "static const vec_cfg_t k_ok_c  = { .mode = IG_STROKE_RAW_PX }; /* ig-lint-ok: custom hairline */\n"
+        "static void mount_heavy_amp(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+        "    MOUNT(ctx, parent) {\n"
+        "        SCROLL(.scroll_y = true) { TEXT(\"Body\"); }\n"
+        "    }\n"
+        "    (void)ud;\n"
+        "}\n"
+        "static void mount_amp_caller(ig_ctx_t *ctx, ig_sig_t s, void *ud) {\n"
+        "    IG_REACTIVE_SLOT(s, &mount_heavy_amp, ud);\n"
+        "    (void)k_bad_a; (void)k_bad_b; (void)k_ok_c;\n"
+        "}\n");
+    {
+        char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_fs, NULL };
+        proc_out_t r = run_cmd(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"errors\":3") != NULL &&
+              strstr(r.out, "\"VECTOR_RAW_PX_STROKE\"") != NULL &&
+              strstr(r.out, "\"COARSE_REACTIVE_SLOT\"") != NULL,
+              "Adv #5: catches file-scope IG_STROKE_RAW_PX/LOCAL_PX (honoring ig-lint-ok) & &cb in IG_REACTIVE_SLOT");
+        if (r.rc != 1 || !r.out || strstr(r.out, "\"errors\":3") == NULL) {
+            fprintf(stderr, "Adv #5 out: %s\n", r.out ? r.out : "(null)");
+        }
+        free(r.out);
+    }
+
+    /* 7e. Split .h short-macro auto-detection (standalone) & multi-file propagation */
+    write_file_str(f_hdr,
+        "static void mount_heavy_hdr(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+        "    MOUNT(ctx, parent) {\n"
+        "        SCROLL(.scroll_y = true) { TEXT(\"Split\"); }\n"
+        "    }\n"
+        "    (void)ud;\n"
+        "}\n"
+        "static void mount_split_hdr(ig_ctx_t *ctx, ig_sig_t s, void *ud) {\n"
+        "    BOX(.w = pct(100.0f)) {\n"
+        "        ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_DOWN, false, on_d, ud);\n"
+        "        ig_node_on(ctx, ig_builder_parent(ctx), IG_EV_POINTER_MOVE, false, on_m, ud);\n"
+        "    }\n"
+        "    REACTIVE_SLOT(s, &mount_heavy_hdr, ud);\n"
+        "}\n");
+    {
+        char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_hdr, NULL };
+        proc_out_t r = run_cmd(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"errors\":2") != NULL &&
+              strstr(r.out, "\"RAW_BOX_SLIDER\"") != NULL &&
+              strstr(r.out, "\"COARSE_REACTIVE_SLOT\"") != NULL,
+              "Adv #3a: standalone split .h auto-enables short-macro detection without #include <igni/short.h>");
+        if (r.rc != 1 || !r.out || strstr(r.out, "\"errors\":2") == NULL) {
+            fprintf(stderr, "Adv #3a out: %s\n", r.out ? r.out : "(null)");
+        }
+        free(r.out);
+    }
+
+    (void)mkdir(dir_mf, 0755);
+    write_file_str(f_mf_c,
+        "#include <igni/short.h>\n"
+        "#include \"section.h\"\n"
+        "static void app_entry(ig_ctx_t *ctx, ig_sig_t s) { mount_sec(ctx, s); }\n");
+    write_file_str(f_mf_h,
+        "static void mount_sec(ig_ctx_t *ctx, ig_sig_t s) {\n"
+        "    TEXT_BIND(s);\n"
+        "    ig_len_t bad_w = px(40.0f);\n"
+        "    (void)ctx; (void)bad_w;\n"
+        "}\n");
+    {
+        /* Pass section.h BEFORE main.c to verify order-independent multi-file propagation */
+        char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_mf_h, f_mf_c, NULL };
+        proc_out_t r = run_cmd(av);
+        CHECK(r.rc == 1 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"errors\":2") != NULL &&
+              strstr(r.out, "\"DYNAMIC_TEXT_UNBOUNDED\"") != NULL &&
+              strstr(r.out, "\"RAW_FIXED_PX\"") != NULL,
+              "Adv #3b: multi-file lint propagates <igni/short.h> from main.c to sibling section.h regardless of arg order");
+        if (r.rc != 1 || !r.out || strstr(r.out, "\"errors\":2") == NULL) {
+            fprintf(stderr, "Adv #3b out: %s\n", r.out ? r.out : "(null)");
+        }
+        free(r.out);
+    }
+
+    unlink(f_cv);
+    unlink(f_sc);
+    unlink(f_col);
+    unlink(f_fs);
+    unlink(f_hdr);
+    unlink(f_mf_c);
+    unlink(f_mf_h);
+    rmdir(dir_mf);
+}
+
 int main(void) {
     const char *bins[2] = { "./bin/igni", "./bin/musl/igni" };
     int pid = (int)getpid();
@@ -655,6 +873,7 @@ int main(void) {
         test_coarse_reactive_slot(bins[i], pid * 10 + i);
         test_modular_split_guidance(bins[i], pid * 10 + i);
         test_internal_exemption_and_speed(bins[i], pid * 10 + i);
+        test_adversarial_regressions(bins[i], pid * 10 + i);
     }
 
     CHECK(tested_bins >= 1, "at least bin/igni executed full v5-m4-lint suite");
