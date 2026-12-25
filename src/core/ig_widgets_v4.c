@@ -4398,7 +4398,7 @@ ig_node_t ig_build_chart(ig_ctx_t *ctx, const ig_chart_t *spec) {
         },
         .style = {
             .bg_tok = IG_TOK_SURFACE_CARD, .border_w = 0.0f,
-            .radius_rem = 0.55f, .elev = IG_ELEV_1, .inner_rim = 0.145f,
+            .radius_rem = 0.68f, .elev = IG_ELEV_1, .inner_rim = 0.145f,
         },
         .role       = IG_A11Y_ROLE_REGION,
         .a11y_label = (spec && spec->a11y_label && spec->a11y_label[0])

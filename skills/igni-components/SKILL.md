@@ -14,12 +14,14 @@ description: >-
 
 # Igni Component Composition Skill
 
-Igni ships **63 retained pure-C11 components** and **65 built-in 24×24 vector icons** backed by contiguous SoA pools and 32-bit generational handles. Every component mounts once inside `IG_MOUNT(ctx, root)` (or struct-free `STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)` syntax via opt-in `#include <igni/short.h>` / `#define IG_SHORT_NAMES` in view `.c` files, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11) and updates reactively through typed signals with zero parent re-execution.
+Igni ships **63 retained pure-C11 components** and **65 built-in 24×24 vector icons** backed by contiguous SoA pools and 32-bit generational handles. Default application code uses `#include <igni/short.h>` for crisp struct-free pure-ISO-C11 composition (`STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX`, `ROW`, `COL()`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `APP_MAIN(...)`, automatically wrapping each `&(ig_*_t){ ... }` compound literal in pure ISO C11), while `#include <igni/igni.h>` (`IG_MOUNT(ctx, root)` + `IG_*` canonical macros) remains the collision-free library/header ABI. Every component mounts once and updates reactively through typed signals with zero parent re-execution.
 
-Orient, look up exact contracts, build, and verify directly via `igni`:
+Orient, inspect runnable blueprints, look up exact contracts, build, and verify directly via `igni`:
 ```bash
 ./bin/igni index <subdir> --json                 # Map components, routes & UI labels in < 15 ms
 ./bin/igni doc list --json && ./bin/igni doc show buttons
+./bin/igni doc show blueprint/<ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>
+./bin/igni init my-app --blueprint <ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>
 ./bin/igni schema --component buttons
 ./bin/igni build <app> --mod                     # Fast -O0 .so module (~0.8 s)
 ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
@@ -58,15 +60,15 @@ Orient, look up exact contracts, build, and verify directly via `igni`:
    - Declare routes once with `:param` matching and optional `.chunk = "<name>"`; place heavy route sources in `chunks/<name>.c` and run `igni build <app> --wasm` — Igni automatically compiles side chunks, resolves import-driven exports, and links native builds directly with zero boilerplate.
    - Set `.prefetch_path` on `IG_NAV_MENU` items or call `ig_router_wire_prefetch(ctx, node, "/path")` so hovering or focusing a link downloads and compiles the chunk before click.
    - Always supply a `.loading` fallback view audited via `igni check <app> --stress-text`.
-6. **Typed signal composition example:**
+6. **Typed signal composition example (`<igni/short.h>` default):**
 ```c
 ig_sig_i32_t tab = ig_tsig_i32(ctx, 0);
 static const char *const k_tabs[] = { "Overview", "Metrics", "Logs" };
-IG_TABS(&(ig_tabs_t){ .labels = k_tabs, .count = 3u, .active = tab.sig });
-IG_SWITCH(tab.sig) {
-    IG_MATCH(0, mount_overview, s);
-    IG_MATCH(1, mount_metrics,  s);
-    IG_MATCH(2, mount_logs,     s);
+TABS(.labels = k_tabs, .count = 3u, .active = tab.sig);
+SWITCH(tab.sig) {
+    MATCH(0, mount_overview, s);
+    MATCH(1, mount_metrics,  s);
+    MATCH(2, mount_logs,     s);
 }
 ```
 

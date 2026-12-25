@@ -212,6 +212,21 @@ static size_t file_size_bytes(const char *path) {
     return (size_t)st.st_size;
 }
 
+static bool write_file_text(const char *path, const char *text) {
+    FILE *fp = fopen(path, "wb");
+    if (!fp) return false;
+    size_t len = strlen(text);
+    bool ok = (fwrite(text, 1u, len, fp) == len);
+    return (fclose(fp) == 0) && ok;
+}
+
+static bool label_order_before(const char *loc_json, const char *first, const char *second) {
+    if (!loc_json || !first || !second) return false;
+    const char *p1 = strstr(loc_json, first);
+    const char *p2 = strstr(loc_json, second);
+    return p1 != NULL && p2 != NULL && p1 < p2;
+}
+
 static void rm_rf(const char *path) {
     char *av[] = { "rm", "-rf", (char *)path, NULL };
     proc_res_t r = run_exec(av);
@@ -321,6 +336,148 @@ static void verify_scaffold_check_and_wasm(const char *dir, const char *label, b
     proc_free(&wr);
 }
 
+static void test_ai_workstation_live_sse_tool(const char *ai_dir) {
+    char bin_p[320];
+    snprintf(bin_p, sizeof(bin_p), "%s/ai-workstation", ai_dir);
+    char *av[] = {
+        "./bin/igni", "ctl", "run", "--bin", bin_p, "--size", "880x680",
+        "--cmd",
+        "click-label \"Generate a metric card\"; "
+        "wait-visible \"emit_c11(<igni/short.h>)\" 3000; "
+        "wait-visible \"Done — expand the C11 tool step above\" 3000; "
+        "wait-visible \"Ready (offline mock SSE)\" 3000; "
+        "assert-audit",
+        NULL
+    };
+    proc_res_t r = run_exec(av);
+    bool ok = (r.rc == 0 && r.out &&
+               strstr(r.out, "emit_c11(<igni/short.h>)") != NULL &&
+               strstr(r.out, "Done — expand the C11 tool step above") != NULL &&
+               strstr(r.out, "\"failures\":0") != NULL);
+    CHECK(ok, "ai-workstation live SSE executes emit_c11 tool, renders TOOL_STEP, and finishes k_sse_step1");
+    if (!ok && r.out) fprintf(stderr, "ai-workstation ctl failed (rc=%d):\n%s\n", r.rc, r.out);
+    proc_free(&r);
+}
+
+static void test_data_saas_live_sort(const char *saas_dir) {
+    char bin_p[320];
+    snprintf(bin_p, sizeof(bin_p), "%s/data-saas", saas_dir);
+
+    /* Ascending sort by p99: alert-router (9ms) before shader-cache (84ms) */
+    char *av_asc[] = {
+        "./bin/igni", "ctl", "run", "--bin", bin_p, "--size", "1040x720",
+        "--cmd", "click-label --exact \"p99\"; wait 60; locators; assert-audit",
+        NULL
+    };
+    proc_res_t r1 = run_exec(av_asc);
+    bool asc_ok = (r1.rc == 0 && r1.out &&
+                   label_order_before(r1.out, "\"alert-router\"", "\"edge-gateway\"") &&
+                   label_order_before(r1.out, "\"edge-gateway\"", "\"shader-cache\"") &&
+                   strstr(r1.out, "\"failures\":0") != NULL);
+    CHECK(asc_ok, "data-saas clicking p99 sorts rows ascending (alert-router 9ms -> edge-gateway 14ms -> shader-cache 84ms)");
+    if (!asc_ok && r1.out) fprintf(stderr, "data-saas asc sort failed (rc=%d):\n%.1200s\n", r1.rc, r1.out);
+    proc_free(&r1);
+
+    /* Second click on p99 sorts descending: shader-cache (84ms) before alert-router (9ms) */
+    char *av_desc[] = {
+        "./bin/igni", "ctl", "run", "--bin", bin_p, "--size", "1040x720",
+        "--cmd", "click-label --exact \"p99\"; wait 40; click-label --exact \"p99\"; wait 60; locators; assert-audit",
+        NULL
+    };
+    proc_res_t r2 = run_exec(av_desc);
+    bool desc_ok = (r2.rc == 0 && r2.out &&
+                    label_order_before(r2.out, "\"shader-cache\"", "\"edge-gateway\"") &&
+                    label_order_before(r2.out, "\"edge-gateway\"", "\"alert-router\"") &&
+                    strstr(r2.out, "\"failures\":0") != NULL);
+    CHECK(desc_ok, "data-saas second click on p99 sorts rows descending (shader-cache 84ms -> alert-router 9ms)");
+    if (!desc_ok && r2.out) fprintf(stderr, "data-saas desc sort failed (rc=%d):\n%.1200s\n", r2.rc, r2.out);
+    proc_free(&r2);
+}
+
+static void test_init_cli_hardening(const char *root) {
+    char ov_dir[256], ov_main[320];
+    snprintf(ov_dir,  sizeof(ov_dir),  "%s/overwrite_guard", root);
+    snprintf(ov_main, sizeof(ov_main), "%s/main.c", ov_dir);
+
+    /* 1. Initial scaffold succeeds */
+    char *av1[] = { "./bin/igni", "init", ov_dir, "--json", NULL };
+    proc_res_t r1 = run_exec(av1);
+    CHECK(r1.rc == 0 && r1.out && is_valid_json(r1.out) && strstr(r1.out, "\"ok\":true") != NULL,
+          "igni init succeeds on empty target dir");
+    proc_free(&r1);
+
+    /* Modify main.c with sentinel, verify second init without --force fails & preserves file */
+    CHECK(write_file_text(ov_main, "/* SENTINEL_DO_NOT_OVERWRITE */\n"), "wrote sentinel main.c");
+    proc_res_t r2 = run_exec(av1);
+    char *after_refuse = read_file_text(ov_main);
+    CHECK(r2.rc != 0 && r2.out && is_valid_json(r2.out) &&
+          strstr(r2.out, "\"ok\":false") != NULL &&
+          strstr(r2.out, "--force") != NULL &&
+          after_refuse != NULL && strstr(after_refuse, "SENTINEL_DO_NOT_OVERWRITE") != NULL,
+          "igni init refuses to overwrite existing files without --force and preserves content");
+    free(after_refuse);
+    proc_free(&r2);
+
+    /* 2. Passing --force overwrites cleanly */
+    char *av_f[] = { "./bin/igni", "init", ov_dir, "--force", "--json", NULL };
+    proc_res_t rf = run_exec(av_f);
+    char *after_force = read_file_text(ov_main);
+    CHECK(rf.rc == 0 && rf.out && is_valid_json(rf.out) && strstr(rf.out, "\"ok\":true") != NULL &&
+          after_force != NULL && strstr(after_force, "#include <igni/short.h>") != NULL,
+          "igni init --force overwrites existing scaffold cleanly");
+    free(after_force);
+    proc_free(&rf);
+
+    /* 3. --canonical rejected honestly on non-hello templates & blueprints */
+    char can_dash[256], can_bp[256];
+    snprintf(can_dash, sizeof(can_dash), "%s/can_dash", root);
+    snprintf(can_bp,   sizeof(can_bp),   "%s/can_bp",   root);
+    char *av_cd[] = { "./bin/igni", "init", can_dash, "--template", "dashboard", "--canonical", "--json", NULL };
+    proc_res_t rcd = run_exec(av_cd);
+    CHECK(rcd.rc == 2 && rcd.out && is_valid_json(rcd.out) && strstr(rcd.out, "\"ok\":false") != NULL,
+          "igni init --template dashboard --canonical exits 2 instead of falsely claiming canonical");
+    proc_free(&rcd);
+
+    char *av_cb[] = { "./bin/igni", "init", can_bp, "--blueprint", "data-saas", "--canonical", "--json", NULL };
+    proc_res_t rcb = run_exec(av_cb);
+    CHECK(rcb.rc == 2 && rcb.out && is_valid_json(rcb.out) && strstr(rcb.out, "\"ok\":false") != NULL,
+          "igni init --blueprint data-saas --canonical exits 2 cleanly");
+    proc_free(&rcb);
+
+    /* 4. Missing flag value & unknown flag rejected with exit code 2 */
+    char flag_dir[256];
+    snprintf(flag_dir, sizeof(flag_dir), "%s/flag_err", root);
+    char *av_mv[] = { "./bin/igni", "init", "--json", flag_dir, "--blueprint", NULL };
+    proc_res_t rmv = run_exec(av_mv);
+    CHECK(rmv.rc == 2 && rmv.out && is_valid_json(rmv.out) && strstr(rmv.out, "\"ok\":false") != NULL,
+          "igni init with missing --blueprint value exits 2 with valid JSON error");
+    proc_free(&rmv);
+
+    char *av_uf[] = { "./bin/igni", "init", flag_dir, "--unknown-flag", "--json", NULL };
+    proc_res_t ruf = run_exec(av_uf);
+    CHECK(ruf.rc == 2 && ruf.out && is_valid_json(ruf.out) && strstr(ruf.out, "\"ok\":false") != NULL,
+          "igni init with unknown -* flag exits 2 with valid JSON error");
+    proc_free(&ruf);
+
+    /* 5. mkdir_p regular-file collision rejected cleanly */
+    char file_col[256], sub_col[280];
+    snprintf(file_col, sizeof(file_col), "%s/regular_file", root);
+    snprintf(sub_col,  sizeof(sub_col),  "%s/sub", file_col);
+    CHECK(write_file_text(file_col, "not a directory\n"), "created regular file for mkdir_p collision test");
+
+    char *av_fc1[] = { "./bin/igni", "init", file_col, "--json", NULL };
+    proc_res_t rfc1 = run_exec(av_fc1);
+    CHECK(rfc1.rc != 0 && rfc1.out && is_valid_json(rfc1.out) && strstr(rfc1.out, "\"ok\":false") != NULL,
+          "igni init rejects target path colliding with an existing regular file");
+    proc_free(&rfc1);
+
+    char *av_fc2[] = { "./bin/igni", "init", sub_col, "--json", NULL };
+    proc_res_t rfc2 = run_exec(av_fc2);
+    CHECK(rfc2.rc != 0 && rfc2.out && is_valid_json(rfc2.out) && strstr(rfc2.out, "\"ok\":false") != NULL,
+          "igni init rejects target path whose parent component is a regular file");
+    proc_free(&rfc2);
+}
+
 static void test_init_default_canonical_and_blueprints(void) {
     const char *root = "/tmp/ig_v5_m4_blueprints_test";
     rm_rf(root);
@@ -350,16 +507,31 @@ static void test_init_default_canonical_and_blueprints(void) {
     proc_free(&cr);
     char *csrc = read_file_text(can_main);
     CHECK(csrc != NULL && strstr(csrc, "#include <igni/igni.h>") != NULL &&
-          strstr(csrc, "IG_MOUNT(") != NULL,
-          "--canonical emits <igni/igni.h> canonical IG_* syntax");
+          strstr(csrc, "IG_MOUNT(") != NULL &&
+          strstr(csrc, ".on_input = on_energy") != NULL &&
+          strstr(csrc, ".on_change = on_turbo") != NULL,
+          "--canonical emits <igni/igni.h> canonical IG_* syntax with wired reactive callbacks");
     free(csrc);
     char *cchk[] = { "./bin/igni", "check", can_dir, "--stress-text", "--json", NULL };
     proc_res_t ccr = run_exec(cchk);
     CHECK(ccr.rc == 0 && ccr.out && strstr(ccr.out, "\"ok\":true") != NULL,
           "--canonical app passes `igni check --stress-text`");
     proc_free(&ccr);
+    {
+        char can_bin[320];
+        snprintf(can_bin, sizeof(can_bin), "%s/canon_app", can_dir);
+        char *av_ctl[] = {
+            "./bin/igni", "ctl", "run", "--bin", can_bin, "--size", "640x480",
+            "--cmd", "click-label \"Turbo Springs\"; wait-visible \"Calm\" 1000; assert-audit",
+            NULL
+        };
+        proc_res_t rctl = run_exec(av_ctl);
+        CHECK(rctl.rc == 0 && rctl.out && strstr(rctl.out, "\"failures\":0") != NULL,
+              "--canonical hello Turbo Springs toggle updates summary_txt reactively to Calm");
+        proc_free(&rctl);
+    }
 
-    /* C. All 5 production blueprints */
+    /* C. All 5 production blueprints + live behavioral journeys */
     for (int i = 0; i < 5; i++) {
         char bp_dir[256];
         snprintf(bp_dir, sizeof(bp_dir), "%s/%s", root, k_blueprints[i]);
@@ -376,6 +548,11 @@ static void test_init_default_canonical_and_blueprints(void) {
         proc_free(&br);
         verify_scaffold_check_and_wasm(bp_dir, k_blueprints[i],
                                        strcmp(k_blueprints[i], "media-shader") == 0);
+        if (strcmp(k_blueprints[i], "ai-workstation") == 0) {
+            test_ai_workstation_live_sse_tool(bp_dir);
+        } else if (strcmp(k_blueprints[i], "data-saas") == 0) {
+            test_data_saas_live_sort(bp_dir);
+        }
     }
 
     /* D. Unknown --blueprint rejected cleanly */
@@ -387,6 +564,9 @@ static void test_init_default_canonical_and_blueprints(void) {
           strstr(badr.out, "\"ok\":false") != NULL,
           "igni init --blueprint <unknown> exits 2 with valid JSON error");
     proc_free(&badr);
+
+    /* E. Overwrite protection (--force), honest --canonical, flag validation & mkdir_p file check */
+    test_init_cli_hardening(root);
 
     rm_rf(root);
 }

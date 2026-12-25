@@ -284,7 +284,7 @@ static const char k_bp_media_src[] =
     "                    }\n"
     "                }\n"
     "            }\n"
-    "            DRAWER(.title = \"Play Queue\", .open = s->queue_open.sig, .width = rem(19.0f)) {\n"
+    "            DRAWER(.title = \"Play Queue\", .open = s->queue_open.sig, .width = rem(22.5f)) {\n"
     "                BOX(.layout = { .w = pct(100.0f), .dir = IG_DIR_COL, .gap = rem(0.25f), .pad = pad_rem(0.45f) },\n"
     "                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.5f }) {\n"
     "                    for (int i = 0; i < 4; i++) {\n"

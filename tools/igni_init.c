@@ -24,6 +24,16 @@
 #include <sys/stat.h>
 #include <unistd.h>
 
+static bool path_is_dir(const char *path) {
+    struct stat st;
+    return stat(path, &st) == 0 && S_ISDIR(st.st_mode);
+}
+
+static bool path_exists(const char *path) {
+    struct stat st;
+    return lstat(path, &st) == 0;
+}
+
 static bool mkdir_p(const char *path) {
     char tmp[512];
     int n = snprintf(tmp, sizeof(tmp), "%s", path);
@@ -33,11 +43,11 @@ static bool mkdir_p(const char *path) {
     for (char *p = tmp + 1; *p; p++) {
         if (*p == '/') {
             *p = '\0';
-            if (mkdir(tmp, 0755) != 0 && errno != EEXIST) return false;
+            if (mkdir(tmp, 0755) != 0 && (errno != EEXIST || !path_is_dir(tmp))) return false;
             *p = '/';
         }
     }
-    return (mkdir(tmp, 0755) == 0 || errno == EEXIST);
+    return (mkdir(tmp, 0755) == 0 || (errno == EEXIST && path_is_dir(tmp)));
 }
 
 static void init_json_escape_fputs(FILE *fp, const char *s) {
@@ -171,13 +181,33 @@ static bool write_extra_file(const char *target_dir, const char *rel_path,
     FILE *fp = fopen(full, "wb");
     if (!fp) return false;
     write_expanded_str(fp, content, app_name, igni_dir);
-    return fclose(fp) == 0;
+    bool err = ferror(fp) != 0;
+    return (fclose(fp) == 0) && !err;
+}
+
+static bool check_no_overwrite(const char *main_path, const char *mk_path,
+                               const char *html_path, const char *gi_path,
+                               const char *extra_full, const char *extra_rel,
+                               bool json) {
+    const char *paths[5] = { main_path, mk_path, html_path, gi_path, extra_full };
+    const char *names[5] = { "main.c", "Makefile", "index.html", ".gitignore", extra_rel };
+    for (int i = 0; i < 5; i++) {
+        if (paths[i] && paths[i][0] && path_exists(paths[i])) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "target file '%s' already exists (pass --force to overwrite)",
+                     names[i] ? names[i] : paths[i]);
+            init_emit_error(json, msg);
+            return false;
+        }
+    }
+    return true;
 }
 
 static int write_scaffold_files(const char *target_dir, const char *app_name,
                                 const char *tmpl, bool canonical, bool is_bp,
-                                const char *detected_igni, bool json) {
-    char main_path[640], mk_path[640], html_path[640], gi_path[640];
+                                bool force, const char *detected_igni, bool json) {
+    char main_path[640], mk_path[640], html_path[640], gi_path[640], extra_path[768];
     int n_main = snprintf(main_path, sizeof(main_path), "%s/main.c", target_dir);
     int n_mk   = snprintf(mk_path,   sizeof(mk_path),   "%s/Makefile", target_dir);
     int n_html = snprintf(html_path, sizeof(html_path), "%s/index.html", target_dir);
@@ -193,6 +223,23 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
     char *bp_main = NULL, *bp_extra_path = NULL, *bp_extra_src = NULL;
     if (is_bp && !igni_doc_copy_blueprint(tmpl, &bp_main, &bp_extra_path, &bp_extra_src)) {
         init_emit_error(json, "failed to load embedded blueprint");
+        return 1;
+    }
+
+    bool has_extra = (bp_extra_path && bp_extra_path[0] && bp_extra_src && bp_extra_src[0]);
+    extra_path[0] = '\0';
+    if (has_extra) {
+        int n_ex = snprintf(extra_path, sizeof(extra_path), "%s/%s", target_dir, bp_extra_path);
+        if (n_ex < 0 || (size_t)n_ex >= sizeof(extra_path)) {
+            free(bp_main); free(bp_extra_path); free(bp_extra_src);
+            init_emit_error(json, "companion blueprint file path too long");
+            return 2;
+        }
+    }
+
+    if (!force && !check_no_overwrite(main_path, mk_path, html_path, gi_path,
+                                      has_extra ? extra_path : NULL, bp_extra_path, json)) {
+        free(bp_main); free(bp_extra_path); free(bp_extra_src);
         return 1;
     }
 
@@ -217,10 +264,15 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
                      : (canonical ? 13 : 0);
         write_expanded_tmpl(fm, tmpl_blob, main_idx, app_name, detected_igni);
     }
-    fclose(fm);
+    bool fm_err = ferror(fm) != 0;
+    if (fclose(fm) != 0 || fm_err) {
+        free(tmpl_blob); free(bp_main); free(bp_extra_path); free(bp_extra_src);
+        init_emit_error(json, "failed to write main.c");
+        return 1;
+    }
 
     bool wrote_extra = false;
-    if (bp_extra_path && bp_extra_path[0] && bp_extra_src && bp_extra_src[0]) {
+    if (has_extra) {
         if (!write_extra_file(target_dir, bp_extra_path, bp_extra_src, app_name, detected_igni)) {
             free(tmpl_blob); free(bp_main); free(bp_extra_path); free(bp_extra_src);
             init_emit_error(json, "failed to write companion blueprint file");
@@ -240,9 +292,16 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
     }
     write_expanded_tmpl(fmk, tmpl_blob, 3, app_name, detected_igni);
     write_expanded_tmpl(fhtml, tmpl_blob, 4, app_name, detected_igni);
-    fclose(fmk);
-    fclose(fhtml);
+    bool fmk_err = ferror(fmk) != 0;
+    bool fhtml_err = ferror(fhtml) != 0;
+    bool mk_ok = (fclose(fmk) == 0) && !fmk_err;
+    bool html_ok = (fclose(fhtml) == 0) && !fhtml_err;
     free(tmpl_blob);
+    if (!mk_ok || !html_ok) {
+        free(bp_main); free(bp_extra_path); free(bp_extra_src);
+        init_emit_error(json, "failed to write Makefile or index.html");
+        return 1;
+    }
 
     FILE *fgi = fopen(gi_path, "wb");
     bool gi_ok = false;
@@ -252,7 +311,8 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
                 "igni_host.js\nigni_webgpu.js\nigni_webgl2.js\nigni_web_os.js\n"
                 "shaders/webgpu/\nshaders/webgl2/\nbuild/\n*.o\n",
                 app_name, app_name, app_name, app_name);
-        gi_ok = (fclose(fgi) == 0);
+        bool gi_err = ferror(fgi) != 0;
+        gi_ok = (fclose(fgi) == 0) && !gi_err;
     }
     if (!gi_ok) {
         free(bp_main); free(bp_extra_path); free(bp_extra_src);
@@ -274,7 +334,7 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
             fputs(",\"blueprint\":", stdout);
             init_json_escape_fputs(stdout, tmpl);
         }
-        fprintf(stdout, ",\"syntax\":\"%s\"", (canonical && !is_bp) ? "canonical" : "short");
+        fprintf(stdout, ",\"syntax\":\"%s\"", canonical ? "canonical" : "short");
         fputs(",\"files\":[\"main.c\",\"Makefile\",\"index.html\",\".gitignore\"", stdout);
         if (wrote_extra) {
             fputc(',', stdout);
@@ -316,36 +376,55 @@ int igni_cmd_init(int argc, char **argv) {
     bool        tmpl_set   = false;
     bool        bp_req     = false;
     bool        canonical  = false;
+    bool        force      = false;
     const char *out_dir    = NULL;
     const char *igni_dir   = NULL;
     bool        json       = false;
 
     for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--template") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--json") == 0) json = true;
+    }
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "--template") == 0) {
+            if (i + 1 >= argc) { init_emit_error(json, "--template requires a value"); return 2; }
             tmpl = argv[++i];
             tmpl_set = true;
-        } else if ((strcmp(argv[i], "--blueprint") == 0 || strcmp(argv[i], "-b") == 0) && i + 1 < argc) {
+        } else if (strcmp(argv[i], "--blueprint") == 0 || strcmp(argv[i], "-b") == 0) {
+            if (i + 1 >= argc) { init_emit_error(json, "--blueprint requires a value"); return 2; }
             tmpl = argv[++i];
             tmpl_set = true;
             bp_req = true;
         } else if (strcmp(argv[i], "--canonical") == 0 || strcmp(argv[i], "--long-names") == 0) {
             canonical = true;
-        } else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) {
+        } else if (strcmp(argv[i], "--force") == 0 || strcmp(argv[i], "-f") == 0) {
+            force = true;
+        } else if (strcmp(argv[i], "--out") == 0) {
+            if (i + 1 >= argc) { init_emit_error(json, "--out requires a value"); return 2; }
             out_dir = argv[++i];
-        } else if (strcmp(argv[i], "--igni-dir") == 0 && i + 1 < argc) {
+        } else if (strcmp(argv[i], "--igni-dir") == 0) {
+            if (i + 1 >= argc) { init_emit_error(json, "--igni-dir requires a value"); return 2; }
             igni_dir = argv[++i];
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage:\n"
-                   "  igni init <dir|app-name> [--blueprint <name>] [--canonical] [--igni-dir <path>] [--json]\n"
-                   "  igni init <hello|dashboard|editor> <dir> [--canonical] [--igni-dir <path>] [--json]\n"
-                   "  igni init <app-name> [--template hello|dashboard|editor] [--out <dir>] [--json]\n"
+                   "  igni init <dir|app-name> [--blueprint <name>] [--canonical] [--force] [--igni-dir <path>] [--json]\n"
+                   "  igni init <hello|dashboard|editor> <dir> [--canonical] [--force] [--igni-dir <path>] [--json]\n"
+                   "  igni init <app-name> [--template hello|dashboard|editor] [--out <dir>] [--force] [--json]\n"
                    "Blueprints: ide-inspector, media-shader, utility-popout, data-saas, ai-workstation\n"
-                   "Default syntax: <igni/short.h> (use --canonical or --long-names for <igni/igni.h>).\n");
+                   "Default syntax: <igni/short.h> (use --canonical or --long-names for <igni/igni.h> on 'hello').\n");
             return 0;
-        } else if (argv[i][0] != '-' && npos < 2) {
+        } else if (argv[i][0] == '-') {
+            char msg[160];
+            snprintf(msg, sizeof(msg), "unknown option '%s'", argv[i]);
+            init_emit_error(json, msg);
+            return 2;
+        } else if (npos < 2) {
             pos[npos++] = argv[i];
+        } else {
+            init_emit_error(json, "too many positional arguments");
+            return 2;
         }
     }
 
@@ -376,6 +455,10 @@ int igni_cmd_init(int argc, char **argv) {
     }
     if (!is_known_template(tmpl)) {
         init_emit_error(json, "unknown template (expected hello|dashboard|editor or a blueprint name)");
+        return 2;
+    }
+    if (canonical && strcmp(tmpl, "hello") != 0) {
+        init_emit_error(json, "--canonical is only supported for the starter 'hello' template");
         return 2;
     }
     if (!is_valid_app_name(app_name)) {
@@ -414,5 +497,5 @@ int igni_cmd_init(int argc, char **argv) {
         init_emit_error(json, "failed to create target directory");
         return 1;
     }
-    return write_scaffold_files(target_dir, app_name, tmpl, canonical, is_bp, detected_igni, json);
+    return write_scaffold_files(target_dir, app_name, tmpl, canonical, is_bp, force, detected_igni, json);
 }
