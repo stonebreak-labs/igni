@@ -1125,7 +1125,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "05",
                 .title      = "Declarative `.pos`, `.inset`, `.aspect_ratio` & `IG_POS_STICKY` headers",
-                .body       = "Skip post-mount `ig_node_set_layout()` calls by setting `.pos` (`IG_POS_RELATIVE`, `IG_POS_ABSOLUTE`, or `IG_POS_STICKY`), `.inset`, `.aspect_ratio`, `.pointer_events`, `.role`, and `.heading_level` straight on `BOX`, `ROW`, `COL`, and `IMAGE`. Inside `SCROLL`, `IG_POS_STICKY` pins section headers to `.inset.top` during render-plan compilation with 0 extra scroll layout passes.",
+                .body       = "Skip post-mount `ig_node_set_layout()` calls by setting `.pos` (`IG_POS_RELATIVE`, `IG_POS_ABSOLUTE`, or `IG_POS_STICKY`) and `.inset` straight on `BOX`, `ROW`, `COL`, and `IMAGE` (plus `.aspect_ratio` and `.pointer_events` on `BOX`/`IMAGE`, and `.role`/`.heading_level` on containers). Inside `SCROLL`, `IG_POS_STICKY` pins section headers to `.inset.top` during render-plan compilation with 0 extra scroll layout passes.",
                 .code_title = "sticky_and_inset.c",
                 .code       =
                     "SCROLL(.scroll_y = true, .w = pct(100.0f), .h = rem(18.0f)) {\n"
