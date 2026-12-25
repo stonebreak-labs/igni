@@ -468,13 +468,26 @@ typedef struct ig_tree_rt ig_tree_rt_t;
 
 ig_node_t ig_build_tree(ig_ctx_t *ctx, const ig_tree_t *spec);
 
-/* Drag-and-Drop Reorderable List with Floating Ghost */
+/* Drag-and-Drop Reorderable List (Legacy String Array OR 64-Bit Keyed Custom Rows) */
 typedef struct {
-    const char **items;      /* mutable array reordered in-place on drop */
+    /* Legacy string-array mode (100% backward compatible) */
+    const char **items;        /* mutable array reordered in-place on drop */
     uint32_t     count;
-    ig_len_t    w;
+    ig_sig_t     order_sig;    /* optional i32 signal bumped on legacy reorder */
+    ig_len_t     w;
+    ig_len_t     gap;          /* optional row gap (default 0.4rem) */
     const char  *a11y_label;
     void       (*on_reorder)(ig_ctx_t *ctx, uint32_t from_idx, uint32_t to_idx, void *ud);
+
+    /* 64-bit keyed custom-row mode (active when mount_row != NULL) */
+    ig_sig_t     list_sig;     /* optional reactive trigger when external list changes */
+    uint32_t   (*count_fn)(void *ud);
+    uint64_t   (*key_fn)(uint32_t index, void *ud);
+    const char *(*label_fn)(uint32_t index, void *ud); /* optional row a11y name & drag-preview pill label */
+    void       (*mount_row)(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
+                            ig_node_t drag_handle, void *ud);
+    void       (*on_move_item)(ig_ctx_t *ctx, uint32_t from_idx, uint32_t to_idx, void *ud);
+    bool         handle_only;  /* true = drag only via drag_handle; false = row or handle */
     void        *ud;
 } ig_dnd_list_t;
 

@@ -29,7 +29,7 @@
 #include "../../core/ig_comp_nav.c"
 #include "../../core/ig_comp_nav_menu.c"
 #include "../../core/ig_comp_lists.c"
-#include "../../core/ig_comp_tree_dnd.c"
+#include "../../core/ig_comp_tree.c"
 #include "../../core/ig_comp_overlays.c"
 #include "../../core/ig_comp_menus.c"
 #include "../../core/ig_comp_palette.c"
@@ -41,6 +41,7 @@
 #include "../../core/ig_router.c"
 #include "../../core/ig_image.c"
 #ifndef __wasm__
+#include "../../core/ig_comp_dnd.c"
 #include "../../core/ig_keymap.c"
 #include "../../core/ig_collections.c"
 #include "../../core/ig_vgrid.c"
