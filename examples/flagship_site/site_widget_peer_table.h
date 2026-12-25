@@ -260,6 +260,44 @@ static const char *const k_site_peer_rows[SITE_PEER_COUNT][7 * 3] = {
     },
 };
 
+static void site_peer_mount_mobile_cards(ig_ctx_t *ctx, int32_t peer, const char *const *cells) {
+    ig_ctx_t *_ig_ctx = ctx;
+    IG_COL(&(ig_col_t){
+        .gap = ig_rem(0.55f), .w = ig_pct(100.0f),
+        .show_until_bp = IG_UNTIL_BP(IG_BP_SM),
+    }) {
+        for (uint32_t r = 0u; r < 7u; r++) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                            .pad = ig_pad_xy_rem(0.95f, 0.75f), .w = ig_pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                            .inner_rim = 0.145f },
+            }) {
+                IG_TEXT(cells[r * 3u + 0u], &(ig_text_t){
+                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                });
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_pct(100.0f) }) {
+                    IG_TEXT("Igni " IGNI_VERSION_TAG, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                    });
+                    IG_TEXT(cells[r * 3u + 1u], &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
+                    });
+                }
+                IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_pct(100.0f) }) {
+                    IG_TEXT(k_site_peer_meta[peer].header, &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS,
+                    });
+                    IG_TEXT(cells[r * 3u + 2u], &(ig_text_t){
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                    });
+                }
+            }
+        }
+    }
+}
+
 static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     int32_t peer = ig_sig_get_i32(ctx, app->bench_peer_idx);
@@ -275,40 +313,7 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     IG_MOUNT(ctx, parent) {
         /* Declarative breakpoint swap: stacked cards on XS/SM (<= 34rem), 3-column table on MD+ */
-        IG_COL(&(ig_col_t){
-            .gap = ig_rem(0.55f), .w = ig_pct(100.0f),
-            .show_until_bp = IG_UNTIL_BP(IG_BP_SM),
-        }) {
-            for (uint32_t r = 0u; r < 7u; r++) {
-                IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                                .pad = ig_pad_xy_rem(0.95f, 0.75f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.145f },
-                }) {
-                    IG_TEXT(cells[r * 3u + 0u], &(ig_text_t){
-                        .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_pct(100.0f) }) {
-                        IG_TEXT("Igni " IGNI_VERSION_TAG, &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                        });
-                        IG_TEXT(cells[r * 3u + 1u], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
-                    }
-                    IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_pct(100.0f) }) {
-                        IG_TEXT(k_site_peer_meta[peer].header, &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS,
-                        });
-                        IG_TEXT(cells[r * 3u + 2u], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                        });
-                    }
-                }
-            }
-        }
+        site_peer_mount_mobile_cards(ctx, peer, cells);
         IG_BOX(&(ig_box_t){
             .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
                         .show_from_bp = IG_FROM_BP(IG_BP_MD) },

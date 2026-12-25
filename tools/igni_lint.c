@@ -10,8 +10,12 @@
  *   - DIM_FG_MUTED:     fg_muted used on readable text (checked in views & core components).
  *   - CARD_RAW_BORDER:  SURFACE_CARD paired with boxy BORDER_SUBTLE stroke (views & core components).
  *   - PIPE_CARET:       literal '|' caret hack in text strings.
- *   - SNPRINTF_SELF:    self-overlapping snprintf(buf, ..., buf).
- *   - ICON_BTN_NO_A11Y: IG_ICON_BUTTON / ig_build_icon_button compound literal missing .a11y_label.
+ *   - SNPRINTF_SELF:            self-overlapping snprintf(buf, ..., buf).
+ *   - ICON_BTN_NO_A11Y:         IG_ICON_BUTTON / ig_build_icon_button compound literal missing .a11y_label.
+ *   - RAW_BOX_SLIDER:           hand-rolled pointer-drag raw-box slider instead of IG_SLIDER.
+ *   - VECTOR_RAW_PX_STROKE:     unscaled raw-pixel IG_NODE_VECTOR stroke mode or >2.5f in <=24 viewBox.
+ *   - MANUAL_HOVER_BOILERPLATE: 3+ imperative pointer-state ig_node_on() listeners instead of .interactive.
+ *   - COARSE_REACTIVE_SLOT:     heavy/page-scale IG_REACTIVE_SLOT callback (>60 lines / >=8 controls / heavy view).
  *
  * Usage:
  *   igni lint [--json] <file1.c> [file2.c ...]
@@ -39,7 +43,7 @@ typedef struct {
     bool is_warning;
     char rule[40];
     char message[256];
-    char fix[256];
+    char fix[320];
 } lint_finding_t;
 
 static lint_finding_t g_findings[MAX_FINDINGS];
@@ -473,10 +477,11 @@ static void check_dynamic_text_call(const char *path, const lex_result_t *lr,
 }
 
 static void check_hygiene_limits(const char *path, const lex_result_t *lr) {
-    char msg[160], fix[160];
+    char msg[160], fix[320];
     if (g_max_file_lines > 0 && lr->total_lines > g_max_file_lines && !range_has_ok(lr, 1, 10)) {
         snprintf(msg, sizeof(msg), "File has %d lines (> %d)", lr->total_lines, g_max_file_lines);
-        snprintf(fix, sizeof(fix), "Split file <= %d lines or add /* ig-lint-ok: <reason> */ in top 10 lines.",
+        snprintf(fix, sizeof(fix),
+                 "NEVER delete features or controls to shrink line count — split logical sections into #include'd <app>_<section>.h sub-headers (or chunks/<route>.c route modules) <= %d lines, or add /* ig-lint-ok: <reason> */ in top 10 lines.",
                  g_max_file_lines);
         add_finding_ex(path, 1, "FILE_TOO_LARGE", msg, fix, !g_strict_hygiene);
     }
@@ -503,7 +508,8 @@ static void check_hygiene_limits(const char *path, const lex_result_t *lr) {
                     if (flines > g_max_fn_lines && !range_has_ok(lr, fn->line > 1 ? fn->line - 1 : 1, t->line)) {
                         snprintf(msg, sizeof(msg), "Function '%.*s' has %d lines (> %d)",
                                  (int)(fn->len < 48u ? fn->len : 48u), fn->start, flines, g_max_fn_lines);
-                        snprintf(fix, sizeof(fix), "Split function <= %d lines or add /* ig-lint-ok: <reason> */.",
+                        snprintf(fix, sizeof(fix),
+                                 "NEVER delete features or controls to shrink line count — split logical sections into static void mount_<section>(...) helpers <= %d lines (or #include'd <app>_<section>.h sub-headers), or add /* ig-lint-ok: <reason> */.",
                                  g_max_fn_lines);
                         add_finding_ex(path, fn->line, "FUNCTION_TOO_LARGE", msg, fix, !g_strict_hygiene);
                     }
@@ -567,6 +573,34 @@ static bool is_bp_var(const token_t *t) {
 static bool is_cmp_op(const token_t *t) {
     return tok_in_list(t, "< <= > >=");
 }
+
+static void check_snprintf_self(const char *path, const lex_result_t *lr, size_t i) {
+    const token_t *t = &lr->items[i];
+    size_t close_idx = find_matching_paren(lr, i + 1u);
+    if (close_idx >= lr->count || lr->items[i + 2u].kind != TOK_IDENT ||
+        range_has_ok(lr, t->line, lr->items[close_idx].line)) {
+        return;
+    }
+    const token_t *dst = &lr->items[i + 2u];
+    if (i + 3u >= close_idx || !tok_eq(&lr->items[i + 3u], ",")) return;
+    for (size_t j = i + 4u; j < close_idx; j++) {
+        if (lr->items[j].kind != TOK_IDENT) continue;
+        if (lr->items[j].len != dst->len ||
+            memcmp(lr->items[j].start, dst->start, dst->len) != 0) continue;
+        bool is_sizeof = (j >= 2u && tok_eq(&lr->items[j - 1u], "(") &&
+                          tok_eq(&lr->items[j - 2u], "sizeof"));
+        bool is_member = (j >= 1u && (tok_eq(&lr->items[j - 1u], ".") ||
+                                      tok_eq(&lr->items[j - 1u], "->")));
+        if (!is_sizeof && !is_member) {
+            add_finding(path, t->line, "SNPRINTF_SELF",
+                        "Possible self-overlapping snprintf(buf, ..., buf) (UB in C11)",
+                        "Format into a temporary buffer or append via ig_str_buf_t.");
+            return;
+        }
+    }
+}
+
+#include "igni_lint_offroad.h"
 
 static void lint_file(const char *path) {
     FILE *fp = fopen(path, "rb");
@@ -632,30 +666,7 @@ static void lint_file(const char *path) {
 
         /* 2. Self-overlapping snprintf(buf, ..., buf) (multi-line safe) */
         if (tok_eq(t, "snprintf") && i + 2u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
-            size_t close_idx = find_matching_paren(&lr, i + 1u);
-            if (close_idx < lr.count && lr.items[i + 2u].kind == TOK_IDENT &&
-                !range_has_ok(&lr, t->line, lr.items[close_idx].line)) {
-                const token_t *dst = &lr.items[i + 2u];
-                /* Only check simple identifier destination (next token is ',') */
-                if (i + 3u < close_idx && tok_eq(&lr.items[i + 3u], ",")) {
-                    for (size_t j = i + 4u; j < close_idx; j++) {
-                        if (lr.items[j].kind != TOK_IDENT) continue;
-                        if (lr.items[j].len != dst->len ||
-                            memcmp(lr.items[j].start, dst->start, dst->len) != 0) continue;
-                        /* Ignore sizeof(dst) and struct member .dst / ->dst */
-                        bool is_sizeof = (j >= 2u && tok_eq(&lr.items[j - 1u], "(") &&
-                                          tok_eq(&lr.items[j - 2u], "sizeof"));
-                        bool is_member = (j >= 1u && (tok_eq(&lr.items[j - 1u], ".") ||
-                                                      tok_eq(&lr.items[j - 1u], "->")));
-                        if (!is_sizeof && !is_member) {
-                            add_finding(path, t->line, "SNPRINTF_SELF",
-                                        "Possible self-overlapping snprintf(buf, ..., buf) (UB in C11)",
-                                        "Format into a temporary buffer or append via ig_str_buf_t.");
-                            break;
-                        }
-                    }
-                }
-            }
+            check_snprintf_self(path, &lr, i);
         }
 
         if (internal_file && !component_file) continue;
@@ -786,6 +797,10 @@ static void lint_file(const char *path) {
         }
     }
 
+    if (!internal_file) {
+        check_offroad_rules(path, &lr, has_short_names);
+    }
+
     lex_free(&lr);
     free(src);
 }
@@ -837,7 +852,7 @@ int igni_cmd_lint(int argc, char **argv) {
             }
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files...>\n"
-                   "  --strict-hygiene    Fail on DYNAMIC_TEXT_UNBOUNDED / FILE_TOO_LARGE / FUNCTION_TOO_LARGE\n"
+                   "  --strict-hygiene    Fail on DYNAMIC_TEXT_UNBOUNDED / COARSE_REACTIVE_SLOT / FILE_TOO_LARGE / FUNCTION_TOO_LARGE\n"
                    "  --max-file-lines N  File line limit (default: 1000)\n"
                    "  --max-fn-lines N    Function line limit (default: 220)\n");
             return 0;
