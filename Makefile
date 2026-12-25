@@ -349,7 +349,7 @@ $(WASM_DIR)/wasm_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNA
 $(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_psig.o $(WASM_DIR)/wasm_keymap.o $(WASM_DIR)/wasm_collections.o $(WASM_DIR)/wasm_vgrid.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_agent.o $(WASM_DIR)/wasm_agent_ui.o $(WASM_DIR)/wasm_interactive.o $(WASM_DIR)/wasm_canvas.o $(WASM_DIR)/wasm_canvas_viewport.o $(WASM_DIR)/wasm_comp_listitem.o $(WASM_DIR)/wasm_dnd.o $(WASM_DIR)/wasm_arctext.o $(WASM_DIR)/wasm_gesture.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
 	rm -f $@ && ar rcs $@ $^
 
-$(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
+$(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c $(wildcard src/backends/wasm/ig_wasm_*.h) include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
 
 $(WASM_DIR)/wasm_image_load.o: src/backends/ig_image_load.c include/igni/backends/ig_image_load.h $(CORE_HEADERS) | $(WASM_DIR)
@@ -507,7 +507,7 @@ $(WASM_SDK_DIR)/chunk_workbench_ui.o: $(WORKBENCH_SRCS) include/igni/workbench/i
 $(WASM_SDK_DIR)/libigni_wasm_pic.a: $(WASM_SDK_PIC_OBJS) | $(WASM_SDK_DIR)
 	rm -f $@ && ar rcs $@ $^
 
-$(WASM_SDK_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c $(wildcard src/backends/wasm/ig_wasm_*.h) include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -c $< -o $@
 
 $(WASM_SDK_DIR)/wasm_image_load.o: src/backends/ig_image_load.c include/igni/backends/ig_image_load.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
@@ -677,7 +677,7 @@ NATIVE_CFLAGS := $(STRICT_C11) $(OPT) -fPIC -Iinclude -Iinclude/igni/core \
 $(CORE_OBJ_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
-$(CORE_OBJ_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
+$(CORE_OBJ_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 $(CORE_OBJ_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.h include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(CORE_OBJ_DIR)
@@ -1166,7 +1166,7 @@ $(REL_OS_LIB): $(REL_DIR)/ig_rel_os.o | $(REL_DIR)
 $(REL_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
-$(REL_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
+$(REL_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(REL_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) -c $< -o $@
 
 $(REL_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.h include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(REL_DIR)
@@ -1262,7 +1262,7 @@ $(TEST_M2_BIN): tests/test_m2_render.c examples/m2_showcase_scene.h examples/fla
 $(TEST_WL_LAYER_BIN): tests/test_wayland_layer.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_wayland_layer.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_WL_LAYER_ASAN): tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_WL_LAYER_ASAN): tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
 		tests/test_wayland_layer.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
@@ -1270,7 +1270,7 @@ $(TEST_WL_LAYER_ASAN): tests/test_wayland_layer.c src/backends/vulkan/ig_text_at
 $(TEST_WL_LOCK_BIN): tests/test_wayland_session_lock.c $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_wayland_session_lock.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_WL_LOCK_ASAN): tests/test_wayland_session_lock.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_WL_LOCK_ASAN): tests/test_wayland_session_lock.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
 		tests/test_wayland_session_lock.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
@@ -1278,7 +1278,7 @@ $(TEST_WL_LOCK_ASAN): tests/test_wayland_session_lock.c src/backends/vulkan/ig_t
 $(TEST_V5_M3_WL_BIN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_v5_m3_wayland.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_V5_M3_WL_ASAN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_V5_M3_WL_ASAN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
 		tests/test_v5_m3_wayland.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
@@ -1286,7 +1286,7 @@ $(TEST_V5_M3_WL_ASAN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.
 $(TEST_V5_M3_IME_BIN): tests/test_v5_m3_emoji_ime.c tests/test_v5_m3_ime_mock.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_v5_m3_emoji_ime.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_V5_M3_IME_ASAN): tests/test_v5_m3_emoji_ime.c tests/test_v5_m3_ime_mock.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_V5_M3_IME_ASAN): tests/test_v5_m3_emoji_ime.c tests/test_v5_m3_ime_mock.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
 		tests/test_v5_m3_emoji_ime.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
@@ -1381,7 +1381,7 @@ $(TEST_OS_ASAN): tests/test_os_plumbing.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(B
 $(TEST_OS_NATIVE_BIN): tests/test_os_plumbing.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) -DIG_TEST_LINUX_OS $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
-$(TEST_OS_NATIVE_ASAN): tests/test_os_plumbing.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_OS_NATIVE_ASAN): tests/test_os_plumbing.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -DIG_TEST_LINUX_OS -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) \
 		tests/test_os_plumbing.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS)

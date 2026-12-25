@@ -715,8 +715,39 @@ static char *bp_read_file_text(const char *path) {
     return buf;
 }
 
+static char *bp_read_wasm_backend_sources(void) {
+    static const char *const k_files[] = {
+        "src/backends/wasm/ig_wasm.c",
+        "src/backends/wasm/ig_wasm_imports.h",
+        "src/backends/wasm/ig_wasm_a11y.h",
+        "src/backends/wasm/ig_wasm_text.h",
+        "src/backends/wasm/ig_wasm_render.h",
+        "src/backends/wasm/ig_wasm_exports.h",
+    };
+    size_t total = 0u;
+    char *acc = NULL;
+    for (size_t i = 0u; i < sizeof(k_files) / sizeof(k_files[0]); i++) {
+        char *part = bp_read_file_text(k_files[i]);
+        if (!part) continue;
+        size_t plen = strlen(part);
+        char *grown = (char *)realloc(acc, total + plen + 2u);
+        if (!grown) {
+            free(part);
+            free(acc);
+            return NULL;
+        }
+        acc = grown;
+        memcpy(acc + total, part, plen);
+        total += plen;
+        acc[total++] = '\n';
+        acc[total] = '\0';
+        free(part);
+    }
+    return acc;
+}
+
 static void test_wasm_backend_and_host_runtime_contracts(void) {
-    char *wasm_c = bp_read_file_text("src/backends/wasm/ig_wasm.c");
+    char *wasm_c = bp_read_wasm_backend_sources();
     if (wasm_c) {
         CHECK(strstr(wasm_c, "WASM_WCACHE_INLINE_KEY") != NULL &&
               strstr(wasm_c, "wasm_measure_run_cached") != NULL &&
