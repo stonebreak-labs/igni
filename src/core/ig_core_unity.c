@@ -37,3 +37,5 @@
 #include "ig_trace.c"
 #include "ig_os.c"
 #include "ig_psig.c"
+#include "ig_canvas.c"
+#include "ig_canvas_viewport.c"

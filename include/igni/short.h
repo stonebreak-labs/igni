@@ -135,6 +135,7 @@
 #define ALERT(...)          IG_ALERT(IG_SH_SPEC(ig_alert_t, __VA_ARGS__))
 #define EMPTY_STATE(...)    IG_EMPTY_STATE(IG_SH_SPEC(ig_empty_state_t, __VA_ARGS__))
 #define SPARKLINE(...)      IG_SPARKLINE(IG_SH_SPEC(ig_sparkline_t, __VA_ARGS__))
+#define CANVAS_2D(...)      IG_CANVAS_2D(IG_SH_SPEC(ig_canvas_2d_t, __VA_ARGS__))
 #define SHADER_CANVAS(...)  IG_SHADER_CANVAS(IG_SH_SPEC(ig_shader_canvas_spec_t, __VA_ARGS__))
 #define SHADER_CANVAS_IN(ctx, parent, ...) \
     IG_SHADER_CANVAS_IN((ctx), (parent), IG_SH_SPEC(ig_shader_canvas_spec_t, __VA_ARGS__))

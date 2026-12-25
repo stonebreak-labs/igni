@@ -1938,6 +1938,8 @@ void ig_touch_cancel_momentum(ig_ctx_t *ctx) {
 
 void ig_input_touch_down(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
     if (!ctx) return;
+    if (g_ig_canvas_hooks_registered && ctx->canvas_touch_hook &&
+        ctx->canvas_touch_hook(ctx, win, 0u, touch_id, x, y, time_ms)) return;
     if (ctx->touch_active) return; /* ignore secondary touches cleanly */
 
     bool stopped_mom = false;
@@ -1966,7 +1968,10 @@ void ig_input_touch_down(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x,
 }
 
 void ig_input_touch_move(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
-    if (!ctx || !ctx->touch_active || touch_id != ctx->touch_id) return;
+    if (!ctx) return;
+    if (g_ig_canvas_hooks_registered && ctx->canvas_touch_hook &&
+        ctx->canvas_touch_hook(ctx, win, 1u, touch_id, x, y, time_ms)) return;
+    if (!ctx->touch_active || touch_id != ctx->touch_id) return;
     ig_win_t use_win = !ig_win_is_null(win) ? win : ctx->touch_win;
 
     if (!ctx->touch_is_scrolling) {
@@ -2004,7 +2009,10 @@ void ig_input_touch_move(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x,
 }
 
 void ig_input_touch_up(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms) {
-    if (!ctx || !ctx->touch_active || touch_id != ctx->touch_id) return;
+    if (!ctx) return;
+    if (g_ig_canvas_hooks_registered && ctx->canvas_touch_hook &&
+        ctx->canvas_touch_hook(ctx, win, 2u, touch_id, x, y, time_ms)) return;
+    if (!ctx->touch_active || touch_id != ctx->touch_id) return;
     ig_win_t use_win = !ig_win_is_null(win) ? win : ctx->touch_win;
 
     bool     was_scrolling = ctx->touch_is_scrolling;
@@ -2073,8 +2081,9 @@ void ig_input_touch_up(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, f
 }
 
 void ig_input_touch_cancel(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, uint64_t time_ms) {
-    (void)win; (void)time_ms;
     if (!ctx) return;
+    if (g_ig_canvas_hooks_registered && ctx->canvas_touch_hook &&
+        ctx->canvas_touch_hook(ctx, win, 3u, touch_id, 0.0f, 0.0f, time_ms)) return;
     if (ctx->touch_active && touch_id >= 0 && touch_id != ctx->touch_id) return;
     ctx->touch_active           = false;
     ctx->touch_is_scrolling     = false;

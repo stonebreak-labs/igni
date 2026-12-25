@@ -980,6 +980,14 @@ struct ig_ctx {
     void               (*sticky_offset_fn)(const ig_ctx_t *ctx, uint32_t idx, bool include_ancestors,
                                            float *out_dx, float *out_dy);
 
+    /* Optional Immediate-Inside-Retained 2D Canvas hooks (NULL when unused: 0 B dead-code strip!) */
+    void                *canvas_head;
+    void               (*canvas_compile_node)(ig_ctx_t *ctx, uint32_t node_idx,
+                                              ig_render_plan_t *plan, ig_rect_t rect,
+                                              ig_rect_t clip_rect, bool in_xform);
+    bool               (*canvas_touch_hook)(ig_ctx_t *ctx, ig_win_t win, uint8_t kind,
+                                            int32_t touch_id, float x, float y, uint64_t time_ms);
+
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;
 };
@@ -1443,9 +1451,13 @@ extern uint32_t g_ig_find_hooks_registered;
 extern uint32_t g_ig_image_hooks_registered;
 /* Optional Custom GPU Shader LTO dead-code-strip gate */
 extern uint32_t g_ig_shader_hooks_registered;
+/* Optional Immediate-Inside-Retained 2D Canvas LTO dead-code-strip gate */
+extern uint32_t g_ig_canvas_hooks_registered;
 void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
                                          ig_rect_t rect, float radius,
                                          ig_rgba_t fill, float border_w, ig_rgba_t border);
+ig_render_cmd_t *ig_render_plan_push_cmd(ig_render_plan_t *plan, ig_cmd_kind_t kind, ig_node_t node);
+uint32_t         ig_render_plan_copy_text(ig_render_plan_t *plan, const char *s, uint32_t len);
 
 char *ig_strdup_alloc(const ig_alloc_t *a, const char *s);
 char *ig_strndup_alloc(const ig_alloc_t *a, const char *s, size_t len);

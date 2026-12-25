@@ -3,6 +3,8 @@
 #include <math.h>
 #include <string.h>
 
+uint32_t g_ig_canvas_hooks_registered = 0u;
+
 void ig_render_plan_init(ig_render_plan_t *plan, ig_alloc_t alloc) {
     if (!plan) return;
     memset(plan, 0, sizeof(*plan));
@@ -46,6 +48,10 @@ static ig_render_cmd_t *ig_plan_push_cmd(ig_render_plan_t *plan, ig_cmd_kind_t k
     cmd->node    = node;
     cmd->opacity = 1.0f;
     return cmd;
+}
+
+ig_render_cmd_t *ig_render_plan_push_cmd(ig_render_plan_t *plan, ig_cmd_kind_t kind, ig_node_t node) {
+    return ig_plan_push_cmd(plan, kind, node);
 }
 
 void ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
@@ -158,6 +164,10 @@ static uint32_t ig_plan_copy_text(ig_render_plan_t *plan, const char *s, uint32_
     plan->text_arena[off + len] = '\0';
     plan->text_len += len + 1u;
     return off;
+}
+
+uint32_t ig_render_plan_copy_text(ig_render_plan_t *plan, const char *s, uint32_t len) {
+    return ig_plan_copy_text(plan, s, len);
 }
 
 static uint32_t ig_plan_copy_spans(ig_render_plan_t *plan, const ig_text_span_t *spans, uint32_t count) {
@@ -1015,6 +1025,11 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 cp->radius = clip_rad;
             }
         }
+    }
+
+    if (g_ig_canvas_hooks_registered && !clip_empty && n->kind[idx] == IG_NODE_CUSTOM &&
+        ctx->canvas_compile_node && self_vis && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {
+        ctx->canvas_compile_node(ctx, idx, plan, eff_rect, next_clip, child_xform);
     }
 
     if (!clip_empty && n->first_child[idx] != IG_INVALID_IDX) {
