@@ -52,6 +52,12 @@ For interactive layout, visual polish, and live user steering, run zero-config W
 #    and hot-reloads in < 2 ms on save, preserving route and state (--live -> /tmp/igni-workbench.sock)
 ./bin/igni workbench <app> --live
 
+# 1b. Non-blocking detached live studio for AI agents (implies --live, builds synchronously
+#     so compile errors return non-zero immediately, waits for ctl readiness, prints JSON pid/sock/log)
+./bin/igni workbench <app> --detach --json
+#     Stop cleanly and unlink socket when finished:
+./bin/igni ctl --sock /tmp/igni-workbench.sock quit
+
 # 2. Collaborate live over --ctl-sock (Breakpoint Full/XS/SM/MD/LG, Zoom 100%/125%/150%,
 #    Dark/Light, Element Inspector Ctrl+Shift+I, Review Pins Ctrl+Shift+C, A/B Review Ctrl+Shift+A):
 ./bin/igni ctl --sock /tmp/igni-workbench.sock workbench-status

@@ -103,6 +103,7 @@ TEST_V5_M3_ARC_BIN   := $(BIN_DIR)/test_v5_m3_arctext
 TEST_V5_M3_ARC_CLANG := $(BIN_DIR)/test_v5_m3_arctext_clang
 TEST_V5_M3_ARC_MUSL  := $(BIN_DIR)/test_v5_m3_arctext_musl
 TEST_V5_M3_ARC_ASAN  := $(BIN_DIR)/test_v5_m3_arctext_asan
+TEST_V5_M4_WB_BIN    := $(BIN_DIR)/test_v5_m4_wb
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -223,7 +224,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-wayland-session-lock test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-workbench-shared \
+        m2 test-m2 test-wayland-layer test-wayland-session-lock test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m4-wb test-workbench-shared \
         test-m4 test-m10 test-build-transforms test-igni-check test-igni-index test-text-stress pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -807,7 +808,7 @@ $(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.h too
 $(IGNI_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h tools/igni_doctor_ubo.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -826,7 +827,7 @@ WORKBENCH_HDR := include/igni/workbench/ig_workbench.h
 $(IGNI_OBJ_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(CORE_CFLAGS) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c $(IGNI_HDR) $(WORKBENCH_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c tools/igni_workbench_build.h tools/igni_workbench_detach.h $(IGNI_HDR) $(WORKBENCH_HDR) $(CORE_HEADERS) $(NATIVE_HEADERS) | $(IGNI_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -c $< -o $@
 
 $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
@@ -916,7 +917,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.
 $(MUSL_TOOL_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h tools/igni_doctor_ubo.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
@@ -1944,6 +1945,13 @@ test-v5-m3-arctext: $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_ARC_CLANG) $(TEST_V5_M3_A
 	./$(TEST_V5_M3_ARC_MUSL)
 	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M3_ARC_ASAN)
 
+# ── v0.5.0-M4 Item 29: Detached Workbench (--detach) & SHADER_UBO_DRIFT Gate ─
+$(TEST_V5_M4_WB_BIN): tests/test_v5_m4_wb.c | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) $< -o $@
+
+test-v5-m4-wb: tools $(FULL_LIB) $(TEST_V5_M4_WB_BIN)
+	./$(TEST_V5_M4_WB_BIN)
+
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
 	$(CORE_HEADERS) $(CORE_SRCS) \
@@ -1997,7 +2005,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m4-wb test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -2021,6 +2029,7 @@ clean-core:
 		$(TEST_V5_M2_DND_BIN) $(TEST_V5_M2_DND_CLANG) $(TEST_V5_M2_DND_MUSL) $(TEST_V5_M2_DND_ASAN) \
 		$(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ASSET_CLANG) $(TEST_V5_M3_ASSET_ASAN) \
 		$(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_ARC_CLANG) $(TEST_V5_M3_ARC_MUSL) $(TEST_V5_M3_ARC_ASAN) \
+		$(TEST_V5_M4_WB_BIN) \
 		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:
