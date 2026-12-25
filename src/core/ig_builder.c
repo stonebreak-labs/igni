@@ -480,7 +480,7 @@ static void ig_btn_sync_vec_icon_(ig_ctx_t *ctx, ig_btn_rt_t *rt, ig_color_tok_t
     ig_path_free(&ps);
 }
 
-static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem,
+static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem, bool optical_floor,
                                     ig_node_t *out_fill, ig_node_t *out_stroke) {
     ig_node_t wrap = ig_attach_new(ctx, IG_NODE_BOX);
     if (ig_node_is_null(wrap)) return;
@@ -488,6 +488,10 @@ static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem,
     wli.width       = ig_rem(ic_rem);
     wli.height      = ig_rem(ic_rem);
     wli.flex_shrink = 0.0f;
+    if (optical_floor) {
+        wli.min_w = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+        wli.min_h = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+    }
     ig_node_set_layout(ctx, wrap, &wli);
     ig_node_set_pointer_events(ctx, wrap, IG_PE_NONE);
 
@@ -495,17 +499,14 @@ static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem,
     vli.pos    = IG_POS_ABSOLUTE;
     vli.width  = ig_pct(100.0f);
     vli.height = ig_pct(100.0f);
-
     ig_node_t vf = ig_node_create(ctx, IG_NODE_VECTOR);
     ig_node_append(ctx, wrap, vf);
     ig_node_set_layout(ctx, vf, &vli);
     ig_node_set_pointer_events(ctx, vf, IG_PE_NONE);
-
     ig_node_t vs = ig_node_create(ctx, IG_NODE_VECTOR);
     ig_node_append(ctx, wrap, vs);
     ig_node_set_layout(ctx, vs, &vli);
     ig_node_set_pointer_events(ctx, vs, IG_PE_NONE);
-
     if (out_fill)   *out_fill   = vf;
     if (out_stroke) *out_stroke = vs;
 }
@@ -619,14 +620,16 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     li.min_w       = ig_rem(2.40f);
     li.min_h       = ig_rem(2.40f); /* WCAG 2.5.8 >= 24px target size even at 10px font */
     li.max_w       = ig_pct(100.0f);
-    if (spec && spec->size_rem > 0.0f) {
-        if (!has_label_sig && !has_label_txt) {
-            li.width       = ig_rem(spec->size_rem);
-            li.height      = ig_rem(spec->size_rem);
+    bool icon_only = !has_label_sig && !has_label_txt;
+    if (spec && (spec->size_rem > 0.0f || (spec->shape == IG_BTN_CIRCLE && icon_only))) {
+        float box_rem = (spec->size_rem > 0.0f) ? spec->size_rem : 2.40f;
+        if (icon_only) {
+            li.width       = ig_rem(box_rem);
+            li.height      = ig_rem(box_rem);
             li.pad         = ig_pad_px(0.0f);
             li.flex_shrink = 0.0f;
         } else {
-            li.height = ig_rem(spec->size_rem);
+            li.height = ig_rem(box_rem);
         }
         li.min_w = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
         li.min_h = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
@@ -658,20 +661,30 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     if (spec && spec->a11y_label) ig_a11y_set_label(ctx, node, spec->a11y_label);
     else if (spec && spec->label) ig_a11y_set_label(ctx, node, spec->label);
 
+    bool optical_ic_floor = icon_only && (!spec || spec->icon_rem <= 0.0f) &&
+                            (spec && spec->size_rem > 0.0f);
     float ic_rem = (spec && spec->icon_rem > 0.0f)
                  ? spec->icon_rem
-                 : ((spec && spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f) : 1.05f);
-    ig_node_t icon_node       = IG_NODE_NULL;
-    ig_node_t vec_fill_node   = IG_NODE_NULL;
-    ig_node_t vec_stroke_node = IG_NODE_NULL;
-    ig_node_t text_node       = IG_NODE_NULL;
+                 : ((spec && spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f)
+                                                    : (icon_only ? 1.125f : 1.05f));
+    ig_node_t icon_node = IG_NODE_NULL, vec_fill_node = IG_NODE_NULL;
+    ig_node_t vec_stroke_node = IG_NODE_NULL, text_node = IG_NODE_NULL;
     ig_builder_push(ctx, node);
     if (has_vec_cb) {
-        ig_btn_mount_vec_nodes_(ctx, ic_rem, &vec_fill_node, &vec_stroke_node);
+        ig_btn_mount_vec_nodes_(ctx, ic_rem, optical_ic_floor, &vec_fill_node, &vec_stroke_node);
     } else if (spec && spec->icon != IG_ICON_NONE) {
         icon_node = ig_build_icon(ctx, spec->icon, &(ig_icon_spec_t){ .size_rem = ic_rem, .fg_tok = fg_tok });
         uint32_t iidx = 0u;
-        if (ig_node_resolve(ctx, icon_node, &iidx)) ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
+        if (ig_node_resolve(ctx, icon_node, &iidx)) {
+            ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
+            if (optical_ic_floor) {
+                ig_layout_ext_t *icx = ig_node_layout_ext_ensure(ctx, iidx);
+                if (icx) {
+                    icx->min_w = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+                    icx->min_h = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+                }
+            }
+        }
     }
     if (has_label_sig) {
         text_node = ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){

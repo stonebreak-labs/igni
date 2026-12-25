@@ -128,6 +128,9 @@ static void test_all_icons_tessellate(void) {
     ig_path_free(&sp);
 }
 
+static void paint_simple_ring_vec(ig_path_t *fill, ig_path_t *stroke,
+                                  float *io_sw, ig_rgba_t fg, void *ud);
+
 /* ── 2. Circular IG_ICON_BUTTON, Custom Size, WCAG 10px Hit Target & Tooltip ── */
 static void test_circular_icon_buttons_and_wcag_10px(void) {
     ig_ctx_t *ctx = ig_ctx_create();
@@ -137,45 +140,63 @@ static void test_circular_icon_buttons_and_wcag_10px(void) {
     ig_node_t root = ig_win_root(ctx, win);
     (void)ig_timers_tick(ctx, 1000u);
 
-    ig_node_t play_btn  = IG_NODE_NULL;
-    ig_node_t tiny_btn  = IG_NODE_NULL;
-    ig_node_t def_btn   = IG_NODE_NULL;
-    ig_node_t custom_ic = IG_NODE_NULL;
+    ig_node_t play_btn    = IG_NODE_NULL;
+    ig_node_t tiny_btn    = IG_NODE_NULL;
+    ig_node_t tiny_vec    = IG_NODE_NULL;
+    ig_node_t def_btn     = IG_NODE_NULL;
+    ig_node_t col_circle  = IG_NODE_NULL;
+    ig_node_t custom_ic   = IG_NODE_NULL;
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                        .align_y = IG_CENTER, .w = ig_pct(100.0f) },
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                        .w = ig_pct(100.0f) },
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
         }) {
-            play_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
-                .icon       = IG_ICON_PLAY,
-                .variant    = IG_BTN_SOLID,
-                .shape      = IG_BTN_CIRCLE,
-                .size_rem   = 2.75f,
-                .a11y_label = "Play",
-                .tooltip    = "Play / Pause (Space)",
-            });
-            tiny_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
-                .icon       = IG_ICON_SKIP_NEXT,
+            /* Default-sized circle button directly inside IG_COL (must NOT stretch to wide pill!) */
+            col_circle = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                .icon       = IG_ICON_RADIO,
                 .variant    = IG_BTN_SURFACE,
                 .shape      = IG_BTN_CIRCLE,
-                .size_rem   = 1.6f,
-                .a11y_label = "Next track",
+                .a11y_label = "Radio",
             });
-            def_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
-                .icon       = IG_ICON_SHUFFLE,
-                .variant    = IG_BTN_GHOST,
-                .a11y_label = "Shuffle",
-            });
-            custom_ic = IG_ICON_BUTTON(&(ig_icon_btn_t){
-                .icon       = IG_ICON_HEART,
-                .variant    = IG_BTN_TINTED,
-                .shape      = IG_BTN_CIRCLE,
-                .size_rem   = 3.0f,
-                .icon_rem   = 1.8f,
-                .a11y_label = "Favorite",
-            });
+            ROW(.gap = rem(0.75f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+                play_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .icon       = IG_ICON_PLAY,
+                    .variant    = IG_BTN_SOLID,
+                    .shape      = IG_BTN_CIRCLE,
+                    .size_rem   = 2.75f,
+                    .a11y_label = "Play",
+                    .tooltip    = "Play / Pause (Space)",
+                });
+                tiny_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .icon       = IG_ICON_SKIP_NEXT,
+                    .variant    = IG_BTN_SURFACE,
+                    .shape      = IG_BTN_CIRCLE,
+                    .size_rem   = 1.5f,
+                    .a11y_label = "Next track",
+                });
+                tiny_vec = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .variant      = IG_BTN_SURFACE,
+                    .shape        = IG_BTN_CIRCLE,
+                    .size_rem     = 1.5f,
+                    .on_paint_vec = paint_simple_ring_vec,
+                    .a11y_label   = "Tiny custom vec",
+                });
+                def_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .icon       = IG_ICON_SHUFFLE,
+                    .variant    = IG_BTN_GHOST,
+                    .a11y_label = "Shuffle",
+                });
+                custom_ic = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .icon       = IG_ICON_HEART,
+                    .variant    = IG_BTN_TINTED,
+                    .shape      = IG_BTN_CIRCLE,
+                    .size_rem   = 3.0f,
+                    .icon_rem   = 1.8f,
+                    .a11y_label = "Favorite",
+                });
+            }
         }
     }
 
@@ -183,17 +204,26 @@ static void test_circular_icon_buttons_and_wcag_10px(void) {
 
     ig_rect_t pr = ig_node_rect(ctx, play_btn);
     ig_rect_t tr = ig_node_rect(ctx, tiny_btn);
+    ig_rect_t ti = ig_node_rect(ctx, ig_node_first_child(ctx, tiny_btn));
+    ig_rect_t tv = ig_node_rect(ctx, ig_node_first_child(ctx, tiny_vec));
     ig_rect_t dr = ig_node_rect(ctx, def_btn);
+    ig_rect_t cc = ig_node_rect(ctx, col_circle);
     ig_rect_t cr = ig_node_rect(ctx, custom_ic);
     ig_rect_t pi = ig_node_rect(ctx, ig_node_first_child(ctx, play_btn));
     ig_rect_t ci = ig_node_rect(ctx, ig_node_first_child(ctx, custom_ic));
 
+    CHECK(fabsf(cc.w - cc.h) < 0.1f && cc.w >= 24.0f && cc.w < 30.0f,
+          "default-sized IG_BTN_CIRCLE inside IG_COL stays true square circle (no IG_STRETCH pill)");
     CHECK(fabsf(pr.w - 27.5f) < 0.2f && fabsf(pr.h - 27.5f) < 0.2f,
           "size_rem=2.75 at 10px base font solves to exact 27.5x27.5 px");
     CHECK(fabsf(pi.w - 27.5f * 0.52f) < 0.4f,
           "default icon_rem scales optically to ~52% of size_rem");
     CHECK(tr.w >= 24.0f && tr.h >= 24.0f,
-          "tiny size_rem=1.6 at 10px font clamps to WCAG >= 24x24 px");
+          "tiny size_rem=1.5 at 10px font clamps to WCAG >= 24x24 px");
+    CHECK(ti.w >= 12.49f && ti.h >= 12.49f,
+          "tiny size_rem=1.5 at 10px font enforces >= 12.5px optical icon floor");
+    CHECK(tv.w >= 12.49f && tv.h >= 12.49f,
+          "tiny custom-vec size_rem=1.5 at 10px font enforces >= 12.5px optical icon floor");
     CHECK(dr.w >= 24.0f && dr.h >= 24.0f,
           "default IG_ICON_BUTTON at 10px font meets WCAG >= 24x24 px");
     CHECK(fabsf(cr.w - 30.0f) < 0.2f && fabsf(ci.w - 18.0f) < 0.2f,
@@ -221,7 +251,7 @@ static void test_circular_icon_buttons_and_wcag_10px(void) {
     CHECK(audit_ok && rep.count == 0u, "circular icon buttons pass ig_audit_window at 10px base font");
     ig_audit_report_free(&rep);
 
-    /* Delayed hover tooltip still works cleanly */
+    /* Delayed hover tooltip works for explicit .tooltip AND falls back to .a11y_label */
     char tip[128];
     ig_input_pointer_move(ctx, win, pr.x + pr.w * 0.5f, pr.y + pr.h * 0.5f, 1000u);
     CHECK(!find_visible_tooltip(ctx, win, tip, sizeof(tip)), "tooltip waits for hover delay");
@@ -232,7 +262,40 @@ static void test_circular_icon_buttons_and_wcag_10px(void) {
     ig_input_pointer_move(ctx, win, 600.0f, 300.0f, 1600u);
     CHECK(!find_visible_tooltip(ctx, win, tip, sizeof(tip)), "tooltip dismisses on leave");
 
+    ig_input_pointer_move(ctx, win, cc.x + cc.w * 0.5f, cc.y + cc.h * 0.5f, 1700u);
+    (void)ig_timers_tick(ctx, 2200u);
+    CHECK(find_visible_tooltip(ctx, win, tip, sizeof(tip)) &&
+          strcmp(tip, "Radio") == 0,
+          "IG_ICON_BUTTON without .tooltip automatically surfaces .a11y_label after hover delay");
+    ig_input_pointer_move(ctx, win, 600.0f, 300.0f, 2300u);
+
     ig_ctx_destroy(ctx);
+
+    /* Unlabeled IG_ICON_BUTTON MUST be caught by ig_audit_window() as IG_AUDIT_A11Y_LABEL_EMPTY */
+    ig_ctx_t *uctx = ig_ctx_create();
+    ig_win_t  uwin = ig_win_create(uctx, "Unlabeled IconBtn", 320.0f, 160.0f, 1.0f);
+    IG_MOUNT(uctx, ig_win_root(uctx, uwin)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        }) {
+            IG_ICON_BUTTON(&(ig_icon_btn_t){ .icon = IG_ICON_SETTINGS }); /* ig-lint-ok: intentional unlabeled audit test */
+        }
+    }
+    ig_layout_solve(uctx, uwin);
+    ig_audit_report_t urep;
+    ig_audit_report_init(&urep, ig_alloc_default());
+    (void)ig_audit_window(uctx, uwin, &urep);
+    bool found_empty_a11y = false;
+    for (uint32_t i = 0u; i < urep.count; i++) {
+        if (urep.issues[i].code == IG_AUDIT_A11Y_LABEL_EMPTY) {
+            found_empty_a11y = true;
+            break;
+        }
+    }
+    CHECK(found_empty_a11y, "unlabeled IG_ICON_BUTTON is mechanically flagged IG_AUDIT_A11Y_LABEL_EMPTY");
+    ig_audit_report_free(&urep);
+    ig_ctx_destroy(uctx);
 }
 
 /* ── 3. Custom .on_paint_vec Painter, Reactive Signals & Theme Sync ── */

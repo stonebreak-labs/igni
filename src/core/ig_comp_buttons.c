@@ -7,11 +7,66 @@
 
 /* ==================== 1. Icon Button ==================== */
 
+typedef struct {
+    ig_ctx_t  *ctx;
+    ig_node_t  btn;
+    ig_timer_t timer;
+} ig_icbtn_tip_rt_t;
+
+static void ig_icbtn_tip_cleanup(void *ud) {
+    ig_icbtn_tip_rt_t *rt = (ig_icbtn_tip_rt_t *)ud;
+    if (!rt) return;
+    if (!ig_timer_is_null(rt->timer)) {
+        ig_timer_cancel(rt->ctx, rt->timer);
+        rt->timer = IG_TIMER_NULL;
+    }
+}
+
+static void ig_icbtn_tip_fire(ig_ctx_t *ctx, void *ud) {
+    ig_icbtn_tip_rt_t *rt = (ig_icbtn_tip_rt_t *)ud;
+    if (!rt) return;
+    rt->timer = IG_TIMER_NULL;
+    if (!ig_node_is_alive(ctx, rt->btn)) return;
+    ig_a11y_info_t info;
+    if (!ig_a11y_get_info(ctx, rt->btn, &info) || !info.label || !info.label[0]) return;
+    ig_win_t win = ig_comp_find_win_handle(ctx, rt->btn);
+    if (ig_win_is_null(win)) return;
+    ig_tooltip_mgr_t *tips = ig_win_tooltips(ctx, win);
+    if (tips) ig_tooltip_show_for(tips, rt->btn, info.label);
+}
+
+static void ig_icbtn_tip_enter(ig_ev_t *ev, void *ud) {
+    ig_icbtn_tip_rt_t *rt = (ig_icbtn_tip_rt_t *)ud;
+    if (!ev || !ev->ctx || !rt || !ig_node_is_alive(ev->ctx, rt->btn)) return;
+    if (ev->type == IG_EV_FOCUS) {
+        if (!ev->ctx->keyboard_mode) return;
+        ig_icbtn_tip_fire(ev->ctx, rt);
+        return;
+    }
+    if (!ig_timer_is_null(rt->timer)) {
+        ig_timer_cancel(ev->ctx, rt->timer);
+        rt->timer = IG_TIMER_NULL;
+    }
+    rt->timer = ig_timer_after(ev->ctx, 450u, ig_icbtn_tip_fire, rt);
+}
+
+static void ig_icbtn_tip_hide(ig_ev_t *ev, void *ud) {
+    ig_icbtn_tip_rt_t *rt = (ig_icbtn_tip_rt_t *)ud;
+    if (!ev || !ev->ctx || !rt) return;
+    if (!ig_timer_is_null(rt->timer)) {
+        ig_timer_cancel(ev->ctx, rt->timer);
+        rt->timer = IG_TIMER_NULL;
+    }
+    ig_win_t win = !ig_win_is_null(ev->win) ? ev->win : ig_comp_find_win_handle(ev->ctx, rt->btn);
+    ig_tooltip_mgr_t *tips = ig_win_tooltips_peek(ev->ctx, win);
+    if (tips) ig_tooltip_hide_for(tips, rt->btn);
+}
+
 ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
     ig_btn_t bs;
     memset(&bs, 0, sizeof(bs));
     bs.icon         = spec ? spec->icon : IG_ICON_NONE;
-    bs.a11y_label   = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Action";
+    bs.a11y_label   = (spec && spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : NULL;
     bs.variant      = spec ? spec->variant : IG_BTN_SURFACE;
     bs.tone         = spec ? spec->tone : IG_TONE_DEFAULT;
     bs.disabled     = spec ? spec->disabled : false;
@@ -25,15 +80,13 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     bs.show_on_parent_hover = spec ? spec->show_on_parent_hover : false;
     bs.shape        = spec ? spec->shape : IG_BTN_RECT;
     bs.size_rem     = spec ? spec->size_rem : 0.0f;
-    bs.icon_rem     = (spec && spec->icon_rem > 0.0f)
-                    ? spec->icon_rem
-                    : ((spec && spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f) : 1.125f);
+    bs.icon_rem     = spec ? spec->icon_rem : 0.0f;
     bs.on_paint_vec = spec ? spec->on_paint_vec : NULL;
     bs.vec_ud       = (spec && spec->vec_ud) ? spec->vec_ud : (spec ? spec->ud : NULL);
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {
-        if (!spec || spec->size_rem <= 0.0f) {
+        if (!spec || (spec->size_rem <= 0.0f && spec->shape != IG_BTN_CIRCLE)) {
             ig_lh_set_pad(&ctx->nodes.layout_hot[idx], ig_pad_rem(0.45f));
             ig_layout_ext_t *ilx = ig_node_layout_ext_ensure(ctx, idx);
             if (ilx) {
@@ -47,6 +100,20 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
             if (!ig_win_is_null(win)) {
                 ig_tooltip_mgr_t *tips = ig_win_tooltips(ctx, win);
                 if (tips) ig_tooltip_attach(tips, btn, spec->tooltip);
+            }
+        } else if (spec && spec->a11y_label && spec->a11y_label[0]) {
+            ig_icbtn_tip_rt_t *rt = (ig_icbtn_tip_rt_t *)ig_scope_alloc(ctx, sizeof(ig_icbtn_tip_rt_t));
+            if (rt) {
+                rt->ctx   = ctx;
+                rt->btn   = btn;
+                rt->timer = IG_TIMER_NULL;
+                ig_on_cleanup(ctx, ig_icbtn_tip_cleanup, rt);
+                ig_node_on_passive(ctx, btn, IG_EV_POINTER_ENTER, false, ig_icbtn_tip_enter, rt);
+                ig_node_on_passive(ctx, btn, IG_EV_POINTER_LEAVE, false, ig_icbtn_tip_hide,  rt);
+                ig_node_on_passive(ctx, btn, IG_EV_POINTER_DOWN,  false, ig_icbtn_tip_hide,  rt);
+                ig_node_on_passive(ctx, btn, IG_EV_CLICK,         false, ig_icbtn_tip_hide,  rt);
+                ig_node_on_passive(ctx, btn, IG_EV_FOCUS,         false, ig_icbtn_tip_enter, rt);
+                ig_node_on_passive(ctx, btn, IG_EV_BLUR,          false, ig_icbtn_tip_hide,  rt);
             }
         }
         ig_node_mark_dirty(ctx, btn, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
