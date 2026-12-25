@@ -1112,7 +1112,158 @@ static void scan_file_for_stale_claims(const char *spath, const char *const *cla
     fclose(sfp);
 }
 
-static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_count) {
+static int strncasecmp_ascii(const char *a, const char *b, size_t n) {
+    for (size_t i = 0u; i < n; i++) {
+        int ca = tolower((unsigned char)a[i]);
+        int cb = tolower((unsigned char)b[i]);
+        if (ca != cb || ca == 0) return ca - cb;
+    }
+    return 0;
+}
+
+static bool has_digit_arrow_delta(const char *line) {
+    for (const char *p = line; *p; p++) {
+        if (!isdigit((unsigned char)*p)) continue;
+        const char *q = p;
+        while (isdigit((unsigned char)*q)) q++;
+        while (*q == ' ' || *q == '\t') q++;
+        if ((q[0] == '-' && q[1] == '>') ||
+            (memcmp(q, "\xE2\x86\x92", 3u) == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static bool is_historical_doc_line(const char *line) {
+    return strstr(line, "v0.4.") != NULL ||
+           strstr(line, "v0.3.") != NULL ||
+           strstr(line, "v0.2.") != NULL ||
+           strstr(line, "v0.1.") != NULL ||
+           strstr(line, "Previously in") != NULL ||
+           has_digit_arrow_delta(line);
+}
+
+static void check_live_doc_counts(const char *root, uint32_t bench_comps, uint32_t live_icons) {
+    static const char *const k_comp_docs[] = {
+        "AGENTS.md",
+        "README.md",
+        "DESIGN-SYSTEM.md",
+        "skills/igni-components/SKILL.md"
+    };
+    static const char *const k_icon_docs[] = {
+        "AGENTS.md",
+        "README.md",
+        "DESIGN-SYSTEM.md",
+        "skills/igni-craft/SKILL.md",
+        "skills/igni-testing/SKILL.md",
+        "skills/igni-components/SKILL.md",
+        "skills/igni-shaders/SKILL.md",
+        "skills/igni-backends/SKILL.md"
+    };
+
+    if (bench_comps > 0u) {
+        for (size_t di = 0u; di < sizeof(k_comp_docs) / sizeof(k_comp_docs[0]); di++) {
+            char fpath[512];
+            snprintf(fpath, sizeof(fpath), "%s/%s", root, k_comp_docs[di]);
+            FILE *fp = fopen(fpath, "r");
+            if (!fp) continue;
+            bool saw_live = false;
+            char line[8192];
+            int lno = 0;
+            while (fgets(line, (int)sizeof(line), fp)) {
+                lno++;
+                if (is_historical_doc_line(line)) continue;
+                for (const char *p = line; *p; p++) {
+                    if (!isdigit((unsigned char)*p) || (p > line && (isalnum((unsigned char)p[-1]) || p[-1] == '~'))) {
+                        continue;
+                    }
+                    char *endp = NULL;
+                    unsigned long val = strtoul(p, &endp, 10);
+                    if (!endp || endp == p) continue;
+                    const char *q = endp;
+                    while (*q == ' ' || *q == '\t') q++;
+                    bool is_comp_phrase = false;
+                    if (strncasecmp_ascii(q, "retained", 8u) == 0) {
+                        const char *r = q + 8;
+                        while (*r == ' ' || *r == '\t') r++;
+                        if (strncasecmp_ascii(r, "component", 9u) == 0 ||
+                            strncasecmp_ascii(r, "widget", 6u) == 0 ||
+                            strncasecmp_ascii(r, "pure-c11", 8u) == 0 ||
+                            strncasecmp_ascii(r, "igni", 4u) == 0) {
+                            is_comp_phrase = true;
+                        }
+                    } else if (*endp == '-' && strncasecmp_ascii(endp + 1, "Component", 9u) == 0) {
+                        is_comp_phrase = true;
+                    } else if ((strncasecmp_ascii(q, "widgets", 7u) == 0 ||
+                                strncasecmp_ascii(q, "components", 10u) == 0) &&
+                               (p - line >= 4 && strncasecmp_ascii(p - 4, "all ", 4u) == 0)) {
+                        is_comp_phrase = true;
+                    }
+                    if (is_comp_phrase && val >= 20ul && val <= 500ul) {
+                        if ((uint32_t)val == bench_comps) {
+                            saw_live = true;
+                        } else {
+                            char msg[256];
+                            snprintf(msg, sizeof(msg),
+                                     "Stale component count %lu in %s (expected live IG_BENCH_COMPONENT_COUNT=%u)",
+                                     val, k_comp_docs[di], bench_comps);
+                            add_drift(k_comp_docs[di], lno, "LIVE_COUNT_DRIFT", msg);
+                        }
+                    }
+                    p = endp - 1;
+                }
+            }
+            fclose(fp);
+            if (!saw_live) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "%s does not mention live component count (%u retained components/widgets)",
+                         k_comp_docs[di], bench_comps);
+                add_drift(k_comp_docs[di], 0, "LIVE_COUNT_DRIFT", msg);
+            }
+        }
+    }
+
+    if (live_icons > 0u) {
+        for (size_t di = 0u; di < sizeof(k_icon_docs) / sizeof(k_icon_docs[0]); di++) {
+            char fpath[512];
+            snprintf(fpath, sizeof(fpath), "%s/%s", root, k_icon_docs[di]);
+            FILE *fp = fopen(fpath, "r");
+            if (!fp) continue;
+            char line[8192];
+            int lno = 0;
+            while (fgets(line, (int)sizeof(line), fp)) {
+                lno++;
+                if (is_historical_doc_line(line)) continue;
+                if (find_substr_ci(line, "icon") == NULL) continue;
+                for (const char *p = line; *p; p++) {
+                    if (!isdigit((unsigned char)*p) || (p > line && (isalnum((unsigned char)p[-1]) || p[-1] == '~'))) {
+                        continue;
+                    }
+                    char *endp = NULL;
+                    unsigned long val = strtoul(p, &endp, 10);
+                    if (!endp || endp == p) continue;
+                    const char *q = endp;
+                    while (*q == ' ' || *q == '\t') q++;
+                    if (strncasecmp_ascii(q, "built-in", 8u) == 0 && val >= 16ul && val <= 512ul) {
+                        if ((uint32_t)val != live_icons) {
+                            char msg[256];
+                            snprintf(msg, sizeof(msg),
+                                     "Stale built-in icon count %lu in %s (expected live ig_types.h count %u)",
+                                     val, k_icon_docs[di], live_icons);
+                            add_drift(k_icon_docs[di], lno, "LIVE_COUNT_DRIFT", msg);
+                        }
+                    }
+                    p = endp - 1;
+                }
+            }
+            fclose(fp);
+        }
+    }
+}
+
+static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_count, uint32_t schema_tsv_rows) {
     /* 1. Scan all flagship_site headers (except generated data headers) + tools/igni.c + tools/igni_schema.c */
     static const char *const k_stale_code_claims[] = {
         "41,776",
@@ -1226,12 +1377,19 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
                              cat_max, bench_comps);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
                 }
-                if (schema_comp_count > 0u && schema_comp_count < cat_max) {
+                if (schema_comp_count > 0u && schema_comp_count != cat_max) {
                     char msg[256];
                     snprintf(msg, sizeof(msg),
-                             "igni schema component_count (%u) < SITE_COMP_CATALOG_MAX (%u)",
+                             "igni schema component_count (%u) != SITE_COMP_CATALOG_MAX (%u)",
                              schema_comp_count, cat_max);
                     add_drift(used_path, 0, "METRIC_DRIFT", msg);
+                }
+                if (schema_tsv_rows > 0u && schema_tsv_rows != cat_max) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "igni schema catalog TSV rows (%u) != SITE_COMP_CATALOG_MAX (%u)",
+                             schema_tsv_rows, cat_max);
+                    add_drift("tools/igni_init_templates.h", 0, "METRIC_DRIFT", msg);
                 }
             }
             uint32_t live_docs = 0u;
@@ -1357,6 +1515,8 @@ static void check_live_metrics_and_docs(const char *root, uint32_t schema_comp_c
         scan_file_for_stale_claims(fpath, k_stale_v3_counts,
                                    sizeof(k_stale_v3_counts) / sizeof(k_stale_v3_counts[0]));
     }
+
+    check_live_doc_counts(root, bench_comps, live_icons);
 }
 
 static void scan_file_for_stale_brand(const char *fpath) {
@@ -1436,12 +1596,17 @@ static bool comp_data_has_macro(const char *comp_txt, const char *macro) {
     if (str_has_word_ci(comp_txt, clen, short_name, slen)) return true;
 
     char spaced[64];
+    char collapsed[64];
     if (slen < sizeof(spaced)) {
+        size_t ci = 0u;
         for (size_t i = 0u; i < slen; i++) {
             spaced[i] = (short_name[i] == '_') ? ' ' : short_name[i];
+            if (short_name[i] != '_') collapsed[ci++] = short_name[i];
         }
         spaced[slen] = '\0';
+        collapsed[ci] = '\0';
         if (str_has_word_ci(comp_txt, clen, spaced, slen)) return true;
+        if (ci > 0u && str_has_word_ci(comp_txt, clen, collapsed, ci)) return true;
     }
 
     /* Multi-word match on a single line (e.g. IG_DND_LIST -> "Tree & DnD List") */
@@ -1480,81 +1645,139 @@ static bool comp_data_has_macro(const char *comp_txt, const char *macro) {
     return false;
 }
 
-static void check_component_registry_drift(const char *root) {
-    char p_short[512], p_schema[512], p_skill[512], p_comp[512];
+static bool is_non_widget_ig_macro(const char *macro) {
+    static const char *const k_skip[] = {
+        "IG_MOUNT", "IG_INTO", "IG_SHOW", "IG_REACTIVE_SLOT",
+        "IG_SWITCH", "IG_MATCH", "IG_MATCH_DEFAULT",
+        "IG_FOR", "IG_FOR_SLICE", "IG_SLICE_AT",
+        "IG_CONTEXT_KEY", "IG_PP_CAT", "IG_BATCH", "IG_UNTRACK",
+        "IG_GROW_CONST", "IG_FROM_BP", "IG_UNTIL_BP", "IG_BELOW_BP",
+        "IG_VER_STR"
+    };
+    for (size_t i = 0u; i < sizeof(k_skip) / sizeof(k_skip[0]); i++) {
+        if (strcmp(macro, k_skip[i]) == 0) return true;
+    }
+    return false;
+}
+
+static bool is_base_builder_ig_macro(const char *macro) {
+    static const char *const k_base[] = {
+        "IG_BOX", "IG_ROW", "IG_COL", "IG_GRID", "IG_CARD",
+        "IG_TEXT", "IG_TEXT_BIND", "IG_TEXT_SIG", "IG_ICON", "IG_SPACER"
+    };
+    for (size_t i = 0u; i < sizeof(k_base) / sizeof(k_base[0]); i++) {
+        if (strcmp(macro, k_base[i]) == 0) return true;
+    }
+    return false;
+}
+
+static void check_component_registry_drift(const char *root, const char *live_schema_txt) {
+    char p_short[512], p_schema[512], p_skill[512], p_comp[512], core_dir[512];
     snprintf(p_short,  sizeof(p_short),  "%s/include/igni/short.h", root);
     snprintf(p_schema, sizeof(p_schema), "%s/tools/igni_init_templates.h", root);
     snprintf(p_skill,  sizeof(p_skill),  "%s/skills/igni-components/SKILL.md", root);
     snprintf(p_comp,   sizeof(p_comp),   "%s/examples/flagship_site/site_components_data.h", root);
+    snprintf(core_dir, sizeof(core_dir), "%s/include/igni/core", root);
 
     char *short_txt  = read_file_text(p_short);
     char *schema_txt = read_file_text(p_schema);
     char *skill_txt  = read_file_text(p_skill);
     char *comp_txt   = read_file_text(p_comp);
 
-    static const char *const k_hdrs[] = {
-        "include/igni/core/ig_components.h",
-        "include/igni/core/ig_router.h",
-        "include/igni/core/ig_agent.h"
-    };
+    DIR *cd = opendir(core_dir);
+    if (!cd) {
+        add_drift("include/igni/core", 0, "MISSING_CORE_DIR", "Cannot open include/igni/core");
+    } else {
+        struct dirent *ent;
+        while ((ent = readdir(cd)) != NULL) {
+            size_t nl = strlen(ent->d_name);
+            if (nl < 3u || strcmp(ent->d_name + nl - 2u, ".h") != 0) continue;
+            char rel_hdr[256], hpath[768];
+            snprintf(rel_hdr, sizeof(rel_hdr), "include/igni/core/%.200s", ent->d_name);
+            snprintf(hpath, sizeof(hpath), "%.460s/%.200s", core_dir, ent->d_name);
+            FILE *fp = fopen(hpath, "r");
+            if (!fp) continue;
 
-    for (size_t hi = 0u; hi < sizeof(k_hdrs) / sizeof(k_hdrs[0]); hi++) {
-        char hpath[512];
-        snprintf(hpath, sizeof(hpath), "%s/%s", root, k_hdrs[hi]);
-        FILE *fp = fopen(hpath, "r");
-        if (!fp) {
-            add_drift(k_hdrs[hi], 0, "MISSING_FILE", "Expected core component header missing");
-            continue;
+            char line[1024];
+            int lno = 0;
+            while (fgets(line, (int)sizeof(line), fp)) {
+                lno++;
+                const char *p = line;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncmp(p, "#define", 7u) != 0) continue;
+                p += 7;
+                if (*p != ' ' && *p != '\t') continue;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncmp(p, "IG_", 3u) != 0) continue;
+                const char *start = p;
+                while (*p && (isupper((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '_')) p++;
+                if (*p != '(') continue;
+                size_t mlen = (size_t)(p - start);
+                if (mlen <= 3u || mlen >= 64u) continue;
+                if (start[mlen - 1u] == '_') continue;
+                if (mlen >= 6u && memcmp(start + mlen - 3u, "_IN", 3u) == 0) continue;
+
+                char macro[64];
+                memcpy(macro, start, mlen);
+                macro[mlen] = '\0';
+
+                if (is_non_widget_ig_macro(macro)) continue;
+
+                if (short_txt && !line_has_symbol(short_txt, macro)) {
+                    char msg[512];
+                    snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from include/igni/short.h",
+                             macro, rel_hdr, lno);
+                    add_drift("include/igni/short.h", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                }
+
+                if (is_base_builder_ig_macro(macro)) {
+                    /* Leaf helpers IG_TEXT_SIG, IG_ICON, IG_SPACER are short.h aliases; container/text builders must be in schema + skill */
+                    if (strcmp(macro, "IG_TEXT_SIG") != 0 &&
+                        strcmp(macro, "IG_ICON") != 0 &&
+                        strcmp(macro, "IG_SPACER") != 0) {
+                        if (schema_txt && !line_has_symbol(schema_txt, macro)) {
+                            char msg[512];
+                            snprintf(msg, sizeof(msg), "Core builder '%s' from %s:%d missing from tools/igni_init_templates.h (igni schema)",
+                                     macro, rel_hdr, lno);
+                            add_drift("tools/igni_init_templates.h", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                        }
+                        if (skill_txt && !line_has_symbol(skill_txt, macro)) {
+                            char msg[512];
+                            snprintf(msg, sizeof(msg), "Core builder '%s' from %s:%d missing from skills/igni-components/SKILL.md",
+                                     macro, rel_hdr, lno);
+                            add_drift("skills/igni-components/SKILL.md", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                        }
+                    }
+                    continue;
+                }
+
+                if (schema_txt && !line_has_symbol(schema_txt, macro)) {
+                    char msg[512];
+                    snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from tools/igni_init_templates.h (igni schema)",
+                             macro, rel_hdr, lno);
+                    add_drift("tools/igni_init_templates.h", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                } else if (live_schema_txt && !line_has_symbol(live_schema_txt, macro)) {
+                    char msg[512];
+                    snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from compiled `igni schema` output (rebuild bin/igni)",
+                             macro, rel_hdr, lno);
+                    add_drift("igni schema", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                }
+                if (skill_txt && !line_has_symbol(skill_txt, macro)) {
+                    char msg[512];
+                    snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from skills/igni-components/SKILL.md",
+                             macro, rel_hdr, lno);
+                    add_drift("skills/igni-components/SKILL.md", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                }
+                if (comp_txt && !comp_data_has_macro(comp_txt, macro)) {
+                    char msg[512];
+                    snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from examples/flagship_site/site_components_data.h",
+                             macro, rel_hdr, lno);
+                    add_drift("examples/flagship_site/site_components_data.h", 0, "COMPONENT_CATALOG_DRIFT", msg);
+                }
+            }
+            fclose(fp);
         }
-        char line[1024];
-        int lno = 0;
-        while (fgets(line, (int)sizeof(line), fp)) {
-            lno++;
-            const char *p = line;
-            while (*p == ' ' || *p == '\t') p++;
-            if (strncmp(p, "#define", 7u) != 0) continue;
-            p += 7;
-            if (*p != ' ' && *p != '\t') continue;
-            while (*p == ' ' || *p == '\t') p++;
-            if (strncmp(p, "IG_", 3u) != 0) continue;
-            const char *start = p;
-            while (*p && (isupper((unsigned char)*p) || isdigit((unsigned char)*p) || *p == '_')) p++;
-            if (*p != '(') continue;
-            size_t mlen = (size_t)(p - start);
-            if (mlen <= 3u || mlen >= 64u) continue;
-            if (start[mlen - 1u] == '_') continue;
-            if (mlen >= 6u && memcmp(start + mlen - 3u, "_IN", 3u) == 0) continue;
-
-            char macro[64];
-            memcpy(macro, start, mlen);
-            macro[mlen] = '\0';
-
-            if (short_txt && !line_has_symbol(short_txt, macro)) {
-                char msg[256];
-                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from include/igni/short.h",
-                         macro, k_hdrs[hi], lno);
-                add_drift("include/igni/short.h", 0, "COMPONENT_REGISTRY_DRIFT", msg);
-            }
-            if (schema_txt && !line_has_symbol(schema_txt, macro)) {
-                char msg[256];
-                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from tools/igni_schema.c",
-                         macro, k_hdrs[hi], lno);
-                add_drift("tools/igni_schema.c", 0, "COMPONENT_REGISTRY_DRIFT", msg);
-            }
-            if (skill_txt && !line_has_symbol(skill_txt, macro)) {
-                char msg[256];
-                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from skills/igni-components/SKILL.md",
-                         macro, k_hdrs[hi], lno);
-                add_drift("skills/igni-components/SKILL.md", 0, "COMPONENT_REGISTRY_DRIFT", msg);
-            }
-            if (comp_txt && !comp_data_has_macro(comp_txt, macro)) {
-                char msg[256];
-                snprintf(msg, sizeof(msg), "Component macro '%s' from %s:%d missing from examples/flagship_site/site_components_data.h",
-                         macro, k_hdrs[hi], lno);
-                add_drift("examples/flagship_site/site_components_data.h", 0, "COMPONENT_REGISTRY_DRIFT", msg);
-            }
-        }
-        fclose(fp);
+        closedir(cd);
     }
 
     free(short_txt);
@@ -2102,10 +2325,10 @@ static void run_drift_checks(const char *root) {
         else igni_path[0] = '\0';
     }
     if (igni_path[0] && access(igni_path, X_OK) == 0) {
-        char *buf = (char *)malloc(131072u);
+        char *buf = (char *)malloc(262144u);
         if (buf) {
             char *argv[] = { igni_path, "schema", NULL };
-            if (run_exec_capture(argv, buf, 131072u) == 0) schema_txt = buf;
+            if (run_exec_capture(argv, buf, 262144u) == 0) schema_txt = buf;
             else free(buf);
         }
     }
@@ -2117,6 +2340,7 @@ static void run_drift_checks(const char *root) {
     }
 
     uint32_t schema_comp_count = 0u;
+    uint32_t schema_tsv_rows = 0u;
     if (!schema_txt) {
         add_drift("tools/igni_schema.c", 0, "SCHEMA_MISSING", "Unable to inspect igni schema");
     } else {
@@ -2129,6 +2353,13 @@ static void run_drift_checks(const char *root) {
                 if (isdigit((unsigned char)*colon)) {
                     schema_comp_count = (uint32_t)strtoul(colon, NULL, 10);
                 }
+            }
+        }
+        if (!schema_from_src) {
+            const char *ws_p = schema_txt;
+            while ((ws_p = strstr(ws_p, "\"wiki_slug\"")) != NULL) {
+                schema_tsv_rows++;
+                ws_p += 11;
             }
         }
         bool has_ver = schema_from_src
@@ -2168,8 +2399,6 @@ static void run_drift_checks(const char *root) {
                 add_drift("igni schema", 0, "SCHEMA_DRIFT", msg);
             }
         }
-        free(schema_txt);
-
         /* Ensure the Home CLI showcase card generates subcommands directly from tools/igni_cli_catalog.h */
         char home_path[512];
         snprintf(home_path, sizeof(home_path), "%s/examples/flagship_site/site_view_home.h", root);
@@ -2185,7 +2414,7 @@ static void run_drift_checks(const char *root) {
     }
 
     /* Scan all flagship site views, tools, benchmarks header & docs for metric drift */
-    check_live_metrics_and_docs(root, schema_comp_count);
+    check_live_metrics_and_docs(root, schema_comp_count, schema_tsv_rows);
 
     /* Verify auto-generated API docs (site_api_data.h) match core headers when bin/gen_api_docs is built */
     {
@@ -2206,9 +2435,10 @@ static void run_drift_checks(const char *root) {
 
     check_web_shell_hygiene(root);
     check_rebrand_drift(root);
-    check_component_registry_drift(root);
+    check_component_registry_drift(root, schema_from_src ? NULL : schema_txt);
     check_wasm_chunk_contract(root, false);
 
+    free(schema_txt);
     free(core_hdrs);
 }
 
