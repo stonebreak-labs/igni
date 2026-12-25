@@ -456,11 +456,11 @@ static void sht_lex_push(sht_lex_t *lx, sht_tk_kind_t k, const char *txt, size_t
 
 static bool sht_is_unsupported_keyword(const char *s, size_t n, const char **hint_out) {
     static const struct { const char *kw; const char *hint; } k_bad[] = {
-        { "sampler1D",    "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
-        { "sampler3D",    "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
-        { "samplerCube",  "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
-        { "isampler2D",   "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
-        { "usampler2D",   "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` is supported in IG_SHADER_CANVAS." },
+        { "sampler1D",    "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` and `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` are supported in IG_SHADER_CANVAS." },
+        { "sampler3D",    "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` and `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` are supported in IG_SHADER_CANVAS." },
+        { "samplerCube",  "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` and `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` are supported in IG_SHADER_CANVAS." },
+        { "isampler2D",   "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` and `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` are supported in IG_SHADER_CANVAS." },
+        { "usampler2D",   "Only `layout(set = 0, binding = 1) uniform sampler2D u_image;` and `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` are supported in IG_SHADER_CANVAS." },
         { "image2D",      "Storage images/compute shaders are not supported in IG_SHADER_CANVAS fragment shaders." },
         { "buffer",       "Storage buffers (SSBO) are not supported; pass custom data via u_params[0..23]." },
         { "shared",       "Compute shared memory is not supported in IG_SHADER_CANVAS fragment shaders." },
@@ -803,6 +803,7 @@ typedef struct sht_func_s {
 typedef struct {
     bool        has_ubo;
     bool        has_image;
+    bool        has_image_b;
     bool        has_v_uv;
     bool        has_v_local_px;
     bool        has_v_screen_px;
@@ -1439,12 +1440,25 @@ static bool sht_parse_layout_decl(sht_parser_t *p, sht_prog_t *prog) {
             sht_adv(p);
             const sht_tok_t *nm = sht_adv(p);
             sht_expect(p, SHT_TK_SEMI, "';'");
-            if (has_std140 || set_val != 0 || bind_val != 1 || !sht_tok_is_kw(nm, "u_image")) {
+            if (!has_std140 && set_val == 0 && bind_val == 1 && sht_tok_is_kw(nm, "u_image")) {
+                if (prog->has_image) {
+                    sht_diag_add(p->diags, p->lx->file, lt->line, lt->col, false, "SH003",
+                             "duplicate `u_image` sampler declaration",
+                             "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` at most once.");
+                }
+                prog->has_image = true;
+            } else if (!has_std140 && set_val == 0 && bind_val == 2 && sht_tok_is_kw(nm, "u_image_b")) {
+                if (prog->has_image_b) {
+                    sht_diag_add(p->diags, p->lx->file, lt->line, lt->col, false, "SH003",
+                             "duplicate `u_image_b` sampler declaration",
+                             "Declare `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` at most once.");
+                }
+                prog->has_image_b = true;
+            } else {
                 sht_diag_add(p->diags, p->lx->file, lt->line, lt->col, false, "SH003",
-                         "image sampler must be declared as `layout(set = 0, binding = 1) uniform sampler2D u_image;`",
-                         "Bind an `ig_image_t` with `ig_shader_canvas_set_image()` and sample `u_image`.");
+                         "image sampler must be `layout(set = 0, binding = 1) uniform sampler2D u_image;` or `layout(set = 0, binding = 2) uniform sampler2D u_image_b;`",
+                         "Bind textures with `ig_shader_canvas_set_image()` (`u_image`) and `ig_shader_canvas_set_image_b()` (`u_image_b`).");
             }
-            prog->has_image = true;
             return true;
         }
         if (!has_std140 || set_val != 0 || bind_val != 0) {
@@ -2119,36 +2133,61 @@ static sht_type_t sht_check_builtin_call(sht_sema_t *s, sht_expr_t *e) {
         return SHT_TY_ERR;
     }
     if (strcmp(fn, "texture") == 0) {
-        if (!s->prog->has_image) {
+        if (!s->prog->has_image && !s->prog->has_image_b) {
             sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002",
-                     "`texture(u_image, uv)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;`",
-                     "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` at top level.");
+                     "`texture(u_image, uv)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;` (or `binding = 2` `u_image_b`)",
+                     "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` or `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` at top level.");
             return SHT_TY_ERR;
         }
-        if (argc == 2u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_VEC2) return SHT_TY_VEC4;
+        if (argc == 2u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_VEC2 &&
+            e->u.call.args[0]->kind == SHT_EX_IDENT) {
+            return SHT_TY_VEC4;
+        }
+        if (argc == 2u && a0 == SHT_TY_ERR) return SHT_TY_ERR;
         sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH008",
-                 "`texture` expects `(u_image, vec2)`",
-                 "Sample the bound canvas image via `texture(u_image, v_uv)`.");
+                 "`texture` expects `(u_image|u_image_b, vec2)`",
+                 "Sample bound canvas images via `texture(u_image, v_uv)` or `texture(u_image_b, v_uv)`.");
         return SHT_TY_ERR;
     }
     if (strcmp(fn, "textureLod") == 0) {
-        if (!s->prog->has_image) {
+        if (!s->prog->has_image && !s->prog->has_image_b) {
             sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002",
-                     "`textureLod(u_image, uv, lod)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;`",
-                     "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` at top level.");
+                     "`textureLod(u_image, uv, lod)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;` (or `binding = 2` `u_image_b`)",
+                     "Declare `layout(set = 0, binding = 1) uniform sampler2D u_image;` or `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` at top level.");
             return SHT_TY_ERR;
         }
-        if (argc == 3u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_VEC2 && a2 == SHT_TY_FLOAT) return SHT_TY_VEC4;
+        if (argc == 3u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_VEC2 && a2 == SHT_TY_FLOAT &&
+            e->u.call.args[0]->kind == SHT_EX_IDENT) {
+            return SHT_TY_VEC4;
+        }
+        if (argc == 3u && a0 == SHT_TY_ERR) return SHT_TY_ERR;
         sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH008",
-                 "`textureLod` expects `(u_image, vec2, float)`",
-                 "Sample a mip level via `textureLod(u_image, v_uv, lod)`.");
+                 "`textureLod` expects `(u_image|u_image_b, vec2, float)`",
+                 "Sample a mip level via `textureLod(u_image, v_uv, lod)` or `textureLod(u_image_b, v_uv, lod)`.");
+        return SHT_TY_ERR;
+    }
+    if (strcmp(fn, "textureSize") == 0) {
+        if (!s->prog->has_image && !s->prog->has_image_b) {
+            sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002",
+                     "`textureSize(u_image, lod)` requires `layout(set = 0, binding = 1) uniform sampler2D u_image;` (or `binding = 2` `u_image_b`)",
+                     "Declare `u_image` or `u_image_b` at top level before calling `textureSize()`.");
+            return SHT_TY_ERR;
+        }
+        if (argc == 2u && a0 == SHT_TY_SAMPLER2D && a1 == SHT_TY_INT &&
+            e->u.call.args[0]->kind == SHT_EX_IDENT) {
+            return SHT_TY_IVEC2;
+        }
+        if (argc == 2u && a0 == SHT_TY_ERR) return SHT_TY_ERR;
+        sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH008",
+                 "`textureSize` expects `(u_image|u_image_b, int)`",
+                 "Query texture dimensions via `textureSize(u_image, 0)` or `textureSize(u_image_b, 0)`.");
         return SHT_TY_ERR;
     }
     if (strcmp(fn, "texture2D") == 0 || strcmp(fn, "texelFetch") == 0) {
         char msg[128];
         snprintf(msg, sizeof(msg), "texture sampling `%s()` is not supported in IG_SHADER_CANVAS", fn);
         sht_diag_add(s->diags, s->file, e->line, e->col, false, "SH002", msg,
-                 "Use `texture(u_image, uv)` or `textureLod(u_image, uv, lod)` with `u_image`.");
+                 "Use `texture()`, `textureLod()`, or `textureSize()` with `u_image` / `u_image_b`.");
         return SHT_TY_ERR;
     }
 
@@ -2719,6 +2758,11 @@ static bool sht_sema_check(sht_prog_t *prog, const char *file, sht_diags_t *diag
             .name = "u_image", .type = SHT_TY_SAMPLER2D, .is_uniform = true
         });
     }
+    if (prog->has_image_b) {
+        sht_sema_add(&s, (sht_sym_t){
+            .name = "u_image_b", .type = SHT_TY_SAMPLER2D, .is_uniform = true
+        });
+    }
     if (prog->has_v_uv)        sht_sema_add(&s, (sht_sym_t){ .name = "v_uv",        .type = SHT_TY_VEC2, .is_varying = true });
     if (prog->has_v_local_px)  sht_sema_add(&s, (sht_sym_t){ .name = "v_local_px",  .type = SHT_TY_VEC2, .is_varying = true });
     if (prog->has_v_screen_px) sht_sema_add(&s, (sht_sym_t){ .name = "v_screen_px", .type = SHT_TY_VEC2, .is_varying = true });
@@ -3132,17 +3176,35 @@ static void sht_wgsl_expr(sht_wgsl_em_t *em, const sht_expr_t *e, int parent_pre
             }
             /* Mapped built-ins */
             if (strcmp(fn, "texture") == 0 && argc == 2u) {
-                sht_sb_puts(em->sb, "textureSampleLevel(u_image,u_image_samp,");
+                bool is_b = (e->u.call.args[0]->kind == SHT_EX_IDENT &&
+                             e->u.call.args[0]->u.ident.name != NULL &&
+                             strcmp(e->u.call.args[0]->u.ident.name, "u_image_b") == 0);
+                sht_sb_puts(em->sb, is_b ? "textureSampleLevel(u_image_b,u_image_b_samp,"
+                                         : "textureSampleLevel(u_image,u_image_samp,");
                 sht_wgsl_expr(em, e->u.call.args[1], 0);
                 sht_sb_puts(em->sb, ",0.0)");
                 break;
             }
             if (strcmp(fn, "textureLod") == 0 && argc == 3u) {
-                sht_sb_puts(em->sb, "textureSampleLevel(u_image,u_image_samp,");
+                bool is_b = (e->u.call.args[0]->kind == SHT_EX_IDENT &&
+                             e->u.call.args[0]->u.ident.name != NULL &&
+                             strcmp(e->u.call.args[0]->u.ident.name, "u_image_b") == 0);
+                sht_sb_puts(em->sb, is_b ? "textureSampleLevel(u_image_b,u_image_b_samp,"
+                                         : "textureSampleLevel(u_image,u_image_samp,");
                 sht_wgsl_expr(em, e->u.call.args[1], 0);
                 sht_sb_putc(em->sb, ',');
                 sht_wgsl_expr(em, e->u.call.args[2], 0);
                 sht_sb_putc(em->sb, ')');
+                break;
+            }
+            if (strcmp(fn, "textureSize") == 0 && argc == 2u) {
+                bool is_b = (e->u.call.args[0]->kind == SHT_EX_IDENT &&
+                             e->u.call.args[0]->u.ident.name != NULL &&
+                             strcmp(e->u.call.args[0]->u.ident.name, "u_image_b") == 0);
+                sht_sb_puts(em->sb, is_b ? "vec2<i32>(textureDimensions(u_image_b,"
+                                         : "vec2<i32>(textureDimensions(u_image,");
+                sht_wgsl_expr(em, e->u.call.args[1], 0);
+                sht_sb_puts(em->sb, "))");
                 break;
             }
             if (strcmp(fn, "mod") == 0 && argc == 2u) {
@@ -3378,6 +3440,10 @@ static void sht_emit_wgsl(const sht_prog_t *prog, sht_sb_t *out) {
     if (prog->has_image) {
         sht_sb_puts(out, "@group(0) @binding(2) var u_image:texture_2d<f32>;"
                          "@group(0) @binding(3) var u_image_samp:sampler;");
+    }
+    if (prog->has_image_b) {
+        sht_sb_puts(out, "@group(0) @binding(4) var u_image_b:texture_2d<f32>;"
+                         "@group(0) @binding(5) var u_image_b_samp:sampler;");
     }
     if (prog->uses_mod[1]) sht_sb_puts(out, "fn _m1(a:f32,b:f32)->f32{return a-b*floor(a/b);}");
     if (prog->uses_mod[2]) sht_sb_puts(out, "fn _m2(a:vec2<f32>,b:vec2<f32>)->vec2<f32>{return a-b*floor(a/b);}");
@@ -3676,6 +3742,7 @@ static void sht_emit_webgl2(const sht_prog_t *prog, sht_sb_t *out) {
     sht_sb_puts(out, "#version 300 es\nprecision highp float;precision highp int;"
                  "uniform vec4 u_ubo[32];uniform int u_linear_rt;");
     if (prog->has_image) sht_sb_puts(out, "uniform sampler2D u_image;");
+    if (prog->has_image_b) sht_sb_puts(out, "uniform sampler2D u_image_b;");
     sht_sb_puts(out, "in vec2 v_uv;in vec2 v_local_px;in vec2 v_screen_px;out vec4 ");
     sht_sb_puts(out, prog->out_name ? prog->out_name : "out_color");
     sht_sb_puts(out, ";vec4 _ig_out(vec4 c){if(u_linear_rt!=0)return c;float a=c.a;"

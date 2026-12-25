@@ -233,6 +233,8 @@ export async function createWebGPURenderer(canvas, baseUrl, skipProbe = false, g
       { binding: 1, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { type: "uniform" } },
       { binding: 2, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
       { binding: 3, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
+      { binding: 4, visibility: GPUShaderStage.FRAGMENT, texture: { sampleType: "float" } },
+      { binding: 5, visibility: GPUShaderStage.FRAGMENT, sampler: { type: "filtering" } },
     ],
   });
   const shaderPL = device.createPipelineLayout({ bindGroupLayouts: [shaderBGL] });
@@ -589,10 +591,12 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     return bg;
   }
 
-  function getShaderBG(uboSlot, pcSlot, imgId = 0) {
-    const imgEntry = imgId ? webgpuImages.get(imgId) : null;
-    const imgTag = imgEntry ? imgEntry.gen : 0;
-    const key = `${uboSlot}:${pcSlot}:${imgTag}`;
+  function getShaderBG(uboSlot, pcSlot, imgId = 0, imgBId = 0) {
+    const imgEntry  = imgId  ? webgpuImages.get(imgId)  : null;
+    const imgBEntry = imgBId ? webgpuImages.get(imgBId) : null;
+    const imgTag  = imgEntry  ? imgEntry.gen  : 0;
+    const imgBTag = imgBEntry ? imgBEntry.gen : 0;
+    const key = `${uboSlot}:${pcSlot}:${imgTag}:${imgBTag}`;
     let bg = shaderBGCache.get(key);
     if (!bg) {
       if (shaderBGCache.size > 512) shaderBGCache.clear();
@@ -601,8 +605,10 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
         entries: [
           { binding: 0, resource: { buffer: shaderUboPool, offset: uboSlot * 512, size: 512 } },
           { binding: 1, resource: { buffer: shaderPcPool,  offset: pcSlot * 256,  size: 48  } },
-          { binding: 2, resource: imgEntry ? imgEntry.view : whiteView },
-          { binding: 3, resource: imgEntry ? imgEntry.imgSamp : sampler },
+          { binding: 2, resource: imgEntry  ? imgEntry.view    : whiteView },
+          { binding: 3, resource: imgEntry  ? imgEntry.imgSamp : sampler },
+          { binding: 4, resource: imgBEntry ? imgBEntry.view    : whiteView },
+          { binding: 5, resource: imgBEntry ? imgBEntry.imgSamp : sampler },
         ],
       });
       shaderBGCache.set(key, bg);
@@ -926,7 +932,8 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
           const sp = getShaderPipe(count, shaderCtx, isDrs);
           if (sp) {
             const curShSlot = shaderSlot++;
-            const shImgId = opView.getUint32(base + 32, true);
+            const shImgId  = opView.getUint32(base + 32, true);
+            const shImgBId = opView.getUint32(base + 36, true);
             const pcBuf = new Float32Array(12);
             const rawOp = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
             pcBuf[0] = rawOp[0]; pcBuf[1] = rawOp[1]; pcBuf[2] = rawOp[2]; pcBuf[3] = rawOp[3];
@@ -943,7 +950,7 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
               dp.setViewport(0, 0, drsW, drsH, 0, 1);
               dp.setScissorRect(0, 0, drsW, drsH);
               dp.setPipeline(sp);
-              dp.setBindGroup(0, getShaderBG(first, curShSlot, shImgId));
+              dp.setBindGroup(0, getShaderBG(first, curShSlot, shImgId, shImgBId));
               dp.draw(6, 1, 0, 0);
               dp.end();
 
@@ -955,7 +962,7 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
               pass.draw(3, 1, 0, 0);
             } else {
               pass.setPipeline(sp);
-              pass.setBindGroup(0, getShaderBG(first, curShSlot, shImgId));
+              pass.setBindGroup(0, getShaderBG(first, curShSlot, shImgId, shImgBId));
               pass.draw(6, 1, 0, 0);
             }
             drewSinceBlur = true;

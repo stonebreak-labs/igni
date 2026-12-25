@@ -182,6 +182,7 @@ typedef struct {
     float            icon_size_rem;
 
     uint32_t         image_id;
+    uint32_t         image_b_id;
     ig_rgba_t       image_tint;
     ig_image_fit_t  image_fit;
     bool             image_dimmed;

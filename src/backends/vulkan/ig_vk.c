@@ -758,16 +758,16 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
     };
     if (vkCreateDescriptorPool(v->device, &dpci, NULL, &v->desc_pool) != VK_SUCCESS) goto fail;
 
-    /* Dedicated image descriptor pool (up to 512 concurrent GPU textures x 3 sets each) */
+    /* Dedicated image descriptor pool (up to 512 GPU textures x 3 sets + 64 dual-tex shader pairs x 2 sets) */
     {
         VkDescriptorPoolSize ip_sz[2] = {
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1536u },
-            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1024u },
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3072u },
+            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1280u },
         };
         VkDescriptorPoolCreateInfo ipci = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
             .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
-            .maxSets = 1536u,
+            .maxSets = 1664u,
             .poolSizeCount = 2u,
             .pPoolSizes = ip_sz,
         };
@@ -811,16 +811,19 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
     };
     if (vkCreateDescriptorSetLayout(v->device, &dsl_blur, NULL, &v->blur_dsl) != VK_SUCCESS) goto fail;
 
-    /* Custom shader descriptor set layout: binding 0 = dynamic 512B std140 UBO, binding 1 = optional u_image */
-    VkDescriptorSetLayoutBinding sh_b[2] = {
+    /* Custom shader descriptor set layout: binding 0 = dynamic 512B std140 UBO,
+     * binding 1 = optional u_image, binding 2 = optional u_image_b */
+    VkDescriptorSetLayoutBinding sh_b[3] = {
         { 0u, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1u,
           VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
         { 1u, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1u,
           VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
+        { 2u, VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 1u,
+          VK_SHADER_STAGE_FRAGMENT_BIT, NULL },
     };
     VkDescriptorSetLayoutCreateInfo dsl_sh = {
         .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO,
-        .bindingCount = 2u,
+        .bindingCount = 3u,
         .pBindings = sh_b,
     };
     if (vkCreateDescriptorSetLayout(v->device, &dsl_sh, NULL, &v->shader_dsl) != VK_SUCCESS) goto fail;
@@ -1101,12 +1104,15 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
         VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IG_SHADER_UBO_BYTES };
         VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IG_SHADER_UBO_BYTES };
         VkDescriptorImageInfo  wii  = { v->linear_sampler, v->white_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkWriteDescriptorSet sw[4] = {
+        VkWriteDescriptorSet sw[6] = {
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
               .dstBinding = 0u, .descriptorCount = 1u,
               .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi0 },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
               .dstBinding = 1u, .descriptorCount = 1u,
+              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
+              .dstBinding = 2u, .descriptorCount = 1u,
               .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
               .dstBinding = 0u, .descriptorCount = 1u,
@@ -1114,8 +1120,11 @@ bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app
             { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
               .dstBinding = 1u, .descriptorCount = 1u,
               .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
+            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
+              .dstBinding = 2u, .descriptorCount = 1u,
+              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
         };
-        vkUpdateDescriptorSets(v->device, 4u, sw, 0u, NULL);
+        vkUpdateDescriptorSets(v->device, 6u, sw, 0u, NULL);
     }
 
     /* R8 glyph atlas texture + staging buffer */
@@ -1828,6 +1837,119 @@ static bool vk_upload_rgba8_to_img(ig_vk_t *v, VkImage img, uint32_t w, uint32_t
     return ok;
 }
 
+static void vk_shader_pair_ds_invalidate(ig_vk_t *v, uint32_t img_id) {
+    if (!v || img_id == 0u) return;
+    for (uint32_t i = 0u; i < IG_VK_MAX_SHADER_PAIR_DS; i++) {
+        ig_vk_shader_pair_ds_t *e = &v->shader_pair_ds[i];
+        if (e->in_use && (e->img_a_id == img_id || e->img_b_id == img_id)) {
+            e->in_use   = false;
+            e->img_a_id = 0u;
+            e->img_b_id = 0u;
+            e->view_a   = VK_NULL_HANDLE;
+            e->samp_a   = VK_NULL_HANDLE;
+            e->view_b   = VK_NULL_HANDLE;
+            e->samp_b   = VK_NULL_HANDLE;
+        }
+    }
+}
+
+static VkDescriptorSet vk_get_shader_ds(ig_vk_t *v, uint32_t fi, uint32_t img_a_id, uint32_t img_b_id) {
+    ig_vk_image_t *im_a = (img_a_id != 0u) ? vk_find_image(v, img_a_id) : NULL;
+    ig_vk_image_t *im_b = (img_b_id != 0u) ? vk_find_image(v, img_b_id) : NULL;
+    if (!im_b) {
+        return (im_a && im_a->shader_ds[fi]) ? im_a->shader_ds[fi] : v->shader_ds[fi];
+    }
+
+    uint32_t eff_a_id   = im_a ? img_a_id : 0u;
+    VkImageView view_a  = im_a ? im_a->view : v->white_view;
+    VkSampler   samp_a  = im_a ? im_a->sampler : v->linear_sampler;
+    VkImageView view_b  = im_b->view;
+    VkSampler   samp_b  = im_b->sampler;
+
+    /* 1. Fast cache hit (0 Vulkan calls, 0 allocations, 0 handle churn on steady frames) */
+    int32_t free_idx = -1;
+    int32_t lru_safe_idx = -1;
+    int32_t lru_any_idx = 0;
+    for (uint32_t i = 0u; i < IG_VK_MAX_SHADER_PAIR_DS; i++) {
+        ig_vk_shader_pair_ds_t *e = &v->shader_pair_ds[i];
+        if (e->in_use && e->img_a_id == eff_a_id && e->img_b_id == img_b_id &&
+            e->view_a == view_a && e->samp_a == samp_a &&
+            e->view_b == view_b && e->samp_b == samp_b && e->ds[fi] != VK_NULL_HANDLE) {
+            e->last_used_frame = v->frame_counter;
+            return e->ds[fi];
+        }
+        if (!e->in_use && free_idx < 0 &&
+            (e->last_used_frame + (uint64_t)IG_VK_FRAMES_IN_FLIGHT <= v->frame_counter ||
+             e->ds[0] == VK_NULL_HANDLE)) {
+            free_idx = (int32_t)i;
+        }
+        if (e->last_used_frame + (uint64_t)IG_VK_FRAMES_IN_FLIGHT <= v->frame_counter) {
+            if (lru_safe_idx < 0 || e->last_used_frame < v->shader_pair_ds[lru_safe_idx].last_used_frame) {
+                lru_safe_idx = (int32_t)i;
+            }
+        }
+        if (e->last_used_frame < v->shader_pair_ds[lru_any_idx].last_used_frame) {
+            lru_any_idx = (int32_t)i;
+        }
+    }
+
+    int32_t pick = (free_idx >= 0) ? free_idx : lru_safe_idx;
+    if (pick < 0) {
+        vkDeviceWaitIdle(v->device);
+        pick = lru_any_idx;
+    }
+
+    ig_vk_shader_pair_ds_t *slot = &v->shader_pair_ds[pick];
+    if (slot->ds[0] == VK_NULL_HANDLE) {
+        VkDescriptorSetLayout layouts[IG_VK_FRAMES_IN_FLIGHT] = { v->shader_dsl, v->shader_dsl };
+        VkDescriptorSetAllocateInfo ai = {
+            .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
+            .descriptorPool = v->img_desc_pool,
+            .descriptorSetCount = IG_VK_FRAMES_IN_FLIGHT,
+            .pSetLayouts = layouts,
+        };
+        if (vkAllocateDescriptorSets(v->device, &ai, slot->ds) != VK_SUCCESS) {
+            return (im_a && im_a->shader_ds[fi]) ? im_a->shader_ds[fi] : v->shader_ds[fi];
+        }
+    }
+
+    VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IG_SHADER_UBO_BYTES };
+    VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IG_SHADER_UBO_BYTES };
+    VkDescriptorImageInfo  iia  = { samp_a, view_a, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkDescriptorImageInfo  iib  = { samp_b, view_b, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkWriteDescriptorSet w[6] = {
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->ds[0],
+          .dstBinding = 0u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi0 },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->ds[0],
+          .dstBinding = 1u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &iia },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->ds[0],
+          .dstBinding = 2u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &iib },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->ds[1],
+          .dstBinding = 0u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi1 },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->ds[1],
+          .dstBinding = 1u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &iia },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = slot->ds[1],
+          .dstBinding = 2u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &iib },
+    };
+    vkUpdateDescriptorSets(v->device, 6u, w, 0u, NULL);
+
+    slot->in_use          = true;
+    slot->img_a_id        = eff_a_id;
+    slot->img_b_id        = img_b_id;
+    slot->view_a          = view_a;
+    slot->samp_a          = samp_a;
+    slot->view_b          = view_b;
+    slot->samp_b          = samp_b;
+    slot->last_used_frame = v->frame_counter;
+    return slot->ds[fi];
+}
+
 static bool vk_image_alloc_and_write_descs(ig_vk_t *v, ig_vk_image_t *im) {
     if (!im->img_ds) {
         VkDescriptorSetLayout layouts[3] = { v->img_dsl, v->shader_dsl, v->shader_dsl };
@@ -1843,10 +1965,11 @@ static bool vk_image_alloc_and_write_descs(ig_vk_t *v, ig_vk_image_t *im) {
         im->shader_ds[0] = sets[1];
         im->shader_ds[1] = sets[2];
     }
-    VkDescriptorImageInfo ii = { im->sampler, im->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkDescriptorImageInfo ii  = { im->sampler, im->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+    VkDescriptorImageInfo wii = { v->linear_sampler, v->white_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IG_SHADER_UBO_BYTES };
     VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IG_SHADER_UBO_BYTES };
-    VkWriteDescriptorSet w[5] = {
+    VkWriteDescriptorSet w[7] = {
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->img_ds,
           .dstBinding = 0u, .descriptorCount = 1u,
           .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
@@ -1856,14 +1979,21 @@ static bool vk_image_alloc_and_write_descs(ig_vk_t *v, ig_vk_image_t *im) {
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[0],
           .dstBinding = 1u, .descriptorCount = 1u,
           .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[0],
+          .dstBinding = 2u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[1],
           .dstBinding = 0u, .descriptorCount = 1u,
           .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi1 },
         { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[1],
           .dstBinding = 1u, .descriptorCount = 1u,
           .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
+        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[1],
+          .dstBinding = 2u, .descriptorCount = 1u,
+          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
     };
-    vkUpdateDescriptorSets(v->device, 5u, w, 0u, NULL);
+    vkUpdateDescriptorSets(v->device, 7u, w, 0u, NULL);
+    vk_shader_pair_ds_invalidate(v, im->image_id);
     return true;
 }
 
@@ -2183,6 +2313,7 @@ void ig_vk_image_destroy(ig_vk_t *v, ig_image_t img) {
     ig_vk_image_t *im = vk_find_image(v, img);
     if (!im) return;
     vkDeviceWaitIdle(v->device);
+    vk_shader_pair_ds_invalidate(v, img);
     if (im->img_ds) {
         VkDescriptorSet sets[3] = { im->img_ds, im->shader_ds[0], im->shader_ds[1] };
         vkFreeDescriptorSets(v->device, v->img_desc_pool, 3u, sets);
@@ -3352,12 +3483,13 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
 
                     ig_vk_op_t *so = &v->ops[v->op_count++];
                     memset(so, 0, sizeof(*so));
-                    so->kind     = IG_VK_OP_SHADER;
-                    so->first    = slot;
-                    so->count    = c->shader_id;
-                    so->image_id = c->asset_id;
-                    so->drs_w    = drs_w;
-                    so->drs_h    = drs_h;
+                    so->kind       = IG_VK_OP_SHADER;
+                    so->first      = slot;
+                    so->count      = c->shader_id;
+                    so->image_id   = c->asset_id;
+                    so->image_b_id = c->image_b_id;
+                    so->drs_w      = drs_w;
+                    so->drs_h      = drs_h;
                     so->shader_pc.viewport_extra[0] = use_drs ? (float)drs_w : (float)phys_w;
                     so->shader_pc.viewport_extra[1] = use_drs ? (float)drs_h : (float)phys_h;
                     so->shader_pc.viewport_extra[2] = scale * sr;
@@ -3727,6 +3859,7 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
         cv.color.float32[3] = clear_srgb[3];
     }
 
+    v->frame_counter++;
     VkViewport vp = { 0.0f, 0.0f, (float)s->width, (float)s->height, 0.0f, 1.0f };
     VkRect2D   sc = { { 0, 0 }, { s->width, s->height } };
     ig_vk_sdf_pc_t sdf_pc = { { (float)s->width, (float)s->height }, dpi_scale, time_sec };
@@ -3764,8 +3897,7 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
         vkCmdSetViewport(cmd, 0u, 1u, &drs_vp);
         vkCmdSetScissor(cmd, 0u, 1u, &drs_sc);
         vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, pop->shader_pipe);
-        ig_vk_image_t *pim = (pop->image_id != 0u) ? vk_find_image(v, pop->image_id) : NULL;
-        VkDescriptorSet pds = (pim && pim->shader_ds[fi]) ? pim->shader_ds[fi] : v->shader_ds[fi];
+        VkDescriptorSet pds = vk_get_shader_ds(v, fi, pop->image_id, pop->image_b_id);
         vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
                                 0u, 1u, &pds, 1u, &dyn_off);
         vkCmdPushConstants(cmd, v->shader_pl,
@@ -3850,8 +3982,7 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
                     vkCmdBeginRenderPass(cmd, &drp, VK_SUBPASS_CONTENTS_INLINE);
                     vkCmdSetViewport(cmd, 0u, 1u, &drs_vp);
                     vkCmdSetScissor(cmd, 0u, 1u, &drs_sc);
-                    ig_vk_image_t *dim = (op->image_id != 0u) ? vk_find_image(v, op->image_id) : NULL;
-                    VkDescriptorSet dds = (dim && dim->shader_ds[fi]) ? dim->shader_ds[fi] : v->shader_ds[fi];
+                    VkDescriptorSet dds = vk_get_shader_ds(v, fi, op->image_id, op->image_b_id);
                     vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->shader_pipe);
                     vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
                                             0u, 1u, &dds, 1u, &dyn_off);
@@ -3887,8 +4018,7 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
                 vkCmdPushConstants(cmd, v->blur_pl, VK_SHADER_STAGE_FRAGMENT_BIT, 0u, sizeof(upc), &upc);
                 vkCmdDraw(cmd, 3u, 1u, 0u, 0u);
             } else {
-                ig_vk_image_t *sim = (op->image_id != 0u) ? vk_find_image(v, op->image_id) : NULL;
-                VkDescriptorSet sds = (sim && sim->shader_ds[fi]) ? sim->shader_ds[fi] : v->shader_ds[fi];
+                VkDescriptorSet sds = vk_get_shader_ds(v, fi, op->image_id, op->image_b_id);
                 vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, op->shader_pipe);
                 vkCmdBindDescriptorSets(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->shader_pl,
                                         0u, 1u, &sds, 1u, &dyn_off);

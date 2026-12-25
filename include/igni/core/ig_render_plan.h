@@ -85,6 +85,7 @@ typedef struct {
 
     /* Custom GPU Shader (for IG_CMD_SHADER) */
     uint32_t       shader_id;
+    uint32_t       image_b_id;          /* optional secondary bound ig_image_t for u_image_b (0 = none) */
     uint32_t       shader_param_offset; /* float offset into plan->shader_params */
     uint32_t       shader_param_count;  /* 0..IG_SHADER_MAX_PARAMS */
     float          shader_time_sec;

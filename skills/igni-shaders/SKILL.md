@@ -91,8 +91,9 @@ All Igni custom shaders share one locked **512-byte (`std140`) uniform block** a
   - `vec4 u_theme_bg` — theme `surface_base` **sRGB** RGBA (convert via `srgb_to_lin(u_theme_bg.rgb)`)
   - `vec4 u_theme_accent` — theme `accent` **sRGB** RGBA (convert via `srgb_to_lin(u_theme_accent.rgb)`)
   - `vec4 u_params[24]` — 96 user-defined floats written via `ig_shader_canvas_set_params()`
-- **Optional Bound GPU Texture (`set = 1, binding = 0`):**
-  - `layout(set = 1, binding = 0) uniform sampler2D u_image;` — samples the `ig_image_t` bound via `.image` or `ig_shader_canvas_set_image()` (automatically bound to a `1×1` transparent fallback when unset; transpiled cleanly to WGSL texture/sampler bindings and WebGL2 `sampler2D`).
+- **Optional Bound GPU Textures (`set = 0, binding = 1` & `binding = 2`):**
+  - `layout(set = 0, binding = 1) uniform sampler2D u_image;` — primary `ig_image_t` bound via `.image`, `.image_sig`, or `ig_shader_canvas_set_image()` (automatically bound to a `1×1` white fallback when unset; transpiled cleanly to WGSL `@group(0) @binding(2)/(3)` and WebGL2 `uniform sampler2D u_image` on unit `0`).
+  - `layout(set = 0, binding = 2) uniform sampler2D u_image_b;` — optional secondary `ig_image_t` bound via `.image_b`, `.image_b_sig`, or `ig_shader_canvas_set_image_b()` for artwork/wallpaper crossfades, displacement maps, and LUT grading (automatically bound to a `1×1` white fallback when unset; transpiled cleanly to WGSL `@group(0) @binding(4)/(5)` and WebGL2 `uniform sampler2D u_image_b` on unit `1`). Both samplers support `texture()`, `textureLod()`, and `textureSize()`.
 - **Inputs & Output:**
   - `layout(location = 0) in vec2 v_uv;` — normalized `[0..1]` canvas coordinates
   - `layout(location = 1) in vec2 v_local_px;` — **physical pixel** coordinates relative to canvas top-left (`0..u_rect_px.zw`)
@@ -100,7 +101,7 @@ All Igni custom shaders share one locked **512-byte (`std140`) uniform block** a
   - `layout(location = 0) out vec4 out_color;` — **premultiplied linear-light RGBA** (`vec4(rgb * a, a)`)
 - **Portability & Diagnostic Codes (`SH001..SH010`):**
   - `SH001`: Missing `#version 450` header or invalid shader version directive.
-  - `SH002`: Disallowed non-portable construct (arbitrary sampler bindings outside `set = 1, binding = 0` `u_image`, SSBOs, `double`, `#define` macros, recursion, `discard` inside incompatible scopes, `inout` aliasing).
+  - `SH002`: Disallowed non-portable construct (arbitrary sampler bindings outside `set = 0, binding = 1` `u_image` / `binding = 2` `u_image_b`, SSBOs, `double`, `#define` macros, recursion, `discard` inside incompatible scopes, `inout` aliasing).
   - `SH003`: Invalid or mismatched `IgShaderUbo`, input (`v_uv`/`v_local_px`/`v_screen_px`), or `out_color` ABI declaration.
   - `SH004`: Lexer or parser syntax error.
   - `SH005`: Undefined identifier or function.
