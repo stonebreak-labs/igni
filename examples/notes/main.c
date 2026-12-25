@@ -81,6 +81,8 @@ typedef struct {
     notes_state_t *st;
     uint64_t       note_id;
     ig_node_t      row_node;
+    ig_node_t      pin_btn;
+    ig_node_t      del_btn;
 } note_row_ud_t;
 
 static const char *g_cli_file_path = NULL;
@@ -476,7 +478,10 @@ static void on_row_a11y_sync(ig_ctx_t *ctx, void *ud) {
     note_item_t *it = find_note_by_id(ru->st, ru->note_id, NULL);
     if (!it || !ig_node_is_alive(ctx, ru->row_node)) return;
     const char *title = ig_get(ctx, it->title_sig);
+    (void)ig_get(ctx, it->icon_sig);
     ig_a11y_set_label(ctx, ru->row_node, (title && title[0]) ? title : "Untitled Note");
+    if (ig_node_is_alive(ctx, ru->pin_btn)) ig_a11y_set_label(ctx, ru->pin_btn, it->pin_a11y);
+    if (ig_node_is_alive(ctx, ru->del_btn)) ig_a11y_set_label(ctx, ru->del_btn, it->del_a11y);
 }
 
 static void on_row_key_nav(ig_ev_t *ev, void *ud) {
@@ -525,12 +530,12 @@ static void mount_note_row_actions(ig_ctx_t *ctx, void *ud) {
     note_item_t *it = find_note_by_id(ru->st, ru->note_id, NULL);
     if (!it) return;
     ig_ctx_t *_ig_ctx = ctx;
-    ICON_BUTTON(.icon = IG_ICON_PIN, .variant = IG_BTN_GHOST, .size_rem = 2.0f, .icon_rem = 0.82f,
-                .a11y_label = it->pin_a11y, .tooltip = "Pin or unpin note",
-                .on_click = on_row_pin_click, .ud = ru);
-    ICON_BUTTON(.icon = IG_ICON_CLOSE, .variant = IG_BTN_GHOST, .size_rem = 2.0f, .icon_rem = 0.82f,
-                .a11y_label = it->del_a11y, .tooltip = "Delete note",
-                .on_click = on_row_del_click, .ud = ru);
+    ru->pin_btn = ICON_BUTTON(.icon = IG_ICON_PIN, .variant = IG_BTN_GHOST, .size_rem = 2.0f, .icon_rem = 0.82f,
+                              .a11y_label = it->pin_a11y, .tooltip = "Pin or unpin note",
+                              .on_click = on_row_pin_click, .ud = ru);
+    ru->del_btn = ICON_BUTTON(.icon = IG_ICON_CLOSE, .variant = IG_BTN_GHOST, .size_rem = 2.0f, .icon_rem = 0.82f,
+                              .a11y_label = it->del_a11y, .tooltip = "Delete note",
+                              .on_click = on_row_del_click, .ud = ru);
 }
 
 static void mount_note_slice_item(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
@@ -565,6 +570,7 @@ static void mount_note_slice_item(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_si
         .menu_items        = row_menu,
         .menu_count        = menu_n,
         .on_click          = on_pick_note_row,
+        .on_right_click    = on_pick_note_row,
         .ud                = ru,
         .a11y_label        = it->title,
     );

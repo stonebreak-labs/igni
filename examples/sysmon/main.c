@@ -53,6 +53,7 @@ typedef struct {
     ig_win_t        win;
     ig_keymap_t    *keymap;
     ig_selection_t *sel;
+    ig_timer_t      poll_timer;
 
     bool            has_prev_cpu;
     uint64_t        prev_idle;
@@ -365,11 +366,10 @@ static void update_proc_inspector(ig_ctx_t *ctx, sysmon_state_t *s) {
 }
 
 static void sync_visible_row_nodes(ig_ctx_t *ctx, sysmon_state_t *s) {
+    if (!ig_node_is_alive(ctx, s->table_wrap)) return;
     if (s->shown_rows == s->prev_shown_rows) return;
     s->prev_shown_rows = s->shown_rows;
-    if (ig_node_is_alive(ctx, s->table_wrap)) {
-        ig_node_set_display(ctx, s->table_wrap, s->shown_rows > 0u ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
-    }
+    ig_node_set_display(ctx, s->table_wrap, s->shown_rows > 0u ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
     for (uint32_t r = 0u; r < SYSMON_SHOW_ROWS; r++) {
         bool vis = (r < s->shown_rows);
         if (ig_node_is_alive(ctx, s->row_nodes[r])) {
@@ -452,6 +452,17 @@ static void on_sample_timer(ig_ctx_t *ctx, void *ud) {
 static void do_toggle_pause(ig_ctx_t *ctx, sysmon_state_t *s) {
     bool next = !ig_get(ctx, s->paused);
     ig_set(ctx, s->paused, next);
+    if (next) {
+        if (!ig_timer_is_null(s->poll_timer)) {
+            ig_timer_cancel(ctx, s->poll_timer);
+            s->poll_timer = IG_TIMER_NULL;
+        }
+    } else {
+        if (ig_timer_is_null(s->poll_timer)) {
+            s->poll_timer = ig_timer_every(ctx, 1500u, on_sample_timer, s);
+        }
+        sample_all(ctx, s);
+    }
     ig_toast_push(ig_win_toasts(ctx, s->win),
                   next ? "Sampling paused" : "Live 1.5s sampling resumed",
                   next ? IG_TONE_DEFAULT : IG_TONE_SUCCESS, 1400u);
@@ -715,7 +726,7 @@ static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     ig_set(ctx, s->spark_ver, ig_get(ctx, s->spark_ver) + 1);
 
     register_sysmon_keymap(ctx, s);
-    if (!g_start_paused) (void)ig_timer_every(ctx, 1500u, on_sample_timer, s);
+    s->poll_timer = !g_start_paused ? ig_timer_every(ctx, 1500u, on_sample_timer, s) : IG_TIMER_NULL;
     (void)ig_effect_create(ctx, on_filter_or_sort_effect, s);
     (void)ig_win_inspector(ctx, win);
 
