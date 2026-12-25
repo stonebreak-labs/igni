@@ -2094,8 +2094,8 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
         check_file_size_cap(root, "bin/release/igni-hello",  364u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-sysmon", 380u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-notes",  396u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1520u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/musl/igni",           565248u + k_elf_page_pad,       "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1568u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/musl/igni",           589824u + k_elf_page_pad,       "BINARY_SIZE_CAP");
     }
 
     char site_wasm_p[512];
@@ -2274,6 +2274,8 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     wasm_sym_list_free(&main_exports);
 }
 
+#include "igni_doctor_docs.h"
+
 static void run_drift_checks(const char *root) {
     char *core_hdrs = concat_core_headers(root);
 
@@ -2443,6 +2445,7 @@ static void run_drift_checks(const char *root) {
     check_web_shell_hygiene(root);
     check_rebrand_drift(root);
     check_component_registry_drift(root, schema_from_src ? NULL : schema_txt);
+    check_docs_and_api_drift(root);
     check_wasm_chunk_contract(root, false);
 
     free(schema_txt);

@@ -5,6 +5,7 @@
 #include "site_benchmarks_data.h"
 #include "site_data/site_api_blob_z.h"
 #include "site_view_docs_v4.h"
+#include "site_docs_demo_canvas.h"
 
 #include <ctype.h>
 

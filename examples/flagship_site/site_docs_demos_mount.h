@@ -388,6 +388,10 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                 doc_mount_demo_platform_apis(ctx, app);
                 break;
 
+            case 16u: /* Ch. 17: canvas-motion */
+                doc_mount_demo_canvas_motion(ctx, app, compact);
+                break;
+
             case 13u: /* Ch. 14: igni-cli */
             default: {
                 doc_cli_rt_t *rt = (doc_cli_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(doc_cli_rt_t));

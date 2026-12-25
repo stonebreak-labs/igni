@@ -388,9 +388,14 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 59 components in catalog (42 v0.3 + 14 v0.4.0 + 3 AI & Agent components) */
-        CHECK(strstr(sr.out, "\"component_count\": 59") != NULL, "schema declares component_count: 59");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 59u, "schema catalog exposes exact 59 retained components");
+        /* Verify all 63 components in catalog (42 v0.3 + 17 v0.4.0 + 4 v0.5.0 M1/M2 components) */
+        CHECK(strstr(sr.out, "\"component_count\": 63") != NULL, "schema declares component_count: 63");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 63u, "schema catalog exposes exact 63 retained components");
+        CHECK(strstr(sr.out, "\"IG_LIST_ITEM\"") != NULL &&
+              strstr(sr.out, "\"IG_INLINE_EDIT\"") != NULL &&
+              strstr(sr.out, "\"IG_VGRID\"") != NULL &&
+              strstr(sr.out, "\"IG_CANVAS_2D\"") != NULL,
+              "schema exposes v0.5.0 M1/M2 components (IG_LIST_ITEM, IG_INLINE_EDIT, IG_VGRID, IG_CANVAS_2D)");
         CHECK(strstr(sr.out, "\"IG_CHAT_THREAD\"") != NULL &&
               strstr(sr.out, "\"IG_TOOL_STEP\"") != NULL &&
               strstr(sr.out, "\"IG_CHAT_COMPOSER\"") != NULL,
@@ -1012,7 +1017,7 @@ static void test_m4_all_21_routes_fuzz(void) {
         "Sliders & Progress Meters",
         "Text Inputs & Code Editor",
         "Layout & Navigation",
-        "Data Views & Virtualization",
+        "Tables, Trees & Reorderable Lists",
         "Overlays & Universal Navigation",
     };
     for (int ci = 0; ci < 8; ci++) {
@@ -2246,7 +2251,7 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
             "assert-visible \"Auto Memory Saver\"; "
             "click-label --exact \"dGPU Only\"; "
             "assert-visible \"0 Apps Saving Gaming GPU\"; "
-            "drag-label \"Auto Memory Saver\" 0.55 0.05 10; "
+            "drag-label \"Auto Memory Saver VRAM threshold\" 0.55 0.05 10; "
             "assert-visible \"VRAM Over Limit\"; "
             "click-label \"Direct Bypass\"; "
             "assert-visible \"Composited Output\"; "
@@ -2265,6 +2270,7 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
             "click-label \"Inspect System RAM usage\"; "
             "assert-visible \"32 GB DDR5\"; "
             "assert-visible \"Top Memory Consumers\"; "
+            "tick 3600 60; "
             "assert-audit; "
             "click-label \"Inspect Discord memory details\"; "
             "assert-visible \"GPU Target\"; "
@@ -2397,6 +2403,35 @@ static void test_docs_quickdoc_and_api_reference(void) {
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
               "docs_components_tabs: Ch. 09 live IG_TABS switches Controls -> Progress -> Overlays + Modal cleanly (0 audit issues)");
         if (r.rc != 0 && r.out) fprintf(stderr, "docs_components_tabs out=%s\n", r.out);
+        proc_res_free(&r);
+    }
+
+    /* 4. Chapter 17 (2D Canvas, Custom Vectors & Motion) live CANVAS_2D Bezier + Zoom + Reset journey */
+    {
+        char *argv[] = {
+            "./bin/igni", "ctl", "run",
+            "--bin", "./bin/igni-site",
+            "--size", "1280x860",
+            "--route", "#/docs/canvas-motion",
+            "--cmd",
+            "assert-visible \"2D Canvas, Custom Vectors & Motion\"; "
+            "assert-audit; "
+            "scroll-to-label \"Cycle Curve\"; "
+            "assert-visible \"Curve #1\"; "
+            "click-label \"Cycle Curve\"; "
+            "assert-visible \"Curve #2\"; "
+            "click-label \"Zoom In\"; "
+            "click-label \"Reset\"; "
+            "assert-visible \"Curve #1\"; "
+            "assert-audit; "
+            "theme light; "
+            "assert-audit",
+            NULL
+        };
+        proc_res_t r = run_exec_capture(argv);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"failures\":0"),
+              "docs_canvas_motion: Ch. 17 live CANVAS_2D Bezier + Zoom + Reset passes Dark & Light with 0 audit issues");
+        if (r.rc != 0 && r.out) fprintf(stderr, "docs_canvas_motion out=%s\n", r.out);
         proc_res_free(&r);
     }
 }

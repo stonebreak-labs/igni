@@ -13,7 +13,7 @@
 #define SITE_COMP_COUNT        18u
 #define SITE_COMP_CATALOG_MAX  63u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         17u
+#define SITE_DOC_COUNT         18u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 typedef struct {
@@ -39,28 +39,29 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "igni-cli",      "The igni CLI, Workbench & Agent Workflow",     "igni CLI"      },
     { "async-data",    "Async Data & Networking",                      "Async Data"    },
     { "platform-apis", "GPU Images, Temporal & OS Plumbing",           "Platform APIs" },
+    { "canvas-motion", "2D Canvas, Custom Vectors & Motion",           "Canvas & Motion" },
     { "api",           "C11 API Reference",                            "API Reference" },
 };
 
 static const site_slug_meta_t k_site_comp_meta[SITE_COMP_COUNT] = {
-    { "overview",          "Component Wiki",                               "Overview"          },
-    { "buttons",           "Buttons, Icon Buttons & Badges",               "Buttons"           },
-    { "selection",         "Selection Controls",                           "Selection"         },
-    { "sliders",           "Sliders & Progress Meters",                    "Sliders"           },
-    { "text-inputs",       "Text Inputs & Code Editor",                    "Text Inputs"       },
-    { "prose",             "Prose (Inline Code Chips)",                    "Prose"             },
-    { "textarea",          "TextArea (Soft-Wrapping Multi-Line Input)",    "TextArea"          },
-    { "layout-nav",        "Layout & Navigation",                          "Layout & Nav"      },
-    { "data-views",        "Data Views & Virtualization",                  "Data Views"        },
-    { "overlays-nav",      "Overlays & Universal Navigation",              "Overlays & Nav"    },
-    { "shader-canvas",     "Shader Canvas",                                "Shader Canvas"     },
-    { "shader-playground", "Shader Playground",                            "Shader Playground" },
-    { "data-async",        "DataGrid & Async Status",                      "Data & Async"      },
-    { "forms-pickers",     "Forms & Pickers",                              "Forms & Pickers"   },
-    { "desktop-media",     "Desktop Chrome, Media & Charts",               "Desktop & Media"   },
-    { "ai-chat",           "AI & Agent",                                   "AI & Agent"        },
-    { "lists-collections", "List Items, Inline Edit & 2D Virtual Grid",    "Lists & VGrid"     },
-    { "canvas-2d",         "Canvas2D Painter & Pan/Zoom Viewport",         "Canvas2D"          },
+    { "overview",          "Component Wiki",                               "Overview"                  },
+    { "buttons",           "Buttons, Icon Buttons & Badges",               "Buttons & Badges"          },
+    { "selection",         "Selection Controls",                           "Selection Controls"        },
+    { "sliders",           "Sliders & Progress Meters",                    "Sliders & Progress"        },
+    { "text-inputs",       "Text Inputs & Code Editor",                    "Text & Code Editor"        },
+    { "prose",             "Prose (Inline Code Chips)",                    "Prose"                     },
+    { "textarea",          "TextArea (Soft-Wrapping Multi-Line Input)",    "TextArea"                  },
+    { "layout-nav",        "Layout & Navigation",                          "Layout & Nav"              },
+    { "data-views",        "Tables, Trees & Reorderable Lists",            "Tables & Trees"            },
+    { "overlays-nav",      "Overlays & Universal Navigation",              "Overlays & Nav"            },
+    { "shader-canvas",     "Shader Canvas",                                "Shader Canvas"             },
+    { "shader-playground", "Shader Playground",                            "Shader Playground"         },
+    { "data-async",        "DataGrid & Loading States",                    "DataGrid & Loading States" },
+    { "forms-pickers",     "Forms & Pickers",                              "Forms & Pickers"           },
+    { "desktop-media",     "Media, Chrome & Charts",                       "Media, Chrome & Charts"    },
+    { "ai-chat",           "AI & Agent",                                   "AI & Agent"                },
+    { "lists-collections", "List Items, Inline Edit & 2D Virtual Grid",    "Lists & 2D Card Grid"      },
+    { "canvas-2d",         "Canvas2D Painter & Pan/Zoom Viewport",         "2D Canvas"                 },
 };
 
 static const site_slug_meta_t k_site_ex_meta[SITE_EX_COUNT] = {

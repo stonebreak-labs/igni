@@ -12,82 +12,80 @@
 /* ==================== Searchable 63-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
-    /* Controls (Page 1: buttons) */
-    { "Button",            "Controls",      1u, "6 Variants", "SOLID, TINTED, SURFACE, OUTLINE, GHOST & DANGER with WCAG auto-ink.",          IG_ICON_ZAP },
-    { "Icon Button",       "Controls",      1u, "WCAG 2.5.8", "Square icon-only action button with mandatory accessible label & tooltip.",    IG_ICON_SPARKLES },
-    { "Badge",             "Controls",      1u, "6 Tones",    "Semantic status pill with optional reactive string signal binding.",           IG_ICON_CHECK },
-    /* Selection (Page 2: selection) */
-    { "Spring Checkbox",   "Selection",     2u, "144Hz",      "Animated checkmark bound to a bool signal; zero layout work on toggle.",       IG_ICON_CHECK },
-    { "Toggle Switch",     "Selection",     2u, "Spring",     "Physical thumb-slide toggle with optional sublabel and Space/Enter activation.", IG_ICON_SLIDERS },
-    { "Radio Group",       "Selection",     2u, "Exclusive",  "Horizontal or vertical radio options bound to an i32 reactive index signal.",  IG_ICON_PLAY },
-    { "Segmented Control", "Selection",     2u, "Pill Bar",   "Compact multi-option toggle bar with WCAG focus ring and arrow navigation.",   IG_ICON_LAYERS },
-    { "Select Dropdown",   "Selection",     2u, "Escaping",   "Accessible combobox popup with flip-clamping and keyboard item cycling.",      IG_ICON_CHEVRON_DOWN },
-    /* Sliders & Progress (Page 3: sliders) */
-    { "Horizontal Slider", "Range",         3u, "Pointer+KB", "Slim pill rail, tactile circular knob, live value readout, and arrow stepping.", IG_ICON_SLIDERS },
-    { "Vertical Slider",   "Range",         3u, "Fader",      "Vertical rail and circular thumb with Up/Down stepping bound to an f32 signal.", IG_ICON_SLIDERS },
-    { "Progress Bar",      "Range",         3u, "0 Layout",   "Smooth linear progress meter updating fill width in paint-only path.",         IG_ICON_ARROW_RIGHT },
-    { "Progress Ring",     "Range",         3u, "4x MSAA",    "Analytical 2D vector arc gauge tessellated smoothly at any DPI scale.",        IG_ICON_SPARKLES },
-    /* Text Inputs, Prose & TextArea (Pages 4..6: text-inputs, prose, textarea) */
-    { "TextField",         "Text & Code",   4u, "Gap Buffer", "Single-line UTF-8 input with 2px analytical SDF caret, IME & clipboard.",      IG_ICON_SEARCH },
-    { "Code Editor",       "Text & Code",   4u, "C11 Syntax", "Virtualized multiline gap-buffer editor with soft line wrap (.wrap), .compact (IG_TYPE_CODE_SM), .flush embedding, line numbers & undo/redo.", IG_ICON_CODE },
-    { "Code Block",        "Text & Code",   4u, "Selectable", "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IG_ICON_TERMINAL },
-    { "Shell Command",     "Text & Code",   4u, "Copy+Sh",    "Compact terminal strip with shell syntax highlighting and one-click copy.",  IG_ICON_TERMINAL },
-    { "Prose",             "Text & Code",   5u, "88% Chips",  "Inline backtick code-chip prose with 88% optical scale, reserved pill insets & Quick-Doc links.", IG_ICON_FILE },
-    { "TextArea",          "Text & Code",   6u, "Soft-Wrap",  "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t.", IG_ICON_CODE },
-    /* Layout & Navigation (Page 7: layout-nav) */
-    { "Router",            "Layout & Nav",  7u, "Hash+Hist",  "Declarative :param & #anchor router with Back/Forward history and lazy WASM route chunks.", IG_ICON_ARROW_RIGHT },
-    { "Responsive Nav Menu","Layout & Nav", 7u, "Hamburger",  "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IG_ICON_MENU },
-    { "Tabs",              "Layout & Nav",  7u, "ARIA Tabs",  "Active-indicator tab bar switching SWITCH scopes cleanly on selection.",   IG_ICON_LAYERS },
-    { "Breadcrumbs",       "Layout & Nav",  7u, "Path Trail", "Interactive hierarchical path strip with click callbacks per segment.",        IG_ICON_CHEVRON_RIGHT },
-    { "Accordion",         "Layout & Nav",  7u, "Scope-Safe", "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IG_ICON_CHEVRON_DOWN },
-    { "Chip Flow",         "Layout & Nav",  7u, "Flex-Wrap",  "Variable-count wrapping filter pill strip with zero horizontal overflow.",     IG_ICON_MENU },
-    { "Split Pane",        "Layout & Nav",  7u, "H & V Drag", "Draggable horizontal/vertical divider with double-click ratio reset.",         IG_ICON_WINDOW },
-    { "Scroll Container",  "Layout & Nav",  7u, "0 Layout",   "144Hz smooth-damped viewport with pill scrollbars and anti-hijack latch.",     IG_ICON_LAYERS },
-    /* Data Views (Page 8: data-views) */
-    { "Key-Value Row",     "Data Views",    8u, "Telemetry",  "Aligned label/value row with optional reactive value_sig and tone styling.",   IG_ICON_FILE },
-    { "Sortable Table",    "Data Views",    8u, "Sort+Sel",   "Weighted multi-column data table with clickable asc/desc column sorting.",     IG_ICON_MENU },
-    { "Vector Sparkline",  "Data Views",    8u, "ViewBox",    "Full-width normalized-viewBox 2D vector area chart driven by version_sig.",    IG_ICON_ZAP },
-    { "100k Virtual List", "Data Views",    8u, "O(visible)", "100,000-row virtualized viewport mounting only visible rows at " IG_BENCH_VSCROLL_US_STR ".", IG_ICON_TERMINAL },
-    { "Tree & DnD List",   "Data Views",    8u, "Interactive","Collapsible hierarchical tree view + drag-and-drop reorderable list.",         IG_ICON_FOLDER },
+    /* Controls & Forms (Pages 1, 2, 3, 13) */
+    { "Button",             "Controls & Forms",       1u, "6 Variants",   "SOLID, TINTED, SURFACE, OUTLINE, GHOST & DANGER with WCAG auto-ink.",          IG_ICON_ZAP },
+    { "Icon Button",        "Controls & Forms",       1u, "WCAG 2.5.8",   "Square or circular icon button with mandatory accessible label & tooltip.",    IG_ICON_SPARKLES },
+    { "Badge",              "Controls & Forms",       1u, "6 Tones",      "Semantic status pill with optional reactive string signal binding.",           IG_ICON_CHECK },
+    { "Spring Checkbox",    "Controls & Forms",       2u, "144Hz",        "Animated checkmark bound to a bool signal; zero layout work on toggle.",       IG_ICON_CHECK },
+    { "Toggle Switch",      "Controls & Forms",       2u, "Spring",       "Physical thumb-slide toggle with optional sublabel and Space/Enter activation.", IG_ICON_SLIDERS },
+    { "Radio Group",        "Controls & Forms",       2u, "Exclusive",    "Horizontal or vertical radio options bound to an i32 reactive index signal.",  IG_ICON_PLAY },
+    { "Segmented Control",  "Controls & Forms",       2u, "Pill Bar",     "Compact multi-option toggle bar with WCAG focus ring and arrow navigation.",   IG_ICON_LAYERS },
+    { "Select Dropdown",    "Controls & Forms",       2u, "Escaping",     "Accessible combobox popup with flip-clamping and keyboard item cycling.",      IG_ICON_CHEVRON_DOWN },
+    { "Horizontal Slider",  "Controls & Forms",       3u, "Pointer+KB",   "Slim pill rail, tactile circular knob, live value readout, and arrow stepping.", IG_ICON_SLIDERS },
+    { "Vertical Slider",    "Controls & Forms",       3u, "Fader",        "Vertical rail and circular thumb with Up/Down stepping bound to an f32 signal.", IG_ICON_SLIDERS },
+    { "Progress Bar",       "Controls & Forms",       3u, "0 Layout",     "Smooth linear progress meter updating fill width in paint-only path.",         IG_ICON_ARROW_RIGHT },
+    { "Progress Ring",      "Controls & Forms",       3u, "4x MSAA",      "Analytical 2D vector arc gauge tessellated smoothly at any DPI scale.",        IG_ICON_SPARKLES },
+    /* Text & Code (Pages 4..6: text-inputs, prose, textarea) */
+    { "TextField",          "Text & Code",            4u, "Gap Buffer",   "Single-line UTF-8 input with 2px analytical SDF caret, IME & clipboard.",      IG_ICON_SEARCH },
+    { "Code Editor",        "Text & Code",            4u, "C11 Syntax",   "Virtualized multiline gap-buffer editor with soft line wrap (.wrap), .compact (IG_TYPE_CODE_SM), .flush embedding, line numbers & undo/redo.", IG_ICON_CODE },
+    { "Code Block",         "Text & Code",            4u, "Selectable",   "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IG_ICON_TERMINAL },
+    { "Shell Command",      "Text & Code",            4u, "Copy+Sh",      "Compact terminal strip with shell syntax highlighting and one-click copy.",  IG_ICON_TERMINAL },
+    { "Prose",              "Text & Code",            5u, "88% Chips",    "Inline backtick code-chip prose with 88% optical scale, reserved pill insets & Quick-Doc links.", IG_ICON_FILE },
+    { "TextArea",           "Text & Code",            6u, "Soft-Wrap",    "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t.", IG_ICON_CODE },
+    /* Layout & Overlays (Pages 7 & 9: layout-nav, overlays-nav) */
+    { "Router",             "Layout & Overlays",      7u, "Hash+Hist",    "Declarative :param & #anchor router with Back/Forward history and lazy WASM route chunks.", IG_ICON_ARROW_RIGHT },
+    { "Responsive Nav Menu","Layout & Overlays",      7u, "Hamburger",    "Single-row inline nav tabs that swap cleanly to an accessible Hamburger menu below collapse_rem.", IG_ICON_MENU },
+    { "Tabs",               "Layout & Overlays",      7u, "ARIA Tabs",    "Active-indicator tab bar switching SWITCH scopes cleanly on selection.",   IG_ICON_LAYERS },
+    { "Breadcrumbs",        "Layout & Overlays",      7u, "Path Trail",   "Interactive hierarchical path strip with click callbacks per segment.",        IG_ICON_CHEVRON_RIGHT },
+    { "Accordion",          "Layout & Overlays",      7u, "Scope-Safe",   "Collapsible disclosure panel backed by a bool signal and clean scope swap.",   IG_ICON_CHEVRON_DOWN },
+    { "Chip Flow",          "Layout & Overlays",      7u, "Flex-Wrap",    "Variable-count wrapping filter pill strip with zero horizontal overflow.",     IG_ICON_MENU },
+    { "Split Pane",         "Layout & Overlays",      7u, "H & V Drag",   "Draggable horizontal/vertical divider with double-click ratio reset.",         IG_ICON_WINDOW },
+    { "Scroll Container",   "Layout & Overlays",      7u, "0 Layout",     "144Hz smooth-damped viewport with pill scrollbars, sticky headers & anti-hijack latch.", IG_ICON_LAYERS },
+    /* Lists, Tables & Grids (Pages 8, 12, 16) */
+    { "Key-Value Row",      "Lists, Tables & Grids",  8u, "Telemetry",    "Aligned label/value row with optional reactive value_sig and tone styling.",   IG_ICON_FILE },
+    { "Sortable Table",     "Lists, Tables & Grids",  8u, "Sort+Sel",     "Weighted multi-column data table with clickable asc/desc column sorting.",     IG_ICON_MENU },
+    { "Vector Sparkline",   "Lists, Tables & Grids",  8u, "ViewBox",      "Full-width normalized-viewBox 2D vector area chart driven by version_sig.",    IG_ICON_ZAP },
+    { "100k Virtual List",  "Lists, Tables & Grids",  8u, "O(visible)",   "100,000-row virtualized viewport mounting only visible rows at " IG_BENCH_VSCROLL_US_STR ".", IG_ICON_TERMINAL },
+    { "Tree & DnD List",    "Lists, Tables & Grids",  8u, "Interactive",  "Collapsible hierarchical tree view + drag-and-drop reorderable list.",         IG_ICON_FOLDER },
     /* Overlays & Universal Nav (Page 9: overlays-nav) */
-    { "Frosted Modal",     "Overlays",      9u, "Focus Trap", "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IG_ICON_WINDOW },
-    { "Side Drawer",       "Overlays",      9u, "Slide-In",   "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IG_ICON_LAYERS },
-    { "Anchored Popover",  "Overlays",      9u, "Auto-Flip",  "Node-anchored floating popover that flip-clamps cleanly inside viewport.",     IG_ICON_SPARKLES },
-    { "Context Menu",      "Overlays",      9u, "Cascading",  "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IG_ICON_MENU },
-    { "Tooltip",           "Overlays",      9u, "450ms Delay","Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IG_ICON_EYE },
-    { "Toast",             "Overlays",      9u, "Alert",      "Auto-dismissing tone-coded notification stack with IG_A11Y_ROLE_ALERT.",      IG_ICON_ZAP },
-    { "Command Palette",   "Overlays",      9u, "Ctrl+K",     "Fuzzy-search global command launcher indexing routes, docs & actions.",        IG_ICON_SEARCH },
-    { "Vimium Hints",      "Overlays",      9u, "Ctrl+J",     "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IG_ICON_ZAP },
-    { "Element Inspector", "Overlays",      9u, "Ctrl+Shift+I","Live interactive box-model, layout & WCAG contrast inspector overlay.",       IG_ICON_EYE },
-    /* Custom GPU Shaders (Pages 10..11: shader-canvas, shader-playground) */
-    { "Shader Canvas",     "GPU Shaders",  10u, "SPIR-V+WGSL", "First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IG_ICON_SPARKLES },
-    { "Shader Playground", "GPU Shaders",  11u, "Live GLSL",   "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
-    /* Data & Async (Page 12: data-async) */
-    { "DataGrid",          "Data & Async", 12u, "100k Grid",   "100,000-row virtualized data grid with sortable headers, drag-resizable columns & zero-churn pooled rows.", IG_ICON_LAYERS },
-    { "Skeleton",          "Data & Async", 12u, "Shimmer",     "Rect, text-line, and circle loading placeholders that freeze calmly under prefers-reduced-motion.", IG_ICON_LAYERS },
-    { "Spinner",           "Data & Async", 12u, "4x MSAA",     "Analytical 2D vector arc spinner with accessible status role and zero-CPU pause gating.", IG_ICON_SPARKLES },
-    { "Alert",             "Data & Async", 12u, "Live Region", "Tone-coded Info/Success/Warning/Error banner with assertive/polite live regions and dismiss button.", IG_ICON_WARNING },
-    { "EmptyState",        "Data & Async", 12u, "Action CTA",  "Centered icon medallion, heading, explanation, and optional primary action/retry button.", IG_ICON_SEARCH },
+    { "Frosted Modal",      "Layout & Overlays",      9u, "Focus Trap",   "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IG_ICON_WINDOW },
+    { "Side Drawer",        "Layout & Overlays",      9u, "Slide-In",     "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IG_ICON_LAYERS },
+    { "Anchored Popover",   "Layout & Overlays",      9u, "Auto-Flip",    "Node-anchored floating popover that flip-clamps cleanly inside viewport.",     IG_ICON_SPARKLES },
+    { "Context Menu",       "Layout & Overlays",      9u, "Cascading",    "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IG_ICON_MENU },
+    { "Tooltip",            "Layout & Overlays",      9u, "450ms Delay",  "Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IG_ICON_EYE },
+    { "Toast",              "Layout & Overlays",      9u, "Alert",        "Auto-dismissing tone-coded notification stack with IG_A11Y_ROLE_ALERT.",      IG_ICON_ZAP },
+    { "Command Palette",    "Layout & Overlays",      9u, "Ctrl+K",       "Fuzzy-search global command launcher indexing routes, docs & actions.",        IG_ICON_SEARCH },
+    { "Vimium Hints",       "Layout & Overlays",      9u, "Ctrl+J",       "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IG_ICON_ZAP },
+    { "Element Inspector",  "Layout & Overlays",      9u, "Ctrl+Shift+I", "Live interactive box-model, layout & WCAG contrast inspector overlay.",       IG_ICON_EYE },
+    /* Canvas, Media & Shaders (Pages 10, 11, 14, 17) */
+    { "Shader Canvas",      "Canvas, Media & Shaders", 10u, "SPIR-V+WGSL","First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IG_ICON_SPARKLES },
+    { "Shader Playground",  "Canvas, Media & Shaders", 11u, "Live GLSL",  "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
+    /* DataGrid & Loading States (Page 12: data-async) */
+    { "DataGrid",           "Lists, Tables & Grids",  12u, "100k Grid",   "100,000-row virtualized data grid with sortable headers, drag-resizable columns & zero-churn pooled rows.", IG_ICON_LAYERS },
+    { "Skeleton",           "Lists, Tables & Grids",  12u, "Shimmer",     "Rect, text-line, and circle loading placeholders that freeze calmly under prefers-reduced-motion.", IG_ICON_LAYERS },
+    { "Spinner",            "Lists, Tables & Grids",  12u, "4x MSAA",     "Analytical 2D vector arc spinner with accessible status role and zero-CPU pause gating.", IG_ICON_SPARKLES },
+    { "Alert",              "Lists, Tables & Grids",  12u, "Live Region", "Tone-coded Info/Success/Warning/Error banner with assertive/polite live regions and dismiss button.", IG_ICON_WARNING },
+    { "EmptyState",         "Lists, Tables & Grids",  12u, "Action CTA",  "Centered icon medallion, heading, explanation, and optional primary action/retry button.", IG_ICON_SEARCH },
     /* Forms & Pickers (Page 13: forms-pickers) */
-    { "FormField",         "Forms & Pickers", 13u, "Validation",   "Accessible input wrapper pairing bound label, required mark, helper copy & reactive inline error.", IG_ICON_CHECK },
-    { "Combobox",          "Forms & Pickers", 13u, "Multi+Filter", "Searchable single- and multi-select dropdown with live substring filtering & removable chips.", IG_ICON_SEARCH },
-    { "NumberInput",       "Forms & Pickers", 13u, "Drag Scrub",   "Numeric input with unit suffix, +/- steppers, Shift 10x stepping & horizontal drag-to-scrub.", IG_ICON_SLIDERS },
-    { "DatePicker",        "Forms & Pickers", 13u, "Temporal",     "Pure-C11 Temporal calendar popover for single dates, inclusive ranges, Today jump & HH:MM time.", IG_ICON_WINDOW },
-    { "ColorPicker",       "Forms & Pickers", 13u, "HSV + Hex",    "Interactive 2D HSV plane, Hue/Alpha sliders, #RRGGBB hex editor, and curated swatch palette.", IG_ICON_SPARKLES },
-    /* Desktop Chrome & Media (Page 14: desktop-media) */
-    { "MenuBar",           "Desktop & Media", 14u, "Hover Switch", "Desktop/IDE horizontal menu bar (File | Edit | View) with hover-switch, checkables & shortcuts.", IG_ICON_MENU },
-    { "Image",             "Desktop & Media", 14u, "GPU + Blur",   "Direct-to-metal GPU texture surface with Contain/Cover/Fill fit, rounded clips & blurred backdrops.", IG_ICON_EYE },
-    { "Avatar",            "Desktop & Media", 14u, "Fallback+Dot", "Circular or rounded-square avatar with GPU image, WCAG initials/icon fallback & status dot.", IG_ICON_MESSAGE },
-    { "Chart",             "Desktop & Media", 14u, "Multi-Series", "Multi-series 4x MSAA line, area, and bar vector chart with gridlines, legend & hover crosshair.", IG_ICON_ZAP },
+    { "FormField",          "Controls & Forms",       13u, "Validation",  "Accessible input wrapper pairing bound label, required mark, helper copy & reactive inline error.", IG_ICON_CHECK },
+    { "Combobox",           "Controls & Forms",       13u, "Multi+Filter","Searchable single- and multi-select dropdown with live substring filtering & removable chips.", IG_ICON_SEARCH },
+    { "NumberInput",        "Controls & Forms",       13u, "Drag Scrub",  "Numeric input with unit suffix, +/- steppers, Shift 10x stepping & horizontal drag-to-scrub.", IG_ICON_SLIDERS },
+    { "DatePicker",         "Controls & Forms",       13u, "Temporal",    "Pure-C11 Temporal calendar popover for single dates, inclusive ranges, Today jump & HH:MM time.", IG_ICON_WINDOW },
+    { "ColorPicker",        "Controls & Forms",       13u, "HSV + Hex",   "Interactive 2D HSV plane, Hue/Alpha sliders, #RRGGBB hex editor, and curated swatch palette.", IG_ICON_SPARKLES },
+    /* Media, Chrome & Charts (Page 14: desktop-media) */
+    { "MenuBar",            "Canvas, Media & Shaders", 14u, "Hover Switch","Desktop/IDE horizontal menu bar (File | Edit | View) with hover-switch, checkables & shortcuts.", IG_ICON_MENU },
+    { "Image",              "Canvas, Media & Shaders", 14u, "GPU + Blur", "Direct-to-metal GPU texture surface with Contain/Cover/Fill fit, rounded clips & blurred backdrops.", IG_ICON_EYE },
+    { "Avatar",             "Canvas, Media & Shaders", 14u, "Fallback+Dot","Circular or rounded-square avatar with GPU image, WCAG initials/icon fallback & status dot.", IG_ICON_MESSAGE },
+    { "Chart",              "Canvas, Media & Shaders", 14u, "Multi-Series","Multi-series 4x MSAA line, area, and bar vector chart with gridlines, legend & hover crosshair.", IG_ICON_ZAP },
     /* AI & Agent (Page 15: ai-chat) */
-    { "Chat Thread",       "AI & Agent",      15u, "Zero-Flicker", "Pin-to-bottom conversation thread with streaming prose, quick-prompt chips & tool timelines (IG_CHAT_THREAD).", IG_ICON_MESSAGE },
-    { "Tool Step",         "AI & Agent",      15u, "Code Drawer",  "Stepped tonal tool execution row with reactive status icons, metrics & collapsible code drawer (IG_TOOL_STEP).", IG_ICON_ZAP },
-    { "Chat Composer",     "AI & Agent",      15u, "Send/Stop",    "Fixed-height prompt composer with Send/Stop toggle, tok/s readout & accessory slots (IG_CHAT_COMPOSER).", IG_ICON_SPARKLES },
+    { "Chat Thread",        "AI & Agent",             15u, "Zero-Flicker","Pin-to-bottom conversation thread with streaming prose, quick-prompt chips & tool timelines (IG_CHAT_THREAD).", IG_ICON_MESSAGE },
+    { "Tool Step",          "AI & Agent",             15u, "Code Drawer", "Stepped tonal tool execution row with reactive status icons, metrics & collapsible code drawer (IG_TOOL_STEP).", IG_ICON_ZAP },
+    { "Chat Composer",      "AI & Agent",             15u, "Send/Stop",   "Fixed-height prompt composer with Send/Stop toggle, tok/s readout & accessory slots (IG_CHAT_COMPOSER).", IG_ICON_SPARKLES },
     /* Lists, Inline Edit, 2D Virtual Grid & Canvas2D (Pages 16..17: v0.5.0-M1/M2) */
-    { "ListItem",          "Data Views",      16u, "Multi-Slot",   "Multi-slot IG_LIST_ITEM row with leading icon/image, auto-ellipsized title/subtitle, meta & hover-reveal actions.", IG_ICON_LAYERS },
-    { "InlineEdit",        "Text & Code",     16u, "F2 / DblClick","Click-to-rename IG_INLINE_EDIT activating on double-click, Enter, or F2 with Enter commit and Escape revert.", IG_ICON_CODE },
-    { "VGrid",             "Data Views",      16u, "100k 2D Grid", "Virtualized 2D responsive IG_VGRID mounting O(visible) auto-fit cells with ig_selection_t & 2D arrow navigation.", IG_ICON_LAYERS },
-    { "Canvas2D",          "Desktop & Media", 17u, "Pan + Zoom",   "Immediate-inside-retained IG_CANVAS_2D zero-alloc 2D painter with hit regions & ig_viewport_2d_t pan/zoom camera.", IG_ICON_SPARKLES },
+    { "ListItem",           "Lists, Tables & Grids",  16u, "Multi-Slot",  "Multi-slot IG_LIST_ITEM row with leading icon/image, auto-ellipsized title/subtitle, meta & hover-reveal actions.", IG_ICON_LAYERS },
+    { "InlineEdit",         "Text & Code",            16u, "F2 / DblClick","Click-to-rename IG_INLINE_EDIT activating on double-click, Enter, or F2 with Enter commit and Escape revert.", IG_ICON_CODE },
+    { "VGrid",              "Lists, Tables & Grids",  16u, "100k 2D Grid","Virtualized 2D responsive IG_VGRID mounting O(visible) auto-fit cells with ig_selection_t & 2D arrow navigation.", IG_ICON_LAYERS },
+    { "Canvas2D",           "Canvas, Media & Shaders", 17u, "Pan + Zoom", "Immediate-inside-retained IG_CANVAS_2D zero-alloc 2D painter with hit regions & ig_viewport_2d_t pan/zoom camera.", IG_ICON_SPARKLES },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
@@ -330,7 +328,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 1: buttons */
     {
         .slug         = "buttons",
-        .category     = "Controls",
+        .category     = "Controls & Forms",
         .title        = "Buttons, Icon Buttons & Badges",
         .short_label  = "Buttons & Badges",
         .subtitle     = "Six semantic button variants, circular & custom-vector icon buttons, 65 built-in 24x24 icons, and reactive badges.",
@@ -357,7 +355,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 2: selection */
     {
         .slug         = "selection",
-        .category     = "Controls",
+        .category     = "Controls & Forms",
         .title        = "Selection Controls",
         .short_label  = "Selection Controls",
         .subtitle     = "Spring Checkbox, Spring Toggle Switch, Radio Group, Segmented Control, and Accessible Select Dropdown.",
@@ -380,7 +378,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 3: sliders */
     {
         .slug         = "sliders",
-        .category     = "Controls",
+        .category     = "Controls & Forms",
         .title        = "Sliders & Progress Meters",
         .short_label  = "Sliders & Progress",
         .subtitle     = "Horizontal, Vertical & Slim Media Scrub Sliders, buffered progress rails, and Analytical Vector Progress Rings.",
@@ -483,7 +481,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 7: layout-nav */
     {
         .slug         = "layout-nav",
-        .category     = "Layout",
+        .category     = "Layout & Overlays",
         .title        = "Layout & Navigation",
         .short_label  = "Layout & Nav",
         .subtitle     = "Declarative Router, Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
@@ -511,9 +509,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 8: data-views */
     {
         .slug         = "data-views",
-        .category     = "Data",
-        .title        = "Data Views & Virtualization",
-        .short_label  = "Data Views",
+        .category     = "Lists, Tables & Grids",
+        .title        = "Tables, Trees & Reorderable Lists",
+        .short_label  = "Tables & Trees",
         .subtitle     = "Key-Value Rows, Sortable Data Table, Vector Sparkline, 100k Virtual List, Collapsible Tree, and DnD Reorderable List.",
         .badge        = "100k Rows",
         .overview     = "Handle massive telemetry streams without dropping a frame at 144Hz. VLIST mounts only O(visible) row scopes "
@@ -534,7 +532,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 9: overlays-nav */
     {
         .slug         = "overlays-nav",
-        .category     = "Overlays",
+        .category     = "Layout & Overlays",
         .title        = "Overlays & Universal Navigation",
         .short_label  = "Overlays & Nav",
         .subtitle     = "Frosted Modal, Side Drawer, Anchored Popover, Cascading Context Menu, Tooltips, Toasts, Command Palette, Vimium Hints & Inspector.",
@@ -558,7 +556,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 10: shader-canvas */
     {
         .slug         = "shader-canvas",
-        .category     = "GPU Shaders",
+        .category     = "Canvas, Media & Shaders",
         .title        = "Shader Canvas",
         .short_label  = "Shader Canvas",
         .subtitle     = "Mount pre-compiled single-source GLSL 450 fragment shaders in exact retained scene Z-order with rounded clipping and 0% idle CPU.",
@@ -588,7 +586,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 11: shader-playground */
     {
         .slug         = "shader-playground",
-        .category     = "GPU Shaders",
+        .category     = "Canvas, Media & Shaders",
         .title        = "Shader Playground",
         .short_label  = "Shader Playground",
         .subtitle     = "Drop-in live GLSL 450 editor, in-memory WGSL/WebGL2 & native SPIR-V compiler, inline line:col diagnostics, and split-pane or drawer-hosted preview.",
@@ -642,9 +640,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 12: data-async */
     {
         .slug         = "data-async",
-        .category     = "Data & Async",
-        .title        = "DataGrid & Async Status",
-        .short_label  = "Data & Async",
+        .category     = "Lists, Tables & Grids",
+        .title        = "DataGrid & Loading States",
+        .short_label  = "DataGrid & Loading States",
         .subtitle     = "100k-row virtualized DataGrid with sortable & drag-resizable columns alongside Skeleton, Spinner, Alert, and EmptyState.",
         .badge        = "100k Grid",
         .overview     = "DATA_GRID reuses a fixed pool of visible rows so scrolling across 100,000+ records and sorting or resizing columns causes zero node churn. Pair it with transport-agnostic ig_resource_t and SKELETON, SPINNER, ALERT, and EMPTY_STATE for complete loading, error, and empty flows.",
@@ -675,7 +673,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 13: forms-pickers */
     {
         .slug         = "forms-pickers",
-        .category     = "Forms & Pickers",
+        .category     = "Controls & Forms",
         .title        = "Forms & Pickers",
         .short_label  = "Forms & Pickers",
         .subtitle     = "FormField inline validation, searchable Single/Multi Combobox, drag-to-scrub NumberInput, Temporal DatePicker, and HSV ColorPicker.",
@@ -705,9 +703,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 14: desktop-media */
     {
         .slug         = "desktop-media",
-        .category     = "Desktop & Media",
-        .title        = "Desktop Chrome, Media & Charts",
-        .short_label  = "Desktop & Media",
+        .category     = "Canvas, Media & Shaders",
+        .title        = "Media, Chrome & Charts",
+        .short_label  = "Media, Chrome & Charts",
         .subtitle     = "Hover-switch MenuBar, direct-to-metal GPU Image with blurred backdrops, Avatar with fallback & status dot, and multi-series vector Chart.",
         .badge        = "GPU + 4x MSAA",
         .overview     = "Build full desktop workstations and media apps in pure C11: MenuBar delivers File/Edit/View hover-switching with checkable items, Image renders hardware GPU textures with Contain/Cover/Fill fit and blurred tinted backdrops, Avatar falls back cleanly to WCAG initials or icons, and Chart plots multi-series 4x MSAA line/area/bar graphs with hover crosshairs.",
@@ -783,9 +781,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 16: lists-collections */
     {
         .slug         = "lists-collections",
-        .category     = "Collections",
+        .category     = "Lists, Tables & Grids",
         .title        = "List Items, Inline Edit & 2D Virtual Grid",
-        .short_label  = "Lists & VGrid",
+        .short_label  = "Lists & 2D Card Grid",
         .subtitle     = "Multi-slot LIST_ITEM rows with hover-reveal actions, F2/double-click INLINE_EDIT, scoped ig_keymap_t, and 100k-item 2D responsive VGRID.",
         .badge        = "100k 2D Grid",
         .overview     = "LIST_ITEM composes leading icons/images, auto-ellipsized title/subtitle body columns (min_w = 0), meta text, hover-reveal trailing actions (0 layout shift), and deep-cloned context menus. Pair it with INLINE_EDIT for in-place click/F2 renaming, ig_keymap_t for single-source shortcuts, and VGRID + ig_selection_t for O(visible) 100,000-card responsive grids.",
@@ -811,9 +809,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 17: canvas-2d */
     {
         .slug         = "canvas-2d",
-        .category     = "2D Canvas",
+        .category     = "Canvas, Media & Shaders",
         .title        = "Canvas2D Painter & Pan/Zoom Viewport",
-        .short_label  = "Canvas2D",
+        .short_label  = "2D Canvas",
         .subtitle     = "Immediate-inside-retained 2D vector/text/image painter (IG_CANVAS_2D) with zero-alloc hit regions and infinite ig_viewport_2d_t pan/zoom.",
         .badge        = "0-Alloc 2D",
         .overview     = "Mount CANVAS_2D once as a retained layout node and stream immediate 2D draw calls (shadows, rounded rects, gradients, lines, cubic Beziers, dashed strokes, arcs, shaped text, GPU images, and hit regions) directly into ig_render_plan_t with zero per-frame heap allocations. Attach ig_viewport_2d_t for drag-pan, cursor-anchored wheel zoom, pinch zoom, and fit-to-bounds across Vulkan, WebGPU, and WebGL2.",

@@ -307,7 +307,7 @@ static const curated_meta_t k_curated[] = {
     { "IG_MODAL",         "Components", "components", "Frosted modal dialog with scrim, automatic Tab focus trap, focus restoration, and Escape dismissal." },
     { "IG_DRAWER",        "Components", "components", "Slide-in left or right frosted side drawer with Escape and scrim dismissal." },
     { "IG_POPOVER",       "Components", "components", "Flip-clamped anchored frosted popover with click-outside and Escape dismissal." },
-    { "IG_ICON",          "Components", "rendering",  "Renders one of 34 built-in 24x24 crisp 4x MSAA vector icons scaled in rem." },
+    { "IG_ICON",          "Components", "rendering",  "Renders one of 65 built-in 24x24 crisp 4x MSAA vector icons scaled in rem." },
     { "IG_IMAGE",         "Components", "rendering",  "Mounts a retained image node referencing a registered GPU texture handle." },
 
     { "ig_win_toasts",    "Components", "components", "Lazily fetches the window's built-in toast notification manager (auto-cleaned on window destroy)." },
@@ -388,7 +388,7 @@ static const curated_meta_t k_curated[] = {
     { "ig_shader_set_render_scale",  "Rendering", "rendering", "Sets the offscreen resolution scale [0.25..1.0] for custom shader canvases while keeping UI crisp at native DPI." },
     { "ig_shader_render_scale",      "Rendering", "rendering", "Returns the active offscreen render scale [0.25..1.0] applied to custom shader canvas passes." },
     { "ig_shader_set_dynamic_scale", "Rendering", "rendering", "Enables automatic Dynamic Resolution Scaling (DRS) for custom shaders to hold a target frame rate down to min_scale." },
-    { "ig_spring_node",        "Rendering", "rendering", "Starts or smoothly retargets a 144Hz physical spring on a node's paint-only property." },
+    { "ig_spring_node",        "Rendering", "canvas-motion", "Starts or smoothly retargets a 144Hz physical spring on a node's paint-only property." },
     { "ig_render_plan_compile","Rendering", "backends",  "Compiles a window's retained scene graph into a flat backend-neutral GPU command plan." },
 
     /* ---- App, Events, Routing, Async, A11y & Backends ---- */
@@ -657,7 +657,172 @@ static const curated_meta_t k_curated[] = {
     { "IG_CHAT_COMPOSER",        "AI & Agent",   "components",   "Mounts a fixed-height prompt composer with Send/Stop toggle, paint-only tok/s readout, and accessory slots." },
     { "TOOL_STEP",               "AI & Agent",   "short-syntax", "Struct-free IG_TOOL_STEP tool execution row wrapping ig_tool_step_t." },
     { "CHAT_THREAD",             "AI & Agent",   "short-syntax", "Struct-free IG_CHAT_THREAD conversation viewport wrapping ig_chat_thread_t." },
-    { "CHAT_COMPOSER",           "AI & Agent",   "short-syntax", "Struct-free IG_CHAT_COMPOSER prompt footer wrapping ig_chat_composer_t." }
+    { "CHAT_COMPOSER",           "AI & Agent",   "short-syntax", "Struct-free IG_CHAT_COMPOSER prompt footer wrapping ig_chat_composer_t." },
+
+    /* ---- v0.5.0 M1: Declarative Layout, Motion, Keymaps, Formatted/Persistent Signals & Collections ---- */
+    { "IG_TEXT_SIG",             "Components",   "signals",      "Ergonomic alias for IG_TEXT_BIND mounting a text node bound directly to a string signal." },
+    { "TEXT_SIG",                "Components",   "short-syntax", "Struct-free IG_TEXT_SIG reactive text node wrapping ig_text_t; trailing options are optional." },
+    { "ig_pos_mode_t",           "Layout",       "layout",       "Container positioning mode: IG_POS_RELATIVE, IG_POS_ABSOLUTE, IG_POS_ANCHORED, or IG_POS_STICKY." },
+    { "IG_POS_RELATIVE",         "Layout",       "layout",       "Default normal-flow container positioning mode inside Flexbox and CSS Grid." },
+    { "IG_POS_ABSOLUTE",         "Layout",       "layout",       "Out-of-flow positioning anchored to the nearest positioned ancestor using .inset." },
+    { "IG_POS_STICKY",           "Layout",       "layout",       "Sticky scroll header positioning resolved during render-plan compilation with 0 extra layout passes." },
+    { "ig_edges_t",              "Layout",       "layout",       "Four-edge CSS length struct (top, right, bottom, left) used for .pad, .margin, and .inset." },
+
+    { "ig_ease_t",               "Rendering",    "canvas-motion","Easing curve enum for timed transitions and FLIP layout glides (LINEAR, OUT_CUBIC, IN_OUT_CUBIC, OUT_EXPO)." },
+    { "ig_spring_cfg_t",         "Rendering",    "canvas-motion","Physical spring parameters (stiffness, damping, mass, settle epsilon) for 144 Hz paint-only motion." },
+    { "ig_spring_snappy",        "Rendering",    "canvas-motion","Returns a crisp high-stiffness spring preset suited for toggles, tabs, and tactile micro-interactions." },
+    { "ig_spring_gentle",        "Rendering",    "canvas-motion","Returns a softer damped spring preset suited for drawers, modals, and smooth panels." },
+    { "ig_transition_node",      "Rendering",    "canvas-motion","Starts or retargets an eased timed transition on a node's paint-only float property (0 layout passes)." },
+    { "ig_transition_bg_color",  "Rendering",    "canvas-motion","Smoothly transitions a node's background color in linear light with 0 layout passes." },
+    { "ig_anim_flip_record",     "Rendering",    "canvas-motion","Snapshots child layout rectangles under parent before a keyed reorder or insertion for FLIP gliding." },
+    { "ig_anim_flip_play",       "Rendering",    "canvas-motion","Glides moved children from recorded First rects to Last rects via GPU affine transforms (0 layout passes)." },
+    { "ig_set_calm_motion",      "Rendering",    "canvas-motion","Enables or disables reduced-motion mode, snapping all springs and FLIP transitions cleanly in 0 ms." },
+    { "ig_calm_motion",          "Rendering",    "canvas-motion","Returns true when reduced-motion mode is active." },
+
+    { "ig_keymap_t",             "App & Events", "components",   "Opaque scope-owned keyboard shortcut and command registry projecting chords to hotkeys, tooltips, menus, and palette." },
+    { "ig_cmd_spec_t",           "App & Events", "components",   "Command descriptor declaring non-zero ID, category, label, portable chord string, icon, and on_exec callback once." },
+    { "ig_cmd_exec_fn",          "App & Events", "components",   "Callback invoked when a registered keymap command executes via hotkey, menu item, palette, or API." },
+    { "ig_keymap_create",        "App & Events", "components",   "Creates a scope-owned ig_keymap_t bound to a window (auto-disposed when the active scope unmounts)." },
+    { "ig_win_keymap",           "App & Events", "components",   "Lazily fetches the window's shared scoped keymap service (auto-disposed when the window closes)." },
+    { "ig_keymap_add",           "App & Events", "components",   "Registers or replaces a command by non-zero ID inside a keymap (strings copied internally)." },
+    { "ig_keymap_remove",        "App & Events", "components",   "Removes a registered command by ID from a keymap." },
+    { "ig_keymap_clear",         "App & Events", "components",   "Removes all commands registered inside a keymap." },
+    { "ig_keymap_count",         "App & Events", "components",   "Returns the number of commands currently registered in a keymap." },
+    { "ig_keymap_exec",          "App & Events", "components",   "Executes a registered keymap command programmatically if present and enabled." },
+    { "ig_keymap_parse_chord",   "App & Events", "components",   "Parses a portable chord string (e.g. \"Ctrl+Shift+P\", \"Alt+Up\", \"F2\") into key code and modifier mask." },
+    { "ig_keymap_sync_palette",  "App & Events", "components",   "Projects all registered keymap commands and chords into the window's Ctrl+K Command Palette." },
+    { "ig_keymap_format_tooltip","App & Events", "components",   "Formats a command's label and active chord (e.g. \"Save Document (Ctrl+S)\") into an output tooltip buffer." },
+    { "ig_keymap_build_menu",    "App & Events", "components",   "Builds ig_menu_item_t entries (with shortcuts, icons, and disabled states) directly from keymap command IDs." },
+
+    { "ig_sig_fmt",              "Signals",      "signals",      "Stack-first printf-style formatter writing directly into an untyped string signal with equality short-circuiting." },
+    { "ig_sig_vfmt",             "Signals",      "signals",      "va_list variant of ig_sig_fmt() formatting straight into an untyped string signal." },
+    { "ig_tsig_fmt",             "Signals",      "signals",      "Type-safe printf-style formatter writing directly into an ig_sig_str_t with 0 propagation when unchanged." },
+    { "ig_fmt_sig",              "Signals",      "signals",      "Creates a derived string memo formatting an int32 or float source signal with a printf format string." },
+    { "ig_psig_bool",            "Signals",      "backends",     "Creates a 1-line bidirectional persistent bool signal backed by ig_prefs_t (XDG config or localStorage)." },
+    { "ig_psig_i32",             "Signals",      "backends",     "Creates a 1-line bidirectional persistent int32 signal backed by ig_prefs_t (flushes only on real changes)." },
+    { "ig_psig_f32",             "Signals",      "backends",     "Creates a 1-line bidirectional persistent float signal backed by ig_prefs_t." },
+    { "ig_psig_str",             "Signals",      "backends",     "Creates a 1-line bidirectional persistent UTF-8 string signal backed by ig_prefs_t." },
+
+    { "ig_for_slice_t",          "Signals",      "control-flow", "Declarative spec for IG_FOR_SLICE keyed reconciliation over a dynamic C struct array." },
+    { "ig_for_slice",            "Signals",      "control-flow", "Mounts a 64-bit keyed struct-slice list reconciler that preserves sibling scopes across insert, remove, and reorder." },
+    { "ig_for_slice_get",        "Signals",      "control-flow", "Resolves the live element pointer inside an IG_FOR_SLICE row callback or memo safely across reallocs." },
+    { "IG_FOR_SLICE",            "Signals",      "control-flow", "Declarative macro mounting an ig_for_slice_t keyed C struct-array reconciler inside the current container." },
+    { "FOR_SLICE",               "Signals",      "short-syntax", "Struct-free IG_FOR_SLICE keyed struct-slice reconciler wrapping ig_for_slice_t." },
+    { "IG_SLICE_AT",             "Signals",      "control-flow", "Typed pointer lookup helper casting ig_for_slice_get() to const T * inside keyed row callbacks." },
+    { "SLICE_AT",                "Signals",      "short-syntax", "Short alias for IG_SLICE_AT resolving a typed const T * element pointer inside FOR_SLICE." },
+
+    { "ig_selection_t",          "Signals",      "control-flow", "Opaque scope-owned 64-bit keyed multi-selection controller (single, Ctrl toggle, Shift range, Ctrl+A)." },
+    { "ig_selection_mode_t",     "Signals",      "control-flow", "Selection cardinality enum: IG_SEL_SINGLE or IG_SEL_MULTI." },
+    { "IG_SEL_SINGLE",           "Signals",      "control-flow", "Single-item selection mode for ig_selection_t." },
+    { "IG_SEL_MULTI",            "Signals",      "control-flow", "Desktop multi-item selection mode supporting Ctrl/Cmd toggle, Shift range extend, and Ctrl+A." },
+    { "ig_selection_create",     "Signals",      "control-flow", "Creates a scope-owned ig_selection_t controller for FOR, LIST_ITEM, VLIST, VGRID, or DATA_GRID." },
+    { "ig_selection_version_sig","Signals",      "control-flow", "Returns the reactive i32 revision signal incremented whenever selection membership changes." },
+    { "ig_selection_count_sig",  "Signals",      "control-flow", "Returns the reactive i32 signal holding the number of currently selected items." },
+    { "ig_selection_primary_key_sig","Signals",  "control-flow", "Returns the reactive i32 signal holding the low 32 bits of the primary selected key (0 when empty)." },
+    { "ig_selection_contains",   "Signals",      "control-flow", "Returns true if the 64-bit item key is currently selected." },
+    { "ig_selection_count",      "Signals",      "control-flow", "Returns the current number of selected keys in an ig_selection_t." },
+    { "ig_selection_select_one", "Signals",      "control-flow", "Replaces the selection with a single item key and updates anchor/focus indices." },
+    { "ig_selection_toggle",     "Signals",      "control-flow", "Toggles a single 64-bit key's membership in an ig_selection_t." },
+    { "ig_selection_select_all", "Signals",      "control-flow", "Selects all items from 0..total_count-1 in multi-selection mode." },
+    { "ig_selection_clear",      "Signals",      "control-flow", "Clears all selected keys from an ig_selection_t." },
+    { "ig_selection_handle_click","Signals",     "control-flow", "Applies standard desktop plain, Ctrl/Cmd toggle, and Shift range click selection semantics." },
+    { "ig_selection_handle_key", "Signals",      "control-flow", "Handles Arrow, Home, End, Escape, and Ctrl+A keyboard selection navigation." },
+
+    { "ig_vgrid_t",              "Components",   "control-flow", "Configuration struct for IG_VGRID responsive O(visible) 2D virtualized card grid." },
+    { "ig_vgrid_nodes_t",        "Components",   "control-flow", "Return handle pair from ig_build_vgrid() exposing the scroll box node and ig_vgrid_rt_t controller." },
+    { "ig_build_vgrid",          "Components",   "control-flow", "Mounts an O(visible) 2D virtualized grid with responsive auto-fit columns and 2D arrow navigation." },
+    { "ig_vgrid_scroll_to_index","Components",   "control-flow", "Scrolls a virtualized 2D grid smoothly so the cell at index is visible." },
+    { "ig_vgrid_cols",           "Components",   "control-flow", "Returns the current responsive column count solved for a virtualized 2D grid." },
+    { "ig_vgrid_mounted_count",  "Components",   "control-flow", "Returns the number of currently mounted visible cell scopes inside an IG_VGRID." },
+    { "IG_VGRID",                "Components",   "control-flow", "Mounts an O(visible) responsive 2D virtualized card grid scaling to 100k+ items at 144 Hz." },
+    { "VGRID",                   "Components",   "short-syntax", "Struct-free IG_VGRID responsive 2D virtualized grid wrapping ig_vgrid_t." },
+
+    /* ---- v0.5.0 M2: List Item, Inline Edit, Slim Sliders, Circular/Vector Buttons, Dual-Image & Canvas2D ---- */
+    { "ig_list_item_t",          "Components",   "components",   "Configuration struct for IG_LIST_ITEM (leading slot, ellipsized title/subtitle, meta, hover trailing actions, selection)." },
+    { "ig_build_list_item",      "Components",   "components",   "Builds a WCAG-compliant multi-slot IG_LIST_ITEM row with auto-ellipsis, selection, and optional context menu." },
+    { "IG_LIST_ITEM",            "Components",   "components",   "Mounts a rich multi-slot list row with leading icon/image, auto-ellipsized title/subtitle, and hover-reveal actions." },
+    { "LIST_ITEM",               "Components",   "short-syntax", "Struct-free IG_LIST_ITEM rich multi-slot list row wrapping ig_list_item_t." },
+    { "ig_inline_edit_t",        "Text",         "text-engine",  "Configuration struct for IG_INLINE_EDIT click/F2/Enter-to-rename control with Esc cancel and focus restore." },
+    { "ig_build_inline_edit",    "Text",         "text-engine",  "Builds an in-place editable label switching into a TextField on double-click, Enter, or F2." },
+    { "IG_INLINE_EDIT",          "Text",         "text-engine",  "Mounts a display row that switches in-place to an inline editor on double-click, Enter, or F2." },
+    { "INLINE_EDIT",             "Text",         "short-syntax", "Struct-free IG_INLINE_EDIT click-to-rename control wrapping ig_inline_edit_t." },
+
+    { "ig_slider_variant_t",     "Components",   "components",   "Slider visual variant enum: IG_SLIDER_DEFAULT or sleek media-bar IG_SLIDER_SLIM." },
+    { "IG_SLIDER_DEFAULT",       "Components",   "components",   "Standard tactile slider variant with optional header label and numeric value readout." },
+    { "IG_SLIDER_SLIM",          "Components",   "components",   "Sleek media line-slider variant with hover-expanding thumb and optional .buffered_sig secondary fill." },
+    { "ig_btn_shape_t",          "Components",   "components",   "Button geometry shape enum: IG_BTN_RECT or pill-rounded circular IG_BTN_CIRCLE." },
+    { "IG_BTN_RECT",             "Components",   "components",   "Standard rounded-rectangle button shape." },
+    { "IG_BTN_CIRCLE",           "Components",   "components",   "Circular button shape (pill SDF radius) ideal for media transport and floating icon actions." },
+
+    { "ig_stroke_mode_t",        "Rendering",    "canvas-motion","Vector stroke scaling policy: IG_STROKE_VIEWBOX (proportional with 1.05px optical floor) or IG_STROKE_RAW_PX." },
+    { "IG_STROKE_VIEWBOX",       "Rendering",    "canvas-motion","Default viewBox-proportional vector stroke scaling with a 1.05 px optical hairline floor." },
+    { "IG_STROKE_RAW_PX",        "Rendering",    "canvas-motion","Screen-space raw logical pixel vector stroke scaling for data plots and sparklines." },
+    { "ig_vec_paint_fn",         "Rendering",    "canvas-motion","Custom 24x24 vector icon painter callback accepted by .on_paint_vec on IG_ICON_BUTTON and IG_BUTTON." },
+    { "ig_node_set_vector_stroke_mode","Rendering","canvas-motion","Sets IG_STROKE_VIEWBOX or IG_STROKE_RAW_PX stroke scaling on an IG_NODE_VECTOR node." },
+    { "ig_shader_canvas_set_image_b","Rendering","rendering",    "Binds a secondary ig_image_t GPU texture to a custom IG_SHADER_CANVAS sampler slot (u_image_b, 0 layout passes)." },
+    { "ig_shader_canvas_bind_image", "Rendering","rendering",    "Binds an i32 signal holding an ig_image_t handle to u_image on a custom IG_SHADER_CANVAS (paint-only)." },
+    { "ig_shader_canvas_bind_image_b","Rendering","rendering",   "Binds an i32 signal holding an ig_image_t handle to u_image_b on a custom IG_SHADER_CANVAS (paint-only)." },
+
+    { "ig_canvas_2d_t",          "Rendering",    "canvas-motion","Configuration struct for IG_CANVAS_2D immediate-inside-retained 2D painter with viewport and hit callbacks." },
+    { "ig_painter_t",            "Rendering",    "canvas-motion","Opaque frame-arena-backed 2D immediate painter streaming vectors, quads, text, images, and hit regions." },
+    { "ig_canvas_paint_fn",      "Rendering",    "canvas-motion","Paint callback invoked during render-plan compilation to draw immediate 2D primitives with 0 heap allocs." },
+    { "ig_canvas_hit_fn",        "Rendering",    "canvas-motion","Hit callback invoked when pointer events target an immediate ig_paint_hit_rect() or ig_paint_hit_circle() region." },
+    { "ig_build_canvas_2d",      "Rendering",    "canvas-motion","Mounts an immediate-inside-retained IG_CANVAS_2D node streaming draw commands directly into ig_render_plan_t." },
+    { "ig_canvas_invalidate",    "Rendering",    "canvas-motion","Marks an IG_CANVAS_2D node paint-dirty (IG_DIRTY_PAINT, 0 layout passes) to re-run on_paint next frame." },
+    { "ig_canvas_hovered_hit",   "Rendering",    "canvas-motion","Returns the top-most hovered hit_id inside an IG_CANVAS_2D (0 when no hit region is hovered)." },
+    { "IG_CANVAS_2D",            "Rendering",    "canvas-motion","Mounts an immediate-inside-retained 2D vector, text, image, and hit-region canvas with optional pan/zoom camera." },
+    { "CANVAS_2D",               "Rendering",    "short-syntax", "Struct-free IG_CANVAS_2D 2D immediate painter wrapping ig_canvas_2d_t." },
+    { "ig_paint_save",           "Rendering",    "canvas-motion","Pushes the painter's current 2D transform, opacity, and clip state onto the depth-16 state stack." },
+    { "ig_paint_restore",        "Rendering",    "canvas-motion","Pops the painter's top transform, opacity, and clip state saved by ig_paint_save()." },
+    { "ig_paint_translate",      "Rendering",    "canvas-motion","Translates the active 2D painter coordinate origin by (dx, dy)." },
+    { "ig_paint_scale",          "Rendering",    "canvas-motion","Scales the active 2D painter coordinate space by (sx, sy)." },
+    { "ig_paint_apply_viewport", "Rendering",    "canvas-motion","Applies an ig_viewport_2d_t pan and zoom camera transform onto the active 2D painter." },
+    { "ig_paint_set_opacity",    "Rendering",    "canvas-motion","Sets the active 2D painter alpha multiplier directly in [0..1]." },
+    { "ig_paint_mul_opacity",    "Rendering",    "canvas-motion","Multiplies the active 2D painter opacity by alpha." },
+    { "ig_paint_push_clip",      "Rendering",    "canvas-motion","Pushes an anti-aliased rounded-rectangle scissor clip onto the 2D painter." },
+    { "ig_paint_pop_clip",       "Rendering",    "canvas-motion","Pops the most recently pushed 2D painter scissor clip." },
+    { "ig_paint_rect",           "Rendering",    "canvas-motion","Emits a solid axis-aligned rectangle into the 2D painter render plan." },
+    { "ig_paint_round_rect",     "Rendering",    "canvas-motion","Emits an SDF rounded rectangle with optional border and analytical top inner specular rim." },
+    { "ig_paint_gradient_linear","Rendering",    "canvas-motion","Emits a blue-noise-dithered linear gradient rounded rectangle into the 2D painter." },
+    { "ig_paint_gradient_radial","Rendering",    "canvas-motion","Emits a blue-noise-dithered radial gradient rounded rectangle into the 2D painter." },
+    { "ig_paint_shadow",         "Rendering",    "canvas-motion","Emits an analytical single-quad erf SDF drop shadow into the 2D painter." },
+    { "ig_paint_line",           "Rendering",    "canvas-motion","Emits a 4x MSAA anti-aliased line segment between two points with 0 steady-state heap allocs." },
+    { "ig_paint_line_dashed",    "Rendering",    "canvas-motion","Emits a dashed 4x MSAA line segment with configurable dash length, gap, and phase offset." },
+    { "ig_paint_quad_bezier",    "Rendering",    "canvas-motion","Emits an adaptively flattened 4x MSAA quadratic Bezier curve." },
+    { "ig_paint_cubic_bezier",   "Rendering",    "canvas-motion","Emits an adaptively flattened 4x MSAA cubic Bezier curve." },
+    { "ig_paint_cubic_bezier_dashed","Rendering","canvas-motion","Emits a dashed 4x MSAA cubic Bezier curve with configurable dash/gap lengths and phase." },
+    { "ig_paint_arc",            "Rendering",    "canvas-motion","Emits a 4x MSAA circular arc stroke from a0_rad to a1_rad." },
+    { "ig_paint_circle",         "Rendering",    "canvas-motion","Emits a filled and/or stroked 4x MSAA circle." },
+    { "ig_paint_polyline",       "Rendering",    "canvas-motion","Emits an open or closed multi-segment 4x MSAA polyline." },
+    { "ig_paint_polygon",        "Rendering",    "canvas-motion","Emits a filled and/or stroked 4x MSAA polygon." },
+    { "ig_paint_text",           "Rendering",    "canvas-motion","Emits shaped linear-light typography at an immediate canvas position with alignment and weight." },
+    { "ig_paint_image",          "Rendering",    "canvas-motion","Emits a GPU ig_image_t texture quad with fit mode, SDF corner clip, tint, and opacity." },
+    { "ig_paint_hit_rect",       "Rendering",    "canvas-motion","Registers a retained-free rectangular pointer hit region (top-most z-order wins) with cursor and tooltip." },
+    { "ig_paint_hit_circle",     "Rendering",    "canvas-motion","Registers a retained-free circular pointer hit region (top-most z-order wins) with cursor and tooltip." },
+    { "ig_viewport_2d_t",        "Rendering",    "canvas-motion","2D pan/zoom camera state storing pan_x, pan_y, zoom, clamp bounds, and reactive change_sig." },
+    { "ig_viewport_2d_init",     "Rendering",    "canvas-motion","Initializes an ig_viewport_2d_t camera with zoom=1.0, pan/zoom enabled, and [min_zoom..max_zoom] clamps." },
+    { "ig_viewport_2d_set_change_sig","Rendering","canvas-motion","Binds a reactive i32 signal incremented on pan/zoom so IG_CANVAS_2D repaints with 0 layout passes." },
+    { "ig_viewport_2d_notify",   "Rendering",    "canvas-motion","Notifies a viewport's change_sig after programmatic pan/zoom mutations (0 layout passes)." },
+    { "ig_viewport_pan_by",      "Rendering",    "canvas-motion","Offsets a 2D viewport camera pan by (dx, dy) in canvas-local pixels." },
+    { "ig_viewport_pan_by_ctx",  "Rendering",    "canvas-motion","Offsets a 2D viewport camera pan by (dx, dy) and notifies its reactive change_sig." },
+    { "ig_viewport_zoom_at",     "Rendering",    "canvas-motion","Zooms a 2D viewport by factor while keeping the world point under (local_x, local_y) stationary." },
+    { "ig_viewport_zoom_at_ctx", "Rendering",    "canvas-motion","Cursor-anchored 2D viewport zoom that also notifies its reactive change_sig (0 layout passes)." },
+    { "ig_viewport_world_to_screen","Rendering", "canvas-motion","Transforms a world-space 2D point into canvas-local screen pixels." },
+    { "ig_viewport_screen_to_world","Rendering", "canvas-motion","Transforms a canvas-local screen pixel point into world-space coordinates." },
+    { "ig_viewport_fit_rect",    "Rendering",    "canvas-motion","Computes pan and zoom so world_bounds fits centered inside canvas_size with pad_px margin." },
+    { "ig_viewport_fit_rect_ctx","Rendering",    "canvas-motion","Fits world_bounds inside canvas_size with pad_px margin and notifies the viewport's change_sig." },
+
+    /* ---- Core-First Find-in-Page (ig_find.h) ---- */
+    { "ig_find_t",               "App & Events", "components",   "Opaque opt-in per-window Ctrl+F/Cmd+F Find-in-Page service (dead-code-strips to 0 B when unused)." },
+    { "ig_find_match_t",         "App & Events", "components",   "Compact match record identifying node, UTF-8 byte range, line index, and optional external source ID." },
+    { "ig_find_source_t",        "App & Events", "components",   "Pluggable search/reveal callbacks allowing virtualized lists and grids to join native Ctrl+F." },
+    { "ig_win_find",             "App & Events", "components",   "Lazily creates and attaches the per-window Ctrl+F/Cmd+F/F3 Find-in-Page bar." },
+    { "ig_find_open",            "App & Events", "components",   "Opens the window's Find-in-Page bar and focuses its query input." },
+    { "ig_find_close",           "App & Events", "components",   "Closes the window's Find-in-Page bar and clears match highlights." },
+    { "ig_find_set_query",       "App & Events", "components",   "Updates the active Find-in-Page query string and reindexes visible matches." },
+    { "ig_find_next",            "App & Events", "components",   "Jumps to the next Find-in-Page match and scrolls it into view." },
+    { "ig_find_prev",            "App & Events", "components",   "Jumps to the previous Find-in-Page match and scrolls it into view." },
+    { "ig_find_register_source", "App & Events", "components",   "Registers an external virtualized search source with the window's Find-in-Page service." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -688,20 +853,27 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
         *out_cat = "Core & Scene"; *out_chap = "architecture";
     } else if (strcmp(hdr_file, "ig_signal.h") == 0 || strcmp(hdr_file, "ig_resource.h") == 0) {
         *out_cat = "Signals"; *out_chap = "signals";
+    } else if (strcmp(hdr_file, "ig_collections.h") == 0) {
+        *out_cat = "Signals"; *out_chap = "control-flow";
     } else if (strcmp(hdr_file, "ig_layout.h") == 0) {
         *out_cat = "Layout"; *out_chap = "layout";
     } else if (strcmp(hdr_file, "ig_builder.h") == 0 || strcmp(hdr_file, "ig_components.h") == 0 ||
-               strcmp(hdr_file, "ig_datagrid.h") == 0 || strcmp(hdr_file, "ig_widgets_v4.h") == 0) {
+               strcmp(hdr_file, "ig_datagrid.h") == 0 || strcmp(hdr_file, "ig_widgets_v4.h") == 0 ||
+               strcmp(hdr_file, "ig_listitem.h") == 0) {
         *out_cat = "Components"; *out_chap = "components";
     } else if (strcmp(hdr_file, "ig_doc.h") == 0) {
         *out_cat = "Text"; *out_chap = "text-engine";
+    } else if (strcmp(hdr_file, "ig_canvas.h") == 0 || strcmp(hdr_file, "ig_anim.h") == 0) {
+        *out_cat = "Rendering"; *out_chap = "canvas-motion";
     } else if (strcmp(hdr_file, "ig_theme.h") == 0 || strcmp(hdr_file, "ig_vector.h") == 0 ||
                strcmp(hdr_file, "ig_shader.h") == 0 || strcmp(hdr_file, "ig_shader_transpile.h") == 0 ||
-               strcmp(hdr_file, "ig_anim.h") == 0 || strcmp(hdr_file, "ig_render_plan.h") == 0 ||
+               strcmp(hdr_file, "ig_render_plan.h") == 0 ||
                strcmp(hdr_file, "ig_image.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "rendering";
     } else if (strcmp(hdr_file, "ig_agent.h") == 0) {
         *out_cat = "AI & Agent"; *out_chap = "components";
+    } else if (strcmp(hdr_file, "ig_keymap.h") == 0 || strcmp(hdr_file, "ig_find.h") == 0) {
+        *out_cat = "App & Events"; *out_chap = "components";
     } else if (strcmp(hdr_file, "ig_router.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "routing";
     } else if (strcmp(hdr_file, "ig_a11y.h") == 0) {
@@ -745,6 +917,7 @@ static void collapse_ws(const char *src, char *dst, size_t cap) {
 static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "s") == 0 && ptype && strstr(ptype, "char")) return "Null-terminated UTF-8 string.";
     if (strcmp(pname, "h") == 0 && ptype && strstr(ptype, "history")) return "Route history stack instance.";
+    if (strcmp(pname, "p") == 0 && ptype && strstr(ptype, "painter")) return "Active immediate 2D painter handle.";
     if (strcmp(pname, "p") == 0 && ptype && strstr(ptype, "path")) return "2D vector path builder.";
     if (strcmp(pname, "b") == 0 && ptype && strstr(ptype, "str_buf")) return "Growable UTF-8 string buffer.";
     if (strcmp(pname, "b") == 0 && ptype && strstr(ptype, "rgba")) return "Second RGBA color.";
@@ -904,6 +1077,80 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "b") == 0 && (!ptype || !strstr(ptype, "rgba"))) return "Bottom padding extent in rem.";
     if (strcmp(pname, "fields") == 0)       return "Optional C11 designated initializers wrapped automatically into a compound literal.";
     if (strcmp(pname, "max_spans") == 0)    return "Capacity of out_spans array.";
+    if (strcmp(pname, "km") == 0)           return "Scoped ig_keymap_t command registry handle.";
+    if (strcmp(pname, "cmd_id") == 0)       return "Non-zero command identifier registered in the keymap.";
+    if (strcmp(pname, "chord") == 0)        return "Portable shortcut chord string (e.g. \"Ctrl+S\", \"Alt+Up\", \"F2\").";
+    if (strcmp(pname, "out_key") == 0)      return "Output pointer receiving the parsed key code.";
+    if (strcmp(pname, "out_mods") == 0)     return "Output pointer receiving the parsed IG_MOD_* modifier bitmask.";
+    if (strcmp(pname, "cmd_ids") == 0)      return "Array of command IDs (0 inserts a visual separator).";
+    if (strcmp(pname, "out_items") == 0)    return "Output array populated with ig_menu_item_t entries.";
+    if (strcmp(pname, "cap") == 0)          return "Maximum output buffer or array capacity.";
+    if (strcmp(pname, "sel") == 0)          return "Scope-owned ig_selection_t multi-selection controller.";
+    if (strcmp(pname, "mode") == 0)         return "Configuration or selection mode enum.";
+    if (strcmp(pname, "index") == 0)        return "Zero-based item or cell index.";
+    if (strcmp(pname, "total_count") == 0)  return "Total number of items in the backing collection.";
+    if (strcmp(pname, "key_at") == 0)       return "Callback returning the stable 64-bit key for an item index.";
+    if (strcmp(pname, "mods") == 0)         return "Keyboard modifier bitmask (IG_MOD_CTRL, IG_MOD_SHIFT, etc.).";
+    if (strcmp(pname, "slice") == 0)        return "Opaque IG_FOR_SLICE runtime handle passed to row mount callbacks.";
+    if (strcmp(pname, "index_sig") == 0)    return "Reactive i32 signal tracking the item's live index inside the slice.";
+    if (strcmp(pname, "vg") == 0)           return "Virtualized 2D grid runtime controller handle.";
+    if (strcmp(pname, "vp") == 0)           return "2D pan/zoom viewport camera controller.";
+    if (strcmp(pname, "min_zoom") == 0)     return "Minimum allowed camera zoom scale (e.g. 0.25).";
+    if (strcmp(pname, "max_zoom") == 0)     return "Maximum allowed camera zoom scale (e.g. 8.0).";
+    if (strcmp(pname, "change_sig") == 0)   return "Reactive i32 signal incremented on pan/zoom for 0-layout repaints.";
+    if (strcmp(pname, "local_x") == 0 || strcmp(pname, "local_y") == 0) return "Canvas-local anchor coordinate in logical pixels.";
+    if (strcmp(pname, "factor") == 0)       return "Multiplicative zoom factor (e.g. 1.25 to zoom in, 0.8 to zoom out).";
+    if (strcmp(pname, "world_pt") == 0)     return "Point in world-space coordinates.";
+    if (strcmp(pname, "local_pt") == 0)     return "Point in canvas-local screen pixel coordinates.";
+    if (strcmp(pname, "world_bounds") == 0) return "World-space bounding box to frame inside the canvas.";
+    if (strcmp(pname, "canvas_size") == 0)  return "Current canvas rectangle in logical pixels.";
+    if (strcmp(pname, "pad_px") == 0)       return "Inner margin in logical pixels around fitted world bounds.";
+    if (strcmp(pname, "sx") == 0 || strcmp(pname, "sy") == 0) return "2D scale factor along the X or Y axis.";
+    if (strcmp(pname, "alpha") == 0)        return "Opacity factor in [0.0..1.0].";
+    if (strcmp(pname, "local_rect") == 0 || strcmp(pname, "rect") == 0) return "Rectangle in the current painter coordinate space.";
+    if (strcmp(pname, "radius") == 0)       return "Per-corner rounding radii (ig_radii_t).";
+    if (strcmp(pname, "fill") == 0)         return "Fill sRGB RGBA color.";
+    if (strcmp(pname, "border_w") == 0)     return "Stroke border width in logical pixels (0 for no border).";
+    if (strcmp(pname, "border_color") == 0) return "Border stroke sRGB RGBA color.";
+    if (strcmp(pname, "inner_rim") == 0)    return "Top inner specular rim intensity in [0..1] (0 disables).";
+    if (strcmp(pname, "angle_deg") == 0)    return "Linear gradient angle in degrees.";
+    if (strcmp(pname, "stops") == 0)        return "Array of gradient color stops.";
+    if (strcmp(pname, "stop_count") == 0)   return "Number of gradient stops in stops[].";
+    if (strcmp(pname, "ox") == 0 || strcmp(pname, "oy") == 0) return "Shadow offset in logical pixels.";
+    if (strcmp(pname, "blur") == 0)         return "Gaussian shadow blur radius in logical pixels.";
+    if (strcmp(pname, "spread") == 0)       return "Shadow spread expansion in logical pixels.";
+    if (strcmp(pname, "width") == 0)        return "Vector stroke width in logical pixels.";
+    if (strcmp(pname, "dash_len") == 0)     return "Length of each drawn dash segment.";
+    if (strcmp(pname, "gap_len") == 0)      return "Length of each empty gap between dashes.";
+    if (strcmp(pname, "phase_offset") == 0) return "Starting dash pattern offset for marching-ants animation.";
+    if (strcmp(pname, "p0") == 0 || strcmp(pname, "p1") == 0) return "Curve start or end endpoint.";
+    if (strcmp(pname, "c") == 0)            return "Quadratic Bezier control point.";
+    if (strcmp(pname, "cx") == 0 || strcmp(pname, "cy") == 0) return "Center coordinate of the circle or arc.";
+    if (strcmp(pname, "a0_rad") == 0 || strcmp(pname, "a1_rad") == 0) return "Start or end angle in radians.";
+    if (strcmp(pname, "stroke_w") == 0)     return "Outline stroke width (0 for no stroke).";
+    if (strcmp(pname, "stroke_color") == 0) return "Outline stroke RGBA color.";
+    if (strcmp(pname, "pts") == 0)          return "Array of 2D vertex points.";
+    if (strcmp(pname, "closed") == 0)       return "True to close the polyline back to the first vertex.";
+    if (strcmp(pname, "pos") == 0)          return "2D text anchor position.";
+    if (strcmp(pname, "align") == 0)        return "Horizontal text alignment (IG_ALIGN_START, CENTER, or END).";
+    if (strcmp(pname, "weight") == 0)       return "Font weight constant (IG_FONT_WEIGHT_REGULAR..BOLD).";
+    if (strcmp(pname, "image") == 0 || strcmp(pname, "img") == 0) return "Uploaded GPU ig_image_t texture handle.";
+    if (strcmp(pname, "image_sig") == 0 || strcmp(pname, "image_b_sig") == 0) return "Reactive i32 signal storing an ig_image_t GPU texture handle.";
+    if (strcmp(pname, "fit") == 0)          return "Image aspect-ratio fit mode (CONTAIN, COVER, or FILL).";
+    if (strcmp(pname, "tint") == 0)         return "Multiplicative RGBA color tint.";
+    if (strcmp(pname, "hit_id") == 0)       return "Non-zero 64-bit application identifier reported to on_hit.";
+    if (strcmp(pname, "cursor") == 0)       return "Pointer cursor shown when hovering this hit region.";
+    if (strcmp(pname, "tooltip") == 0)      return "Optional hover tooltip text (copied safely by painter).";
+    if (strcmp(pname, "canvas_node") == 0)  return "Retained IG_CANVAS_2D node handle.";
+    if (strcmp(pname, "prefs") == 0)        return "Open ig_prefs_t persistent preference store handle.";
+    if (strcmp(pname, "default_val") == 0)  return "Fallback value used when the preference key is not yet stored.";
+    if (strcmp(pname, "duration_sec") == 0) return "Transition duration in seconds.";
+    if (strcmp(pname, "ease") == 0)         return "Easing curve enum (ig_ease_t).";
+    if (strcmp(pname, "find") == 0)         return "Per-window ig_find_t Find-in-Page controller.";
+    if (strcmp(pname, "query") == 0)        return "UTF-8 search query string.";
+    if (strcmp(pname, "source") == 0)       return "External virtualized search/reveal source callbacks.";
+    if (strcmp(pname, "src_sig") == 0)      return "Source reactive signal formatted into a string memo.";
+    if (strcmp(pname, "ap") == 0)           return "Standard C va_list of printf format arguments.";
     return "Parameter value.";
 }
 
@@ -1067,6 +1314,7 @@ static void clean_comment_block(const char *raw, char *out, size_t cap) {
 static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IG_TEXT") == 0)      return "const char *str, const ig_text_t *spec";
     if (strcmp(mname, "IG_TEXT_BIND") == 0) return "ig_sig_t str_sig, const ig_text_t *spec";
+    if (strcmp(mname, "IG_TEXT_SIG") == 0)  return "ig_sig_t str_sig, const ig_text_t *spec";
     if (strcmp(mname, "IG_ICON") == 0)      return "ig_icon_t icon, const ig_icon_spec_t *spec";
     if (strcmp(mname, "IG_IMAGE") == 0)     return "uint32_t img_id, const ig_image_spec_t *spec";
     if (strcmp(mname, "IG_BOX") == 0)       return "const ig_box_t *spec";
@@ -1107,6 +1355,12 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "IG_SHADER_PLAYGROUND_EDITOR") == 0)    return "const ig_shader_playground_t *spec";
     if (strcmp(mname, "IG_SHADER_PLAYGROUND_EDITOR_IN") == 0) return "ig_ctx_t *ctx, ig_node_t parent, const ig_shader_playground_t *spec";
     if (strcmp(mname, "IG_VLIST") == 0)     return "const ig_vlist_t *spec";
+    if (strcmp(mname, "IG_VGRID") == 0)     return "const ig_vgrid_t *spec";
+    if (strcmp(mname, "IG_FOR_SLICE") == 0) return "const ig_for_slice_t *spec";
+    if (strcmp(mname, "IG_SLICE_AT") == 0)  return "ig_ctx_t *ctx, const ig_for_slice_ctx_t *slice, T, ig_sig_t index_sig";
+    if (strcmp(mname, "IG_LIST_ITEM") == 0) return "const ig_list_item_t *spec";
+    if (strcmp(mname, "IG_INLINE_EDIT") == 0) return "const ig_inline_edit_t *spec";
+    if (strcmp(mname, "IG_CANVAS_2D") == 0) return "const ig_canvas_2d_t *spec";
     if (strcmp(mname, "IG_TREE") == 0)      return "const ig_tree_t *spec";
     if (strcmp(mname, "IG_DND_LIST") == 0)  return "const ig_dnd_list_t *spec";
     if (strcmp(mname, "IG_MODAL") == 0)     return "const ig_modal_t *spec";
@@ -1133,6 +1387,7 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "POPOVER") == 0)           return "ig_popover_t fields";
     if (strcmp(mname, "TEXT") == 0)              return "const char *str, ig_text_t fields";
     if (strcmp(mname, "TEXT_BIND") == 0)         return "ig_sig_t str_sig, ig_text_t fields";
+    if (strcmp(mname, "TEXT_SIG") == 0)          return "ig_sig_t str_sig, ig_text_t fields";
     if (strcmp(mname, "PROSE") == 0)             return "ig_prose_t fields";
     if (strcmp(mname, "ICON") == 0)              return "ig_icon_t icon, ig_icon_spec_t fields";
     if (strcmp(mname, "IMAGE") == 0)             return "uint32_t img_id, ig_image_spec_t fields";
@@ -1169,6 +1424,12 @@ static const char *friendly_variadic_params(const char *mname) {
     if (strcmp(mname, "SHADER_PLAYGROUND_EDITOR") == 0)    return "ig_shader_playground_t fields";
     if (strcmp(mname, "SHADER_PLAYGROUND_EDITOR_IN") == 0) return "ig_ctx_t *ctx, ig_node_t parent, ig_shader_playground_t fields";
     if (strcmp(mname, "VLIST") == 0)             return "ig_vlist_t fields";
+    if (strcmp(mname, "VGRID") == 0)             return "ig_vgrid_t fields";
+    if (strcmp(mname, "FOR_SLICE") == 0)         return "ig_for_slice_t fields";
+    if (strcmp(mname, "SLICE_AT") == 0)          return "ig_ctx_t *ctx, const ig_for_slice_ctx_t *slice, T, ig_sig_t index_sig";
+    if (strcmp(mname, "LIST_ITEM") == 0)         return "ig_list_item_t fields";
+    if (strcmp(mname, "INLINE_EDIT") == 0)       return "ig_inline_edit_t fields";
+    if (strcmp(mname, "CANVAS_2D") == 0)         return "ig_canvas_2d_t fields";
     if (strcmp(mname, "TREE") == 0)              return "ig_tree_t fields";
     if (strcmp(mname, "DND_LIST") == 0)          return "ig_dnd_list_t fields";
     if (strcmp(mname, "SHOW") == 0)              return "ig_sig_t cond_sig, ig_mount_fn mount_then, ig_mount_fn mount_else, void *ud";
@@ -1467,9 +1728,19 @@ static void parse_header_file(const char *full_path, const char *hdr_file) {
                 char *sig_start = flat;
                 if (strncmp(sig_start, "static inline ", 14) == 0) sig_start += 14;
 
-                /* Find '(' of function parameter list */
+                /* Find '(' of function parameter list and its matching ')' (ignoring trailing attributes) */
                 char *lp = strchr(sig_start, '(');
-                char *rp = lp ? strrchr(lp, ')') : NULL;
+                char *rp = NULL;
+                if (lp) {
+                    int par_depth = 0;
+                    for (char *q = lp; *q; q++) {
+                        if (*q == '(') par_depth++;
+                        else if (*q == ')') {
+                            par_depth--;
+                            if (par_depth == 0) { rp = q; break; }
+                        }
+                    }
+                }
                 if (lp && rp && rp > lp) {
                     /* Extract function name immediately preceding '(' */
                     char *ne = lp;
@@ -1632,6 +1903,13 @@ static void link_related_symbols(void) {
         { "TOOL_STEP",        "IG_TOOL_STEP",         "ig_agent_add_step" },
         { "CHAT_THREAD",      "IG_CHAT_THREAD",       "ig_agent_create" },
         { "CHAT_COMPOSER",    "IG_CHAT_COMPOSER",     "CHAT_THREAD" },
+        { "TEXT_SIG",         "IG_TEXT_SIG",          "TEXT_BIND" },
+        { "FOR_SLICE",        "IG_FOR_SLICE",         "SLICE_AT" },
+        { "SLICE_AT",         "IG_SLICE_AT",          "FOR_SLICE" },
+        { "VGRID",            "IG_VGRID",             "VLIST" },
+        { "LIST_ITEM",        "IG_LIST_ITEM",         "ig_selection_create" },
+        { "INLINE_EDIT",      "IG_INLINE_EDIT",       "TEXTFIELD" },
+        { "CANVAS_2D",        "IG_CANVAS_2D",         "ig_viewport_2d_init" },
     };
     const int n_sl = (int)(sizeof(k_short_links) / sizeof(k_short_links[0]));
 

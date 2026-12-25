@@ -517,6 +517,75 @@ static void test_doctor_cli(void) {
         rmdir(site_dir);
         rmdir(tmp_root);
     }
+
+    /* Negative check: API_DOCS_COVERAGE_DRIFT & HANDBOOK_LINK_DRIFT catch missing macro/header & broken chapter_slug */
+    char api_root[] = "/tmp/ig_m10_api_drift_XXXXXX";
+    if (mkdtemp(api_root)) {
+        char inc_dir[320], igni_dir[340], core_dir[360], ex_dir[320], site_dir[360];
+        char fake_hdr[400], short_hdr[400], nav_hdr[400], docs_hdr[400], api_hdr[400];
+        snprintf(inc_dir,  sizeof(inc_dir),  "%s/include", api_root);
+        snprintf(igni_dir, sizeof(igni_dir), "%s/include/igni", api_root);
+        snprintf(core_dir, sizeof(core_dir), "%s/include/igni/core", api_root);
+        snprintf(ex_dir,   sizeof(ex_dir),   "%s/examples", api_root);
+        snprintf(site_dir, sizeof(site_dir), "%s/examples/flagship_site", api_root);
+        snprintf(fake_hdr,  sizeof(fake_hdr),  "%s/ig_fake_widget.h", core_dir);
+        snprintf(short_hdr, sizeof(short_hdr), "%s/short.h", igni_dir);
+        snprintf(nav_hdr,   sizeof(nav_hdr),   "%s/site_nav_meta.h", site_dir);
+        snprintf(docs_hdr,  sizeof(docs_hdr),  "%s/site_docs_data.h", site_dir);
+        snprintf(api_hdr,   sizeof(api_hdr),   "%s/site_api_data.h", site_dir);
+        mkdir(inc_dir, 0755); mkdir(igni_dir, 0755); mkdir(core_dir, 0755);
+        mkdir(ex_dir, 0755);  mkdir(site_dir, 0755);
+
+        FILE *fp = fopen(fake_hdr, "wb");
+        if (fp) {
+            fputs("#define IG_FAKE_WIDGET(s) (s)\n", fp);
+            fclose(fp);
+        }
+        fp = fopen(short_hdr, "wb");
+        if (fp) {
+            fputs("#define FAKE_WIDGET(...) IG_FAKE_WIDGET(__VA_ARGS__)\n", fp);
+            fclose(fp);
+        }
+        fp = fopen(nav_hdr, "wb");
+        if (fp) {
+            fputs("#define SITE_DOC_COUNT 2u\n"
+                  "static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {\n"
+                  "    { \"quick-start\", \"Quick\", \"Quick\" },\n"
+                  "    { \"api\", \"API\", \"API\" },\n"
+                  "};\n", fp);
+            fclose(fp);
+        }
+        fp = fopen(docs_hdr, "wb");
+        if (fp) {
+            fputs("#define SITE_DOC_COUNT 2u\n"
+                  "#define SITE_DOC_HANDBOOK_COUNT 1u\n"
+                  "#define SITE_DOC_API_IDX 1u\n", fp);
+            fclose(fp);
+        }
+        fp = fopen(api_hdr, "wb");
+        if (fp) {
+            fputs("#define SITE_API_SYM_COUNT 1u\n"
+                  "/* .name = \"ig_ctx_create\", .header = \"<igni/core/ig_scene.h>\", .chapter_slug = \"broken-slug\" */\n", fp);
+            fclose(fp);
+        }
+
+        char *neg_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", api_root, "--json", NULL };
+        proc_res_t nr = run_exec(neg_argv);
+        CHECK(nr.rc != 0 && nr.out &&
+              strstr(nr.out, "\"kind\":\"API_DOCS_COVERAGE_DRIFT\"") != NULL &&
+              strstr(nr.out, "ig_fake_widget.h") != NULL &&
+              strstr(nr.out, "IG_FAKE_WIDGET") != NULL &&
+              strstr(nr.out, "FAKE_WIDGET") != NULL &&
+              strstr(nr.out, "\"kind\":\"HANDBOOK_LINK_DRIFT\"") != NULL &&
+              strstr(nr.out, "broken-slug") != NULL,
+              "igni doctor --check-drift flags API_DOCS_COVERAGE_DRIFT (header + IG_* + short.h) and HANDBOOK_LINK_DRIFT");
+        if (nr.rc == 0 || !nr.out || strstr(nr.out, "API_DOCS_COVERAGE_DRIFT") == NULL) {
+            fprintf(stderr, "api drift neg output:\n%s\n", nr.out ? nr.out : "");
+        }
+        proc_free(&nr);
+        unlink(fake_hdr); unlink(short_hdr); unlink(nav_hdr); unlink(docs_hdr); unlink(api_hdr);
+        rmdir(core_dir); rmdir(igni_dir); rmdir(inc_dir); rmdir(site_dir); rmdir(ex_dir); rmdir(api_root);
+    }
 }
 
 /* ==================== 4. ignite-ui-init (hello, dashboard, editor) ==================== */

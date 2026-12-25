@@ -6,9 +6,9 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_DOC_COUNT
-#define SITE_DOC_COUNT          17u
-#define SITE_DOC_HANDBOOK_COUNT 16u
-#define SITE_DOC_API_IDX        16u
+#define SITE_DOC_COUNT          18u
+#define SITE_DOC_HANDBOOK_COUNT 17u
+#define SITE_DOC_API_IDX        17u
 
 /* ==================== 17-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
@@ -711,7 +711,66 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Step dates across leap years and month-ends using pure-C11 Temporal and inspect active backend OS capabilities.",
     },
 
-    /* 16: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
+    /* 16: canvas-motion */
+    {
+        .slug         = "canvas-motion",
+        .section      = "Application Patterns",
+        .title        = "2D Canvas, Custom Vectors & Motion",
+        .subtitle     = "Immediate-inside-retained 2D vector drawing, infinite pan/zoom cameras, custom 24x24 vector icons, and zero-layout 144 Hz springs & FLIP glides.",
+        .badge        = "Ch. 17",
+        .lead         = "Retained scene nodes excel for UI controls, forms, and layouts, while node graphs, timelines, schematics, and custom plots want direct imperative drawing. `CANVAS_2D` bridges both worlds: mount one retained layout node once, then stream lines, Beziers, arcs, gradients, shaped text, and hit regions straight into `ig_render_plan_t` with zero per-frame heap allocations.",
+        .body_a       = "Pair `CANVAS_2D` with `ig_viewport_2d_t` for infinite pan and cursor-anchored wheel zoom, author custom 24x24 button icons via `.on_paint_vec` with `IG_STROKE_VIEWBOX` optical hairline scaling, and drive 144 Hz springs and `ig_anim_flip_record()` / `ig_anim_flip_play()` reorder glides strictly on GPU paint properties (`0` layout passes).",
+        .heading_b    = "A Complete Pan/Zoom 2D Canvas with Hit Regions",
+        .body_b       = "Store `ig_viewport_2d_t` and your selection state inside scope-owned `STATE(ctx, T)`. When the camera pans, zooms, or a hit region is clicked, only `watch_sig` increments and `on_paint` replays directly into the frame arena.",
+        .code_title   = "canvas/bezier_canvas.c",
+        .code_snippet =
+            "#include <igni/short.h>\n"
+            "\n"
+            "typedef struct {\n"
+            "    ig_viewport_2d_t vp;\n"
+            "    ig_sig_i32_t     rev;\n"
+            "    uint64_t         selected;\n"
+            "} canvas_state_t;\n"
+            "\n"
+            "static void on_paint(ig_ctx_t *ctx, ig_painter_t *p, ig_rect_t rect, void *ud) {\n"
+            "    canvas_state_t *s = (canvas_state_t *)ud;\n"
+            "    const ig_tokens_t *tk = ig_ctx_tokens(ctx);\n"
+            "    (void)rect;\n"
+            "    ig_paint_save(p);\n"
+            "    ig_paint_apply_viewport(p, &s->vp);\n"
+            "\n"
+            "    ig_vec2_t p0 = { 48.0f, 128.0f }, c1 = { 160.0f, 24.0f };\n"
+            "    ig_vec2_t c2 = { 260.0f, 200.0f }, p1 = { 372.0f, 96.0f };\n"
+            "    ig_paint_cubic_bezier(p, p0, c1, c2, p1, 2.5f, tk->accent);\n"
+            "    ig_paint_circle(p, p0.x, p0.y, 10.0f, tk->surface_card, 2.0f, tk->accent);\n"
+            "    ig_paint_hit_circle(p, 1u, p0.x, p0.y, 14.0f, IG_CURSOR_POINTER, \"Start Node\");\n"
+            "    ig_paint_text(p, \"Start\", (ig_vec2_t){ p0.x, p0.y + 18.0f },\n"
+            "                  IG_ALIGN_CENTER, IG_TYPE_SMALL, IG_FONT_WEIGHT_MEDIUM, tk->fg_primary);\n"
+            "    ig_paint_restore(p);\n"
+            "}\n"
+            "\n"
+            "static void on_hit(ig_ctx_t *ctx, uint64_t hit_id, ig_ev_t *ev, void *ud) {\n"
+            "    canvas_state_t *s = (canvas_state_t *)ud;\n"
+            "    if (ev->type == IG_EV_CLICK) {\n"
+            "        s->selected = hit_id;\n"
+            "        ig_set(ctx, s->rev, ig_get(ctx, s->rev) + 1); /* paint-only */\n"
+            "    }\n"
+            "}\n"
+            "\n"
+            "/* Inside on_mount(): */\n"
+            "canvas_state_t *s = STATE(ctx, canvas_state_t);\n"
+            "s->rev = ig_tsig_i32(ctx, 1);\n"
+            "ig_viewport_2d_init(&s->vp, 0.35f, 4.0f);\n"
+            "ig_viewport_2d_set_change_sig(&s->vp, s->rev.sig);\n"
+            "CANVAS_2D(.w = pct(100.0f), .h = rem(16.0f), .bg_tok = IG_TOK_SURFACE_BASE,\n"
+            "          .radius_rem = 0.65f, .watch_sig = s->rev.sig, .viewport = &s->vp,\n"
+            "          .on_paint = on_paint, .on_hit = on_hit, .ud = s,\n"
+            "          .a11y_label = \"Interactive Bezier canvas\");",
+        .demo_title   = "Try It Live: Interactive 2D Bezier Canvas & Camera",
+        .demo_caption = "Drag to pan, scroll or click Zoom buttons to scale, and click any control node to inspect live coordinates with 0 layout passes.",
+    },
+
+    /* 17: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
     {
         .slug         = "api",
         .section      = "Reference",
@@ -1711,7 +1770,92 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .gotcha_body  = "Because `ig_os.c`, `ig_temporal.c`, `ig_widgets_v4.c`, and `ig_image.c` live in self-contained translation units, minimal apps like `igni_hello.wasm` pay 0 bytes unless they explicitly call those APIs. Always attach textures to the active scope so route switches never leak VRAM.",
     },
 
-    /* 16: api — Central Auto-Generated Searchable API Reference */
+    /* 16: canvas-motion */
+    {
+        .chapter_num   = "17",
+        .sidebar_label = "17. Canvas & Motion",
+        .shell_cmd     = NULL,
+        .shell_desc    = NULL,
+        .steps_heading = "2D Canvas, Optical Vectors & Zero-Layout Motion",
+        .step_count    = 4u,
+        .steps = {
+            {
+                .num        = "01",
+                .title      = "Immediate-Inside-Retained `CANVAS_2D` & `ig_painter_t`",
+                .body       = "Mount `CANVAS_2D` once inside any Flexbox or CSS Grid slot. Its `on_paint` callback streams 4x MSAA lines, cubic Beziers, arcs, rounded rects, linear/radial gradients, analytical shadows, shaped text, GPU images, and pointer hit regions (`ig_paint_hit_rect()` / `ig_paint_hit_circle()`) straight into the frame render plan with `0` steady-state heap allocations.",
+                .code_title = "canvas/painter_primitives.c",
+                .code       =
+                    "static void draw_link(ig_painter_t *p, const ig_tokens_t *tk,\n"
+                    "                      ig_vec2_t a, ig_vec2_t b, bool active) {\n"
+                    "    float dx = (b.x - a.x) * 0.5f;\n"
+                    "    ig_vec2_t c1 = { a.x + dx, a.y }, c2 = { b.x - dx, b.y };\n"
+                    "    if (active) {\n"
+                    "        ig_paint_cubic_bezier_dashed(p, a, c1, c2, b, 2.5f, tk->accent, 8.0f, 5.0f, 0.0f);\n"
+                    "    } else {\n"
+                    "        ig_paint_cubic_bezier(p, a, c1, c2, b, 1.8f, tk->fg_tertiary);\n"
+                    "    }\n"
+                    "    ig_paint_hit_circle(p, 101u, b.x, b.y, 12.0f, IG_CURSOR_POINTER, \"Output Port\");\n"
+                    "}",
+            },
+            {
+                .num        = "02",
+                .title      = "Infinite Pan & Wheel-Zoom Camera (`ig_viewport_2d_t`)",
+                .body       = "Initialize an `ig_viewport_2d_t` camera with `ig_viewport_2d_init()`, bind a change signal via `ig_viewport_2d_set_change_sig()`, and call `ig_paint_apply_viewport()` inside `on_paint`. Igni automatically handles drag panning, cursor-anchored wheel zoom, and pinch zoom across Vulkan, WebGPU, and WebGL2—while `ig_viewport_fit_rect_ctx()` and `ig_viewport_zoom_at_ctx()` let toolbar buttons frame or reset bounds.",
+                .code_title = "canvas/viewport_camera.c",
+                .code       =
+                    "ig_viewport_2d_init(&s->vp, 0.25f, 6.0f);\n"
+                    "ig_viewport_2d_set_change_sig(&s->vp, s->watch_sig.sig);\n"
+                    "\n"
+                    "/* Fit world bounds into the live canvas rectangle (0 layout passes) */\n"
+                    "ig_rect_t canvas_r = ig_node_rect(ctx, s->canvas);\n"
+                    "ig_rect_t world_r  = { 0.0f, 0.0f, 440.0f, 220.0f };\n"
+                    "ig_viewport_fit_rect_ctx(ctx, &s->vp, world_r, canvas_r, 20.0f);\n"
+                    "\n"
+                    "/* Convert coordinates cleanly between world space and local pixels */\n"
+                    "ig_vec2_t world_pt = ig_viewport_screen_to_world(&s->vp, local_pt);",
+            },
+            {
+                .num        = "03",
+                .title      = "Custom 24x24 Vector Icons & `IG_STROKE_VIEWBOX`",
+                .body       = "Beyond Igni's 65 built-in icons, pass a pure-C11 `ig_vec_paint_fn` to `.on_paint_vec` on `ICON_BUTTON` or `BUTTON` (optionally with `.shape = IG_BTN_CIRCLE`). Viewbox vector strokes default to `IG_STROKE_VIEWBOX`, scaling proportionally with an optical `1.05 px` hairline floor so 14-18 px icons stay razor-crisp instead of muddy. Use `IG_STROKE_RAW_PX` only for screen-space plots like sparklines.",
+                .code_title = "canvas/custom_vector_icon.c",
+                .code       =
+                    "static void paint_diamond_icon(ig_path_t *fill, ig_path_t *stroke,\n"
+                    "                               float *io_stroke_w, ig_rgba_t fg, void *ud) {\n"
+                    "    (void)fill; (void)fg; (void)ud;\n"
+                    "    *io_stroke_w = 1.8f; /* scaled cleanly by IG_STROKE_VIEWBOX */\n"
+                    "    ig_path_move_to(stroke, 12.0f, 3.0f);\n"
+                    "    ig_path_line_to(stroke, 21.0f, 12.0f);\n"
+                    "    ig_path_line_to(stroke, 12.0f, 21.0f);\n"
+                    "    ig_path_line_to(stroke, 3.0f, 12.0f);\n"
+                    "    ig_path_close(stroke);\n"
+                    "}\n"
+                    "\n"
+                    "ICON_BUTTON(.a11y_label = \"Reset diamond node\", .shape = IG_BTN_CIRCLE,\n"
+                    "            .size_rem = 2.25f, .on_paint_vec = paint_diamond_icon,\n"
+                    "            .variant = IG_BTN_SURFACE, .on_click = on_reset, .ud = s);",
+            },
+            {
+                .num        = "04",
+                .title      = "144 Hz Springs, Tonal Transitions & FLIP Reorder Glides",
+                .body       = "`ig_anim.h` animates paint-only properties (transform, opacity, background color) at native display rate with `0` per-frame layout solves. Use `ig_spring_node()` for tactile spring motion, `ig_transition_bg_color()` for smooth tonal hovers, and `ig_anim_flip_record()` + `ig_anim_flip_play()` around keyed list reorders—every animation snaps cleanly in `0 ms` whenever `ig_theme_reduced_motion()` is active.",
+                .code_title = "canvas/flip_and_springs.c",
+                .code       =
+                    "/* 1. Zero-layout FLIP glide when reordering children under `list_box` */\n"
+                    "ig_anim_flip_record(ctx, list_box);\n"
+                    "reorder_items(s);\n"
+                    "ig_sig_notify(ctx, s->list_sig);\n"
+                    "ig_anim_flip_play(ctx, list_box, 0.16f, IG_EASE_OUT_CUBIC);\n"
+                    "\n"
+                    "/* 2. Paint-only 144 Hz spring (snaps in 0 ms under prefers-reduced-motion) */\n"
+                    "ig_spring_node(ctx, card_node, IG_ANIM_PROP_TY, 0.0f, ig_spring_snappy());",
+            },
+        },
+        .gotcha_title = "Keep on_paint pure, zero-allocation, and layout-free",
+        .gotcha_body  = "`on_paint` executes during render-plan compilation after layout is already solved. Never call `malloc()`, mutate scene nodes, or trigger layout inside `on_paint`; store camera/selection state in `STATE(ctx, T)` and bump `.watch_sig` from `on_hit` or button handlers so repaints stay strictly `IG_DIRTY_PAINT` (`0` layout passes).",
+    },
+
+    /* 17: api — Central Auto-Generated Searchable API Reference */
     {
         .chapter_num   = "API",
         .sidebar_label = "API Reference",

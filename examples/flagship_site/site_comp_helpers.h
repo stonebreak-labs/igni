@@ -438,6 +438,25 @@ typedef struct {
 
 static cw_nav_ud_t g_cw_nav_uds[SITE_COMP_COUNT];
 
+/* Logical sidebar & Prev/Next display order grouping all 18 pages into 6 clean sections
+ * while preserving stable 0..17 route/chunk enum indices. */
+static const uint32_t k_cw_sidebar_order[SITE_COMP_COUNT] = {
+    0u,                     /* Catalog: Overview */
+    1u, 2u, 3u, 13u,        /* Controls & Forms: Buttons, Selection, Sliders, Forms & Pickers */
+    4u, 6u, 5u,             /* Text & Code: Text & Code Editor, TextArea, Prose */
+    7u, 9u,                 /* Layout & Overlays: Layout & Nav, Overlays & Nav */
+    16u, 8u, 12u,           /* Lists, Tables & Grids: Lists & 2D Card Grid, Tables & Trees, DataGrid & Loading States */
+    14u, 17u, 10u, 11u,     /* Canvas, Media & Shaders: Media/Chrome/Charts, 2D Canvas, Shader Canvas, Shader Playground */
+    15u,                    /* AI & Agent */
+};
+
+static uint32_t cw_sidebar_pos_of(uint32_t page_idx) {
+    for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+        if (k_cw_sidebar_order[i] == page_idx) return i;
+    }
+    return 0u;
+}
+
 static void cw_on_select_page(ig_ev_t *ev, void *ud) {
     (void)ev;
     cw_nav_ud_t *d = (cw_nav_ud_t *)ud;
@@ -447,13 +466,15 @@ static void cw_on_prev(ig_ev_t *ev, void *ud) {
     (void)ev;
     site_app_t *app = (site_app_t *)ud;
     int32_t cur = ig_sig_get_i32(app->ctx, app->comp_idx_sig);
-    if (cur > 0) site_navigate_comp(app, cur - 1);
+    uint32_t pos = cw_sidebar_pos_of(cur >= 0 ? (uint32_t)cur : 0u);
+    if (pos > 0u) site_navigate_comp(app, (int32_t)k_cw_sidebar_order[pos - 1u]);
 }
 static void cw_on_next(ig_ev_t *ev, void *ud) {
     (void)ev;
     site_app_t *app = (site_app_t *)ud;
     int32_t cur = ig_sig_get_i32(app->ctx, app->comp_idx_sig);
-    if (cur + 1 < (int32_t)SITE_COMP_COUNT) site_navigate_comp(app, cur + 1);
+    uint32_t pos = cw_sidebar_pos_of(cur >= 0 ? (uint32_t)cur : 0u);
+    if (pos + 1u < SITE_COMP_COUNT) site_navigate_comp(app, (int32_t)k_cw_sidebar_order[pos + 1u]);
 }
 static void cw_on_toggle_sidebar(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
@@ -497,11 +518,16 @@ static void cw_on_clear_search(ig_ev_t *ev, void *ud) {
     }
 }
 
-/* ── Overview Catalog Grid (Reactive live search + category filter!) ── */
-static const char *const k_cw_cat_labels[13] = {
-    "All", "Controls", "Selection", "Range", "Text & Code", "Layout & Nav",
-    "Data Views", "Overlays", "GPU Shaders", "Data & Async", "Forms & Pickers", "Desktop & Media",
-    "AI & Agent"
+/* ── Overview Catalog Grid (Reactive live search + 6-section category filter!) ── */
+#define CW_CAT_FILTER_COUNT 7u
+static const char *const k_cw_cat_labels[CW_CAT_FILTER_COUNT] = {
+    "All",
+    "Controls & Forms",
+    "Text & Code",
+    "Layout & Overlays",
+    "Lists, Tables & Grids",
+    "Canvas, Media & Shaders",
+    "AI & Agent",
 };
 
 static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
@@ -530,7 +556,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
             }) {
                 for (uint32_t i = 0u; i < count; i++) {
                     const site_comp_catalog_item_t *it = &items[i];
-                    if (cat > 0 && cat < 13 && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
+                    if (cat > 0 && (uint32_t)cat < CW_CAT_FILTER_COUNT && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
                     if (q && q[0] != '\0') {
                         if (!site_str_icontains(it->name, q) &&
                             !site_str_icontains(it->category, q) &&

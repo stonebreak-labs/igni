@@ -29,10 +29,9 @@
 #include <igni/core/ig_vector.h>
 
 #define IGNI_FLAGSHIP_SITE_STATE_H
-#define SITE_COMP_COUNT        12u
-#define SITE_COMP_CATALOG_MAX  42u
-#define SITE_DOC_COUNT         15u
-#define SITE_STUDIO_FILE_COUNT 5u
+#include "../examples/flagship_site/site_nav_meta.h"
+/* gen_doc_blob packs g_site_docs only (not flagship-only g_site_doc_guides / g_studio_files) */
+#undef SITE_NAV_COUNT
 
 typedef struct {
     const char *name;
@@ -310,6 +309,21 @@ int main(int argc, char **argv) {
     const char *out_path = argv[1];
 
     /* 1. Merge g_site_docs + k_extra_docs in exact `igni doc` display order */
+    (void)k_site_ex_meta;
+    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+        if (strcmp(k_site_doc_meta[i].slug, site_get_doc_page(i)->slug) != 0) {
+            fprintf(stderr, "ERROR: gen_doc_blob doc slug mismatch at %u: meta='%s' data='%s'\n",
+                    (unsigned)i, k_site_doc_meta[i].slug, site_get_doc_page(i)->slug);
+            return 1;
+        }
+    }
+    for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+        if (strcmp(k_site_comp_meta[i].slug, site_get_comp_page(i)->slug) != 0) {
+            fprintf(stderr, "ERROR: gen_doc_blob comp slug mismatch at %u: meta='%s' data='%s'\n",
+                    (unsigned)i, k_site_comp_meta[i].slug, site_get_comp_page(i)->slug);
+            return 1;
+        }
+    }
     const site_doc_page_t *merged_docs[SITE_DOC_COUNT + EXTRA_DOC_COUNT];
     uint32_t doc_n = 0u;
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {

@@ -147,31 +147,36 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         }
                     }
 
-                    /* Prev / Next Component Page Footer */
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_x = IG_SPACE_BETWEEN, .wrap = true, .w = ig_pct(100.0f) }) {
-                        if (idx > 0u) {
-                            const site_comp_page_t *prev_pg = site_get_comp_page(idx - 1u);
-                            char prev_href[64];
-                            cw_format_href(prev_href, sizeof(prev_href), idx - 1u);
-                            IG_BUTTON(&(ig_btn_t){
-                                .label = compact ? "Previous" : prev_pg->short_label, .a11y_label = "Previous component page",
-                                .href = prev_href,
-                                .icon = IG_ICON_CHEVRON_LEFT, .variant = IG_BTN_SURFACE,
-                                .on_click = cw_on_prev, .ud = app,
-                            });
-                        } else {
-                            IG_SPACER();
-                        }
-                        if (idx + 1u < SITE_COMP_COUNT) {
-                            const site_comp_page_t *next_pg = site_get_comp_page(idx + 1u);
-                            char next_href[64];
-                            cw_format_href(next_href, sizeof(next_href), idx + 1u);
-                            IG_BUTTON(&(ig_btn_t){
-                                .label = compact ? "Next" : next_pg->short_label, .a11y_label = "Next component page",
-                                .href = next_href,
-                                .icon = IG_ICON_CHEVRON_RIGHT, .variant = IG_BTN_TINTED,
-                                .on_click = cw_on_next, .ud = app,
-                            });
+                    /* Prev / Next Component Page Footer (follows logical sidebar order) */
+                    {
+                        uint32_t sb_pos = cw_sidebar_pos_of(idx);
+                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_x = IG_SPACE_BETWEEN, .wrap = true, .w = ig_pct(100.0f) }) {
+                            if (sb_pos > 0u) {
+                                uint32_t prev_idx = k_cw_sidebar_order[sb_pos - 1u];
+                                const site_comp_page_t *prev_pg = site_get_comp_page(prev_idx);
+                                char prev_href[64];
+                                cw_format_href(prev_href, sizeof(prev_href), prev_idx);
+                                IG_BUTTON(&(ig_btn_t){
+                                    .label = compact ? "Previous" : prev_pg->short_label, .a11y_label = "Previous component page",
+                                    .href = prev_href,
+                                    .icon = IG_ICON_CHEVRON_LEFT, .variant = IG_BTN_SURFACE,
+                                    .on_click = cw_on_prev, .ud = app,
+                                });
+                            } else {
+                                IG_SPACER();
+                            }
+                            if (sb_pos + 1u < SITE_COMP_COUNT) {
+                                uint32_t next_idx = k_cw_sidebar_order[sb_pos + 1u];
+                                const site_comp_page_t *next_pg = site_get_comp_page(next_idx);
+                                char next_href[64];
+                                cw_format_href(next_href, sizeof(next_href), next_idx);
+                                IG_BUTTON(&(ig_btn_t){
+                                    .label = compact ? "Next" : next_pg->short_label, .a11y_label = "Next component page",
+                                    .href = next_href,
+                                    .icon = IG_ICON_CHEVRON_RIGHT, .variant = IG_BTN_TINTED,
+                                    .on_click = cw_on_next, .ud = app,
+                                });
+                            }
                         }
                     }
                 }
@@ -233,7 +238,8 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
         IG_MOUNT(ctx, rt->host) {
             const char *prev_cat = NULL;
             uint32_t shown = 0u;
-            for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+            for (uint32_t ord = 0u; ord < SITE_COMP_COUNT; ord++) {
+                uint32_t i = k_cw_sidebar_order[ord];
                 const site_comp_page_t *pg = site_get_comp_page(i);
                 if (q && q[0] != '\0' && i > 0u) {
                     if (!site_str_icontains(pg->title, q) &&

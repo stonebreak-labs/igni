@@ -36,7 +36,7 @@ static void cw_mount_pg_overview(ig_ctx_t *ctx, site_app_t *app, bool compact) {
         }
         IG_CHIP_FLOW(&(ig_chip_flow_t){
             .labels     = k_cw_cat_labels,
-            .count      = 13u,
+            .count      = CW_CAT_FILTER_COUNT,
             .active_sig = app->cw_cat_filter,
         });
     }

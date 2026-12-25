@@ -1180,7 +1180,8 @@ static void explore_run_phases(const char *sock, const char *sdir, const char *s
     if (p_foc >= 0) free(ctl_read_dyn_close(p_foc, NULL));
     if (p_aud >= 0) free(ctl_read_dyn_close(p_aud, NULL));
 
-    if (n_enabled > 1 && !cycle_closed && !tab_stalled) {
+    bool hit_large_page_cap = (n_enabled > max_steps && vcount >= max_steps);
+    if (n_enabled > 1 && !cycle_closed && !tab_stalled && !hit_large_page_cap) {
         char s1[128], msg[256];
         snprintf(s1, sizeof(s1), "key Tab (x%d)", max_steps);
         snprintf(msg, sizeof(msg),

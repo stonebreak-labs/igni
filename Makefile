@@ -695,7 +695,8 @@ IGNI_HDR       := tools/igni_cmds.h tools/igni_cli_catalog.h include/igni/core/i
 GEN_DOC_BLOB_BIN := $(BIN_DIR)/gen_doc_blob
 DOC_BLOB_HDR     := $(BUILD_DIR)/igni_doc_blob_z.h
 INIT_BLOB_HDR    := $(BUILD_DIR)/igni_init_blob_z.h
-DOC_BLOB_DEPS    := examples/flagship_site/site_docs_data.h \
+DOC_BLOB_DEPS    := examples/flagship_site/site_nav_meta.h \
+                    examples/flagship_site/site_docs_data.h \
                     examples/flagship_site/site_components_data.h \
                     examples/flagship_site/site_api_data.h \
                     examples/flagship_site/site_benchmarks_data.h \
@@ -772,7 +773,7 @@ $(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.h too
 $(IGNI_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -799,7 +800,7 @@ $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
 
-tools: $(IGNI_BIN)
+tools: $(IGNI_BIN) $(GEN_API_DOCS_BIN)
 
 # ── M12c: Single Portable Static musl `igni` CLI (14 Headless Commands, 0 .so) ─
 MUSL_BIN_DIR      := $(BIN_DIR)/musl
@@ -881,7 +882,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_doc.o: tools/igni_doc.c $(IGNI_HDR) tools/ig_doc_blob.
 $(MUSL_TOOL_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c tools/igni_doctor_docs.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
@@ -893,7 +894,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
-MUSL_IGNI_MAX_BYTES := 565248
+MUSL_IGNI_MAX_BYTES := 589824
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 MUSL_IGNI_MAX_BYTES := 671744
 endif
@@ -975,6 +976,7 @@ SITE_DATA_BLOB_HDRS := \
 	$(SITE_DATA_DIR)/site_studio_blob_z.h \
 	$(SITE_DATA_DIR)/site_studio_demos_blob_z.h
 SITE_DATA_DEPS := \
+	examples/flagship_site/site_nav_meta.h \
 	examples/flagship_site/site_docs_data.h \
 	examples/flagship_site/site_api_data.h \
 	examples/flagship_site/site_components_data.h \
@@ -1128,7 +1130,7 @@ $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 REL_HELLO_MAX_BYTES := 372736
-REL_SITE_MAX_BYTES  := 1556480
+REL_SITE_MAX_BYTES  := 1605632
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 REL_HELLO_MAX_BYTES := 569344
 REL_SITE_MAX_BYTES  := 1753088
