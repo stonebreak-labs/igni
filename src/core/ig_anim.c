@@ -5,11 +5,8 @@
 
 #define IG_ANIM_GROW(alloc, ptr, old_cap, new_cap, type) \
     do { \
-        type *_np = (type *)ig_mem_realloc((alloc), (ptr), (size_t)(new_cap) * sizeof(type)); \
+        type *_np = (type *)ig_grow_array_raw((alloc), (ptr), (old_cap), (new_cap), sizeof(type)); \
         if (!_np) return false; \
-        if ((new_cap) > (old_cap)) { \
-            memset(_np + (old_cap), 0, (size_t)((new_cap) - (old_cap)) * sizeof(type)); \
-        } \
         (ptr) = _np; \
     } while (0)
 
@@ -42,28 +39,250 @@ static bool ig_anims_grow(ig_ctx_t *ctx, uint32_t min_cap) {
 }
 
 void ig_anim_init_ctx(ig_ctx_t *ctx) {
-    ig_anims_grow(ctx, 32u);
+    (void)ctx; /* lazy-grown on first animation so static apps pay 0 bytes */
+}
+
+typedef struct {
+    ig_node_t node;
+    float     old_x;
+    float     old_y;
+} ig_flip_item_t;
+
+typedef struct {
+    bool            active;
+    bool            pending;
+    ig_node_t       parent;
+    float           duration_sec;
+    ig_ease_t       ease;
+    ig_flip_item_t *items;
+    uint32_t        count;
+    uint32_t        cap;
+} ig_flip_batch_t;
+
+typedef struct {
+    ig_flip_batch_t *batches;
+    uint32_t         count;
+    uint32_t         cap;
+} ig_flip_pool_t;
+
+static void ig_flip_shutdown(ig_ctx_t *ctx) {
+    ig_flip_pool_t *fp = (ig_flip_pool_t *)ctx->flip_pool;
+    if (!fp) return;
+    for (uint32_t i = 0u; i < fp->count; i++) {
+        ig_mem_free(&ctx->alloc, fp->batches[i].items);
+    }
+    ig_mem_free(&ctx->alloc, fp->batches);
+    ig_mem_free(&ctx->alloc, fp);
+    ctx->flip_pool = NULL;
+}
+
+static ig_flip_batch_t *ig_flip_find_batch(ig_ctx_t *ctx, ig_node_t parent, bool create) {
+    ig_flip_pool_t *fp = (ig_flip_pool_t *)ctx->flip_pool;
+    if (!fp) {
+        if (!create) return NULL;
+        fp = (ig_flip_pool_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_flip_pool_t));
+        if (!fp) return NULL;
+        ctx->flip_pool = fp;
+    }
+    ig_flip_batch_t *free_slot = NULL;
+    for (uint32_t i = 0u; i < fp->count; i++) {
+        if (fp->batches[i].active && ig_node_eq(fp->batches[i].parent, parent)) {
+            return &fp->batches[i];
+        }
+        if (!fp->batches[i].active && !free_slot) {
+            free_slot = &fp->batches[i];
+        }
+    }
+    if (!create) return NULL;
+    if (free_slot) {
+        free_slot->active  = true;
+        free_slot->pending = false;
+        free_slot->parent  = parent;
+        free_slot->count   = 0u;
+        return free_slot;
+    }
+    if (fp->count >= fp->cap) {
+        uint32_t ncap = fp->cap ? fp->cap * 2u : 4u;
+        ig_flip_batch_t *nb = (ig_flip_batch_t *)ig_mem_realloc(
+            &ctx->alloc, fp->batches, (size_t)ncap * sizeof(ig_flip_batch_t));
+        if (!nb) return NULL;
+        memset(nb + fp->cap, 0, (size_t)(ncap - fp->cap) * sizeof(ig_flip_batch_t));
+        fp->batches = nb;
+        fp->cap     = ncap;
+    }
+    ig_flip_batch_t *b = &fp->batches[fp->count++];
+    b->active  = true;
+    b->pending = false;
+    b->parent  = parent;
+    b->count   = 0u;
+    return b;
+}
+
+static void ig_anim_free_idx(ig_ctx_t *ctx, uint32_t idx);
+
+static void ig_anim_cancel_node_prop(ig_ctx_t *ctx, ig_node_t node, ig_anim_prop_t prop) {
+    if (!ctx || ctx->anims.active_count == 0u || ig_node_is_null(node)) return;
+    for (uint32_t i = 0u; i < ctx->anims.count; i++) {
+        if (ctx->anims.alive[i] && ctx->anims.prop[i] == prop && ig_node_eq(ctx->anims.node[i], node)) {
+            ig_anim_free_idx(ctx, i);
+        }
+    }
+}
+
+static void ig_flip_apply_batch(ig_ctx_t *ctx, ig_flip_batch_t *b) {
+    if (!ctx || !b || !b->active) return;
+    uint32_t pidx = 0u;
+    if (!ctx->calm_motion && b->duration_sec > 0.001f &&
+        ig_node_resolve(ctx, b->parent, &pidx)) {
+        for (uint32_t i = 0u; i < b->count; i++) {
+            uint32_t cidx = 0u;
+            if (!ig_node_resolve(ctx, b->items[i].node, &cidx)) continue;
+            if (ctx->nodes.parent[cidx] != pidx) continue;
+            if (!ctx->nodes.layout_out[cidx].place_valid) continue;
+            float dx = b->items[i].old_x - ctx->nodes.layout_out[cidx].rect.x;
+            float dy = b->items[i].old_y - ctx->nodes.layout_out[cidx].rect.y;
+            bool move_x = fabsf(dx) > 0.5f;
+            bool move_y = fabsf(dy) > 0.5f;
+
+            const ig_style_ext_t *ext = ig_node_style_ext_ro(ctx, cidx);
+            if (!move_x) ig_anim_cancel_node_prop(ctx, b->items[i].node, IG_ANIM_PROP_TX);
+            if (!move_y) ig_anim_cancel_node_prop(ctx, b->items[i].node, IG_ANIM_PROP_TY);
+            if (!move_x && !move_y) {
+                if (ext && ext->has_transform &&
+                    (fabsf(ext->transform.tx) > 1e-4f || fabsf(ext->transform.ty) > 1e-4f)) {
+                    ig_affine2d_t tf = ext->transform;
+                    tf.tx = 0.0f;
+                    tf.ty = 0.0f;
+                    ig_node_set_transform(ctx, b->items[i].node, tf);
+                    ig_style_ext_t *mext = ig_node_style_ext_mut_if(ctx, cidx);
+                    if (mext && fabsf(tf.sx - 1.0f) < 1e-4f && fabsf(tf.sy - 1.0f) < 1e-4f &&
+                        fabsf(tf.rot_rad) < 1e-4f) {
+                        mext->has_transform = false;
+                    }
+                }
+                continue;
+            }
+
+            ig_affine2d_t tf = (ext && ext->has_transform) ? ext->transform : ig_affine_identity();
+            tf.tx = move_x ? dx : 0.0f;
+            tf.ty = move_y ? dy : 0.0f;
+            ig_node_set_transform(ctx, b->items[i].node, tf);
+            if (move_x) {
+                (void)ig_transition_node(ctx, b->items[i].node, IG_ANIM_PROP_TX,
+                                         0.0f, b->duration_sec, b->ease);
+            }
+            if (move_y) {
+                (void)ig_transition_node(ctx, b->items[i].node, IG_ANIM_PROP_TY,
+                                         0.0f, b->duration_sec, b->ease);
+            }
+        }
+    }
+    b->active  = false;
+    b->pending = false;
+    b->count   = 0u;
+}
+
+void ig_anim_flip_record(ig_ctx_t *ctx, ig_node_t parent) {
+    uint32_t pidx = 0u;
+    if (!ctx || ctx->calm_motion || ctx->layout_stats.layout_pass_count == 0u) return;
+    if (!ig_node_resolve(ctx, parent, &pidx)) return;
+
+    uint32_t cc = ctx->nodes.child_count[pidx];
+    if (cc == 0u) return;
+
+    ig_flip_batch_t *b = ig_flip_find_batch(ctx, parent, true);
+    if (!b) return;
+    ctx->flip_flush    = ig_anim_flip_flush_after_layout;
+    ctx->flip_shutdown = ig_flip_shutdown;
+    b->count   = 0u;
+    b->pending = false;
+
+    if (cc > b->cap) {
+        uint32_t ncap = b->cap ? b->cap * 2u : 16u;
+        while (ncap < cc) ncap *= 2u;
+        ig_flip_item_t *ni = (ig_flip_item_t *)ig_mem_realloc(
+            &ctx->alloc, b->items, (size_t)ncap * sizeof(ig_flip_item_t));
+        if (!ni) { b->active = false; return; }
+        b->items = ni;
+        b->cap   = ncap;
+    }
+
+    for (uint32_t c = ctx->nodes.first_child[pidx]; c != IG_INVALID_IDX; c = ctx->nodes.next_sib[c]) {
+        if (!ctx->nodes.alive[c] || !ctx->nodes.layout_out[c].place_valid) continue;
+        const ig_style_ext_t *ext = ig_node_style_ext_ro(ctx, c);
+        float cur_tx = (ext && ext->has_transform) ? ext->transform.tx : 0.0f;
+        float cur_ty = (ext && ext->has_transform) ? ext->transform.ty : 0.0f;
+        ig_flip_item_t *it = &b->items[b->count++];
+        it->node  = ig_node_from_idx(ctx, c);
+        it->old_x = ctx->nodes.layout_out[c].rect.x + cur_tx;
+        it->old_y = ctx->nodes.layout_out[c].rect.y + cur_ty;
+    }
+    if (b->count == 0u) b->active = false;
+}
+
+void ig_anim_flip_play(ig_ctx_t *ctx, ig_node_t parent, float duration_sec, ig_ease_t ease) {
+    if (!ctx) return;
+    ig_flip_batch_t *b = ig_flip_find_batch(ctx, parent, false);
+    if (!b) return;
+    if (ctx->calm_motion || !isfinite(duration_sec) || duration_sec <= 0.001f) {
+        b->active  = false;
+        b->pending = false;
+        b->count   = 0u;
+        return;
+    }
+    b->duration_sec = duration_sec;
+    b->ease         = ease;
+
+    uint32_t pidx = 0u;
+    if (!ig_node_resolve(ctx, parent, &pidx)) {
+        b->active = false;
+        b->count  = 0u;
+        return;
+    }
+    bool layout_pending = (ctx->nodes.dirty[pidx] & (IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) != 0u;
+    if (!layout_pending) {
+        ig_win_t w = ig_node_window(ctx, parent);
+        uint32_t widx = 0u, ridx = 0u;
+        if (ig_win_resolve(ctx, w, &widx) && ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) {
+            layout_pending = (ctx->nodes.dirty[ridx] & (IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) != 0u;
+        }
+    }
+    if (layout_pending) {
+        b->pending = true;
+    } else {
+        ig_flip_apply_batch(ctx, b);
+    }
+}
+
+void ig_anim_flip_flush_after_layout(ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx || !ctx->flip_pool) return;
+    ig_flip_pool_t *fp = (ig_flip_pool_t *)ctx->flip_pool;
+    for (uint32_t i = 0u; i < fp->count; i++) {
+        ig_flip_batch_t *b = &fp->batches[i];
+        if (!b->active || !b->pending) continue;
+        if (!ig_node_is_alive(ctx, b->parent)) {
+            b->active  = false;
+            b->pending = false;
+            b->count   = 0u;
+            continue;
+        }
+        ig_win_t bw = ig_node_window(ctx, b->parent);
+        if (ig_win_is_null(bw) || ig_win_eq(bw, win)) {
+            ig_flip_apply_batch(ctx, b);
+        }
+    }
 }
 
 void ig_anim_shutdown_ctx(ig_ctx_t *ctx) {
     const ig_alloc_t *a = &ctx->alloc;
-    ig_mem_free(a, ctx->anims.free_stack);
-    ig_mem_free(a, ctx->anims.alive);
-    ig_mem_free(a, ctx->anims.generation);
-    ig_mem_free(a, ctx->anims.is_spring);
-    ig_mem_free(a, ctx->anims.prop);
-    ig_mem_free(a, ctx->anims.node);
-    ig_mem_free(a, ctx->anims.sig);
-    ig_mem_free(a, ctx->anims.val);
-    ig_mem_free(a, ctx->anims.vel);
-    ig_mem_free(a, ctx->anims.start_val);
-    ig_mem_free(a, ctx->anims.target_val);
-    ig_mem_free(a, ctx->anims.start_rgba);
-    ig_mem_free(a, ctx->anims.target_rgba);
-    ig_mem_free(a, ctx->anims.elapsed);
-    ig_mem_free(a, ctx->anims.duration);
-    ig_mem_free(a, ctx->anims.ease);
-    ig_mem_free(a, ctx->anims.cfg);
+    if (ctx->flip_shutdown) ctx->flip_shutdown(ctx);
+    ig_anims_soa_t *m = &ctx->anims;
+    void *ptrs[17] = {
+        m->free_stack, m->alive, m->generation, m->is_spring, m->prop, m->node, m->sig,
+        m->val, m->vel, m->start_val, m->target_val, m->start_rgba, m->target_rgba,
+        m->elapsed, m->duration, m->ease, m->cfg
+    };
+    for (uint32_t k = 0u; k < 17u; k++) ig_mem_free(a, ptrs[k]);
 }
 
 static void ig_anim_free_idx(ig_ctx_t *ctx, uint32_t idx) {
@@ -386,7 +605,23 @@ bool ig_anim_tick(ig_ctx_t *ctx, float dt_sec) {
                 }
             }
 
-            if (done) ig_anim_free_idx(ctx, i);
+            if (done) {
+                if (m->prop[i] == IG_ANIM_PROP_TX || m->prop[i] == IG_ANIM_PROP_TY ||
+                    m->prop[i] == IG_ANIM_PROP_SX || m->prop[i] == IG_ANIM_PROP_SY ||
+                    m->prop[i] == IG_ANIM_PROP_ROT_RAD) {
+                    uint32_t nidx = 0u;
+                    if (ig_node_resolve(ctx, m->node[i], &nidx)) {
+                        ig_style_ext_t *ext = ig_node_style_ext_mut_if(ctx, nidx);
+                        if (ext && ext->has_transform &&
+                            fabsf(ext->transform.tx) < 1e-4f && fabsf(ext->transform.ty) < 1e-4f &&
+                            fabsf(ext->transform.sx - 1.0f) < 1e-4f && fabsf(ext->transform.sy - 1.0f) < 1e-4f &&
+                            fabsf(ext->transform.rot_rad) < 1e-4f) {
+                            ext->has_transform = false;
+                        }
+                    }
+                }
+                ig_anim_free_idx(ctx, i);
+            }
         }
     }
     return m->active_count > 0u || scroll_active || touch_active;

@@ -60,7 +60,7 @@ typedef struct {
 } ig_layout_hot_t;
 _Static_assert(sizeof(ig_layout_hot_t) == 64u, "ig_layout_hot_t must remain 64 bytes (1 cache line)");
 
-/* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope used) */
+/* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope/aspect_ratio used) */
 typedef struct {
     ig_len_t   flex_basis;
     ig_len_t   min_w;
@@ -68,6 +68,8 @@ typedef struct {
     ig_len_t   min_h;
     ig_len_t   max_h;
     ig_edges_t margin;
+    ig_edges_t inset;            /* top/right/bottom/left insets for ABSOLUTE & STICKY */
+    float      aspect_ratio;     /* optional width/height ratio (0 = off) */
     ig_len_t   inset_x;
     ig_len_t   inset_y;
     ig_node_t  anchor;
@@ -92,6 +94,8 @@ typedef struct {
 #define IG_SH_CUSTOM_RADII  (1u << 1)
 #define IG_SH_BORDER_COLOR  (1u << 2)
 #define IG_SH_TACTILE_SHEEN (1u << 3)
+#define IG_SH_HOVER_REVEAL  (1u << 4)
+#define IG_SH_INTERACTIVE   (1u << 5)
 
 /* Compact cache-hot visual style (EXACTLY 40 bytes vs 264 bytes before!) */
 typedef struct {
@@ -967,6 +971,15 @@ struct ig_ctx {
     void               (*image_fill_cmd)(const ig_ctx_t *ctx, ig_render_cmd_t *cmd,
                                          ig_rect_t box, const ig_node_content_t *cn);
 
+    /* Optional FLIP layout-transition batch pool (NULL when unused: dead-code strips FLIP to 0 B!) */
+    void                *flip_pool;
+    void               (*flip_flush)(ig_ctx_t *ctx, ig_win_t win);
+    void               (*flip_shutdown)(ig_ctx_t *ctx);
+
+    /* Optional Sticky offset evaluator (NULL when unused: dead-code strips sticky math to 0 B!) */
+    void               (*sticky_offset_fn)(const ig_ctx_t *ctx, uint32_t idx, bool include_ancestors,
+                                           float *out_dx, float *out_dy);
+
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;
 };
@@ -1254,6 +1267,46 @@ void  ig_async_cancel_scope_timers(ig_ctx_t *ctx, uint32_t scope_idx);
 void  ig_anim_init_ctx(ig_ctx_t *ctx);
 void  ig_anim_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_anim_cancel_for_node(ig_ctx_t *ctx, ig_node_t node);
+void  ig_anim_flip_flush_after_layout(ig_ctx_t *ctx, ig_win_t win);
+
+/* Sticky positioning dynamic scroll offset helpers (0 layout passes on scroll, 0 B when unused!) */
+static inline void ig_node_sticky_offset(const ig_ctx_t *ctx, uint32_t idx, float *out_dx, float *out_dy) {
+    if (ctx && ctx->sticky_offset_fn) {
+        ctx->sticky_offset_fn(ctx, idx, false, out_dx, out_dy);
+    } else {
+        if (out_dx) *out_dx = 0.0f;
+        if (out_dy) *out_dy = 0.0f;
+    }
+}
+static inline void ig_node_sticky_total_offset(const ig_ctx_t *ctx, uint32_t idx, float *out_dx, float *out_dy) {
+    if (ctx && ctx->sticky_offset_fn) {
+        ctx->sticky_offset_fn(ctx, idx, true, out_dx, out_dy);
+    } else {
+        if (out_dx) *out_dx = 0.0f;
+        if (out_dy) *out_dy = 0.0f;
+    }
+}
+#undef ig_node_set_layout
+#define ig_node_set_layout(ctx, node, ...) ig_node_set_layout_core_((ctx), (node), __VA_ARGS__)
+
+/* Declarative interactive container & group-hover reveal helpers (src/core/ig_interactive.c) */
+typedef struct {
+    bool                       interactive;
+    ig_ev_fn                   on_click;
+    ig_ev_fn                   on_double_click;
+    ig_ev_fn                   on_right_click;
+    void                      *ud;
+    const char                *tooltip;
+    const struct ig_menu_item *menu_items;
+    uint32_t                   menu_count;
+    ig_sig_t                   active_sig;
+    ig_color_tok_t             hover_bg_tok;
+    ig_color_tok_t             press_bg_tok;
+    bool                       explicit_cursor;
+} ig_interactive_cfg_t;
+
+void  ig_interactive_attach(ig_ctx_t *ctx, ig_node_t node, const ig_interactive_cfg_t *cfg);
+void  ig_hover_reveal_attach(ig_ctx_t *ctx, ig_node_t node);
 
 void  ig_event_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t handle, ig_node_t parent_hint);

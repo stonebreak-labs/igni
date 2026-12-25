@@ -30,6 +30,7 @@
 #include "../../core/ig_keymap.c"
 #include "../../core/ig_collections.c"
 #include "../../core/ig_vgrid.c"
+#include "../../core/ig_interactive.c"
 #include "../../core/ig_temporal.c"
 #include "../../core/ig_widgets_v4.c"
 #include "../../core/ig_agent.c"

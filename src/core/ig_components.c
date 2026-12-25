@@ -120,6 +120,7 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     bs.ud         = spec ? spec->ud : NULL;
     bs.show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY;
     bs.show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY;
+    bs.show_on_parent_hover = spec ? spec->show_on_parent_hover : false;
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {
@@ -1017,11 +1018,14 @@ typedef struct {
     ig_alloc_t alloc;
     ig_sig_t   active;
     int32_t     local_active;
+    int32_t     prev_active;
+    int32_t     last_theme_ver;
     ig_node_t *btns;
     ig_node_t *lbls;
     ig_node_t *bars;
     uint32_t    count;
     bool        segmented;
+    bool        has_synced;
     void      (*on_change)(ig_ctx_t *ctx, int32_t index, void *ud);
     void       *ud;
 } ig_tabs_rt_t;
@@ -1051,12 +1055,22 @@ static void ig_tab_item_free(void *ud) {
 
 static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
     ig_tabs_rt_t *rt = (ig_tabs_rt_t *)ud;
-    if (rt->segmented) (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    int32_t tver = ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    bool theme_changed = rt->has_synced && (tver != rt->last_theme_ver);
+    rt->last_theme_ver = tver;
     const ig_tokens_t *tok = ig_ctx_tokens(ctx);
     uint8_t seg_active_bg = (tok && !tok->is_dark)
                           ? (uint8_t)IG_TOK_SURFACE_CARD
                           : (uint8_t)IG_TOK_SURFACE_HIGHEST;
     int32_t cur = ig_sig_is_null(rt->active) ? rt->local_active : ig_sig_get_i32(ctx, rt->active);
+    int32_t prev = rt->prev_active;
+    bool do_anim = rt->has_synced && !theme_changed && !ig_calm_motion(ctx) &&
+                   ctx->layout_stats.layout_pass_count > 0u && cur != prev &&
+                   prev >= 0 && (uint32_t)prev < rt->count &&
+                   cur  >= 0 && (uint32_t)cur  < rt->count;
+    rt->has_synced  = true;
+    rt->prev_active = cur;
+
     int32_t tab_stop = (cur >= 0 && (uint32_t)cur < rt->count) ? cur : 0;
     for (uint32_t i = 0u; i < rt->count; i++) {
         bool sel     = ((int32_t)i == cur);
@@ -1067,25 +1081,66 @@ static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
             /* Stonebreak Liquid-Glass Pill Switcher: stepped tonal active pill with curved top rim */
             uint32_t bidx = 0u;
             if (ig_node_resolve(ctx, rt->btns[i], &bidx)) {
-                ctx->nodes.style_hot[bidx].bg_kind     = sel ? (uint8_t)IG_BG_SOLID : (uint8_t)IG_BG_NONE;
-                ctx->nodes.style_hot[bidx].bg_tok      = sel ? seg_active_bg : (uint8_t)IG_TOK_NONE;
+                ig_anim_cancel_for_node(ctx, rt->btns[i]);
                 ctx->nodes.style_hot[bidx].elev        = sel ? (uint8_t)IG_ELEV_1 : (uint8_t)IG_ELEV_0;
                 ctx->nodes.style_hot[bidx].inner_rim_q = sel ? 48u : 0u;
                 if (sel) ctx->nodes.style_hot[bidx].flags |= IG_SH_TACTILE_SHEEN;
                 else     ctx->nodes.style_hot[bidx].flags &= (uint8_t)~IG_SH_TACTILE_SHEEN;
+                if (do_anim && ((int32_t)i == cur || (int32_t)i == prev)) {
+                    ig_rgba_t act_col = ig_tok_color(tok, (ig_color_tok_t)seg_active_bg);
+                    if (sel) {
+                        ctx->nodes.style_hot[bidx].bg_kind  = (uint8_t)IG_BG_SOLID;
+                        ctx->nodes.style_hot[bidx].bg_tok   = (uint8_t)IG_TOK_NONE;
+                        ctx->nodes.style_hot[bidx].bg_color = ig_rgba_a(act_col, 0.0f);
+                        (void)ig_transition_bg_color(ctx, rt->btns[i], act_col, 0.14f, IG_EASE_OUT_CUBIC);
+                    } else {
+                        ctx->nodes.style_hot[bidx].bg_kind  = (uint8_t)IG_BG_SOLID;
+                        ctx->nodes.style_hot[bidx].bg_tok   = (uint8_t)IG_TOK_NONE;
+                        ctx->nodes.style_hot[bidx].bg_color = act_col;
+                        (void)ig_transition_bg_color(ctx, rt->btns[i], ig_rgba_a(act_col, 0.0f),
+                                                     0.14f, IG_EASE_OUT_CUBIC);
+                    }
+                } else {
+                    ctx->nodes.style_hot[bidx].bg_kind = sel ? (uint8_t)IG_BG_SOLID : (uint8_t)IG_BG_NONE;
+                    ctx->nodes.style_hot[bidx].bg_tok  = sel ? seg_active_bg : (uint8_t)IG_TOK_NONE;
+                }
                 ig_node_mark_dirty(ctx, rt->btns[i], IG_DIRTY_PAINT);
             }
             ig_node_set_text_style(ctx, rt->lbls[i], IG_TYPE_SMALL,
                                     sel ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
                                     ig_rgba(0, 0, 0, 0), true);
         } else {
-            /* Stonebreak Hairline-Underline Tabs: clean transparent tab + 2px cyan indicator */
+            /* Stonebreak Hairline-Underline Tabs: clean transparent tab + gliding 2px cyan indicator */
             ig_node_set_bg_tok(ctx, rt->btns[i], IG_TOK_NONE);
             ig_node_set_text_style(ctx, rt->lbls[i], IG_TYPE_SMALL,
                                     sel ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
                                     ig_rgba(0, 0, 0, 0), true);
             if (rt->bars && ig_node_is_alive(ctx, rt->bars[i])) {
-                ig_node_set_opacity(ctx, rt->bars[i], sel ? 1.0f : 0.0f);
+                ig_anim_cancel_for_node(ctx, rt->bars[i]);
+                if (do_anim && sel) {
+                    uint32_t c_bi = 0u, p_bi = 0u;
+                    ig_node_set_opacity(ctx, rt->bars[i], 1.0f);
+                    if (ig_node_resolve(ctx, rt->bars[i], &c_bi) &&
+                        ig_node_resolve(ctx, rt->bars[prev], &p_bi) &&
+                        ctx->nodes.layout_out[c_bi].place_valid &&
+                        ctx->nodes.layout_out[p_bi].place_valid) {
+                        float dx = ctx->nodes.layout_out[p_bi].rect.x - ctx->nodes.layout_out[c_bi].rect.x;
+                        if (fabsf(dx) > 0.5f) {
+                            ig_affine2d_t tf = ig_affine_identity();
+                            tf.tx = dx;
+                            ig_node_set_transform(ctx, rt->bars[i], tf);
+                            (void)ig_transition_node(ctx, rt->bars[i], IG_ANIM_PROP_TX,
+                                                     0.0f, 0.15f, IG_EASE_OUT_CUBIC);
+                        }
+                    }
+                } else {
+                    uint32_t bi = 0u;
+                    if (ig_node_resolve(ctx, rt->bars[i], &bi)) {
+                        ig_style_ext_t *bext = ig_node_style_ext_mut_if(ctx, bi);
+                        if (bext) bext->has_transform = false;
+                    }
+                    ig_node_set_opacity(ctx, rt->bars[i], sel ? 1.0f : 0.0f);
+                }
             }
         }
     }
@@ -4635,6 +4690,8 @@ typedef struct {
     bool        trapped;
     bool        dismiss_scrim;
     bool        is_drawer;
+    bool        from_left;
+    bool        has_synced;
     bool        ovl_counted;
 } ig_modal_rt_t;
 
@@ -4651,11 +4708,55 @@ static void ig_modal_cleanup(void *ud) {
     ig_mem_free(&a, rt);
 }
 
+static void ovl_anim_enter(ig_ctx_t *ctx, ig_node_t node, float tx, float ty, float sc) {
+    if (!ctx || !ig_node_is_alive(ctx, node)) return;
+    ig_anim_cancel_for_node(ctx, node);
+    ig_node_set_opacity(ctx, node, 0.02f);
+    (void)ig_transition_node(ctx, node, IG_ANIM_PROP_OPACITY, 1.0f, 0.14f, IG_EASE_OUT_CUBIC);
+    if (tx != 0.0f || ty != 0.0f || sc != 1.0f) {
+        ig_affine2d_t tf = ig_affine_identity();
+        tf.tx = tx; tf.ty = ty; tf.sx = sc; tf.sy = sc;
+        ig_node_set_transform(ctx, node, tf);
+        if (tx != 0.0f) (void)ig_transition_node(ctx, node, IG_ANIM_PROP_TX, 0.0f, 0.14f, IG_EASE_OUT_CUBIC);
+        if (ty != 0.0f) (void)ig_transition_node(ctx, node, IG_ANIM_PROP_TY, 0.0f, 0.14f, IG_EASE_OUT_CUBIC);
+        if (sc != 1.0f) {
+            (void)ig_transition_node(ctx, node, IG_ANIM_PROP_SX, 1.0f, 0.14f, IG_EASE_OUT_CUBIC);
+            (void)ig_transition_node(ctx, node, IG_ANIM_PROP_SY, 1.0f, 0.14f, IG_EASE_OUT_CUBIC);
+        }
+    }
+}
+
+static void ovl_anim_snap(ig_ctx_t *ctx, ig_node_t node) {
+    if (!ctx || !ig_node_is_alive(ctx, node)) return;
+    ig_anim_cancel_for_node(ctx, node);
+    ig_node_set_opacity(ctx, node, 1.0f);
+    uint32_t idx = 0u;
+    if (ig_node_resolve(ctx, node, &idx)) {
+        ig_style_ext_t *ext = ig_node_style_ext_mut_if(ctx, idx);
+        if (ext) ext->has_transform = false;
+    }
+}
+
 static void ig_modal_sync(ig_ctx_t *ctx, void *ud) {
     ig_modal_rt_t *rt = (ig_modal_rt_t *)ud;
     bool open = !ig_sig_is_null(rt->open) && ig_sig_get_bool(ctx, rt->open);
+    bool was_trapped = rt->trapped;
+    bool should_anim = rt->has_synced && open && !was_trapped &&
+                       ctx->layout_stats.layout_pass_count > 0u && !ig_calm_motion(ctx);
+    rt->has_synced = true;
+
     ig_node_set_display(ctx, rt->scrim, open ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
     ovl_set_open(ctx, rt->is_drawer ? IG_OVL_DRAWER : IG_OVL_MODAL, &rt->ovl_counted, open);
+
+    if (should_anim) {
+        ovl_anim_enter(ctx, rt->scrim, 0.0f, 0.0f, 1.0f);
+        if (rt->is_drawer) ovl_anim_enter(ctx, rt->dialog, rt->from_left ? -24.0f : 24.0f, 0.0f, 1.0f);
+        else               ovl_anim_enter(ctx, rt->dialog, 0.0f, 10.0f, 0.97f);
+    } else if (!open || ig_calm_motion(ctx) || ctx->layout_stats.layout_pass_count == 0u) {
+        ovl_anim_snap(ctx, rt->scrim);
+        ovl_anim_snap(ctx, rt->dialog);
+    }
+
     if (open && !rt->trapped) {
         ig_focus_trap_push(ctx, rt->dialog, ig_focus_get(ctx));
         rt->trapped = true;
@@ -4757,6 +4858,7 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
         rt->open          = open_sig;
         rt->dismiss_scrim = dismiss_scrim;
         rt->is_drawer     = is_drawer;
+        rt->from_left     = from_left;
     }
 
     ig_builder_push(ctx, dlg);
@@ -4843,6 +4945,7 @@ typedef struct {
     uint32_t    key_lid;
     ig_sig_t   open;
     bool        is_open;
+    bool        has_synced;
     bool        ovl_counted;
     bool        skip_restore_once;
 } ig_pop_rt_t;
@@ -4870,8 +4973,19 @@ static void ig_pop_cleanup(void *ud) {
 static void ig_pop_sync(ig_ctx_t *ctx, void *ud) {
     ig_pop_rt_t *rt = (ig_pop_rt_t *)ud;
     bool open = !ig_sig_is_null(rt->open) && ig_sig_get_bool(ctx, rt->open);
+    bool should_anim = rt->has_synced && open && !rt->is_open &&
+                       ctx->layout_stats.layout_pass_count > 0u && !ig_calm_motion(ctx);
+    rt->has_synced = true;
+
     ig_node_set_display(ctx, rt->pop, open ? IG_DISPLAY_FLEX : IG_DISPLAY_NONE);
     ovl_set_open(ctx, IG_OVL_POPOVER, &rt->ovl_counted, open);
+
+    if (should_anim) {
+        ovl_anim_enter(ctx, rt->pop, 0.0f, -6.0f, 0.98f);
+    } else if (!open || ig_calm_motion(ctx) || ctx->layout_stats.layout_pass_count == 0u) {
+        ovl_anim_snap(ctx, rt->pop);
+    }
+
     if (open && !rt->is_open) {
         ig_node_t prev = ig_focus_get(ctx);
         if (ig_node_is_null(prev) && ig_node_is_alive(ctx, rt->anchor)) prev = rt->anchor;
@@ -6137,6 +6251,9 @@ void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uin
             .on_click = toast_close_cb, .ud = it,
         });
         ig_builder_pop(ctx);
+    }
+    if (ctx->layout_stats.layout_pass_count > 0u && !ig_calm_motion(ctx)) {
+        ovl_anim_enter(ctx, it->card, 0.0f, 12.0f, 1.0f);
     }
     toast_avoid_focus(mgr);
     if (duration_ms > 0u) {

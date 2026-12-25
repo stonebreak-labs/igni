@@ -160,6 +160,7 @@ static bool km_parse_chord_ex(const char *chord, uint32_t *out_key, uint32_t *ou
     else if (km_eq_ci(tok, "PageDown") || km_eq_ci(tok, "PgDn"))  key = IG_KEY_PAGE_DOWN;
     else if (km_eq_ci(tok, "F2"))                                 key = IG_KEY_F2;
     else if (km_eq_ci(tok, "F3"))                                 key = IG_KEY_F3;
+    else if (km_eq_ci(tok, "F10"))                                key = IG_KEY_F10;
     else if (km_eq_ci(tok, "Plus") || strcmp(tok, "+") == 0) {
         key = IG_KEY_PLUS;
         shifted_punct = true;

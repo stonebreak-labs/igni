@@ -30,6 +30,7 @@ typedef struct {
     ig_bp_rule_t     show_from_bp;
     ig_bp_rule_t     show_until_bp;
     ig_sig_t         icon_sig;   /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
+    bool             show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
 } ig_icon_btn_t;
 
 typedef struct {
@@ -171,10 +172,12 @@ static inline __attribute__((always_inline)) ig_node_t ig_build_icon_button_disp
 static inline ig_node_t ig_build_icon_button_dispatch_(ig_ctx_t *ctx, const ig_icon_btn_t *spec)
 #endif
 {
-    if (spec && !ig_sig_is_null(spec->icon_sig)) {
-        return ig_build_icon_button(ctx, spec);
-    }
-    return ig_build_icon_button_plain_(ctx, spec);
+    bool has_rev   = spec && spec->show_on_parent_hover;
+    ig_node_t node = (spec && !ig_sig_is_null(spec->icon_sig))
+                   ? ig_build_icon_button(ctx, spec)
+                   : ig_build_icon_button_plain_(ctx, spec);
+    if (has_rev) ig_build_attach_hover_reveal_(ctx, node);
+    return node;
 }
 ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec);
 ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec);

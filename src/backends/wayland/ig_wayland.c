@@ -197,6 +197,7 @@ static uint32_t evdev_to_ig_key(const ig_wl_backend_t *be, uint32_t evdev) {
         case KEY_KP0:       return IG_KEY_0;
         case KEY_F2:        return IG_KEY_F2;
         case KEY_F3:        return IG_KEY_F3;
+        case KEY_F10:       return IG_KEY_F10;
         default: break;
     }
     if (be && be->xkb_state) {
@@ -3314,11 +3315,13 @@ static void ctl_settle_frame(ig_wl_backend_t *be) {
     ig_win_t win = be->primary_win;
     (void)ig_async_drain(be->ctx);
     (void)ig_timers_tick(be->ctx, wl_now_ms(be));
-    for (int i = 0; i < 4; i++) {
-        (void)ig_anim_tick(be->ctx, 0.016f);
+    for (int i = 0; i < 32; i++) {
+        bool had_anim = ig_anim_active_count(be->ctx) > 0u;
+        bool still_anim = ig_anim_tick(be->ctx, 0.016f);
         ig_frame_begin(be->ctx);
         ig_layout_solve(be->ctx, win);
         ig_frame_end(be->ctx);
+        if (i >= 3 && !had_anim && !still_anim) break;
     }
     wl_sync_cursor(be);
 }
@@ -3640,6 +3643,7 @@ static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mo
     else if (strcmp(p, "-") == 0 || strcasecmp(p, "Minus") == 0) key = IG_KEY_MINUS;
     else if (strcasecmp(p, "F2") == 0)                      key = IG_KEY_F2;
     else if (strcasecmp(p, "F3") == 0)                      key = IG_KEY_F3;
+    else if (strcasecmp(p, "F10") == 0)                     key = IG_KEY_F10;
     else if (strlen(p) == 1u) {
         unsigned char c = (unsigned char)p[0];
         if (c == '0') key = IG_KEY_0;
@@ -5206,6 +5210,9 @@ int ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv) {
     if (cli.font_size >= 10.0f) ig_theme_set_base_font(ctx, cli.font_size);
     if (cli.zoom >= 0.5f) ig_theme_set_zoom(ctx, cli.zoom);
     if (cli.reduced_motion) ig_theme_set_reduced_motion(ctx, true);
+    if (cli.audit_json || cli.dump_tree || cli.trace_json || (cli.render_png && !cli.ctl_sock)) {
+        ig_set_calm_motion(ctx, true);
+    }
 
     be.pending_win_transparent = desc->transparent;
     be.pending_win_decoration  = (ig_win_decoration_t)(desc->decoration & 3u);

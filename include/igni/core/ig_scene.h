@@ -56,7 +56,8 @@ typedef enum {
 typedef enum {
     IG_POS_RELATIVE = 0,
     IG_POS_ABSOLUTE,
-    IG_POS_ANCHORED
+    IG_POS_ANCHORED,
+    IG_POS_STICKY
 } ig_pos_mode_t;
 
 typedef enum {
@@ -149,6 +150,8 @@ typedef struct {
 
     /* Positioning & Anchored Floating */
     ig_pos_mode_t pos;
+    ig_edges_t    inset;            /* top/right/bottom/left insets for ABSOLUTE & STICKY */
+    float         aspect_ratio;     /* optional width/height ratio (0 = off) */
     ig_len_t      inset_x;
     ig_len_t      inset_y;
     ig_node_t     anchor;
@@ -402,6 +405,21 @@ uint8_t    ig_node_dirty_mask(const ig_ctx_t *ctx, ig_node_t node);
 ig_layout_in_t        ig_layout_in_default(void);
 ig_style_t            ig_style_default(void);
 void                   ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in);
+void                   ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in);
+void                   ig_sticky_register_(ig_ctx_t *ctx);
+#if defined(__GNUC__) || defined(__clang__)
+static inline __attribute__((always_inline)) void ig_node_set_layout_dispatch_(
+    ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
+#else
+static inline void ig_node_set_layout_dispatch_(
+    ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
+#endif
+{
+    bool is_sticky = in && in->pos == IG_POS_STICKY;
+    ig_node_set_layout_core_(ctx, node, in);
+    if (is_sticky) ig_sticky_register_(ctx);
+}
+#define ig_node_set_layout(ctx, node, ...) ig_node_set_layout_dispatch_((ctx), (node), __VA_ARGS__)
 const ig_layout_in_t *ig_node_get_layout(const ig_ctx_t *ctx, ig_node_t node);
 const ig_layout_out_t *ig_node_get_rect_out(const ig_ctx_t *ctx, ig_node_t node);
 ig_rect_t             ig_node_rect(const ig_ctx_t *ctx, ig_node_t node);

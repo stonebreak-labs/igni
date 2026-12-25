@@ -832,7 +832,7 @@ const KEY_MAP = {
   Tab: 1, Enter: 2, Escape: 3, " ": 4, Backspace: 5, Delete: 6,
   ArrowLeft: 7, ArrowRight: 8, ArrowUp: 9, ArrowDown: 10,
   Home: 11, End: 12, PageUp: 13, PageDown: 14,
-  "+": 15, "=": 15, "-": 16, "0": 17, F3: 18, F2: 19
+  "+": 15, "=": 15, "-": 16, "0": 17, F3: 18, F2: 19, F10: 20
 };
 
 function mapDomKey(ev) {

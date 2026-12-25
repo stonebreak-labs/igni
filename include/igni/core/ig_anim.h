@@ -71,6 +71,12 @@ uint32_t   ig_anim_active_count(const ig_ctx_t *ctx);
 /* Advance all springs/transitions by dt_sec; returns true if any animation remains active */
 bool       ig_anim_tick(ig_ctx_t *ctx, float dt_sec);
 
+/* First-class FLIP (First, Last, Invert, Play) layout transitions (0 layout passes during glide).
+ * Call ig_anim_flip_record() before reordering/inserting children under `parent`,
+ * then ig_anim_flip_play() after reordering (runs immediately if clean or right after next layout). */
+void       ig_anim_flip_record(ig_ctx_t *ctx, ig_node_t parent);
+void       ig_anim_flip_play(ig_ctx_t *ctx, ig_node_t parent, float duration_sec, ig_ease_t ease);
+
 #ifdef __cplusplus
 }
 #endif

@@ -658,6 +658,8 @@ static bool ig_audit_node_flow_visible(const ig_ctx_t *ctx, uint32_t idx) {
     return r->w > 0.5f && r->h > 0.5f;
 }
 
+static bool ig_audit_node_vis_rect(const ig_ctx_t *ctx, uint32_t idx, ig_rect_t vp, ig_rect_t *out_vis);
+
 static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            float win_w, float clip_r_x, ig_rgba_t eff_bg,
                            bool inside_scroll_x, bool can_scroll_x, bool inside_scroll_y,
@@ -1197,10 +1199,14 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                       "Non-decorative image missing alt/a11y_label (WCAG 1.1.1)");
     }
 
-    /* 6. Focused element completely clipped out of view */
+    /* 6. Focused element completely clipped out of view (sticky-aware) */
     if ((a11y_st & IG_A11Y_STATE_FOCUSED) != 0u) {
-        ig_rect_t vis = ig_rect_intersect(lo->rect, lo->clip_rect);
-        if (vis.w <= 0.0f || vis.h <= 0.0f) {
+        uint16_t wi = n->window_idx[idx];
+        ig_rect_t wvp = (wi < ctx->wins.count && ctx->wins.alive[wi])
+                      ? (ig_rect_t){ 0.0f, 0.0f, ctx->wins.w[wi], ctx->wins.h[wi] }
+                      : (ig_rect_t){ 0.0f, 0.0f, win_w, 1e6f };
+        ig_rect_t vis = { 0.0f, 0.0f, 0.0f, 0.0f };
+        if (!ig_audit_node_vis_rect(ctx, idx, wvp, &vis)) {
             ig_audit_push(rep, IG_AUDIT_FOCUS_OUT_OF_VIEW, h, 0.0f, 1.0f,
                            "Focused node is completely clipped out of view");
         }
@@ -1377,17 +1383,48 @@ static bool ig_audit_is_intentional_overlay(const ig_ctx_t *ctx, uint32_t idx) {
 
 static bool ig_audit_node_vis_rect(const ig_ctx_t *ctx, uint32_t idx, ig_rect_t vp, ig_rect_t *out_vis) {
     const ig_nodes_soa_t *n = &ctx->nodes;
+    uint32_t chain[128];
+    uint32_t clen = 0u;
+    bool has_sticky = false;
     uint32_t cur = idx;
-    uint32_t guard = 0u;
-    while (cur != IG_INVALID_IDX && cur < n->cap && guard++ < 128u) {
+    while (cur != IG_INVALID_IDX && cur < n->cap && clen < 128u) {
         if (!n->alive[cur] || ig_node_is_display_hidden(ctx, cur)) return false;
         if (ig_node_a11y_states(ctx, cur) & IG_A11Y_STATE_HIDDEN) return false;
         if (n->style_hot[cur].opacity <= 0.01f) return false;
+        if (ctx->sticky_offset_fn && n->layout_hot[cur].pos == (uint8_t)IG_POS_STICKY) {
+            has_sticky = true;
+        }
+        chain[clen++] = cur;
         cur = n->parent[cur];
     }
     const ig_layout_out_t *lo = &n->layout_out[idx];
     if (lo->rect.w <= 0.5f || lo->rect.h <= 0.5f) return false;
-    ig_rect_t vis = ig_rect_intersect(ig_rect_intersect(lo->rect, lo->clip_rect), vp);
+    ig_rect_t r = lo->rect;
+    ig_rect_t eff_clip = lo->clip_rect;
+    if (has_sticky) {
+        float acc_dx = 0.0f, acc_dy = 0.0f;
+        eff_clip = vp;
+        for (uint32_t i = clen; i > 0u; i--) {
+            uint32_t ci = chain[i - 1u];
+            if (n->layout_hot[ci].pos == (uint8_t)IG_POS_STICKY) {
+                float sx = 0.0f, sy = 0.0f;
+                ig_node_sticky_offset(ctx, ci, &sx, &sy);
+                acc_dx += sx;
+                acc_dy += sy;
+            }
+            ig_rect_t cr = n->layout_out[ci].rect;
+            cr.x += acc_dx;
+            cr.y += acc_dy;
+            if (i > 1u) {
+                if (n->layout_hot[ci].flags & (IG_LH_SCROLL_X | IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW)) {
+                    eff_clip = ig_rect_intersect(eff_clip, cr);
+                }
+            } else {
+                r = cr;
+            }
+        }
+    }
+    ig_rect_t vis = ig_rect_intersect(ig_rect_intersect(r, eff_clip), vp);
     if (vis.w <= 0.5f || vis.h <= 0.5f) return false;
     if (out_vis) *out_vis = vis;
     return true;
