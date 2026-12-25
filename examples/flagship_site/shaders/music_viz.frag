@@ -20,8 +20,11 @@ layout(std140, set = 0, binding = 0) uniform IgShaderUbo {
                            * 20: (bass, energy, phase, radial_angle),
                            * 21: (mode, variant, radial_cy_norm, intensity),
                            * 22: (accent_r, accent_g, accent_b, use_custom_accent),
-                           * 23: (alpha_scale, radial_inner_r_norm, reserved, reserved) */
+                           * 23: (alpha_scale, radial_inner_r_norm, xfade_t, reserved) */
 };
+
+layout(set = 0, binding = 1) uniform sampler2D u_image;
+layout(set = 0, binding = 2) uniform sampler2D u_image_b;
 
 layout(location = 0) in vec2 v_uv;
 layout(location = 1) in vec2 v_local_px;
@@ -164,6 +167,19 @@ void main() {
     float phase       = u_params[20].z;
     float rad_angle   = u_params[20].w;
     int   mode        = int(floor(u_params[21].x + 0.5));
+    if (mode == 3) {
+        /* ==================== MODE 3: DUAL-TEXTURE ALBUM ART CROSSFADE ==================== */
+        float xfade = clamp(u_params[23].z, 0.0, 1.0);
+        float blend = smoothstep(0.0, 1.0, xfade);
+        vec2 uv_a = clamp((v_uv - vec2(0.5)) * (1.0 - 0.04 * blend) + vec2(0.5), vec2(0.0), vec2(1.0));
+        vec2 uv_b = clamp((v_uv - vec2(0.5)) * (1.0 + 0.04 * (1.0 - blend)) + vec2(0.5), vec2(0.0), vec2(1.0));
+        vec4 art_a = textureLod(u_image, uv_a, 0.0);
+        vec4 art_b = textureLod(u_image_b, uv_b, 0.0);
+        vec3 art_lin = mix(art_a.rgb, art_b.rgb, blend);
+        float dither_art = ign_dither(v_screen_px) * (1.0 / 510.0) * mask;
+        out_color = vec4(max(art_lin * mask + vec3(dither_art), vec3(0.0)), mask);
+        return;
+    }
     bool  is_showcase = u_params[21].y > 0.5;
     float rad_cy_norm = (u_params[21].z > 0.05) ? u_params[21].z : (is_showcase ? 0.50 : 0.44);
     float intensity   = (u_params[21].w > 0.01) ? clamp(u_params[21].w, 0.1, 1.5) : 1.0;

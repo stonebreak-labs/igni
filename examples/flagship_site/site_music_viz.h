@@ -183,4 +183,11 @@ static inline void site_viz_pack_params(const site_viz_sim_t *sim,
     out_params[95] = 0.0f;
 }
 
+static inline void site_viz_pack_art_xfade(float xfade_t,
+                                           float out_params[IG_SHADER_MAX_PARAMS]) {
+    memset(out_params, 0, sizeof(float) * IG_SHADER_MAX_PARAMS);
+    out_params[84] = 3.0f; /* mode 3 = dual-texture u_image -> u_image_b album art crossfade */
+    out_params[94] = ig_clampf(xfade_t, 0.0f, 1.0f);
+}
+
 #endif /* SITE_MUSIC_VIZ_H */

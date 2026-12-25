@@ -1,8 +1,19 @@
 #ifndef IGNI_FLAGSHIP_SITE_EX_MUSIC_CORE_H
 #define IGNI_FLAGSHIP_SITE_EX_MUSIC_CORE_H
 /* ============================================================================================
- * APP 1: SWAMPBOX — FULL-BLEED ATMOSPHERIC MINI-PLAYER (#/examples/swampbox)
+ * APP 1: MUSIC PLAYER — FULL-BLEED ATMOSPHERIC DESKTOP PLAYER (#/examples/music-player)
+ * Upgraded onto Igni v0.5.0 M1+M2: declarative positioning, IG_SLIDER_SLIM + buffered_sig,
+ * circular IG_ICON_BUTTON media icons, keyed IG_DND_LIST + IG_LIST_ITEM + IG_INLINE_EDIT,
+ * scoped ig_keymap_t, right-click track menus, and dual-texture u_image/u_image_b crossfade.
  * ============================================================================================ */
+
+enum {
+    EX_SWAMP_CMD_PLAY   = 201u,
+    EX_SWAMP_CMD_NEXT   = 202u,
+    EX_SWAMP_CMD_QUEUE  = 203u,
+    EX_SWAMP_CMD_LYRICS = 204u,
+    EX_SWAMP_CMD_RADIO  = 205u
+};
 
 typedef struct {
     const char *title;
@@ -72,6 +83,67 @@ static const ex_swamp_track_t k_swamp_tracks[EX_SWAMP_TRACK_COUNT] = {
     },
 };
 
+typedef struct {
+    site_app_t     *app;
+    ig_node_t       canvas;
+    ig_shader_t     viz_shader;
+    site_viz_sim_t  sim;
+    int32_t         last_sim_track;
+    int32_t         prev_art_track;
+    float           art_xfade_t;
+    ig_sig_t        art_xfade_anim;
+    float           play_pos_sec;
+    int             last_disp_sec;
+    float           prev_vol_unmuted;
+    bool            seek_scrubbing;
+
+    /* Scope-owned v0.5.0 M1+M2 state (zero changes to site_state.h!) */
+    ig_keymap_t    *keymap;
+    ig_sig_t        seek_frac_sig;
+    ig_sig_t        seek_buf_sig;
+    ig_sig_t        play_icon_sig;
+    ig_sig_t        vol_icon_sig;
+    ig_sig_t        heart_icon_sig;
+    ig_sig_t        heart_active_sig;
+    ig_sig_t        radio_active_sig;
+    ig_sig_t        radio_status_sig;
+    ig_sig_t        mix_title_sig;
+    ig_sig_t        queue_ver_sig;
+    ig_sig_t        queue_meta_sig;
+    int32_t         queue_order[EX_SWAMP_TRACK_COUNT];
+    bool            track_fav[EX_SWAMP_TRACK_COUNT];
+    ig_sig_t        track_sel_sigs[EX_SWAMP_TRACK_COUNT];
+    ig_sig_t        track_fav_icon_sigs[EX_SWAMP_TRACK_COUNT];
+    ig_sig_t        track_fav_active_sigs[EX_SWAMP_TRACK_COUNT];
+
+    /* Retained GPU & visual nodes */
+    ig_node_t       ambient_shader;
+    ig_image_t      album_imgs[EX_SWAMP_TRACK_COUNT];
+    ig_node_t       backdrop_img;
+    ig_node_t       art_canvas;
+    ig_node_t       radial_img_node;
+    ig_node_t       cd_stage;
+    ig_node_t       showcase_stage;
+    ig_node_t       showcase_shader;
+    ig_node_t       radial_disc;
+    ig_node_t       art_box;
+    ig_node_t       disc_btns[EX_SWAMP_TRACK_COUNT];
+    ig_node_t       disc_l0[EX_SWAMP_TRACK_COUNT];
+    ig_node_t       disc_l1[EX_SWAMP_TRACK_COUNT];
+    ig_node_t       disc_l2[EX_SWAMP_TRACK_COUNT];
+    ig_node_t       codec_pill, codec_txt, offline_pill, offline_txt;
+    ig_node_t       dock_btns[5];
+    ig_node_t       dock_txts[5];
+    ig_sig_t        drawer_open_sig;
+    ig_node_t       drawer_dlg;
+} ex_swamp_rt_t;
+
+typedef struct {
+    ex_swamp_rt_t *rt;
+    int32_t        idx;
+    ig_node_t      drag_handle;
+} ex_swamp_slot_ud_t;
+
 static ig_rgba_t ex_swamp_track_accent(const ig_theme_t *th, int32_t ti) {
     switch (ti) {
         case 0:  return ig_rgba_mix(th->crimson, th->accent, 0.45f);
@@ -91,6 +163,8 @@ static ig_rgba_t ex_swamp_track_secondary(const ig_theme_t *th, int32_t ti) {
         default: return th->amber;
     }
 }
+
+/* ---- Existing app->ex_swamp_* memo callbacks (required by site_view_examples.h) ---- */
 
 static void ex_swamp_compute_title(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
@@ -154,126 +228,242 @@ static void ex_swamp_compute_sleep_txt(ig_ctx_t *ctx, ig_str_buf_t *out, void *u
     ig_str_buf_set_cstr(out, (si >= 0 && si < 4) ? k_smsg[si] : k_smsg[0]);
 }
 
-static void ex_swamp_select_track(ig_ctx_t *ctx, site_app_t *app, int32_t next_idx) {
-    if (next_idx < 0) next_idx = (int32_t)EX_SWAMP_TRACK_COUNT - 1;
-    if ((uint32_t)next_idx >= EX_SWAMP_TRACK_COUNT) next_idx = 0;
+/* ---- Actions, Queue Ordering, Track Radio & Scoped Keymap Dispatch ---- */
+
+static void ex_swamp_sync_fav_sigs(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t active_ti) {
+    if (!ctx || !rt) return;
+    if (active_ti < 0 || (uint32_t)active_ti >= EX_SWAMP_TRACK_COUNT) active_ti = 0;
     IG_BATCH(ctx) {
-        ig_sig_set_i32(ctx, app->ex_swamp_track, next_idx);
-        ig_sig_set_f32(ctx, app->ex_swamp_pos_sec, (next_idx == 0) ? 114.0f : 32.0f);
+        for (uint32_t i = 0u; i < EX_SWAMP_TRACK_COUNT; i++) {
+            bool fav = rt->track_fav[i];
+            ig_sig_set_bool(ctx, rt->track_sel_sigs[i], ((int32_t)i == active_ti));
+            ig_sig_set_i32(ctx, rt->track_fav_icon_sigs[i],
+                           (int32_t)(fav ? IG_ICON_HEART_FILL : IG_ICON_HEART));
+            ig_sig_set_bool(ctx, rt->track_fav_active_sigs[i], fav);
+        }
+        bool cur_fav = rt->track_fav[active_ti];
+        ig_sig_set_i32(ctx, rt->heart_icon_sig,
+                       (int32_t)(cur_fav ? IG_ICON_HEART_FILL : IG_ICON_HEART));
+        ig_sig_set_bool(ctx, rt->heart_active_sig, cur_fav);
+        ig_sig_set_i32(ctx, rt->app->ex_swamp_liked, cur_fav ? 1 : 0);
     }
 }
 
-static void ex_swamp_on_play_toggle(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    bool next = !ig_sig_get_bool(ev->ctx, app->ex_swamp_playing);
-    ig_sig_set_bool(ev->ctx, app->ex_swamp_playing, next);
+static void ex_swamp_select_track(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t next_idx) {
+    if (!ctx || !rt || !rt->app) return;
+    site_app_t *app = rt->app;
+    if (next_idx < 0) next_idx = (int32_t)EX_SWAMP_TRACK_COUNT - 1;
+    if ((uint32_t)next_idx >= EX_SWAMP_TRACK_COUNT) next_idx = 0;
+    int32_t cur = ig_sig_get_i32(ctx, app->ex_swamp_track);
+    if (cur < 0 || (uint32_t)cur >= EX_SWAMP_TRACK_COUNT) cur = 0;
+
+    float new_pos = (next_idx == 0) ? 114.0f : 32.0f;
+    float dur     = k_swamp_tracks[next_idx].dur_sec;
+    float frac    = ig_clampf(dur > 0.0f ? new_pos / dur : 0.0f, 0.0f, 1.0f);
+
+    if (cur != next_idx) {
+        rt->prev_art_track = cur;
+        if (ig_node_is_alive(ctx, rt->art_canvas)) {
+            ig_shader_canvas_set_image(ctx, rt->art_canvas, rt->album_imgs[cur]);
+            ig_shader_canvas_set_image_b(ctx, rt->art_canvas, rt->album_imgs[next_idx]);
+        }
+        bool calm = ig_theme_reduced_motion(ctx);
+        rt->art_xfade_t = calm ? 1.0f : 0.0f;
+        float ap[IG_SHADER_MAX_PARAMS];
+        site_viz_pack_art_xfade(rt->art_xfade_t, ap);
+        if (ig_node_is_alive(ctx, rt->art_canvas)) {
+            ig_shader_canvas_set_params(ctx, rt->art_canvas, ap, IG_SHADER_MAX_PARAMS);
+        }
+        ig_sig_set_bool(ctx, rt->art_xfade_anim, !calm);
+    }
+
+    IG_BATCH(ctx) {
+        ig_sig_set_i32(ctx, app->ex_swamp_track, next_idx);
+        ig_sig_set_f32(ctx, app->ex_swamp_pos_sec, new_pos);
+        ig_sig_set_f32(ctx, rt->seek_frac_sig, frac);
+        ig_sig_set_f32(ctx, rt->seek_buf_sig, ig_clampf(frac + 0.28f, 0.34f, 1.0f));
+    }
+    ex_swamp_sync_fav_sigs(ctx, rt, next_idx);
 }
 
-static void ex_swamp_on_prev(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    ex_swamp_select_track(ev->ctx, app, ig_sig_get_i32(ev->ctx, app->ex_swamp_track) - 1);
+static void ex_swamp_toggle_drawer(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t which) {
+    if (!ctx || !rt || !rt->app) return;
+    int32_t cur  = ig_sig_get_i32(ctx, rt->app->ex_swamp_drawer);
+    int32_t next = (cur == which) ? 0 : which;
+    IG_BATCH(ctx) {
+        ig_sig_set_i32(ctx, rt->app->ex_swamp_drawer, next);
+        ig_sig_set_bool(ctx, rt->drawer_open_sig, next != 0);
+    }
 }
 
-static void ex_swamp_on_next(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    int32_t cur = ig_sig_get_i32(ev->ctx, app->ex_swamp_track);
-    int32_t step = ig_sig_get_bool(ev->ctx, app->ex_swamp_shuffle) ? 2 : 1;
-    ex_swamp_select_track(ev->ctx, app, (cur + step) % (int32_t)EX_SWAMP_TRACK_COUNT);
+static void ex_swamp_toggle_fav_track(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t ti) {
+    if (!ctx || !rt || ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) return;
+    rt->track_fav[ti] = !rt->track_fav[ti];
+    int32_t active = ig_sig_get_i32(ctx, rt->app->ex_swamp_track);
+    ex_swamp_sync_fav_sigs(ctx, rt, active);
+    char msg[96];
+    snprintf(msg, sizeof(msg), "%s %s",
+             rt->track_fav[ti] ? "Favorited" : "Removed favorite",
+             k_swamp_tracks[ti].title);
+    ex_mc_push_toast(ctx, rt->app, msg, rt->track_fav[ti] ? IG_TONE_SUCCESS : IG_TONE_DEFAULT);
 }
+
+static void ex_swamp_start_radio(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t seed_ti) {
+    if (!ctx || !rt || !rt->app) return;
+    if (seed_ti < 0 || (uint32_t)seed_ti >= EX_SWAMP_TRACK_COUNT) seed_ti = 0;
+    rt->queue_order[0] = seed_ti;
+    /* Ensure all 5 unique tracks remain in queue_order */
+    bool seen[EX_SWAMP_TRACK_COUNT] = { false };
+    seen[seed_ti] = true;
+    uint32_t w = 1u;
+    for (uint32_t step = 1u; step < EX_SWAMP_TRACK_COUNT; step++) {
+        int32_t cand = (seed_ti + (int32_t)((step * 2u) % EX_SWAMP_TRACK_COUNT)) % (int32_t)EX_SWAMP_TRACK_COUNT;
+        if (!seen[cand]) { seen[cand] = true; rt->queue_order[w++] = cand; }
+    }
+    for (int32_t t = 0; t < (int32_t)EX_SWAMP_TRACK_COUNT && w < EX_SWAMP_TRACK_COUNT; t++) {
+        if (!seen[t]) { seen[t] = true; rt->queue_order[w++] = t; }
+    }
+    IG_BATCH(ctx) {
+        ig_sig_set_bool(ctx, rt->radio_active_sig, true);
+        ig_sig_fmt(ctx, rt->mix_title_sig, "%s Radio", k_swamp_tracks[seed_ti].title);
+        ig_sig_fmt(ctx, rt->radio_status_sig, "Radio seeded from %s", k_swamp_tracks[seed_ti].artist);
+        ig_sig_fmt(ctx, rt->queue_meta_sig, "%u tracks \xC2\xB7 Radio Mix", (unsigned)EX_SWAMP_TRACK_COUNT);
+        ig_sig_set_i32(ctx, rt->queue_ver_sig, ig_sig_get_i32(ctx, rt->queue_ver_sig) + 1);
+    }
+    ex_swamp_select_track(ctx, rt, seed_ti);
+    char msg[112];
+    snprintf(msg, sizeof(msg), "Started Track Radio from %s", k_swamp_tracks[seed_ti].title);
+    ex_mc_push_toast(ctx, rt->app, msg, IG_TONE_ACCENT);
+}
+
+static void ex_swamp_step_queue(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t dir) {
+    if (!ctx || !rt || !rt->app) return;
+    int32_t cur = ig_sig_get_i32(ctx, rt->app->ex_swamp_track);
+    int32_t pos = 0;
+    for (uint32_t i = 0u; i < EX_SWAMP_TRACK_COUNT; i++) {
+        if (rt->queue_order[i] == cur) { pos = (int32_t)i; break; }
+    }
+    int32_t step = (dir > 0 && ig_sig_get_bool(ctx, rt->app->ex_swamp_shuffle)) ? 2 : dir;
+    int32_t npos = (pos + step + (int32_t)EX_SWAMP_TRACK_COUNT * 2) % (int32_t)EX_SWAMP_TRACK_COUNT;
+    ex_swamp_select_track(ctx, rt, rt->queue_order[npos]);
+}
+
+static void ex_swamp_on_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) {
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (!ctx || !rt || !rt->app) return;
+    switch (id) {
+        case EX_SWAMP_CMD_PLAY:
+            ig_sig_set_bool(ctx, rt->app->ex_swamp_playing, !ig_sig_get_bool(ctx, rt->app->ex_swamp_playing));
+            break;
+        case EX_SWAMP_CMD_NEXT:
+            ex_swamp_step_queue(ctx, rt, 1);
+            break;
+        case EX_SWAMP_CMD_QUEUE:
+            ex_swamp_toggle_drawer(ctx, rt, 4);
+            break;
+        case EX_SWAMP_CMD_LYRICS:
+            ex_swamp_toggle_drawer(ctx, rt, 5);
+            break;
+        case EX_SWAMP_CMD_RADIO:
+            ex_swamp_start_radio(ctx, rt, ig_sig_get_i32(ctx, rt->app->ex_swamp_track));
+            break;
+        default:
+            break;
+    }
+}
+
+/* ---- Direct Button, Slider & Stage Callbacks ---- */
+
+static void ex_swamp_on_play_toggle(ig_ev_t *ev, void *ud) { ex_swamp_on_cmd(ev->ctx, EX_SWAMP_CMD_PLAY, ud); }
+static void ex_swamp_on_next(ig_ev_t *ev, void *ud)        { ex_swamp_on_cmd(ev->ctx, EX_SWAMP_CMD_NEXT, ud); }
+static void ex_swamp_on_prev(ig_ev_t *ev, void *ud)        { ex_swamp_step_queue(ev->ctx, (ex_swamp_rt_t *)ud, -1); }
+static void ex_swamp_on_radio_btn(ig_ev_t *ev, void *ud)   { ex_swamp_on_cmd(ev->ctx, EX_SWAMP_CMD_RADIO, ud); }
 
 static void ex_swamp_on_shuffle(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    ig_sig_set_bool(ev->ctx, app->ex_swamp_shuffle, !ig_sig_get_bool(ev->ctx, app->ex_swamp_shuffle));
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    ig_sig_set_bool(ev->ctx, rt->app->ex_swamp_shuffle, !ig_sig_get_bool(ev->ctx, rt->app->ex_swamp_shuffle));
 }
 
 static void ex_swamp_on_repeat(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    ig_sig_set_bool(ev->ctx, app->ex_swamp_repeat, !ig_sig_get_bool(ev->ctx, app->ex_swamp_repeat));
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    ig_sig_set_bool(ev->ctx, rt->app->ex_swamp_repeat, !ig_sig_get_bool(ev->ctx, rt->app->ex_swamp_repeat));
+}
+
+static void ex_swamp_on_like_cur(ig_ev_t *ev, void *ud) {
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    ex_swamp_toggle_fav_track(ev->ctx, rt, ig_sig_get_i32(ev->ctx, rt->app->ex_swamp_track));
+}
+
+static void ex_swamp_on_mute_toggle(ig_ev_t *ev, void *ud) {
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    float v = ig_sig_get_f32(ev->ctx, rt->app->ex_swamp_vol);
+    if (v > 0.01f) {
+        rt->prev_vol_unmuted = v;
+        ig_sig_set_f32(ev->ctx, rt->app->ex_swamp_vol, 0.0f);
+    } else {
+        float restore = (rt->prev_vol_unmuted > 0.05f) ? rt->prev_vol_unmuted : 0.72f;
+        ig_sig_set_f32(ev->ctx, rt->app->ex_swamp_vol, restore);
+    }
+}
+
+static void ex_swamp_on_seek_input(ig_ctx_t *ctx, float norm, void *ud) {
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    int32_t ti = ig_sig_get_i32(ctx, rt->app->ex_swamp_track);
+    if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
+    float pos = ig_clampf(norm, 0.0f, 1.0f) * k_swamp_tracks[ti].dur_sec;
+    rt->seek_scrubbing = true;
+    rt->play_pos_sec   = pos;
+    rt->last_disp_sec  = (int)pos;
+    ig_sig_set_f32(ctx, rt->app->ex_swamp_pos_sec, pos);
+}
+
+static void ex_swamp_on_seek_commit(ig_ctx_t *ctx, float norm, void *ud) {
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (!rt || !rt->app) return;
+    ex_swamp_on_seek_input(ctx, norm, ud);
+    rt->seek_scrubbing = false;
+    ig_sig_set_f32(ctx, rt->seek_buf_sig, ig_clampf(norm + 0.24f, norm, 1.0f));
+}
+
+static void ex_swamp_on_vol_input(ig_ctx_t *ctx, float val, void *ud) {
+    (void)ctx;
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (rt && val > 0.02f) rt->prev_vol_unmuted = val;
 }
 
 static void ex_swamp_on_cycle_stage_viz(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    int32_t cur = ig_sig_get_i32(ev->ctx, app->ex_swamp_viz_mode);
-    ig_sig_set_i32(ev->ctx, app->ex_swamp_viz_mode, (cur >= 3) ? 0 : ((cur + 1) % 3));
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    int32_t cur = ig_sig_get_i32(ev->ctx, rt->app->ex_swamp_viz_mode);
+    ig_sig_set_i32(ev->ctx, rt->app->ex_swamp_viz_mode, (cur >= 3) ? 0 : ((cur + 1) % 3));
 }
 
 static void ex_swamp_on_toggle_coverflow(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    ig_sig_set_bool(ev->ctx, app->ex_swamp_coverflow, !ig_sig_get_bool(ev->ctx, app->ex_swamp_coverflow));
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    ig_sig_set_bool(ev->ctx, rt->app->ex_swamp_coverflow, !ig_sig_get_bool(ev->ctx, rt->app->ex_swamp_coverflow));
 }
 
 static void ex_swamp_on_quick_actions(ig_ev_t *ev, void *ud) {
     (void)ev;
-    site_app_t *app = (site_app_t *)ud;
-    if (app && app->palette) ig_palette_open(app->palette);
-}
-
-static void ex_swamp_on_like(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    int32_t cur = ig_sig_get_i32(ev->ctx, app->ex_swamp_liked);
-    ig_sig_set_i32(ev->ctx, app->ex_swamp_liked, cur == 1 ? 0 : 1);
-}
-
-static void ex_swamp_on_dislike(ig_ev_t *ev, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    int32_t cur = ig_sig_get_i32(ev->ctx, app->ex_swamp_liked);
-    ig_sig_set_i32(ev->ctx, app->ex_swamp_liked, cur == -1 ? 0 : -1);
-}
-
-typedef struct {
-    site_app_t *app;
-    int32_t     idx;
-    ig_sig_t   open_sig;
-} ex_swamp_idx_ud_t;
-
-static void ex_swamp_on_disc_click(ig_ev_t *ev, void *ud) {
-    ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)ud;
-    if (!du || !du->app) return;
-    ex_swamp_select_track(ev->ctx, du->app, du->idx);
-}
-
-static void ex_swamp_on_disc_key(ig_ev_t *ev, void *ud) {
-    ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)ud;
-    if (!du || !du->app) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        ex_swamp_select_track(ev->ctx, du->app, du->idx);
-        ev->prevent_default = true;
-    }
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (rt && rt->app && rt->app->palette) ig_palette_open(rt->app->palette);
 }
 
 static void ex_swamp_on_drawer_toggle(ig_ev_t *ev, void *ud) {
-    ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)ud;
-    if (!du || !du->app) return;
-    int32_t cur  = ig_sig_get_i32(ev->ctx, du->app->ex_swamp_drawer);
-    int32_t next = (cur == du->idx) ? 0 : du->idx;
-    IG_BATCH(ev->ctx) {
-        ig_sig_set_i32(ev->ctx, du->app->ex_swamp_drawer, next);
-        if (!ig_sig_is_null(du->open_sig)) {
-            ig_sig_set_bool(ev->ctx, du->open_sig, next != 0);
-        }
-    }
+    ex_swamp_slot_ud_t *su = (ex_swamp_slot_ud_t *)ud;
+    if (su && su->rt) ex_swamp_toggle_drawer(ev->ctx, su->rt, su->idx);
 }
 
 static void ex_swamp_on_wheel_slot_click(ig_ev_t *ev, void *ud) {
-    ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)ud;
-    if (!du || !du->app) return;
-    int32_t cur = ig_sig_get_i32(ev->ctx, du->app->ex_swamp_track);
-    int32_t target = (cur + (du->idx - 2) + (int32_t)EX_SWAMP_TRACK_COUNT) % (int32_t)EX_SWAMP_TRACK_COUNT;
-    ex_swamp_select_track(ev->ctx, du->app, target);
+    ex_swamp_slot_ud_t *su = (ex_swamp_slot_ud_t *)ud;
+    if (!su || !su->rt || !su->rt->app) return;
+    int32_t cur = ig_sig_get_i32(ev->ctx, su->rt->app->ex_swamp_track);
+    int32_t tgt = (cur + (su->idx - 2) + (int32_t)EX_SWAMP_TRACK_COUNT) % (int32_t)EX_SWAMP_TRACK_COUNT;
+    ex_swamp_select_track(ev->ctx, su->rt, tgt);
 }
 
-static void ex_swamp_on_wheel_slot_key(ig_ev_t *ev, void *ud) {
-    ex_swamp_idx_ud_t *du = (ex_swamp_idx_ud_t *)ud;
-    if (!du || !du->app) return;
-    if (ev->key == IG_KEY_ENTER || ev->key == IG_KEY_SPACE) {
-        int32_t cur = ig_sig_get_i32(ev->ctx, du->app->ex_swamp_track);
-        int32_t target = (cur + (du->idx - 2) + (int32_t)EX_SWAMP_TRACK_COUNT) % (int32_t)EX_SWAMP_TRACK_COUNT;
-        ex_swamp_select_track(ev->ctx, du->app, target);
-        ev->prevent_default = true;
-    }
-}
+/* ---- Bespoke 2D Vector Disc Art & GPU Frame Callbacks ---- */
 
-/* Bespoke multi-layered 2D vector album art generator (5 distinct moods, zero duplicate triangles!) */
 static void ex_swamp_draw_art_layers(ig_ctx_t *ctx, int32_t style,
                                      ig_node_t l0, ig_node_t l1, ig_node_t l2,
                                      const ig_theme_t *th) {
@@ -289,31 +479,23 @@ static void ex_swamp_draw_art_layers(ig_ctx_t *ctx, int32_t style,
     ig_path_init(&p2, ig_alloc_default());
 
     if (style == 0) {
-        /* Nocturnal Skyline & Reflective Horizon */
         ig_path_circle(&p0, 78.0f, 34.0f, 22.0f);
         ig_path_rounded_rect(&p0, 6.0f, 48.0f, 16.0f, 34.0f, 2.0f);
         ig_path_rounded_rect(&p0, 26.0f, 32.0f, 18.0f, 50.0f, 2.0f);
         ig_path_rounded_rect(&p0, 48.0f, 42.0f, 14.0f, 40.0f, 2.0f);
         ig_path_rounded_rect(&p0, 96.0f, 38.0f, 18.0f, 44.0f, 2.0f);
-        /* Twilight water/asphalt horizon plane */
         ig_path_move_to(&p1, 0.0f, 80.0f);  ig_path_line_to(&p1, 120.0f, 80.0f);
         ig_path_line_to(&p1, 120.0f, 120.0f); ig_path_line_to(&p1, 0.0f, 120.0f);
         ig_path_close(&p1);
-        /* Crisp shimmering water reflection streaks & skyline beacons */
         ig_path_rounded_rect(&p2, 22.0f, 88.0f, 56.0f, 3.0f, 1.5f);
         ig_path_rounded_rect(&p2, 46.0f, 96.0f, 48.0f, 2.8f, 1.4f);
-        ig_path_rounded_rect(&p2, 16.0f, 105.0f, 34.0f, 2.5f, 1.2f);
-        ig_path_rounded_rect(&p2, 64.0f, 109.0f, 38.0f, 2.5f, 1.2f);
         ig_path_circle(&p2, 78.0f, 34.0f, 11.0f);
     } else if (style == 1) {
-        /* Amber Vinyl Rings */
         ig_path_circle(&p0, 60.0f, 60.0f, 48.0f);
         ig_path_circle(&p1, 60.0f, 60.0f, 36.0f);
         ig_path_circle(&p1, 60.0f, 60.0f, 24.0f);
         ig_path_circle(&p2, 60.0f, 60.0f, 12.0f);
-        ig_path_circle(&p2, 60.0f, 60.0f, 3.5f);
     } else if (style == 2) {
-        /* Deep Oceanic Rings */
         ig_path_circle(&p0, 60.0f, 68.0f, 44.0f);
         ig_path_circle(&p0, 60.0f, 68.0f, 28.0f);
         for (int w = 0; w < 3; w++) {
@@ -322,32 +504,22 @@ static void ex_swamp_draw_art_layers(ig_ctx_t *ctx, int32_t style,
             ig_path_cubic_to(&p1, 36.0f, y - 14.0f, 84.0f, y + 14.0f, 112.0f, y);
         }
         ig_path_circle(&p2, 60.0f, 68.0f, 9.0f);
-        ig_path_circle(&p2, 34.0f, 38.0f, 5.0f);
     } else if (style == 3) {
-        /* Crimson Prism */
         ig_path_move_to(&p0, 60.0f, 16.0f);
         ig_path_line_to(&p0, 104.0f, 96.0f);
         ig_path_line_to(&p0, 16.0f, 96.0f);
         ig_path_close(&p0);
-        ig_path_move_to(&p1, 8.0f, 64.0f);   ig_path_line_to(&p1, 44.0f, 58.0f);
-        ig_path_move_to(&p1, 76.0f, 54.0f);  ig_path_line_to(&p1, 114.0f, 38.0f);
-        ig_path_move_to(&p1, 78.0f, 62.0f);  ig_path_line_to(&p1, 114.0f, 64.0f);
-        ig_path_move_to(&p1, 80.0f, 70.0f);  ig_path_line_to(&p1, 114.0f, 88.0f);
+        ig_path_move_to(&p1, 8.0f, 64.0f);  ig_path_line_to(&p1, 44.0f, 58.0f);
+        ig_path_move_to(&p1, 76.0f, 54.0f); ig_path_line_to(&p1, 114.0f, 38.0f);
+        ig_path_move_to(&p1, 80.0f, 70.0f); ig_path_line_to(&p1, 114.0f, 88.0f);
         ig_path_circle(&p2, 60.0f, 62.0f, 10.0f);
     } else {
-        /* Sunset Synthwave Horizon */
         ig_path_circle(&p0, 60.0f, 48.0f, 30.0f);
         for (int g = 0; g < 4; g++) {
             float y = 76.0f + (float)g * 11.0f;
-            ig_path_move_to(&p1, 4.0f, y);
-            ig_path_line_to(&p1, 116.0f, y);
-        }
-        for (int k = -2; k <= 2; k++) {
-            ig_path_move_to(&p1, 60.0f + (float)k * 10.0f, 76.0f);
-            ig_path_line_to(&p1, 60.0f + (float)k * 28.0f, 116.0f);
+            ig_path_move_to(&p1, 4.0f, y); ig_path_line_to(&p1, 116.0f, y);
         }
         ig_path_rounded_rect(&p2, 28.0f, 50.0f, 64.0f, 4.0f, 2.0f);
-        ig_path_rounded_rect(&p2, 34.0f, 60.0f, 52.0f, 4.0f, 2.0f);
     }
 
     if (ig_node_is_alive(ctx, l0)) {
@@ -355,149 +527,38 @@ static void ex_swamp_draw_art_layers(ig_ctx_t *ctx, int32_t style,
         ig_node_set_vector_viewbox(ctx, l0, 120.0f, 120.0f);
     }
     if (ig_node_is_alive(ctx, l1)) {
-        bool stroke_only = (style == 1 || style == 2 || style == 3 || style == 4);
+        bool stroke_only = (style >= 1);
         ig_node_set_vector(ctx, l1, p1.cmds, p1.count,
-                            stroke_only ? none : ig_rgba_a(dark, 0.85f),
-                            ig_rgba_a(sec, 0.88f), 2.2f);
+                           stroke_only ? none : ig_rgba_a(dark, 0.85f), ig_rgba_a(sec, 0.88f), 2.2f);
         ig_node_set_vector_viewbox(ctx, l1, 120.0f, 120.0f);
     }
     if (ig_node_is_alive(ctx, l2)) {
         ig_node_set_vector(ctx, l2, p2.cmds, p2.count, ig_rgba_a(hi, 0.90f), ig_rgba_a(acc, 0.92f), 1.5f);
         ig_node_set_vector_viewbox(ctx, l2, 120.0f, 120.0f);
     }
-
-    ig_path_free(&p0);
-    ig_path_free(&p1);
-    ig_path_free(&p2);
+    ig_path_free(&p0); ig_path_free(&p1); ig_path_free(&p2);
 }
-
-/* Tactile Scrubber & Volume Drag Handlers (0 layout passes!) */
-typedef struct {
-    site_app_t *app;
-    ig_node_t  track_node;
-    bool        is_volume;
-    bool        dragging;
-} ex_swamp_scrub_rt_t;
-
-static void ex_swamp_scrub_apply_x(ig_ctx_t *ctx, ex_swamp_scrub_rt_t *sr, float px) {
-    ig_rect_t r = ig_node_rect(ctx, sr->track_node);
-    if (r.w <= 1.0f) return;
-    float frac = ig_clampf((px - r.x) / r.w, 0.0f, 1.0f);
-    if (sr->is_volume) {
-        ig_sig_set_f32(ctx, sr->app->ex_swamp_vol, frac);
-    } else {
-        int32_t ti = ig_sig_get_i32(ctx, sr->app->ex_swamp_track);
-        if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
-        ig_sig_set_f32(ctx, sr->app->ex_swamp_pos_sec, frac * k_swamp_tracks[ti].dur_sec);
-    }
-}
-
-static void ex_swamp_scrub_down(ig_ev_t *ev, void *ud) {
-    ex_swamp_scrub_rt_t *sr = (ex_swamp_scrub_rt_t *)ud;
-    sr->dragging = true;
-    ig_pointer_capture(ev->ctx, sr->track_node);
-    ex_swamp_scrub_apply_x(ev->ctx, sr, ev->x);
-}
-
-static void ex_swamp_scrub_move(ig_ev_t *ev, void *ud) {
-    ex_swamp_scrub_rt_t *sr = (ex_swamp_scrub_rt_t *)ud;
-    if (!sr->dragging) return;
-    ex_swamp_scrub_apply_x(ev->ctx, sr, ev->x);
-}
-
-static void ex_swamp_scrub_up(ig_ev_t *ev, void *ud) {
-    ex_swamp_scrub_rt_t *sr = (ex_swamp_scrub_rt_t *)ud;
-    if (!sr->dragging) return;
-    sr->dragging = false;
-    ig_pointer_release(ev->ctx);
-}
-
-static void ex_swamp_scrub_key(ig_ev_t *ev, void *ud) {
-    ex_swamp_scrub_rt_t *sr = (ex_swamp_scrub_rt_t *)ud;
-    if (sr->is_volume) {
-        float v = ig_sig_get_f32(ev->ctx, sr->app->ex_swamp_vol);
-        if (ev->key == IG_KEY_LEFT)       v = ig_clampf(v - 0.05f, 0.0f, 1.0f);
-        else if (ev->key == IG_KEY_RIGHT) v = ig_clampf(v + 0.05f, 0.0f, 1.0f);
-        else return;
-        ig_sig_set_f32(ev->ctx, sr->app->ex_swamp_vol, v);
-        ev->prevent_default = true;
-    } else {
-        int32_t ti = ig_sig_get_i32(ev->ctx, sr->app->ex_swamp_track);
-        if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
-        float dur = k_swamp_tracks[ti].dur_sec;
-        float pos = ig_sig_get_f32(ev->ctx, sr->app->ex_swamp_pos_sec);
-        if (ev->key == IG_KEY_LEFT)       pos = ig_clampf(pos - 10.0f, 0.0f, dur);
-        else if (ev->key == IG_KEY_RIGHT) pos = ig_clampf(pos + 10.0f, 0.0f, dur);
-        else if (ev->key == IG_KEY_HOME)  pos = 0.0f;
-        else if (ev->key == IG_KEY_END)   pos = dur;
-        else return;
-        ig_sig_set_f32(ev->ctx, sr->app->ex_swamp_pos_sec, pos);
-        ev->prevent_default = true;
-    }
-}
-
-typedef struct {
-    site_app_t     *app;
-    ig_node_t      canvas;
-    ig_shader_t    viz_shader;
-    site_viz_sim_t  sim;
-    int32_t         last_sim_track;
-    float           play_pos_sec;
-    int             last_disp_sec;
-    ig_node_t      ambient_shader;
-    ig_image_t     album_imgs[EX_SWAMP_TRACK_COUNT];
-    ig_node_t      backdrop_img;
-    ig_node_t      art_img_node;
-    ig_node_t      radial_img_node;
-    ig_node_t      cd_stage;
-    ig_node_t      showcase_stage;
-    ig_node_t      showcase_shader;
-    ig_node_t      radial_disc;
-    ig_node_t      art_box;
-    ig_node_t      disc_btns[EX_SWAMP_TRACK_COUNT];
-    ig_node_t      disc_l0[EX_SWAMP_TRACK_COUNT];
-    ig_node_t      disc_l1[EX_SWAMP_TRACK_COUNT];
-    ig_node_t      disc_l2[EX_SWAMP_TRACK_COUNT];
-    ig_node_t      seek_fill, seek_thumb;
-    ig_node_t      vol_fill, vol_thumb, speaker_vec;
-    ig_node_t      play_btn, play_glyph;
-    ig_node_t      shuffle_btn, prev_btn, next_btn, repeat_btn, like_btn, dislike_btn;
-    ig_node_t      shuffle_vec, prev_vec, next_vec, repeat_vec, like_vec, dislike_vec;
-    ig_node_t      cf_btn, quick_btn;
-    ig_node_t      codec_pill, codec_txt, offline_pill, offline_txt;
-    ig_node_t      dock_btns[5];
-    ig_node_t      dock_txts[5];
-    ig_sig_t       drawer_open_sig;
-    ig_node_t      drawer_dlg;
-    bool            syncing_drawer;
-} ex_swamp_rt_t;
 
 static void ex_swamp_push_shader_uniforms(ig_ctx_t *ctx, ex_swamp_rt_t *rt,
                                           int32_t ti, int32_t vmode, int32_t stage_mode) {
     const ig_theme_t *th = ig_ctx_theme(ctx);
     if (!th || !rt) return;
     ig_rgba_t acc = ex_swamp_track_accent(th, ti);
-    bool viz_on = (vmode >= 0 && vmode < 3);
+    bool viz_on   = (vmode >= 0 && vmode < 3);
     int  mode_eff = viz_on ? vmode : 0;
 
     if (ig_node_is_alive(ctx, rt->ambient_shader)) {
-        float amb_alpha = (stage_mode == 1)
-                        ? (th->is_dark ? 0.14f : 0.14f)
-                        : (th->is_dark ? 0.36f : 0.40f);
+        float amb_alpha = (stage_mode == 1) ? 0.14f : (th->is_dark ? 0.36f : 0.40f);
         float p[IG_SHADER_MAX_PARAMS];
-        site_viz_pack_params(&rt->sim, mode_eff, false, 0.42f, 1.0f,
-                             true, acc, amb_alpha, 0.20f, p);
+        site_viz_pack_params(&rt->sim, mode_eff, false, 0.42f, 1.0f, true, acc, amb_alpha, 0.20f, p);
         ig_shader_canvas_set_params(ctx, rt->ambient_shader, p, IG_SHADER_MAX_PARAMS);
         ig_node_set_opacity(ctx, rt->ambient_shader, viz_on ? 1.0f : 0.0f);
     }
-
     if (ig_node_is_alive(ctx, rt->showcase_shader)) {
         float p[IG_SHADER_MAX_PARAMS];
-        site_viz_pack_params(&rt->sim, mode_eff, true, 0.50f, 1.0f,
-                             true, acc, viz_on ? 0.96f : 0.16f, 0.24f, p);
+        site_viz_pack_params(&rt->sim, mode_eff, true, 0.50f, 1.0f, true, acc, viz_on ? 0.96f : 0.16f, 0.24f, p);
         ig_shader_canvas_set_params(ctx, rt->showcase_shader, p, IG_SHADER_MAX_PARAMS);
     }
-
     if (stage_mode == 1 && vmode == 2 && ig_node_is_alive(ctx, rt->radial_disc)) {
         ig_style_t st = *ig_node_get_style(ctx, rt->radial_disc);
         st.has_transform     = true;
@@ -507,54 +568,53 @@ static void ex_swamp_push_shader_uniforms(ig_ctx_t *ctx, ex_swamp_rt_t *rt,
     }
 }
 
+static void ex_swamp_on_art_xfade_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
+    (void)now_ms;
+    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
+    if (!rt || !ig_node_is_alive(ctx, rt->art_canvas)) return;
+    rt->art_xfade_t = ig_clampf(rt->art_xfade_t + (float)dt_sec * 3.8f, 0.0f, 1.0f);
+    float ap[IG_SHADER_MAX_PARAMS];
+    site_viz_pack_art_xfade(rt->art_xfade_t, ap);
+    ig_shader_canvas_set_params(ctx, rt->art_canvas, ap, IG_SHADER_MAX_PARAMS);
+    if (rt->art_xfade_t >= 1.0f) {
+        ig_sig_set_bool(ctx, rt->art_xfade_anim, false);
+    }
+}
+
 static void ex_swamp_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
     (void)now_ms;
     ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
-    if (!rt || !rt->app) return;
+    if (!rt || !rt->app || !ig_sig_get_bool(ctx, rt->app->ex_swamp_playing)) return;
     site_app_t *app = rt->app;
-    if (!ig_sig_get_bool(ctx, app->ex_swamp_playing)) return;
-
     int32_t ti = ig_sig_get_i32(ctx, app->ex_swamp_track);
     if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
-    int32_t vmode      = ig_sig_get_i32(ctx, app->ex_swamp_viz_mode);
-    int32_t stage_mode = ig_sig_get_i32(ctx, app->ex_swamp_stage_mode);
 
-    /* Advance Swampbox dt-normalized GPU visualizer physics (0 layout passes!) */
     site_viz_step(&rt->sim, dt_sec, ti, 1.0f, 1.0f);
-    ex_swamp_push_shader_uniforms(ctx, rt, ti, vmode, stage_mode);
+    ex_swamp_push_shader_uniforms(ctx, rt, ti,
+                                  ig_sig_get_i32(ctx, app->ex_swamp_viz_mode),
+                                  ig_sig_get_i32(ctx, app->ex_swamp_stage_mode));
+    if (rt->seek_scrubbing) return;
 
-    /* Smooth paint-only playback scrub progression (layout_passes_delta == 0!) */
     float dur = k_swamp_tracks[ti].dur_sec;
     rt->play_pos_sec += (float)dt_sec;
     if (rt->play_pos_sec >= dur) {
         if (ig_sig_get_bool(ctx, app->ex_swamp_repeat)) {
             rt->play_pos_sec = 0.0f;
             rt->last_disp_sec = -1;
-            ig_sig_set_f32(ctx, app->ex_swamp_pos_sec, 0.0f);
+            IG_BATCH(ctx) {
+                ig_sig_set_f32(ctx, app->ex_swamp_pos_sec, 0.0f);
+                ig_sig_set_f32(ctx, rt->seek_frac_sig, 0.0f);
+            }
         } else {
-            int32_t nxt = ig_sig_get_bool(ctx, app->ex_swamp_shuffle)
-                ? (ti + 2) % (int32_t)EX_SWAMP_TRACK_COUNT
-                : (ti + 1) % (int32_t)EX_SWAMP_TRACK_COUNT;
-            ex_swamp_select_track(ctx, app, nxt);
-            rt->play_pos_sec  = (nxt == 0) ? 114.0f : 32.0f;
+            ex_swamp_step_queue(ctx, rt, 1);
+            rt->play_pos_sec  = ig_sig_get_f32(ctx, app->ex_swamp_pos_sec);
             rt->last_disp_sec = (int)rt->play_pos_sec;
         }
         return;
     }
 
     float sfrac = ig_clampf(dur > 0.0f ? rt->play_pos_sec / dur : 0.0f, 0.0f, 1.0f);
-    const ig_theme_t  *th  = ig_ctx_theme(ctx);
-    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
-    if (th && tok) {
-        ig_rgba_t bar_col = ig_wcag_adapt_fg(ex_swamp_track_accent(th, ti), tok->surface_base, th, 3.2f);
-        ex_mc_set_bar_paint(ctx, rt->seek_fill, sfrac, bar_col);
-        if (ig_node_is_alive(ctx, rt->seek_thumb)) {
-            ig_style_t st = *ig_node_get_style(ctx, rt->seek_thumb);
-            st.use_paint_slide = true;
-            st.paint_slide_x   = sfrac;
-            ig_node_set_style(ctx, rt->seek_thumb, &st);
-        }
-    }
+    ig_sig_set_f32(ctx, rt->seek_frac_sig, sfrac);
     int disp_sec = (int)rt->play_pos_sec;
     if (disp_sec != rt->last_disp_sec) {
         rt->last_disp_sec = disp_sec;
@@ -562,107 +622,15 @@ static void ex_swamp_on_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void 
     }
 }
 
-static void ex_swamp_draw_media_glyphs(ig_ctx_t *ctx, ex_swamp_rt_t *rt,
-                                       const ig_theme_t *th, const ig_tokens_t *tok,
-                                       ig_rgba_t acc, bool shuf, bool rep, int32_t liked) {
-    ig_rgba_t none = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
-    ig_rgba_t c_norm = tok->fg_primary;
-    ig_rgba_t c_shuf = shuf ? ex_col_pill_fg(th, acc, ex_col_pill_bg(tok, acc, true)) : c_norm;
-    ig_rgba_t c_rep  = rep  ? ex_col_pill_fg(th, acc, ex_col_pill_bg(tok, acc, true)) : c_norm;
-    ig_rgba_t c_like = (liked == 1)  ? ex_col_pill_fg(th, acc, ex_col_pill_bg(tok, acc, true)) : c_norm;
-    ig_rgba_t c_dis  = (liked == -1) ? ex_col_pill_fg(th, th->crimson, ex_col_pill_bg(tok, th->crimson, true)) : c_norm;
-
-    /* Shuffle: crossed arrows */
-    if (ig_node_is_alive(ctx, rt->shuffle_vec)) {
-        ig_path_t p; ig_path_init(&p, ig_alloc_default());
-        ig_path_move_to(&p, 3.5f, 7.0f);  ig_path_line_to(&p, 8.0f, 7.0f);
-        ig_path_line_to(&p, 14.5f, 17.0f); ig_path_line_to(&p, 20.0f, 17.0f);
-        ig_path_move_to(&p, 17.5f, 14.5f); ig_path_line_to(&p, 20.5f, 17.0f); ig_path_line_to(&p, 17.5f, 19.5f);
-        ig_path_move_to(&p, 3.5f, 17.0f); ig_path_line_to(&p, 8.0f, 17.0f);
-        ig_path_line_to(&p, 14.5f, 7.0f);  ig_path_line_to(&p, 20.0f, 7.0f);
-        ig_path_move_to(&p, 17.5f, 4.5f);  ig_path_line_to(&p, 20.5f, 7.0f);  ig_path_line_to(&p, 17.5f, 9.5f);
-        ig_node_set_vector(ctx, rt->shuffle_vec, p.cmds, p.count, none, c_shuf, 1.9f);
-        ig_node_set_vector_viewbox(ctx, rt->shuffle_vec, 24.0f, 24.0f);
-        ig_path_free(&p);
-    }
-    /* Previous Track: vertical bar + left-pointing triangle */
-    if (ig_node_is_alive(ctx, rt->prev_vec)) {
-        ig_path_t p; ig_path_init(&p, ig_alloc_default());
-        ig_path_rounded_rect(&p, 4.5f, 5.5f, 2.6f, 13.0f, 0.8f);
-        ig_path_move_to(&p, 19.0f, 5.5f);
-        ig_path_line_to(&p, 9.2f, 12.0f);
-        ig_path_line_to(&p, 19.0f, 18.5f);
-        ig_path_close(&p);
-        ig_node_set_vector(ctx, rt->prev_vec, p.cmds, p.count, c_norm, none, 0.0f);
-        ig_node_set_vector_viewbox(ctx, rt->prev_vec, 24.0f, 24.0f);
-        ig_path_free(&p);
-    }
-    /* Next Track: right-pointing triangle + vertical bar */
-    if (ig_node_is_alive(ctx, rt->next_vec)) {
-        ig_path_t p; ig_path_init(&p, ig_alloc_default());
-        ig_path_move_to(&p, 5.0f, 5.5f);
-        ig_path_line_to(&p, 14.8f, 12.0f);
-        ig_path_line_to(&p, 5.0f, 18.5f);
-        ig_path_close(&p);
-        ig_path_rounded_rect(&p, 16.9f, 5.5f, 2.6f, 13.0f, 0.8f);
-        ig_node_set_vector(ctx, rt->next_vec, p.cmds, p.count, c_norm, none, 0.0f);
-        ig_node_set_vector_viewbox(ctx, rt->next_vec, 24.0f, 24.0f);
-        ig_path_free(&p);
-    }
-    /* Repeat: looping arrows */
-    if (ig_node_is_alive(ctx, rt->repeat_vec)) {
-        ig_path_t p; ig_path_init(&p, ig_alloc_default());
-        ig_path_move_to(&p, 4.5f, 11.0f); ig_path_line_to(&p, 4.5f, 8.5f);
-        ig_path_quad_to(&p, 4.5f, 6.5f, 7.0f, 6.5f);
-        ig_path_line_to(&p, 19.0f, 6.5f);
-        ig_path_move_to(&p, 16.2f, 4.0f); ig_path_line_to(&p, 19.5f, 6.5f); ig_path_line_to(&p, 16.2f, 9.0f);
-        ig_path_move_to(&p, 19.5f, 13.0f); ig_path_line_to(&p, 19.5f, 15.5f);
-        ig_path_quad_to(&p, 19.5f, 17.5f, 17.0f, 17.5f);
-        ig_path_line_to(&p, 5.0f, 17.5f);
-        ig_path_move_to(&p, 7.8f, 15.0f); ig_path_line_to(&p, 4.5f, 17.5f); ig_path_line_to(&p, 7.8f, 20.0f);
-        ig_node_set_vector(ctx, rt->repeat_vec, p.cmds, p.count, none, c_rep, 1.9f);
-        ig_node_set_vector_viewbox(ctx, rt->repeat_vec, 24.0f, 24.0f);
-        ig_path_free(&p);
-    }
-    /* Like: Heart */
-    if (ig_node_is_alive(ctx, rt->like_vec)) {
-        ig_path_t p; ig_path_init(&p, ig_alloc_default());
-        ig_path_move_to(&p, 12.0f, 19.5f);
-        ig_path_cubic_to(&p, 5.0f, 14.5f, 3.8f, 9.5f, 6.8f, 6.6f);
-        ig_path_cubic_to(&p, 8.8f, 4.8f, 11.2f, 5.8f, 12.0f, 7.8f);
-        ig_path_cubic_to(&p, 12.8f, 5.8f, 15.2f, 4.8f, 17.2f, 6.6f);
-        ig_path_cubic_to(&p, 20.2f, 9.5f, 19.0f, 14.5f, 12.0f, 19.5f);
-        ig_path_close(&p);
-        ig_node_set_vector(ctx, rt->like_vec, p.cmds, p.count,
-                            (liked == 1) ? c_like : none, c_like, 1.9f);
-        ig_node_set_vector_viewbox(ctx, rt->like_vec, 24.0f, 24.0f);
-        ig_path_free(&p);
-    }
-    /* Dislike: Thumbs-down chevron + slash */
-    if (ig_node_is_alive(ctx, rt->dislike_vec)) {
-        ig_path_t p; ig_path_init(&p, ig_alloc_default());
-        ig_path_move_to(&p, 6.0f, 6.5f);  ig_path_line_to(&p, 16.5f, 6.5f);
-        ig_path_line_to(&p, 18.5f, 12.5f); ig_path_line_to(&p, 13.0f, 12.5f);
-        ig_path_line_to(&p, 12.2f, 18.5f); ig_path_line_to(&p, 10.2f, 18.5f);
-        ig_path_line_to(&p, 9.5f, 12.5f);  ig_path_line_to(&p, 6.0f, 12.5f);
-        ig_path_close(&p);
-        ig_node_set_vector(ctx, rt->dislike_vec, p.cmds, p.count,
-                            (liked == -1) ? c_dis : none, c_dis, 1.8f);
-        ig_node_set_vector_viewbox(ctx, rt->dislike_vec, 24.0f, 24.0f);
-        ig_path_free(&p);
-    }
-}
-
 static void ex_swamp_drawer_close_watch(ig_ctx_t *ctx, void *ud) {
     ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
     if (!rt || !rt->app) return;
-    /* Always read drawer_open_sig FIRST so syncing_drawer never drops the reactive subscription! */
     bool is_open = ig_sig_get_bool(ctx, rt->drawer_open_sig);
-    if (rt->syncing_drawer) return;
     if (!is_open && ig_sig_get_i32(ctx, rt->app->ex_swamp_drawer) != 0) {
         IG_UNTRACK(ctx) {
             ig_sig_set_i32(ctx, rt->app->ex_swamp_drawer, 0);
         }
     }
 }
+
 #endif /* IGNI_FLAGSHIP_SITE_EX_MUSIC_CORE_H */
