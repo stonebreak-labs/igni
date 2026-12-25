@@ -40,6 +40,7 @@
 #include "ig_keymap.c"
 #include "ig_collections.c"
 #include "ig_vgrid.c"
+#include "ig_comp_listitem.c"
 #include "ig_datagrid.c"
 #include "ig_resource.c"
 #include "ig_widgets_v4.c"

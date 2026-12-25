@@ -249,10 +249,39 @@ static void ig_menu_bind_cleanup(void *ud) {
     mb->count = 0u;
 }
 
+static bool ig_menu_target_is_nested_ctrl(const ig_ctx_t *ctx, ig_node_t target, ig_node_t host) {
+    ig_node_t cur = target;
+    int guard = 0;
+    while (!ig_node_is_null(cur) && !ig_node_eq(cur, host) && guard++ < 64) {
+        uint32_t idx = 0u;
+        if (ig_node_resolve(ctx, cur, &idx)) {
+            ig_a11y_role_t role = ig_node_a11y_role(ctx, idx);
+            if (role == IG_A11Y_ROLE_BUTTON || role == IG_A11Y_ROLE_CHECKBOX ||
+                role == IG_A11Y_ROLE_SWITCH || role == IG_A11Y_ROLE_RADIO ||
+                role == IG_A11Y_ROLE_SLIDER || role == IG_A11Y_ROLE_TEXTBOX ||
+                role == IG_A11Y_ROLE_COMBOBOX || role == IG_A11Y_ROLE_LINK ||
+                role == IG_A11Y_ROLE_TAB || role == IG_A11Y_ROLE_MENUITEM ||
+                (ctx->nodes.style_hot[idx].flags & IG_SH_INTERACTIVE) != 0u ||
+                (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_FOCUSABLE) != 0u) {
+                return true;
+            }
+        }
+        cur = ig_node_parent(ctx, cur);
+    }
+    return false;
+}
+
 static void ig_menu_bind_on_ctx_menu(ig_ev_t *ev, void *ud) {
     ig_menu_bind_rt_t *mb = (ig_menu_bind_rt_t *)ud;
-    if (!mb || !mb->items || mb->count == 0u) return;
+    if (!mb || !mb->items || mb->count == 0u || ev->stop_propagation) return;
+    uint32_t nidx = 0u;
+    if (ig_node_resolve(ev->ctx, mb->node, &nidx) &&
+        (ig_node_a11y_states(ev->ctx, nidx) & IG_A11Y_STATE_DISABLED) != 0u) {
+        return;
+    }
+    if (ig_menu_target_is_nested_ctrl(ev->ctx, ev->target, mb->node)) return;
     ig_win_t win = !ig_win_is_null(ev->win) ? ev->win : ig_inter_find_win(ev->ctx, mb->node);
+    if (ig_win_has_open_menu(ev->ctx, win)) return;
     ig_context_menu_t *menu = ig_win_menu(ev->ctx, win);
     if (!menu) return;
     if (ev->button == 0u) {
