@@ -50,8 +50,10 @@ void ig_viewport_2d_notify(ig_ctx_t *ctx, ig_viewport_2d_t *vp) {
 
 void ig_viewport_pan_by(ig_viewport_2d_t *vp, float dx, float dy) {
     if (!vp) return;
-    if (isfinite(dx)) vp->pan_x += dx;
-    if (isfinite(dy)) vp->pan_y += dy;
+    if (!isfinite(vp->pan_x)) vp->pan_x = 0.0f;
+    if (!isfinite(vp->pan_y)) vp->pan_y = 0.0f;
+    if (isfinite(dx) && isfinite(vp->pan_x + dx)) vp->pan_x += dx;
+    if (isfinite(dy) && isfinite(vp->pan_y + dy)) vp->pan_y += dy;
 }
 
 void ig_viewport_pan_by_ctx(ig_ctx_t *ctx, ig_viewport_2d_t *vp, float dx, float dy) {
@@ -61,18 +63,25 @@ void ig_viewport_pan_by_ctx(ig_ctx_t *ctx, ig_viewport_2d_t *vp, float dx, float
 }
 
 bool ig_viewport_zoom_at(ig_viewport_2d_t *vp, float local_x, float local_y, float factor) {
-    if (!vp || !isfinite(factor) || factor <= 1e-4f) return false;
+    if (!vp || !isfinite(local_x) || !isfinite(local_y) || !isfinite(factor) || factor <= 1e-4f) {
+        return false;
+    }
+    if (!isfinite(vp->pan_x)) vp->pan_x = 0.0f;
+    if (!isfinite(vp->pan_y)) vp->pan_y = 0.0f;
     float old_z = vp_eff_zoom(vp);
     float mn = 0.1f, mx = 16.0f;
     vp_zoom_bounds(vp, &mn, &mx);
     float new_z = ig_clampf(old_z * factor, mn, mx);
-    if (fabsf(new_z - old_z) < 1e-6f) return false;
+    if (!isfinite(new_z) || fabsf(new_z - old_z) < 1e-6f) return false;
 
     float wx = (local_x - vp->pan_x) / old_z;
     float wy = (local_y - vp->pan_y) / old_z;
+    float npx = local_x - wx * new_z;
+    float npy = local_y - wy * new_z;
+    if (!isfinite(npx) || !isfinite(npy)) return false;
     vp->zoom  = new_z;
-    vp->pan_x = local_x - wx * new_z;
-    vp->pan_y = local_y - wy * new_z;
+    vp->pan_x = npx;
+    vp->pan_y = npy;
     return true;
 }
 
@@ -99,8 +108,12 @@ ig_vec2_t ig_viewport_screen_to_world(const ig_viewport_2d_t *vp, ig_vec2_t loca
 
 void ig_viewport_fit_rect(ig_viewport_2d_t *vp, ig_rect_t world_bounds,
                           ig_rect_t canvas_size, float pad_px) {
-    if (!vp || canvas_size.w <= 1e-3f || canvas_size.h <= 1e-3f) return;
-    float pad = pad_px > 0.0f ? pad_px : 0.0f;
+    if (!vp) return;
+    if (!isfinite(world_bounds.x) || !isfinite(world_bounds.y) ||
+        !isfinite(world_bounds.w) || !isfinite(world_bounds.h) ||
+        !isfinite(canvas_size.w) || !isfinite(canvas_size.h)) return;
+    if (canvas_size.w <= 1e-3f || canvas_size.h <= 1e-3f) return;
+    float pad = (isfinite(pad_px) && pad_px > 0.0f) ? pad_px : 0.0f;
     float avail_w = canvas_size.w - 2.0f * pad;
     float avail_h = canvas_size.h - 2.0f * pad;
     if (avail_w < 1.0f) avail_w = 1.0f;
@@ -114,9 +127,12 @@ void ig_viewport_fit_rect(ig_viewport_2d_t *vp, ig_rect_t world_bounds,
 
     float wcx = world_bounds.x + world_bounds.w * 0.5f;
     float wcy = world_bounds.y + world_bounds.h * 0.5f;
+    float npx = canvas_size.w * 0.5f - wcx * z;
+    float npy = canvas_size.h * 0.5f - wcy * z;
+    if (!isfinite(z) || !isfinite(npx) || !isfinite(npy)) return;
     vp->zoom  = z;
-    vp->pan_x = canvas_size.w * 0.5f - wcx * z;
-    vp->pan_y = canvas_size.h * 0.5f - wcy * z;
+    vp->pan_x = npx;
+    vp->pan_y = npy;
 }
 
 void ig_viewport_fit_rect_ctx(ig_ctx_t *ctx, ig_viewport_2d_t *vp,

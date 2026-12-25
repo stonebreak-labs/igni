@@ -15,10 +15,11 @@
 #define IG_CANVAS_TIP_DELAY  450u
 
 typedef struct {
-    float   tx, ty;
-    float   sx, sy;
-    float   opacity;
-    uint8_t clip_depth;
+    float    tx, ty;
+    float    sx, sy;
+    float    opacity;
+    uint8_t  clip_depth;
+    uint32_t clip_overflow;
 } ig_paint_state_t;
 
 struct ig_painter {
@@ -30,8 +31,10 @@ struct ig_painter {
     ig_paint_state_t  cur;
     ig_paint_state_t  stack[IG_PAINTER_MAX_STATE];
     uint32_t          sp;
+    uint32_t          save_overflow;
     ig_rect_t         clip_stack[IG_PAINTER_MAX_STATE + 1u];
     uint32_t          clip_depth;
+    uint32_t          clip_overflow;
 };
 
 /* ==================== Geometry & Transform Helpers ==================== */
@@ -76,15 +79,28 @@ static inline ig_rgba_t paint_apply_op(const ig_painter_t *p, ig_rgba_t c) {
 /* ==================== Painter State Stack & Clips ==================== */
 
 void ig_paint_save(ig_painter_t *p) {
-    if (!p || p->sp >= IG_PAINTER_MAX_STATE) return;
+    if (!p) return;
+    if (p->sp >= IG_PAINTER_MAX_STATE) {
+        p->save_overflow++;
+        return;
+    }
     ig_paint_state_t s = p->cur;
-    s.clip_depth = (uint8_t)p->clip_depth;
+    s.clip_depth    = (uint8_t)p->clip_depth;
+    s.clip_overflow = p->clip_overflow;
     p->stack[p->sp++] = s;
 }
 
 void ig_paint_restore(ig_painter_t *p) {
-    if (!p || p->sp == 0u) return;
+    if (!p) return;
+    if (p->save_overflow > 0u) {
+        p->save_overflow--;
+        return;
+    }
+    if (p->sp == 0u) return;
     ig_paint_state_t s = p->stack[--p->sp];
+    while (p->clip_overflow > s.clip_overflow) {
+        ig_paint_pop_clip(p);
+    }
     while (p->clip_depth > (uint32_t)s.clip_depth) {
         ig_paint_pop_clip(p);
     }
@@ -92,44 +108,70 @@ void ig_paint_restore(ig_painter_t *p) {
 }
 
 void ig_paint_translate(ig_painter_t *p, float dx, float dy) {
-    if (!p) return;
-    p->cur.tx += dx * p->cur.sx;
-    p->cur.ty += dy * p->cur.sy;
+    if (!p || !isfinite(dx) || !isfinite(dy)) return;
+    float ntx = p->cur.tx + dx * p->cur.sx;
+    float nty = p->cur.ty + dy * p->cur.sy;
+    if (isfinite(ntx) && isfinite(nty)) {
+        p->cur.tx = ntx;
+        p->cur.ty = nty;
+    }
 }
 
 void ig_paint_scale(ig_painter_t *p, float sx, float sy) {
-    if (!p) return;
-    p->cur.sx *= sx;
-    p->cur.sy *= sy;
+    if (!p || !isfinite(sx) || !isfinite(sy)) return;
+    float nsx = p->cur.sx * sx;
+    float nsy = p->cur.sy * sy;
+    if (isfinite(nsx) && isfinite(nsy)) {
+        p->cur.sx = nsx;
+        p->cur.sy = nsy;
+    }
 }
 
 void ig_paint_apply_viewport(ig_painter_t *p, const ig_viewport_2d_t *vp) {
     if (!p || !vp) return;
-    float z = (isfinite(vp->zoom) && vp->zoom > 1e-5f) ? vp->zoom : 1.0f;
-    ig_paint_translate(p, vp->pan_x, vp->pan_y);
+    float px = isfinite(vp->pan_x) ? vp->pan_x : 0.0f;
+    float py = isfinite(vp->pan_y) ? vp->pan_y : 0.0f;
+    float z  = (isfinite(vp->zoom) && vp->zoom > 1e-5f) ? vp->zoom : 1.0f;
+    ig_paint_translate(p, px, py);
     ig_paint_scale(p, z, z);
 }
 
 void ig_paint_set_opacity(ig_painter_t *p, float alpha) {
-    if (!p) return;
+    if (!p || !isfinite(alpha)) return;
     p->cur.opacity = ig_clampf(alpha, 0.0f, 1.0f);
 }
 
 void ig_paint_mul_opacity(ig_painter_t *p, float alpha) {
-    if (!p) return;
+    if (!p || !isfinite(alpha)) return;
     p->cur.opacity = ig_clampf(p->cur.opacity * alpha, 0.0f, 1.0f);
 }
 
 void ig_paint_push_clip(ig_painter_t *p, ig_rect_t local_rect, ig_radii_t radius) {
-    if (!p || p->clip_depth >= IG_PAINTER_MAX_STATE) return;
-    ig_rect_t sr  = paint_xform_rect(p, local_rect);
-    ig_radii_t rd = paint_scale_radii(p, radius);
-    ig_rect_t par = p->clip_stack[p->clip_depth];
-    ig_rect_t cl  = ig_rect_intersect(par, sr);
-    if (cl.x > sr.x + 0.5f) { rd.tl = 0.0f; rd.bl = 0.0f; }
-    if (cl.y > sr.y + 0.5f) { rd.tl = 0.0f; rd.tr = 0.0f; }
-    if (cl.x + cl.w < sr.x + sr.w - 0.5f) { rd.tr = 0.0f; rd.br = 0.0f; }
-    if (cl.y + cl.h < sr.y + sr.h - 0.5f) { rd.bl = 0.0f; rd.br = 0.0f; }
+    if (!p) return;
+    if (p->clip_depth >= IG_PAINTER_MAX_STATE) {
+        p->clip_overflow++;
+        return;
+    }
+    ig_rect_t  cl = { 0.0f, 0.0f, 0.0f, 0.0f };
+    ig_radii_t rd = ig_radii_all(0.0f);
+    bool valid = isfinite(local_rect.x) && isfinite(local_rect.y) &&
+                 isfinite(local_rect.w) && isfinite(local_rect.h) &&
+                 local_rect.w > 0.0f && local_rect.h > 0.0f;
+    if (valid) {
+        ig_rect_t sr  = paint_xform_rect(p, local_rect);
+        rd            = paint_scale_radii(p, radius);
+        ig_rect_t par = p->clip_stack[p->clip_depth];
+        cl            = ig_rect_intersect(par, sr);
+        if (cl.w <= 0.0f || cl.h <= 0.0f) {
+            cl = (ig_rect_t){ 0.0f, 0.0f, 0.0f, 0.0f };
+            rd = ig_radii_all(0.0f);
+        } else {
+            if (cl.x > sr.x + 0.5f) { rd.tl = 0.0f; rd.bl = 0.0f; }
+            if (cl.y > sr.y + 0.5f) { rd.tl = 0.0f; rd.tr = 0.0f; }
+            if (cl.x + cl.w < sr.x + sr.w - 0.5f) { rd.tr = 0.0f; rd.br = 0.0f; }
+            if (cl.y + cl.h < sr.y + sr.h - 0.5f) { rd.bl = 0.0f; rd.br = 0.0f; }
+        }
+    }
     ig_render_cmd_t *cp = ig_render_plan_push_cmd(p->plan, IG_CMD_CLIP_PUSH, p->node);
     if (!cp) return;
     cp->rect   = cl;
@@ -139,7 +181,12 @@ void ig_paint_push_clip(ig_painter_t *p, ig_rect_t local_rect, ig_radii_t radius
 }
 
 void ig_paint_pop_clip(ig_painter_t *p) {
-    if (!p || p->clip_depth == 0u) return;
+    if (!p) return;
+    if (p->clip_overflow > 0u) {
+        p->clip_overflow--;
+        return;
+    }
+    if (p->clip_depth == 0u) return;
     p->clip_depth--;
     (void)ig_render_plan_push_cmd(p->plan, IG_CMD_CLIP_POP, p->node);
 }
@@ -154,7 +201,8 @@ void ig_paint_rect(ig_painter_t *p, ig_rect_t rect, ig_rgba_t fill) {
 void ig_paint_round_rect(ig_painter_t *p, ig_rect_t rect, ig_radii_t radius,
                          ig_rgba_t fill, float border_w, ig_rgba_t border_color,
                          float inner_rim) {
-    if (!p || rect.w <= 0.0f || rect.h <= 0.0f) return;
+    if (!p || !isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.w) || !isfinite(rect.h) ||
+        !isfinite(border_w) || !isfinite(inner_rim) || rect.w <= 0.0f || rect.h <= 0.0f) return;
     ig_rgba_t fc = paint_apply_op(p, fill);
     ig_rgba_t bc = paint_apply_op(p, border_color);
     float bw = border_w > 0.0f ? (border_w * paint_avg_scale(p)) : 0.0f;
@@ -176,7 +224,9 @@ void ig_paint_round_rect(ig_painter_t *p, ig_rect_t rect, ig_radii_t radius,
 static void paint_gradient_common(ig_painter_t *p, ig_rect_t rect, ig_radii_t radius,
                                   ig_bg_kind_t kind, float angle_deg,
                                   const ig_grad_stop_t *stops, uint8_t stop_count) {
-    if (!p || !stops || stop_count == 0u || rect.w <= 0.0f || rect.h <= 0.0f) return;
+    if (!p || !stops || stop_count == 0u || !isfinite(angle_deg) ||
+        !isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.w) || !isfinite(rect.h) ||
+        rect.w <= 0.0f || rect.h <= 0.0f) return;
     if (p->cur.opacity <= 1e-4f) return;
     uint8_t n = stop_count > 4u ? 4u : stop_count;
     ig_render_cmd_t *rc = ig_render_plan_push_cmd(p->plan, IG_CMD_RECT, p->node);
@@ -205,7 +255,9 @@ void ig_paint_gradient_radial(ig_painter_t *p, ig_rect_t rect, ig_radii_t radius
 
 void ig_paint_shadow(ig_painter_t *p, ig_rect_t rect, ig_radii_t radius,
                      float ox, float oy, float blur, float spread, ig_rgba_t color) {
-    if (!p || rect.w <= 0.0f || rect.h <= 0.0f) return;
+    if (!p || !isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.w) || !isfinite(rect.h) ||
+        !isfinite(ox) || !isfinite(oy) || !isfinite(blur) || !isfinite(spread) ||
+        rect.w <= 0.0f || rect.h <= 0.0f) return;
     ig_rgba_t sc_col = paint_apply_op(p, color);
     if (sc_col.a <= 1e-4f) return;
     ig_render_cmd_t *sc = ig_render_plan_push_cmd(p->plan, IG_CMD_SHADOW, p->node);
@@ -224,23 +276,19 @@ void ig_paint_shadow(ig_painter_t *p, ig_rect_t rect, ig_radii_t radius,
 
 void ig_paint_text(ig_painter_t *p, const char *text, ig_vec2_t pos,
                    ig_align_t align, ig_type_role_t role, uint8_t weight, ig_rgba_t color) {
-    if (!p || !text || !text[0]) return;
+    if (!p || !text || !text[0] || !isfinite(pos.x) || !isfinite(pos.y)) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
 
     size_t len = strlen(text);
     float fpx = ig_tok_font_px(&p->ctx->tokens, role) * paint_avg_scale(p);
+    if (!isfinite(fpx)) return;
     if (fpx < 4.0f) fpx = 4.0f;
     bool mono = ig_type_role_is_mono(role);
     uint8_t wt = (weight <= 3u) ? weight : ig_type_role_weight(role);
 
-    float tw = 0.0f;
-    if (p->ctx->has_backend && p->ctx->backend.measure_text) {
-        ig_vec2_t m = p->ctx->backend.measure_text(text, len, fpx, mono, false, 1e6f, p->ctx->backend.ud);
-        tw = m.x;
-    } else {
-        tw = ig_measure_str_px_w(p->ctx, text, len, fpx, mono, wt);
-    }
+    float tw = ig_measure_str_px_w(p->ctx, text, len, fpx, mono, wt);
+    if (!isfinite(tw)) return;
     float lh = ceilf(fpx * 1.38f);
     ig_vec2_t sp = paint_xform_pt(p, pos.x, pos.y);
     float rx = sp.x;
@@ -267,7 +315,9 @@ void ig_paint_text(ig_painter_t *p, const char *text, ig_vec2_t pos,
 
 void ig_paint_image(ig_painter_t *p, ig_image_t image, ig_rect_t rect,
                     ig_image_fit_t fit, ig_radii_t radius, ig_rgba_t tint, float opacity) {
-    if (!p || image == IG_IMAGE_NULL || rect.w <= 0.0f || rect.h <= 0.0f) return;
+    if (!p || image == IG_IMAGE_NULL || !isfinite(opacity) ||
+        !isfinite(rect.x) || !isfinite(rect.y) || !isfinite(rect.w) || !isfinite(rect.h) ||
+        rect.w <= 0.0f || rect.h <= 0.0f) return;
     float eff_op = ig_clampf(opacity * p->cur.opacity, 0.0f, 1.0f);
     if (eff_op <= 1e-4f) return;
 
@@ -299,6 +349,9 @@ static bool canvas_push_hit(ig_painter_t *p, uint64_t hit_id, uint8_t kind,
                             float x, float y, float w, float h,
                             ig_cursor_t cursor, const char *tooltip) {
     if (!p || !p->rt || hit_id == 0u) return false;
+    if (!isfinite(x) || !isfinite(y) || !isfinite(w) || !isfinite(h)) return false;
+    ig_rect_t active_clip = p->clip_stack[p->clip_depth];
+    if (active_clip.w <= 0.0f || active_clip.h <= 0.0f) return false;
     ig_canvas_rt_t *rt = p->rt;
     if (rt->hit_count >= rt->hit_cap) {
         uint32_t ncap = rt->hit_cap ? rt->hit_cap * 2u : 32u;
@@ -349,14 +402,16 @@ static bool canvas_push_hit(ig_painter_t *p, uint64_t hit_id, uint8_t kind,
 
 void ig_paint_hit_rect(ig_painter_t *p, uint64_t hit_id, ig_rect_t local_rect,
                        ig_cursor_t cursor, const char *tooltip) {
-    if (!p || local_rect.w <= 0.0f || local_rect.h <= 0.0f) return;
+    if (!p || !isfinite(local_rect.x) || !isfinite(local_rect.y) ||
+        !isfinite(local_rect.w) || !isfinite(local_rect.h) ||
+        local_rect.w <= 0.0f || local_rect.h <= 0.0f) return;
     ig_rect_t sr = paint_xform_rect(p, local_rect);
     (void)canvas_push_hit(p, hit_id, IG_CANVAS_HIT_RECT, sr.x, sr.y, sr.w, sr.h, cursor, tooltip);
 }
 
 void ig_paint_hit_circle(ig_painter_t *p, uint64_t hit_id, float cx, float cy, float r,
                          ig_cursor_t cursor, const char *tooltip) {
-    if (!p || r <= 0.0f) return;
+    if (!p || !isfinite(cx) || !isfinite(cy) || !isfinite(r) || r <= 0.0f) return;
     ig_vec2_t ctr = paint_xform_pt(p, cx, cy);
     float rx = r * fabsf(p->cur.sx);
     float ry = r * fabsf(p->cur.sy);
@@ -367,7 +422,7 @@ static const ig_canvas_hit_t *canvas_hit_test(const ig_canvas_rt_t *rt, float sx
     if (!rt || rt->hit_count == 0u) return NULL;
     for (uint32_t i = rt->hit_count; i > 0u; i--) {
         const ig_canvas_hit_t *h = &rt->hits[i - 1u];
-        if (h->clip.w > 0.0f && h->clip.h > 0.0f && !ig_rect_contains(h->clip, sx, sy)) {
+        if (h->clip.w <= 0.0f || h->clip.h <= 0.0f || !ig_rect_contains(h->clip, sx, sy)) {
             continue;
         }
         if (h->kind == IG_CANVAS_HIT_RECT) {
@@ -405,7 +460,8 @@ static void canvas_tip_hide(ig_canvas_rt_t *rt) {
     }
     if (rt->tip_shown) {
         rt->tip_shown = false;
-        ig_win_t win = canvas_find_win(rt->ctx, rt->node);
+        ig_win_t win = !ig_win_is_null(rt->tip_win) ? rt->tip_win : canvas_find_win(rt->ctx, rt->node);
+        rt->tip_win = IG_WIN_NULL;
         ig_tooltip_mgr_t *tips = ig_win_tooltips_peek(rt->ctx, win);
         if (tips) ig_tooltip_hide_for(tips, rt->node);
     }
@@ -420,6 +476,7 @@ static void canvas_tip_timer_cb(ig_ctx_t *ctx, void *ud) {
     ig_tooltip_mgr_t *tips = ig_win_tooltips(ctx, win);
     if (tips) {
         ig_tooltip_show_for(tips, rt->node, rt->active_tip);
+        rt->tip_win   = win;
         rt->tip_shown = true;
     }
 }
@@ -435,10 +492,11 @@ static void canvas_on_event(ig_ev_t *ev, void *ud) {
     ig_canvas_rt_t *rt = (ig_canvas_rt_t *)ud;
     if (!rt || !ev || !ev->ctx) return;
     ig_ctx_t *ctx = ev->ctx;
+    ig_node_t self = rt->node;
 
     if (rt->on_pointer) {
         rt->on_pointer(ev, rt->ud);
-        if (ev->prevent_default) return;
+        if (!ig_node_is_alive(ctx, self) || ev->prevent_default) return;
     }
 
     switch (ev->type) {
@@ -577,6 +635,7 @@ static void ig_canvas_compile_node_cb(ig_ctx_t *ctx, uint32_t node_idx,
 
     rt->on_paint(ctx, &painter, rect, rt->ud);
 
+    painter.clip_overflow = 0u;
     while (painter.clip_depth > 0u) {
         ig_paint_pop_clip(&painter);
     }
@@ -617,13 +676,16 @@ static void canvas_rt_cleanup(void *ud) {
     ig_ctx_t *ctx = rt->ctx;
     canvas_tip_hide(rt);
     if (ctx) {
-        ig_canvas_rt_t **pp = (ig_canvas_rt_t **)&ctx->canvas_head;
-        while (*pp) {
-            if (*pp == rt) {
-                *pp = rt->next;
+        ig_canvas_rt_t *prev = NULL;
+        ig_canvas_rt_t *cur  = (ig_canvas_rt_t *)ctx->canvas_head;
+        while (cur) {
+            if (cur == rt) {
+                if (prev) prev->next = cur->next;
+                else      ctx->canvas_head = cur->next;
                 break;
             }
-            pp = &(*pp)->next;
+            prev = cur;
+            cur  = cur->next;
         }
         if (!ctx->canvas_head) {
             ctx->canvas_compile_node = NULL;

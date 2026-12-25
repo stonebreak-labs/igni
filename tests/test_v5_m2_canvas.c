@@ -624,11 +624,170 @@ static void test_animate_sig_and_scope_cleanup(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== Test 5: Adversarial Review Regressions (All 7 Items) ==================== */
+
+typedef struct {
+    ig_scope_t scope_to_dispose;
+    bool       disposed;
+} self_dispose_state_t;
+
+static void on_ptr_self_dispose(ig_ev_t *ev, void *ud) {
+    self_dispose_state_t *sd = (self_dispose_state_t *)ud;
+    if (ev->type == IG_EV_POINTER_DOWN && !sd->disposed) {
+        sd->disposed = true;
+        ig_scope_dispose(ev->ctx, sd->scope_to_dispose);
+    }
+}
+
+typedef struct {
+    uint32_t w_calls;
+} mock_weight_be_t;
+
+static ig_vec2_t mock_measure_text_w(const char *utf8, size_t len, float font_px,
+                                     bool mono, uint8_t weight, bool wrap, float max_w, void *ud) {
+    (void)utf8; (void)mono; (void)wrap; (void)max_w;
+    mock_weight_be_t *mb = (mock_weight_be_t *)ud;
+    if (mb) mb->w_calls++;
+    float scale = (weight >= IG_FONT_WEIGHT_BOLD) ? 0.80f : 0.50f;
+    ig_vec2_t out = { (float)len * font_px * scale, ceilf(font_px * 1.38f) };
+    return out;
+}
+
+static void paint_adversarial_scene(ig_ctx_t *ctx, ig_painter_t *p, ig_rect_t rect, void *ud) {
+    (void)rect; (void)ud;
+    const ig_tokens_t *tk = ig_ctx_tokens(ctx);
+    const float f_nan = (float)NAN;
+    const float f_inf = (float)INFINITY;
+
+    /* 1. NAN/INF torture under UBSan */
+    ig_paint_translate(p, f_nan, f_inf);
+    ig_paint_scale(p, f_nan, f_inf);
+    ig_paint_set_opacity(p, f_nan);
+    ig_paint_arc(p, 50.0f, 50.0f, f_inf, 0.0f, f_nan, 2.0f, tk->accent);
+    ig_paint_arc(p, 50.0f, 50.0f, 1e30f, 0.0f, 1e30f, 2.0f, tk->accent);
+    ig_paint_circle(p, 50.0f, 50.0f, f_inf, tk->accent, 2.0f, tk->fg_primary);
+    ig_paint_circle(p, 50.0f, 50.0f, 1e30f, tk->accent, 1.0f, tk->fg_primary);
+    ig_paint_line_dashed(p, (ig_vec2_t){ 0.0f, 0.0f }, (ig_vec2_t){ 50.0f, 0.0f },
+                         2.0f, tk->accent, f_nan, f_inf, f_nan);
+
+    /* 2. Negative & disjoint clip rects must reject hit regions inside them */
+    ig_paint_push_clip(p, (ig_rect_t){ 100.0f, 100.0f, -50.0f, -50.0f }, ig_radii_all(0.0f));
+    ig_paint_hit_rect(p, 301u, (ig_rect_t){ 50.0f, 50.0f, 60.0f, 60.0f }, IG_CURSOR_POINTER, "Neg");
+    ig_paint_pop_clip(p);
+
+    ig_paint_push_clip(p, (ig_rect_t){ 10.0f, 10.0f, 40.0f, 40.0f }, ig_radii_all(0.0f));
+    ig_paint_push_clip(p, (ig_rect_t){ 200.0f, 200.0f, 40.0f, 40.0f }, ig_radii_all(0.0f));
+    ig_paint_hit_rect(p, 302u, (ig_rect_t){ 200.0f, 200.0f, 40.0f, 40.0f }, IG_CURSOR_POINTER, "Disj");
+    ig_paint_pop_clip(p);
+    ig_paint_pop_clip(p);
+
+    /* 3. Depth > 16 save & clip pairing */
+    ig_paint_save(p);
+    ig_paint_translate(p, 10.0f, 10.0f);
+    for (int i = 0; i < 20; i++) {
+        ig_paint_save(p);
+        ig_paint_push_clip(p, (ig_rect_t){ 0.0f, 0.0f, 300.0f, 300.0f }, ig_radii_all(0.0f));
+    }
+    for (int i = 0; i < 20; i++) {
+        ig_paint_pop_clip(p);
+        ig_paint_restore(p);
+    }
+    ig_paint_hit_rect(p, 303u, (ig_rect_t){ 5.0f, 5.0f, 30.0f, 30.0f }, IG_CURSOR_POINTER, "LiveScopeTip");
+    ig_paint_restore(p);
+
+    /* 4. Exact-weight text alignment (REGULAR vs BOLD at same IG_ALIGN_END x) */
+    ig_paint_text(p, "WeightTest", (ig_vec2_t){ 280.0f, 120.0f }, IG_ALIGN_END,
+                  IG_TYPE_BODY, IG_FONT_WEIGHT_REGULAR, tk->fg_primary);
+    ig_paint_text(p, "WeightTest", (ig_vec2_t){ 280.0f, 150.0f }, IG_ALIGN_END,
+                  IG_TYPE_BODY, IG_FONT_WEIGHT_BOLD, tk->fg_primary);
+}
+
+static void test_adversarial_regressions(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    mock_weight_be_t wb;
+    memset(&wb, 0, sizeof(wb));
+    ig_layout_set_measurer_w(ctx, mock_measure_text_w, &wb);
+
+    ig_win_t win = ig_win_create(ctx, "CanvasAdv", 640.0f, 480.0f, 1.0f);
+
+    /* Viewport NaN/Inf poisoning resistance */
+    ig_viewport_2d_t vp;
+    ig_viewport_2d_init(&vp, 0.2f, 8.0f);
+    ig_viewport_pan_by(&vp, (float)NAN, (float)INFINITY);
+    CHECK(!ig_viewport_zoom_at(&vp, (float)NAN, 10.0f, 2.0f), "zoom_at rejects NaN cursor");
+    CHECK(!ig_viewport_zoom_at(&vp, 10.0f, 10.0f, (float)INFINITY), "zoom_at rejects Inf factor");
+    ig_viewport_fit_rect(&vp, (ig_rect_t){ (float)NAN, 0.0f, (float)INFINITY, 50.0f },
+                         (ig_rect_t){ 0.0f, 0.0f, 400.0f, 300.0f }, (float)NAN);
+    CHECK(isfinite(vp.pan_x) && isfinite(vp.pan_y) && isfinite(vp.zoom) && feq(vp.zoom, 1.0f, 1e-4f),
+          "viewport remains unpoisoned after NaN/Inf inputs");
+
+    /* Mount canvas in child scope to test clips, weights, depth>16, tooltip cleanup & self-dispose */
+    ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    self_dispose_state_t sd = { sc, false };
+    ig_node_t cv = IG_NODE_NULL;
+
+    ig_scope_push(ctx, sc);
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        cv = IG_CANVAS_2D(&(ig_canvas_2d_t){
+            .w = ig_rem(26.0f),
+            .h = ig_rem(20.0f),
+            .on_paint   = paint_adversarial_scene,
+            .on_pointer = on_ptr_self_dispose,
+            .ud         = &sd,
+        });
+    }
+    ig_scope_pop(ctx);
+
+    ig_layout_solve(ctx, win);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true), "adversarial scene compiled without UB");
+
+    int32_t clip_bal = 0;
+    float x_reg = 0.0f, x_bold = 0.0f;
+    uint32_t txt_seen = 0u;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        const ig_render_cmd_t *c = &plan.cmds[i];
+        if (c->kind == IG_CMD_CLIP_PUSH) clip_bal++;
+        if (c->kind == IG_CMD_CLIP_POP)  clip_bal--;
+        if (ig_node_eq(c->node, cv) && c->kind == IG_CMD_TEXT) {
+            if (txt_seen == 0u) x_reg  = c->rect.x;
+            if (txt_seen == 1u) x_bold = c->rect.x;
+            txt_seen++;
+        }
+    }
+    CHECK(clip_bal == 0, "depth > 16 save/clip pairing keeps CLIP_PUSH/POP balanced");
+    CHECK(txt_seen == 2u && wb.w_calls >= 2u && x_bold < x_reg - 10.0f,
+          "ig_paint_text uses exact-weight measure_text_w (BOLD wider than REGULAR)");
+
+    /* Disjoint & negative clips reject hit regions 301 & 302; valid 303 hits at translated (15,15) */
+    ig_rect_t cr = ig_node_rect(ctx, cv);
+    ig_input_pointer_move(ctx, win, cr.x + 75.0f, cr.y + 75.0f, 100u);
+    CHECK(ig_canvas_hovered_hit(ctx, cv) == 0u, "negative clip rect rejects hit_rect 301");
+    ig_input_pointer_move(ctx, win, cr.x + 215.0f, cr.y + 215.0f, 120u);
+    CHECK(ig_canvas_hovered_hit(ctx, cv) == 0u, "disjoint empty clip rejects hit_rect 302");
+    ig_input_pointer_move(ctx, win, cr.x + 25.0f, cr.y + 25.0f, 140u);
+    CHECK(ig_canvas_hovered_hit(ctx, cv) == 303u, "outer translate preserved after depth>16 & hits 303");
+
+    /* Show tooltip on 303, then trigger on_pointer self-dispose on POINTER_DOWN! */
+    ig_timers_tick(ctx, 700u);
+    ig_tooltip_mgr_t *tips = ig_win_tooltips_peek(ctx, win);
+    CHECK(tips != NULL && ig_tooltip_is_visible(tips), "tooltip visible before scope disposal");
+
+    ig_input_pointer_down(ctx, win, cr.x + 25.0f, cr.y + 25.0f, IG_MOUSE_LEFT, 720u);
+    CHECK(sd.disposed && !ig_node_is_alive(ctx, cv), "on_pointer self-disposed canvas scope with 0 UAF");
+    CHECK(!ig_tooltip_is_visible(tips), "visible tooltip cleanly hidden on ig_scope_dispose");
+
+    ig_render_plan_free(&plan);
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_all_primitives_and_render_plan();
     test_hit_regions_stack_tooltips_and_viewport_transform();
     test_viewport_math_touch_and_zero_alloc_1000_frames();
     test_animate_sig_and_scope_cleanup();
+    test_adversarial_regressions();
 
     printf("test_v5_m2_canvas: %u passed, %u failed\n", g_pass, g_fail);
     return g_fail == 0u ? 0 : 1;

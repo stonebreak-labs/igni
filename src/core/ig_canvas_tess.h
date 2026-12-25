@@ -240,19 +240,22 @@ static void canvas_tess_dashed_pts(ig_canvas_rt_t *rt, ig_vec_mesh_t *mesh,
                                    const ig_vec2_t *pts, uint32_t n,
                                    float stroke_w, ig_rgba_t color,
                                    float dash_len, float gap_len, float phase_offset) {
-    if (n < 2u || stroke_w <= 1e-4f || color.a <= 1e-4f) return;
-    if (dash_len <= 1e-4f || gap_len <= 1e-4f) {
+    if (n < 2u || !isfinite(stroke_w) || stroke_w <= 1e-4f || color.a <= 1e-4f) return;
+    if (!isfinite(dash_len) || !isfinite(gap_len) || dash_len <= 1e-4f || gap_len <= 1e-4f) {
         canvas_tess_stroke_pts(mesh, pts, n, false, stroke_w, color);
         return;
     }
+    if (!isfinite(phase_offset)) phase_offset = 0.0f;
     float period = dash_len + gap_len;
-    if (period < 1.0f) {
+    if (!isfinite(period) || period < 1.0f) {
+        if (!isfinite(period)) return;
         float sc = 1.0f / period;
         dash_len *= sc;
         gap_len  *= sc;
         period    = dash_len + gap_len;
     }
     float phase = fmodf(phase_offset, period);
+    if (!isfinite(phase)) phase = 0.0f;
     if (phase < 0.0f) phase += period;
 
     uint32_t dcnt = 0u;
@@ -262,7 +265,7 @@ static void canvas_tess_dashed_pts(ig_canvas_rt_t *rt, ig_vec_mesh_t *mesh,
         ig_vec2_t b = pts[i + 1u];
         float dx = b.x - a.x, dy = b.y - a.y;
         float seg_len = sqrtf(dx * dx + dy * dy);
-        if (seg_len < 1e-5f) continue;
+        if (!isfinite(seg_len) || seg_len < 1e-5f) continue;
 
         float cursor = 0.0f;
         uint32_t guard = 0u;
@@ -409,11 +412,13 @@ static void canvas_tess_poly_fill(ig_canvas_rt_t *rt, ig_vec_mesh_t *mesh,
 /* ==================== Vector, Curve & Dashed-Stroke Draw Calls ==================== */
 
 void ig_paint_line(ig_painter_t *p, ig_vec2_t a, ig_vec2_t b, float width, ig_rgba_t color) {
-    if (!p || width <= 1e-4f) return;
+    if (!p || !isfinite(width) || width <= 1e-4f) return;
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(b.x) || !isfinite(b.y)) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     ig_vec2_t pts[2] = { paint_xform_pt(p, a.x, a.y), paint_xform_pt(p, b.x, b.y) };
     float sw = width * paint_avg_scale(p);
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_stroke_pts(&p->plan->vec_mesh, pts, 2u, false, sw, col);
@@ -423,12 +428,14 @@ void ig_paint_line(ig_painter_t *p, ig_vec2_t a, ig_vec2_t b, float width, ig_rg
 void ig_paint_line_dashed(ig_painter_t *p, ig_vec2_t a, ig_vec2_t b,
                           float width, ig_rgba_t color,
                           float dash_len, float gap_len, float phase_offset) {
-    if (!p || width <= 1e-4f) return;
+    if (!p || !isfinite(width) || width <= 1e-4f) return;
+    if (!isfinite(a.x) || !isfinite(a.y) || !isfinite(b.x) || !isfinite(b.y)) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     ig_vec2_t pts[2] = { paint_xform_pt(p, a.x, a.y), paint_xform_pt(p, b.x, b.y) };
     float s  = paint_avg_scale(p);
     float sw = width * s;
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_dashed_pts(p->rt, &p->plan->vec_mesh, pts, 2u, sw, col,
@@ -438,7 +445,9 @@ void ig_paint_line_dashed(ig_painter_t *p, ig_vec2_t a, ig_vec2_t b,
 
 void ig_paint_quad_bezier(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c, ig_vec2_t p1,
                           float width, ig_rgba_t color) {
-    if (!p || width <= 1e-4f) return;
+    if (!p || !isfinite(width) || width <= 1e-4f) return;
+    if (!isfinite(p0.x) || !isfinite(p0.y) || !isfinite(c.x) || !isfinite(c.y) ||
+        !isfinite(p1.x) || !isfinite(p1.y)) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     ig_vec2_t s0 = paint_xform_pt(p, p0.x, p0.y);
@@ -448,6 +457,7 @@ void ig_paint_quad_bezier(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c, ig_vec2_t 
     if (!canvas_push_pt(p->rt, &cnt, s0.x, s0.y) ||
         !canvas_flatten_quad(p->rt, &cnt, s0.x, s0.y, sc.x, sc.y, s1.x, s1.y, 0)) return;
     float sw = width * paint_avg_scale(p);
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_stroke_pts(&p->plan->vec_mesh, p->rt->scratch_pts, cnt, false, sw, col);
@@ -456,7 +466,9 @@ void ig_paint_quad_bezier(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c, ig_vec2_t 
 
 void ig_paint_cubic_bezier(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c1, ig_vec2_t c2,
                            ig_vec2_t p1, float width, ig_rgba_t color) {
-    if (!p || width <= 1e-4f) return;
+    if (!p || !isfinite(width) || width <= 1e-4f) return;
+    if (!isfinite(p0.x) || !isfinite(p0.y) || !isfinite(c1.x) || !isfinite(c1.y) ||
+        !isfinite(c2.x) || !isfinite(c2.y) || !isfinite(p1.x) || !isfinite(p1.y)) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     ig_vec2_t s0 = paint_xform_pt(p, p0.x, p0.y);
@@ -467,6 +479,7 @@ void ig_paint_cubic_bezier(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c1, ig_vec2_
     if (!canvas_push_pt(p->rt, &cnt, s0.x, s0.y) ||
         !canvas_flatten_cubic(p->rt, &cnt, s0.x, s0.y, s1.x, s1.y, s2.x, s2.y, s3.x, s3.y, 0)) return;
     float sw = width * paint_avg_scale(p);
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_stroke_pts(&p->plan->vec_mesh, p->rt->scratch_pts, cnt, false, sw, col);
@@ -476,7 +489,9 @@ void ig_paint_cubic_bezier(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c1, ig_vec2_
 void ig_paint_cubic_bezier_dashed(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c1, ig_vec2_t c2,
                                   ig_vec2_t p1, float width, ig_rgba_t color,
                                   float dash_len, float gap_len, float phase_offset) {
-    if (!p || width <= 1e-4f) return;
+    if (!p || !isfinite(width) || width <= 1e-4f) return;
+    if (!isfinite(p0.x) || !isfinite(p0.y) || !isfinite(c1.x) || !isfinite(c1.y) ||
+        !isfinite(c2.x) || !isfinite(c2.y) || !isfinite(p1.x) || !isfinite(p1.y)) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     ig_vec2_t s0 = paint_xform_pt(p, p0.x, p0.y);
@@ -488,6 +503,7 @@ void ig_paint_cubic_bezier_dashed(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c1, i
         !canvas_flatten_cubic(p->rt, &cnt, s0.x, s0.y, s1.x, s1.y, s2.x, s2.y, s3.x, s3.y, 0)) return;
     float s  = paint_avg_scale(p);
     float sw = width * s;
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_dashed_pts(p->rt, &p->plan->vec_mesh, p->rt->scratch_pts, cnt, sw, col,
@@ -497,19 +513,26 @@ void ig_paint_cubic_bezier_dashed(ig_painter_t *p, ig_vec2_t p0, ig_vec2_t c1, i
 
 void ig_paint_arc(ig_painter_t *p, float cx, float cy, float r,
                   float a0_rad, float a1_rad, float width, ig_rgba_t color) {
-    if (!p || r <= 1e-4f || width <= 1e-4f) return;
+    if (!p || !isfinite(cx) || !isfinite(cy) || !isfinite(r) ||
+        !isfinite(a0_rad) || !isfinite(a1_rad) || !isfinite(width)) return;
+    if (r <= 1e-4f || width <= 1e-4f) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     float da = a1_rad - a0_rad;
-    if (fabsf(da) < 1e-5f) return;
+    if (!isfinite(da) || fabsf(da) < 1e-5f) return;
 
     ig_vec2_t sc = paint_xform_pt(p, cx, cy);
     float rx = r * fabsf(p->cur.sx);
     float ry = r * fabsf(p->cur.sy);
+    if (!isfinite(rx) || !isfinite(ry)) return;
     float rmax = rx > ry ? rx : ry;
-    uint32_t segs = (uint32_t)ceilf(fabsf(da) * sqrtf(rmax / 0.14f + 1.0f));
-    if (segs < 6u) segs = 6u;
-    if (segs > 128u) segs = 128u;
+    float da_c = fabsf(da);
+    if (da_c > 64.0f) da_c = 64.0f;
+    float r_c  = rmax < 1e6f ? rmax : 1e6f;
+    float segs_f = ceilf(da_c * sqrtf(r_c / 0.14f + 1.0f));
+    if (!isfinite(segs_f) || segs_f > 128.0f) segs_f = 128.0f;
+    if (segs_f < 6.0f) segs_f = 6.0f;
+    uint32_t segs = (uint32_t)segs_f;
     if (!canvas_pts_reserve(p->rt, segs + 1u)) return;
     for (uint32_t k = 0u; k <= segs; k++) {
         float ang = a0_rad + da * ((float)k / (float)segs);
@@ -517,6 +540,7 @@ void ig_paint_arc(ig_painter_t *p, float cx, float cy, float r,
         p->rt->scratch_pts[k].y = sc.y + sinf(ang) * ry;
     }
     float sw = width * paint_avg_scale(p);
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_stroke_pts(&p->plan->vec_mesh, p->rt->scratch_pts, segs + 1u, false, sw, col);
@@ -525,10 +549,12 @@ void ig_paint_arc(ig_painter_t *p, float cx, float cy, float r,
 
 void ig_paint_circle(ig_painter_t *p, float cx, float cy, float r,
                      ig_rgba_t fill, float stroke_w, ig_rgba_t stroke_color) {
-    if (!p || r <= 1e-4f) return;
+    if (!p || !isfinite(cx) || !isfinite(cy) || !isfinite(r) || !isfinite(stroke_w)) return;
+    if (r <= 1e-4f) return;
     ig_rgba_t fc = paint_apply_op(p, fill);
     ig_rgba_t sc = paint_apply_op(p, stroke_color);
     float sw = stroke_w > 0.0f ? (stroke_w * paint_avg_scale(p)) : 0.0f;
+    if (!isfinite(sw)) sw = 0.0f;
     bool has_fill = fc.a > 1e-4f;
     bool has_str  = sw > 1e-4f && sc.a > 1e-4f;
     if (!has_fill && !has_str) return;
@@ -536,10 +562,13 @@ void ig_paint_circle(ig_painter_t *p, float cx, float cy, float r,
     ig_vec2_t ctr = paint_xform_pt(p, cx, cy);
     float rx = r * fabsf(p->cur.sx);
     float ry = r * fabsf(p->cur.sy);
+    if (!isfinite(rx) || !isfinite(ry)) return;
     float rmax = rx > ry ? rx : ry;
-    uint32_t segs = (uint32_t)ceilf(IG_CANVAS_TAU * sqrtf(rmax / 0.14f + 1.0f));
-    if (segs < 16u) segs = 16u;
-    if (segs > 128u) segs = 128u;
+    float r_c  = rmax < 1e6f ? rmax : 1e6f;
+    float segs_f = ceilf(IG_CANVAS_TAU * sqrtf(r_c / 0.14f + 1.0f));
+    if (!isfinite(segs_f) || segs_f > 128.0f) segs_f = 128.0f;
+    if (segs_f < 16.0f) segs_f = 16.0f;
+    uint32_t segs = (uint32_t)segs_f;
     if (!canvas_pts_reserve(p->rt, segs)) return;
     for (uint32_t k = 0u; k < segs; k++) {
         float ang = IG_CANVAS_TAU * ((float)k / (float)segs);
@@ -554,20 +583,34 @@ void ig_paint_circle(ig_painter_t *p, float cx, float cy, float r,
         const float aa = 0.9f;
         ig_rgba_t fade = ig_rgba(fc.r, fc.g, fc.b, 0.0f);
         uint32_t vc = canvas_mesh_vtx(m, ctr.x, ctr.y, fc);
+        bool vtx_ok = (vc != UINT32_MAX);
         uint32_t inner_base = m->vtx_count;
-        for (uint32_t k = 0u; k < segs; k++) {
-            (void)canvas_mesh_vtx(m, p->rt->scratch_pts[k].x, p->rt->scratch_pts[k].y, fc);
+        for (uint32_t k = 0u; k < segs && vtx_ok; k++) {
+            if (canvas_mesh_vtx(m, p->rt->scratch_pts[k].x, p->rt->scratch_pts[k].y, fc) == UINT32_MAX) {
+                vtx_ok = false;
+            }
         }
         uint32_t outer_base = m->vtx_count;
-        for (uint32_t k = 0u; k < segs; k++) {
+        for (uint32_t k = 0u; k < segs && vtx_ok; k++) {
             float ang = IG_CANVAS_TAU * ((float)k / (float)segs);
-            (void)canvas_mesh_vtx(m, ctr.x + cosf(ang) * (rx + aa), ctr.y + sinf(ang) * (ry + aa), fade);
+            if (canvas_mesh_vtx(m, ctr.x + cosf(ang) * (rx + aa), ctr.y + sinf(ang) * (ry + aa), fade) == UINT32_MAX) {
+                vtx_ok = false;
+            }
+        }
+        if (!vtx_ok) {
+            m->vtx_count = v0;
+            m->idx_count = i0;
+            return;
         }
         for (uint32_t k = 0u; k < segs; k++) {
             uint32_t kn = (k + 1u) % segs;
-            (void)canvas_mesh_tri(m, vc, inner_base + k, inner_base + kn);
-            (void)canvas_mesh_tri(m, inner_base + k, outer_base + k, outer_base + kn);
-            (void)canvas_mesh_tri(m, inner_base + k, outer_base + kn, inner_base + kn);
+            if (!canvas_mesh_tri(m, vc, inner_base + k, inner_base + kn) ||
+                !canvas_mesh_tri(m, inner_base + k, outer_base + k, outer_base + kn) ||
+                !canvas_mesh_tri(m, inner_base + k, outer_base + kn, inner_base + kn)) {
+                m->vtx_count = v0;
+                m->idx_count = i0;
+                return;
+            }
         }
     }
     if (has_str) {
@@ -580,14 +623,16 @@ void ig_paint_circle(ig_painter_t *p, float cx, float cy, float r,
 
 void ig_paint_polyline(ig_painter_t *p, const ig_vec2_t *pts, uint32_t count,
                        float width, ig_rgba_t color, bool closed) {
-    if (!p || !pts || count < 2u || width <= 1e-4f) return;
+    if (!p || !pts || count < 2u || !isfinite(width) || width <= 1e-4f) return;
     ig_rgba_t col = paint_apply_op(p, color);
     if (col.a <= 1e-4f) return;
     if (!canvas_pts_reserve(p->rt, count)) return;
     for (uint32_t i = 0u; i < count; i++) {
+        if (!isfinite(pts[i].x) || !isfinite(pts[i].y)) return;
         p->rt->scratch_pts[i] = paint_xform_pt(p, pts[i].x, pts[i].y);
     }
     float sw = width * paint_avg_scale(p);
+    if (!isfinite(sw) || sw <= 1e-4f) return;
     uint32_t v0 = p->plan->vec_mesh.vtx_count;
     uint32_t i0 = p->plan->vec_mesh.idx_count;
     canvas_tess_stroke_pts(&p->plan->vec_mesh, p->rt->scratch_pts, count, closed, sw, col);
@@ -596,16 +641,18 @@ void ig_paint_polyline(ig_painter_t *p, const ig_vec2_t *pts, uint32_t count,
 
 void ig_paint_polygon(ig_painter_t *p, const ig_vec2_t *pts, uint32_t count,
                       ig_rgba_t fill, float stroke_w, ig_rgba_t stroke_color) {
-    if (!p || !pts || count < 2u) return;
+    if (!p || !pts || count < 2u || !isfinite(stroke_w)) return;
     ig_rgba_t fc = paint_apply_op(p, fill);
     ig_rgba_t sc = paint_apply_op(p, stroke_color);
     float sw = stroke_w > 0.0f ? (stroke_w * paint_avg_scale(p)) : 0.0f;
+    if (!isfinite(sw)) sw = 0.0f;
     bool has_fill = (count >= 3u && fc.a > 1e-4f);
     bool has_str  = (sw > 1e-4f && sc.a > 1e-4f);
     if (!has_fill && !has_str) return;
 
     if (!canvas_pts_reserve(p->rt, count)) return;
     for (uint32_t i = 0u; i < count; i++) {
+        if (!isfinite(pts[i].x) || !isfinite(pts[i].y)) return;
         p->rt->scratch_pts[i] = paint_xform_pt(p, pts[i].x, pts[i].y);
     }
     uint32_t v0 = p->plan->vec_mesh.vtx_count;

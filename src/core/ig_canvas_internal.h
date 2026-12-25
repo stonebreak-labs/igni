@@ -67,6 +67,7 @@ typedef struct ig_canvas_rt {
     uint8_t              press_button;
     ig_cursor_t          last_cursor;
     ig_timer_t           tip_timer;
+    ig_win_t             tip_win;
     bool                 tip_shown;
     char                 active_tip[IG_CANVAS_TIP_MAX];
 
