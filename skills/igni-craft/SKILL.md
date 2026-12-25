@@ -34,6 +34,7 @@ Always run Igni's 3-command pure-C11 loop instead of blind `grep`/`sed`, ad-hoc 
 ./bin/igni build <app> --mod                     # Hot-reloadable Workbench .so (~0.8 s)
 ./bin/igni build <app> --wasm                    # Incremental WASM + auto chunks/*.c + auto-exports (~0.22 s)
 ./bin/igni workbench <app> --live                # Zero-config live studio (< 2 ms .so hot-reload)
+./bin/igni workbench <app> --detach --json       # Non-blocking detached live studio (ready ctl sock + pid)
 
 # 3. VERIFY IN 1 SHOT + 1 IMAGE READ — NEVER write ad-hoc screenshot scripts or read 15 PNGs!
 ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json

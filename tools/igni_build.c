@@ -796,6 +796,8 @@ static bool bld_project_uses_workbench(const char *proj_dir, const bld_paths_t *
     return bld_dir_exists(sd) && bld_dir_headers_contain(sd, k_inc);
 }
 
+#include "igni_build_mod_wrap.h"
+
 static bool bld_discover_sources(const char *input, bld_target_t target,
                                  char *proj_dir, size_t proj_cap,
                                  char *app_name, size_t name_cap, bld_paths_t *srcs) {
@@ -813,6 +815,7 @@ static bool bld_discover_sources(const char *input, bld_target_t target,
     while (pl > 1u && proj_dir[pl - 1u] == '/') proj_dir[--pl] = '\0';
     bld_derive_name(proj_dir, app_name, name_cap);
 
+    bool found_mod_entry = false;
     if (target == BLD_TARGET_MOD) {
         bld_paths_t all_c;
         all_c.count = 0u;
@@ -820,18 +823,35 @@ static bool bld_discover_sources(const char *input, bld_target_t target,
         for (size_t i = 0u; i < all_c.count && srcs->count == 0u; i++) {
             if (bld_has_ext(all_c.items[i], "_mod.c")) {
                 memcpy(srcs->items[srcs->count++], all_c.items[i], BLD_PATH_CAP);
+                found_mod_entry = true;
             }
         }
         for (size_t i = 0u; i < all_c.count && srcs->count == 0u; i++) {
             if (bld_file_contains(all_c.items[i], "ig_workbench_entry")) {
                 memcpy(srcs->items[srcs->count++], all_c.items[i], BLD_PATH_CAP);
+                found_mod_entry = true;
             }
         }
-    } else {
+    }
+    if (srcs->count == 0u) {
         char main_c[BLD_PATH_CAP];
         snprintf(main_c, sizeof(main_c), "%s/main.c", proj_dir);
         if (bld_file_exists(main_c)) {
             snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%s", main_c);
+            if (target == BLD_TARGET_MOD && !found_mod_entry) {
+                bld_paths_t sibs;
+                sibs.count = 0u;
+                bld_scan_ext(proj_dir, ".c", true, &sibs);
+                for (size_t i = 0u; i < sibs.count && srcs->count < BLD_MAX_SRCS; i++) {
+                    if (strcmp(sibs.items[i], main_c) == 0) continue;
+                    if (bld_has_ext(sibs.items[i], "_mod.c")) continue;
+                    if (bld_src_has_ident(sibs.items[i], "ig_workbench_entry")) continue;
+                    bool has_main = false, ta = false;
+                    bld_detect_main_arity(sibs.items[i], &has_main, &ta);
+                    if (has_main) continue;
+                    memcpy(srcs->items[srcs->count++], sibs.items[i], BLD_PATH_CAP);
+                }
+            }
         }
     }
     char src_dir[BLD_PATH_CAP];
@@ -1916,8 +1936,19 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
 
     bld_push_common_incs(&cmd, &sdk, opts, has_sh_dir, build_inc, sh_inc);
 
+    char mod_shim_dir[256]  = "";
+    char mod_shim_file[320] = "";
+    bool mod_wrapped = false;
+    if (opts->target == BLD_TARGET_MOD) {
+        mod_wrapped = bld_maybe_emit_mod_wrap_shim(&srcs, mod_shim_dir, sizeof(mod_shim_dir),
+                                                   mod_shim_file, sizeof(mod_shim_file));
+    }
+
     for (size_t i = 0u; i < srcs.count; i++) {
         bld_argv_push(&cmd, srcs.items[i]);
+    }
+    if (mod_wrapped) {
+        bld_argv_push(&cmd, mod_shim_file);
     }
     if (uses_wb) {
         if (sdk.wb_ui_obj[0])      bld_argv_push(&cmd, sdk.wb_ui_obj);
@@ -1925,6 +1956,11 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     }
 
     if (opts->target == BLD_TARGET_MOD) {
+        if (mod_wrapped) {
+            bld_argv_push(&cmd, "-Wl,-Bsymbolic-functions");
+            bld_argv_push(&cmd, "-Wl,--wrap=ig_app_run");
+            bld_argv_push(&cmd, "-Wl,--wrap=ig_win_root");
+        }
         bld_argv_push(&cmd, "-o");
         bld_argv_push(&cmd, res->out_path);
         bld_argv_push(&cmd, "-pthread");
@@ -1997,6 +2033,7 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
     if (opts->verbose) bld_argv_print(&cmd, stderr);
     char cerr[512];
     int rc = bld_exec_tool(cmd.items, opts->json, cerr, sizeof(cerr));
+    if (mod_wrapped) bld_cleanup_mod_wrap_shim(mod_shim_dir, mod_shim_file);
     res->last_cmd = cmd;
     res->elapsed_ms = bld_now_ms() - t0;
     if (rc != 0) {
