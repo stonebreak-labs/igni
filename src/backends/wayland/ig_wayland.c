@@ -1241,7 +1241,14 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
         be->seat = (struct wl_seat *)wl_registry_bind(reg, name, &wl_seat_interface, ver < 5u ? ver : 5u);
         wl_seat_add_listener(be->seat, &k_seat_l, be);
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
-        be->xdg_base = (struct xdg_wm_base *)wl_registry_bind(reg, name, &xdg_wm_base_interface, ver < 2u ? ver : 2u);
+        uint32_t max_xdg_ver = 2u;
+#ifdef XDG_POPUP_REPOSITION_SINCE_VERSION
+        max_xdg_ver = XDG_POPUP_REPOSITION_SINCE_VERSION;
+#endif
+        uint32_t bind_ver = ver < max_xdg_ver ? ver : max_xdg_ver;
+        if (bind_ver < 1u) bind_ver = 1u;
+        be->xdg_base = (struct xdg_wm_base *)wl_registry_bind(reg, name, &xdg_wm_base_interface, bind_ver);
+        be->xdg_base_ver = bind_ver;
         xdg_wm_base_add_listener(be->xdg_base, &k_xdg_wm_l, be);
     } else if (strcmp(iface, zxdg_decoration_manager_v1_interface.name) == 0) {
         be->xdg_dec_mgr = (struct zxdg_decoration_manager_v1 *)wl_registry_bind(
@@ -1340,7 +1347,14 @@ static void sync_win_surface_scale(ig_wl_win_t *w) {
     }
     w->vk_surf.minimized = false;
     w->be->atlas.measure_dpi_scale = w->dpi_scale;
-    ig_win_resize(w->be->ctx, w->handle, w->logical_w, w->logical_h, w->dpi_scale);
+    float cur_lw = 0.0f, cur_lh = 0.0f;
+    ig_win_size(w->be->ctx, w->handle, &cur_lw, &cur_lh);
+    float cur_dpi = ig_win_dpi_scale(w->be->ctx, w->handle);
+    if (fabsf(cur_lw - w->logical_w) > 0.25f ||
+        fabsf(cur_lh - w->logical_h) > 0.25f ||
+        fabsf(cur_dpi - w->dpi_scale) > 0.005f) {
+        ig_win_resize(w->be->ctx, w->handle, w->logical_w, w->logical_h, w->dpi_scale);
+    }
 }
 
 static void frac_preferred_scale(void *data, struct wp_fractional_scale_v1 *fs, uint32_t scale120) {
@@ -1455,7 +1469,18 @@ static void xdg_pop_done(void *data, struct xdg_popup *xp) {
     ig_wl_win_t *w = (ig_wl_win_t *)data;
     w->close_requested = true;
 }
-static const struct xdg_popup_listener k_xdg_pop_l = { .configure = xdg_pop_configure, .popup_done = xdg_pop_done };
+#ifdef XDG_POPUP_REPOSITION_SINCE_VERSION
+static void xdg_pop_repositioned(void *data, struct xdg_popup *xp, uint32_t token) {
+    (void)data; (void)xp; (void)token;
+}
+#endif
+static const struct xdg_popup_listener k_xdg_pop_l = {
+    .configure    = xdg_pop_configure,
+    .popup_done   = xdg_pop_done,
+#ifdef XDG_POPUP_REPOSITION_SINCE_VERSION
+    .repositioned = xdg_pop_repositioned,
+#endif
+};
 
 static void layer_surf_configure(void *data, struct zwlr_layer_surface_v1 *ls,
                                  uint32_t serial, uint32_t width, uint32_t height) {
@@ -1577,6 +1602,17 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
         slot->layer_kb_mode        = ld->keyboard_interactivity;
         slot->on_layer_closed      = ld->on_closed;
         slot->on_layer_closed_ud   = ld->on_closed_ud;
+        slot->fit_content_w        = ld->fit_content_w;
+        slot->fit_content_h        = ld->fit_content_h;
+        slot->fit_min_w            = ld->min_width;
+        slot->fit_max_w            = ld->max_width;
+        slot->fit_min_h            = ld->min_height;
+        slot->fit_max_h            = ld->max_height;
+        slot->fit_dirty            = (ld->fit_content_w || ld->fit_content_h);
+        if (ld->output_name && ld->output_name[0]) {
+            const ig_wl_output_info_t *oi = ig_wl_backend_find_output_by_name(be, ld->output_name);
+            if (oi) slot->target_output_global = oi->global_name;
+        }
     }
     ig_render_plan_init(&slot->plan, ig_alloc_default());
 
@@ -1630,7 +1666,21 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
             be->layer_shell, slot->wl_surf, target_out, (uint32_t)ld->layer, ns);
         if (!slot->layer_surf) { wl_vtable_win_destroy(be, win); return false; }
         zwlr_layer_surface_v1_add_listener(slot->layer_surf, &k_layer_surf_l, slot);
-        zwlr_layer_surface_v1_set_size(slot->layer_surf, ld->width, ld->height);
+        bool stretch_x = ((ld->anchor & (IG_WL_ANCHOR_LEFT | IG_WL_ANCHOR_RIGHT)) ==
+                          (IG_WL_ANCHOR_LEFT | IG_WL_ANCHOR_RIGHT));
+        bool stretch_y = ((ld->anchor & (IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_BOTTOM)) ==
+                          (IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_BOTTOM));
+        uint32_t init_req_w = ld->width;
+        uint32_t init_req_h = ld->height;
+        if (!stretch_x && init_req_w == 0u && ld->fit_content_w) {
+            init_req_w = ld->min_width > 0u ? ld->min_width : 64u;
+        }
+        if (!stretch_y && init_req_h == 0u && ld->fit_content_h) {
+            init_req_h = ld->min_height > 0u ? ld->min_height : 64u;
+        }
+        slot->layer_req_w = init_req_w;
+        slot->layer_req_h = init_req_h;
+        zwlr_layer_surface_v1_set_size(slot->layer_surf, init_req_w, init_req_h);
         zwlr_layer_surface_v1_set_anchor(slot->layer_surf, ld->anchor);
         zwlr_layer_surface_v1_set_margin(slot->layer_surf, ld->margin_top, ld->margin_right,
                                          ld->margin_bottom, ld->margin_left);
@@ -1654,8 +1704,11 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
         }
         sync_win_surface_scale(slot);
         slot->needs_resize = false;
-        if (!ig_vk_surf_init_wayland_ex(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf,
-                                        slot->phys_w, slot->phys_h, slot->transparent)) {
+        bool vk_ok = be->vk_headless_fallback
+            ? ig_vk_surf_init_headless_ex(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h, slot->transparent)
+            : ig_vk_surf_init_wayland_ex(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf,
+                                         slot->phys_w, slot->phys_h, slot->transparent);
+        if (!vk_ok) {
             wl_vtable_win_destroy(be, win);
             return false;
         }
@@ -1712,8 +1765,11 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
     wl_display_roundtrip(be->dpy);
     sync_win_surface_scale(slot);
     slot->needs_resize = false;
-    if (!ig_vk_surf_init_wayland_ex(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf,
-                                    slot->phys_w, slot->phys_h, slot->transparent)) {
+    bool top_vk_ok = be->vk_headless_fallback
+        ? ig_vk_surf_init_headless_ex(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h, slot->transparent)
+        : ig_vk_surf_init_wayland_ex(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf,
+                                     slot->phys_w, slot->phys_h, slot->transparent);
+    if (!top_vk_ok) {
         wl_vtable_win_destroy(be, win);
         return false;
     }
@@ -1731,6 +1787,7 @@ static bool wl_vtable_popup_create(void *ud, ig_win_t win, ig_win_t parent_win,
     slot->handle        = win;
     slot->parent_handle = parent_win;
     slot->is_popup      = true;
+    slot->popup_anchor  = anchor;
     slot->logical_w     = w > 1.0f ? w : 240.0f;
     slot->logical_h     = h > 1.0f ? h : 160.0f;
     slot->dpi_scale     = parent ? parent->dpi_scale : 1.0f;
@@ -1798,26 +1855,15 @@ static bool wl_vtable_popup_create(void *ud, ig_win_t win, ig_win_t parent_win,
     wl_display_roundtrip(be->dpy);
     sync_win_surface_scale(slot);
     slot->needs_resize = false;
-    if (!ig_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h)) {
+    bool pop_vk_ok = be->vk_headless_fallback
+        ? ig_vk_surf_init_headless(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h)
+        : ig_vk_surf_init_wayland(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf, slot->phys_w, slot->phys_h);
+    if (!pop_vk_ok) {
         wl_vtable_win_destroy(be, win);
         return false;
     }
     return true;
 }
-
-static void wl_frame_done(void *data, struct wl_callback *cb, uint32_t time_ms) {
-    (void)time_ms;
-    ig_wl_win_t *w = (ig_wl_win_t *)data;
-    if (w && w->frame_cb == cb) {
-        w->frame_cb = NULL;
-        if (w->be) w->be->frame_cb_fired = true;
-    }
-    wl_callback_destroy(cb);
-}
-
-static const struct wl_callback_listener k_frame_cb_listener = {
-    .done = wl_frame_done,
-};
 
 static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
@@ -2390,9 +2436,10 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
     be->timer_fd  = -1;
     be->wake_fd   = -1;
     be->ctl_fd    = -1;
-    be->start_ms  = wl_now_ms(be);
-    be->last_frame_ms = be->start_ms;
-    be->sim_time_ms   = 1000u;
+    be->start_ms          = wl_now_ms(be);
+    be->last_frame_ms     = be->start_ms;
+    be->last_step_ms_f64  = wl_now_ms_f64(be);
+    be->sim_time_ms       = 1000u;
 
     if (!ig_text_atlas_init(&be->atlas)) return false;
 
@@ -2559,6 +2606,8 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     memset(be, 0, sizeof(*be));
 }
 
+#include "ig_wayland_fit.h"
+
 static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool force_compile,
                                      const char *headless_png_out, uint8_t *out_rgba8_or_null,
                                      bool *out_presented) {
@@ -2567,10 +2616,28 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->configured) return false;
 
+    float dpi = ig_win_dpi_scale(be->ctx, win);
+    if (dpi < 0.25f) dpi = w->dpi_scale > 0.25f ? w->dpi_scale : 1.0f;
+    if (fabsf(be->atlas.measure_dpi_scale - dpi) > 0.005f) {
+        be->atlas.measure_dpi_scale = dpi;
+        ig_win_resize(be->ctx, win, w->logical_w, w->logical_h, dpi);
+        /* Multi-window mixed-DPI safety: invalidate stale cached text metrics from another window's scale */
+        ig_node_t r = ig_win_root(be->ctx, win);
+        if (!ig_node_is_null(r)) {
+            ig_node_mark_dirty(be->ctx, r, IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE | IG_DIRTY_PAINT);
+        }
+    }
+
+    if ((w->fit_content_w || w->fit_content_h) && (w->is_layer || w->is_popup)) {
+        if (wl_fit_apply_before_render(be, w, force_compile)) {
+            force_compile = true;
+        }
+    }
+
     /* Sync logical/DPI changes from ctx->wins into physical surface if needed */
     float lw = 0.0f, lh = 0.0f;
     ig_win_size(be->ctx, win, &lw, &lh);
-    float dpi = ig_win_dpi_scale(be->ctx, win);
+    dpi = ig_win_dpi_scale(be->ctx, win);
     uint32_t pw = (uint32_t)lroundf(lw * dpi); if (pw < 1u) pw = 1u;
     uint32_t ph = (uint32_t)lroundf(lh * dpi); if (ph < 1u) ph = 1u;
     if (!be->headless && w->is_lock && w->wl_surf && w->vk_surf.surface == VK_NULL_HANDLE) {
@@ -2594,15 +2661,6 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
         force_compile = true;
     }
 
-    if (fabsf(be->atlas.measure_dpi_scale - w->dpi_scale) > 0.005f) {
-        be->atlas.measure_dpi_scale = w->dpi_scale;
-        ig_win_resize(be->ctx, win, w->logical_w, w->logical_h, w->dpi_scale);
-        /* Multi-window mixed-DPI safety: invalidate stale cached text metrics from another window's scale */
-        ig_node_t r = ig_win_root(be->ctx, win);
-        if (!ig_node_is_null(r)) {
-            ig_node_mark_dirty(be->ctx, r, IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE | IG_DIRTY_PAINT);
-        }
-    }
     ig_frame_begin(be->ctx);
     ig_layout_solve(be->ctx, win);
     bool compiled = ig_render_plan_compile(be->ctx, win, &w->plan, force_compile);
@@ -2626,6 +2684,9 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     double rt0 = wl_now_ms_f64(be);
     bool ok = ig_vk_render_plan(&be->vk, &w->vk_surf, &w->plan, w->dpi_scale, tok->is_dark, t_sec,
                                  clear, headless_png_out, out_rgba8_or_null);
+    if (ok && !be->headless && w->vk_surf.headless && w->wl_surf && w->configured) {
+        wl_surface_commit(w->wl_surf);
+    }
     double rt1 = wl_now_ms_f64(be);
     double render_ms = rt1 - rt0;
     if (ok && !be->headless) {
@@ -2824,6 +2885,7 @@ bool ig_wl_layer_set_anchor(ig_wl_backend_t *be, ig_win_t win, uint32_t anchor) 
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->active || !w->is_layer) return false;
     w->layer_anchor = anchor;
+    if (w->fit_content_w || w->fit_content_h) w->fit_dirty = true;
     if (w->layer_surf && w->wl_surf) {
         zwlr_layer_surface_v1_set_anchor(w->layer_surf, anchor);
         wl_surface_commit(w->wl_surf);
@@ -2839,6 +2901,7 @@ bool ig_wl_layer_set_margin(ig_wl_backend_t *be, ig_win_t win,
     w->layer_margin_right  = right;
     w->layer_margin_bottom = bottom;
     w->layer_margin_left   = left;
+    if (w->fit_content_w || w->fit_content_h) w->fit_dirty = true;
     if (w->layer_surf && w->wl_surf) {
         zwlr_layer_surface_v1_set_margin(w->layer_surf, top, right, bottom, left);
         wl_surface_commit(w->wl_surf);
@@ -3291,18 +3354,6 @@ void ig_wl_session_lock_unlock_and_destroy(ig_wl_backend_t *be) {
     }
     if (be->dpy) wl_display_flush(be->dpy);
     be->session_lock_tearing_down = false;
-}
-
-static void arm_core_timerfd(ig_wl_backend_t *be, uint64_t now_ms) {
-    if (!be || be->timer_fd < 0) return;
-    uint64_t next = ig_timers_next_wake_ms(be->ctx);
-    struct itimerspec its = { 0 };
-    if (next != UINT64_MAX) {
-        uint64_t diff = next > now_ms ? (next - now_ms) : 1u;
-        its.it_value.tv_sec  = (time_t)(diff / 1000u);
-        its.it_value.tv_nsec = (long)((diff % 1000u) * 1000000u);
-    }
-    (void)timerfd_settime(be->timer_fd, 0, &its, NULL);
 }
 
 /* ==================== Agent-Native Control Socket (--ctl-sock) ==================== */
@@ -4797,6 +4848,8 @@ static int wl_dispatch_pending_guarded(ig_wl_backend_t *be) {
     return rc;
 }
 
+#include "ig_wayland_pacing.h"
+
 void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
     if (!be || !be->ctx) return;
     if (!be->headless && !be->dpy) return;
@@ -4814,101 +4867,9 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
     bool has_primary = !ig_win_is_null(primary_win);
 
     while (be->running && !g_wl_sig_stop && (!has_primary || ig_win_is_alive(be->ctx, primary_win))) {
-        uint64_t now = wl_now_ms(be);
-        float dt = (float)(now - be->last_frame_ms) * 0.001f;
-        if (dt < 0.0f) dt = 0.0f;
-        if (dt > 0.05f) dt = 0.05f;
-        be->last_frame_ms = now;
-
-        (void)ig_async_drain(be->ctx);
-        (void)ig_timers_tick(be->ctx, now);
-        bool anim_active = ig_anim_tick(be->ctx, dt);
-        bool tick_wants  = be->on_tick ? be->on_tick(be->ctx, dt, be->on_tick_ud) : false;
-        bool frame_cbs_active = (!be->headless) && ig_ctx_has_active_frame_cbs(be->ctx);
-        ig_wl_win_t *pace_win = has_primary ? find_win_by_handle(be, primary_win) : NULL;
-        if (!pace_win) {
-            for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-                if (be->wins[i].active && be->wins[i].wl_surf && be->wins[i].configured) {
-                    pace_win = &be->wins[i];
-                    break;
-                }
-            }
-        }
-        if (frame_cbs_active) {
-            if (be->frame_cb_fired || first_frame || (pace_win && !pace_win->frame_cb)) {
-                be->frame_cb_fired = false;
-                ig_ctx_tick_frames(be->ctx, wl_now_ms_f64(be));
-                /* Re-check in case callback toggled active_sig off */
-                frame_cbs_active = ig_ctx_has_active_frame_cbs(be->ctx);
-            }
-        } else if (!be->headless) {
-            be->frame_cb_fired = false;
-            be->last_anim_present_ms = 0.0;
-            for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-                if (be->wins[i].active && be->wins[i].frame_cb) {
-                    wl_callback_destroy(be->wins[i].frame_cb);
-                    be->wins[i].frame_cb = NULL;
-                }
-            }
-        }
-
-        /* Handle closed secondary windows, layer surfaces & dismissed popups */
-        for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-            if (!be->wins[i].active || !be->wins[i].close_requested) continue;
-            ig_win_t h = be->wins[i].handle;
-            void (*on_closed)(ig_wl_backend_t *, ig_win_t, void *) = be->wins[i].on_layer_closed;
-            void *on_closed_ud = be->wins[i].on_layer_closed_ud;
-            be->wins[i].close_requested = false;
-            if (on_closed) {
-                on_closed(be, h, on_closed_ud);
-            }
-            if (has_primary && ig_win_eq(h, primary_win)) {
-                be->running = false;
-                break;
-            }
-            if (ig_win_is_alive(be->ctx, h)) {
-                ig_win_destroy(be->ctx, h);
-            }
-        }
-        if (!be->running) break;
-
-        /* Arm wl_surface_frame on pacing window right before Vulkan presents (144Hz/vblank pacing) */
-        if (frame_cbs_active && !be->headless) {
-            ig_wl_win_t *pw = has_primary ? find_win_by_handle(be, primary_win) : NULL;
-            if (!pw) {
-                for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-                    if (be->wins[i].active && be->wins[i].wl_surf && be->wins[i].configured) {
-                        pw = &be->wins[i];
-                        break;
-                    }
-                }
-            }
-            if (pw && pw->wl_surf && !pw->frame_cb) {
-                pw->frame_cb = wl_surface_frame(pw->wl_surf);
-                if (pw->frame_cb) {
-                    wl_callback_add_listener(pw->frame_cb, &k_frame_cb_listener, pw);
-                }
-            }
-        }
-
-        /* Render every active dirty window & popup */
-        bool any_needs_resize = false;
-        for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
-            if (!be->wins[i].active) continue;
-            bool presented = false;
-            (void)wl_backend_render_win_ex(be, be->wins[i].handle, first_frame, NULL, NULL, &presented);
-            /* Always commit double-buffered wl_surface_frame if Vulkan did not present (clean skip or error).
-             * Never commit an unconfigured or bufferless ext-session-lock surface (spec protocol error!). */
-            if (be->wins[i].frame_cb && !presented && be->wins[i].wl_surf &&
-                be->wins[i].configured &&
-                (!be->wins[i].is_lock || be->wins[i].vk_surf.swapchain != VK_NULL_HANDLE)) {
-                wl_surface_commit(be->wins[i].wl_surf);
-            }
-            if (be->wins[i].configured && be->wins[i].needs_resize && !be->wins[i].vk_surf.minimized) {
-                any_needs_resize = true;
-            }
-        }
+        wl_pacing_step_out_t pst = wl_pacing_step_and_render(be, primary_win, has_primary, first_frame);
         first_frame = false;
+        if (!be->running) break;
 
         arm_core_timerfd(be, wl_now_ms(be));
 
@@ -4965,8 +4926,8 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                 .revents = 0,
             };
         }
-        /* Sleep at 0% idle CPU when no animation, active tick, or pending swapchain recovery is running! */
-        int timeout_ms = (anim_active || tick_wants || any_needs_resize) ? 7 : -1;
+        /* Sleep at 0% idle CPU when idle; lock to compositor vblank (with 100ms occlusion guard) when active! */
+        int timeout_ms = wl_pacing_poll_timeout_ms(be, &pst);
         int pr = poll(pfds, 5u + n_extra, timeout_ms);
         if (!be->headless && be->dpy) {
             if (pr > 0 && (pfds[0].revents & POLLIN)) {
