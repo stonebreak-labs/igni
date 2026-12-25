@@ -950,6 +950,7 @@ struct ig_ctx {
     void                *find_head;
     /* Optional Scoped Keymap Registry List (NULL when unused: dead-code strips ig_keymap.c!) */
     void                *keymap_head;
+    uint32_t             keymap_next_token;
     /* Optional Reactive Table Runtime List (NULL when unused: dead-code strips ig_table!) */
     void                *table_head;
     /* Monotonic ID counter for scope-owned async resources (ig_resource.c) */
@@ -1351,6 +1352,17 @@ bool  ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, flo
 ig_node_t ig_find_href_node(const ig_ctx_t *ctx, ig_node_t start, const char **out_href);
 bool  ig_win_has_open_menu(const ig_ctx_t *ctx, ig_win_t win);
 void  ig_win_close_open_menu(ig_ctx_t *ctx, ig_win_t win);
+void  ig_palette_remove_by_ud(ig_palette_t *pal, ig_palette_cmd_fn fn, void *ud);
+
+/* Intrusive close-watcher list for ig_prefs_t (0 symbol coupling from ig_os.c -> ig_psig.c) */
+typedef struct ig_prefs_watch {
+    struct ig_prefs_watch *next;
+    struct ig_prefs_watch *prev;
+    ig_prefs_t           **owner_ptr;
+} ig_prefs_watch_t;
+
+void  ig_prefs_watch_add(ig_prefs_t *prefs, ig_prefs_watch_t *w, ig_prefs_t **owner_ptr);
+void  ig_prefs_watch_remove(ig_prefs_t *prefs, ig_prefs_watch_t *w);
 
 void  ig_theme_init_ctx(ig_ctx_t *ctx);
 void  ig_win_sync_breakpoints(ig_ctx_t *ctx);

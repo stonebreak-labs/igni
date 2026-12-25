@@ -59,11 +59,16 @@ bool                ig_selection_handle_key(ig_selection_t *sel, uint32_t key, u
 /* ==================== Keyed Struct-Slice Helper (IG_FOR_SLICE) ====================
  * Mounts a dynamic C struct array via 64-bit keyed IG_FOR reconciliation with
  * zero sibling scope teardown on insert, remove, or reorder.
+ * Use ig_for_slice_get() / IG_SLICE_AT() inside memos, effects, and click handlers
+ * to resolve the live element pointer safely across caller realloc/insert/reorder.
  */
+
+typedef struct ig_for_slice_rt ig_for_slice_ctx_t;
 
 typedef const void *(*ig_slice_items_fn)(void *ud, uint32_t *out_count);
 typedef uint64_t    (*ig_slice_key_fn)(const void *item, uint32_t index, void *ud);
-typedef void        (*ig_slice_mount_fn)(ig_ctx_t *ctx, uint32_t index, const void *item,
+typedef void        (*ig_slice_mount_fn)(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
+                                         const ig_for_slice_ctx_t *slice,
                                          ig_scope_t row_scope, void *ud);
 
 typedef struct {
@@ -81,9 +86,12 @@ typedef struct {
     bool              wrap;        /* Optional host flex wrap */
 } ig_for_slice_t;
 
-ig_node_t ig_for_slice(ig_ctx_t *ctx, ig_node_t parent, const ig_for_slice_t *spec);
+ig_node_t   ig_for_slice(ig_ctx_t *ctx, ig_node_t parent, const ig_for_slice_t *spec);
+const void *ig_for_slice_get(ig_ctx_t *ctx, const ig_for_slice_ctx_t *slice, ig_sig_t index_sig);
 
 #define IG_FOR_SLICE(...) ig_for_slice(_ig_ctx, ig_builder_parent(_ig_ctx), (__VA_ARGS__))
+#define IG_SLICE_AT(ctx, slice, T, index_sig) \
+    ((const T *)ig_for_slice_get((ctx), (slice), (index_sig)))
 
 /* ==================== Virtualized 2D Responsive Grid (IG_VGRID) ====================
  * Retained O(visible) 2D virtualized card grid for 100k+ items at 144Hz.

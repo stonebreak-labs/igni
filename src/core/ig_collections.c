@@ -1,7 +1,8 @@
 /*
- * src/core/ig_collections.c — Multi-Selection Controller & Keyed Struct-Slice FOR
+ * src/core/ig_collections.c — O(1) Multi-Selection Controller & Keyed Struct-Slice FOR
  *
  * Pure ISO C11, scope-owned, zero OS/GPU headers.
+ * Open-addressing hash index guarantees O(1) contains/toggle/insert at 100k+ items.
  * Isolated unit: dead-code-stripped to 0 B when unused.
  */
 #include "ig_internal.h"
@@ -9,7 +10,14 @@
 
 #include <string.h>
 
-/* ==================== Multi-Selection Controller ==================== */
+/* ==================== O(1) Hash-Indexed Multi-Selection Controller ==================== */
+
+#define IG_SEL_HT_TOMBSTONE 0xFFFFFFFFu
+
+typedef struct {
+    uint64_t key;
+    uint32_t pos_plus1; /* 0 = empty, >0 = keys[] idx + 1, IG_SEL_HT_TOMBSTONE = deleted */
+} ig_sel_ht_slot_t;
 
 struct ig_selection {
     ig_alloc_t          alloc;
@@ -18,6 +26,9 @@ struct ig_selection {
     uint64_t           *keys;
     uint32_t            count;
     uint32_t            cap;
+    ig_sel_ht_slot_t   *ht;
+    uint32_t            ht_cap;
+    uint32_t            ht_used;
     int32_t             anchor_index;
     int32_t             focus_index;
     uint64_t            primary_key;
@@ -27,27 +38,104 @@ struct ig_selection {
     ig_sig_t            primary_key_sig;
 };
 
+static uint32_t sel_hash_u64(uint64_t x) {
+    x ^= x >> 33;
+    x *= 0xff51afd7ed558ccdULL;
+    x ^= x >> 33;
+    x *= 0xc4ceb9fe1a85ec53ULL;
+    x ^= x >> 33;
+    return (uint32_t)x;
+}
+
 static void sel_cleanup(void *ud) {
     ig_selection_t *sel = (ig_selection_t *)ud;
     if (!sel) return;
     ig_alloc_t a = sel->alloc;
     ig_mem_free(&a, sel->keys);
+    ig_mem_free(&a, sel->ht);
     ig_mem_free(&a, sel);
 }
 
-static bool sel_find_pos(const ig_selection_t *sel, uint64_t key, uint32_t *out_pos) {
-    if (!sel) return false;
+static bool sel_ht_rehash(ig_selection_t *sel, uint32_t min_items) {
+    uint32_t ncap = 32u;
+    uint32_t target = min_items * 2u + 8u;
+    while (ncap < target && ncap < (1u << 28)) ncap *= 2u;
+    ig_sel_ht_slot_t *nht = (ig_sel_ht_slot_t *)ig_mem_calloc(&sel->alloc, ncap,
+                                                               sizeof(ig_sel_ht_slot_t));
+    if (!nht) return false;
+    uint32_t mask = ncap - 1u;
     for (uint32_t i = 0u; i < sel->count; i++) {
-        if (sel->keys[i] == key) {
-            if (out_pos) *out_pos = i;
+        uint64_t k = sel->keys[i];
+        uint32_t h = sel_hash_u64(k) & mask;
+        while (nht[h].pos_plus1 != 0u) h = (h + 1u) & mask;
+        nht[h].key       = k;
+        nht[h].pos_plus1 = i + 1u;
+    }
+    ig_mem_free(&sel->alloc, sel->ht);
+    sel->ht      = nht;
+    sel->ht_cap  = ncap;
+    sel->ht_used = sel->count;
+    return true;
+}
+
+static void sel_clear_storage(ig_selection_t *sel) {
+    if (sel->ht && sel->ht_used > 0u) {
+        memset(sel->ht, 0, (size_t)sel->ht_cap * sizeof(ig_sel_ht_slot_t));
+    }
+    sel->count   = 0u;
+    sel->ht_used = 0u;
+}
+
+static bool sel_reserve(ig_selection_t *sel, uint32_t want_items) {
+    if (want_items > sel->cap) {
+        uint32_t ncap = sel->cap ? sel->cap : 16u;
+        while (ncap < want_items) ncap *= 2u;
+        uint64_t *nk = (uint64_t *)ig_mem_realloc(&sel->alloc, sel->keys,
+                                                  (size_t)ncap * sizeof(uint64_t));
+        if (!nk) return false;
+        sel->keys = nk;
+        sel->cap  = ncap;
+    }
+    if (sel->ht_cap == 0u || (want_items * 2u + 8u) > sel->ht_cap) {
+        if (!sel_ht_rehash(sel, want_items)) return false;
+    }
+    return true;
+}
+
+static bool sel_find_slot(const ig_selection_t *sel, uint64_t key,
+                          uint32_t *out_pos, uint32_t *out_hslot) {
+    if (!sel || sel->count == 0u || !sel->ht || sel->ht_cap == 0u) return false;
+    uint32_t mask = sel->ht_cap - 1u;
+    uint32_t h    = sel_hash_u64(key) & mask;
+    for (;;) {
+        uint32_t p1 = sel->ht[h].pos_plus1;
+        if (p1 == 0u) return false;
+        if (p1 != IG_SEL_HT_TOMBSTONE && sel->ht[h].key == key) {
+            if (out_pos)   *out_pos   = p1 - 1u;
+            if (out_hslot) *out_hslot = h;
             return true;
         }
+        h = (h + 1u) & mask;
     }
-    return false;
 }
 
 static bool sel_push_unique(ig_selection_t *sel, uint64_t key) {
-    if (sel_find_pos(sel, key, NULL)) return false;
+    if (sel->ht_cap == 0u || (sel->ht_used + 1u) * 2u >= sel->ht_cap) {
+        if (!sel_ht_rehash(sel, sel->count + 16u)) return false;
+    }
+    uint32_t mask       = sel->ht_cap - 1u;
+    uint32_t h          = sel_hash_u64(key) & mask;
+    uint32_t first_tomb = IG_INVALID_IDX;
+    for (;;) {
+        uint32_t p1 = sel->ht[h].pos_plus1;
+        if (p1 == 0u) break;
+        if (p1 == IG_SEL_HT_TOMBSTONE) {
+            if (first_tomb == IG_INVALID_IDX) first_tomb = h;
+        } else if (sel->ht[h].key == key) {
+            return false;
+        }
+        h = (h + 1u) & mask;
+    }
     if (sel->count >= sel->cap) {
         uint32_t ncap = sel->cap ? sel->cap * 2u : 16u;
         uint64_t *nk = (uint64_t *)ig_mem_realloc(&sel->alloc, sel->keys,
@@ -56,7 +144,12 @@ static bool sel_push_unique(ig_selection_t *sel, uint64_t key) {
         sel->keys = nk;
         sel->cap  = ncap;
     }
-    sel->keys[sel->count++] = key;
+    uint32_t pos = sel->count++;
+    sel->keys[pos] = key;
+    uint32_t ins = (first_tomb != IG_INVALID_IDX) ? first_tomb : h;
+    if (first_tomb == IG_INVALID_IDX) sel->ht_used++;
+    sel->ht[ins].key       = key;
+    sel->ht[ins].pos_plus1 = pos + 1u;
     return true;
 }
 
@@ -104,7 +197,7 @@ ig_selection_mode_t ig_selection_mode(const ig_selection_t *sel) {
 }
 
 bool ig_selection_contains(const ig_selection_t *sel, uint64_t key) {
-    return sel_find_pos(sel, key, NULL);
+    return sel_find_slot(sel, key, NULL, NULL);
 }
 
 uint32_t ig_selection_count(const ig_selection_t *sel) {
@@ -130,7 +223,7 @@ int32_t ig_selection_focus_index(const ig_selection_t *sel) {
 void ig_selection_clear(ig_selection_t *sel) {
     if (!sel) return;
     if (sel->count == 0u && sel->anchor_index < 0 && sel->focus_index < 0) return;
-    sel->count        = 0u;
+    sel_clear_storage(sel);
     sel->anchor_index = -1;
     sel->focus_index  = -1;
     sel->primary_key  = 0u;
@@ -139,7 +232,7 @@ void ig_selection_clear(ig_selection_t *sel) {
 
 void ig_selection_select_one(ig_selection_t *sel, uint32_t index, uint64_t key) {
     if (!sel) return;
-    sel->count        = 0u;
+    sel_clear_storage(sel);
     (void)sel_push_unique(sel, key);
     sel->anchor_index = (int32_t)index;
     sel->focus_index  = (int32_t)index;
@@ -157,13 +250,22 @@ void ig_selection_toggle(ig_selection_t *sel, uint32_t index, uint64_t key) {
         }
         return;
     }
-    uint32_t pos = 0u;
-    if (sel_find_pos(sel, key, &pos)) {
-        if (pos + 1u < sel->count) {
-            memmove(&sel->keys[pos], &sel->keys[pos + 1u],
-                    (size_t)(sel->count - 1u - pos) * sizeof(uint64_t));
+    uint32_t pos = 0u, hslot = 0u;
+    if (sel_find_slot(sel, key, &pos, &hslot)) {
+        sel->ht[hslot].pos_plus1 = IG_SEL_HT_TOMBSTONE;
+        uint32_t last = sel->count - 1u;
+        if (pos != last) {
+            uint64_t moved = sel->keys[last];
+            sel->keys[pos] = moved;
+            uint32_t moved_hs = 0u;
+            if (sel_find_slot(sel, moved, NULL, &moved_hs)) {
+                sel->ht[moved_hs].pos_plus1 = pos + 1u;
+            }
         }
         sel->count--;
+        if (sel->ht_used > sel->count * 2u + 32u) {
+            (void)sel_ht_rehash(sel, sel->count + 16u);
+        }
         if (sel->primary_key == key) {
             sel->primary_key = sel->count > 0u ? sel->keys[sel->count - 1u] : 0u;
         }
@@ -188,21 +290,15 @@ void ig_selection_select_all(ig_selection_t *sel, uint32_t total_count,
         ig_selection_select_one(sel, 0u, k0);
         return;
     }
-    if (total_count > sel->cap) {
-        uint64_t *nk = (uint64_t *)ig_mem_realloc(&sel->alloc, sel->keys,
-                                                  (size_t)total_count * sizeof(uint64_t));
-        if (!nk) return;
-        sel->keys = nk;
-        sel->cap  = total_count;
-    }
-    sel->count = 0u;
+    sel_clear_storage(sel);
+    if (!sel_reserve(sel, total_count)) return;
     for (uint32_t i = 0u; i < total_count; i++) {
         uint64_t k = key_at ? key_at(i, ud) : (uint64_t)i;
-        sel->keys[sel->count++] = k;
+        (void)sel_push_unique(sel, k);
     }
     sel->anchor_index = 0;
     sel->focus_index  = (int32_t)(total_count - 1u);
-    sel->primary_key  = sel->keys[total_count - 1u];
+    sel->primary_key  = sel->count > 0u ? sel->keys[sel->count - 1u] : 0u;
     sel_sync_signals(sel);
 }
 
@@ -214,8 +310,10 @@ static void sel_select_range(ig_selection_t *sel, uint32_t from_idx, uint32_t to
     if (to_idx >= total_count)   to_idx   = total_count - 1u;
     uint32_t lo = from_idx < to_idx ? from_idx : to_idx;
     uint32_t hi = from_idx > to_idx ? from_idx : to_idx;
+    uint32_t span = hi - lo + 1u;
 
-    if (!additive) sel->count = 0u;
+    if (!additive) sel_clear_storage(sel);
+    if (!sel_reserve(sel, sel->count + span)) return;
     for (uint32_t i = lo; i <= hi; i++) {
         uint64_t k = key_at ? key_at(i, ud) : (uint64_t)i;
         (void)sel_push_unique(sel, k);
@@ -261,7 +359,8 @@ bool ig_selection_handle_key(ig_selection_t *sel, uint32_t key, uint32_t mods,
         return true;
     }
 
-    if (has_cmd && !has_alt && key >= IG_KEY_CHAR) {
+    /* Guard !has_shift so Ctrl+Shift+A (e.g. Workbench A/B) is never hijacked */
+    if (has_cmd && !has_alt && !has_shift && key >= IG_KEY_CHAR) {
         uint32_t ch = key - IG_KEY_CHAR;
         if (ch == 'a' || ch == 'A') {
             if (sel->mode == IG_SEL_MULTI && total_count > 0u) {
@@ -301,7 +400,8 @@ bool ig_selection_handle_key(ig_selection_t *sel, uint32_t key, uint32_t mods,
 
 /* ==================== Keyed Struct-Slice Helper (IG_FOR_SLICE) ==================== */
 
-typedef struct {
+struct ig_for_slice_rt {
+    ig_sig_t          list_sig;
     ig_slice_items_fn items_fn;
     size_t            elem_stride;
     uint32_t          key_offset;
@@ -312,11 +412,11 @@ typedef struct {
     bool              row_fill_w;
     const void       *cur_items;
     uint32_t          cur_count;
-} ig_for_slice_rt_t;
+};
 
 static uint32_t slice_for_count(const void *list_ptr, void *ud) {
     (void)list_ptr;
-    ig_for_slice_rt_t *rt = (ig_for_slice_rt_t *)ud;
+    ig_for_slice_ctx_t *rt = (ig_for_slice_ctx_t *)ud;
     if (!rt || !rt->items_fn) return 0u;
     uint32_t n = 0u;
     rt->cur_items = rt->items_fn(rt->ud, &n);
@@ -326,7 +426,7 @@ static uint32_t slice_for_count(const void *list_ptr, void *ud) {
 
 static uint64_t slice_for_key(const void *list_ptr, uint32_t index, void *ud) {
     (void)list_ptr;
-    ig_for_slice_rt_t *rt = (ig_for_slice_rt_t *)ud;
+    ig_for_slice_ctx_t *rt = (ig_for_slice_ctx_t *)ud;
     if (!rt || !rt->cur_items || index >= rt->cur_count || rt->elem_stride == 0u) {
         return (uint64_t)index;
     }
@@ -346,16 +446,8 @@ static uint64_t slice_for_key(const void *list_ptr, uint32_t index, void *ud) {
 
 static void slice_for_mount(ig_ctx_t *ctx, ig_node_t row_wrapper, uint64_t key,
                             ig_sig_t index_sig, void *ud) {
-    (void)key;
-    ig_for_slice_rt_t *rt = (ig_for_slice_rt_t *)ud;
+    ig_for_slice_ctx_t *rt = (ig_for_slice_ctx_t *)ud;
     if (!ctx || !rt || !rt->mount_item) return;
-
-    int32_t raw_idx = ig_sig_get_i32(ctx, index_sig);
-    uint32_t idx = raw_idx > 0 ? (uint32_t)raw_idx : 0u;
-    const void *item = NULL;
-    if (rt->cur_items && idx < rt->cur_count && rt->elem_stride > 0u) {
-        item = (const uint8_t *)rt->cur_items + (size_t)idx * rt->elem_stride;
-    }
 
     if (rt->row_fill_w) {
         ig_layout_in_t rli = *ig_node_get_layout(ctx, row_wrapper);
@@ -365,17 +457,32 @@ static void slice_for_mount(ig_ctx_t *ctx, ig_node_t row_wrapper, uint64_t key,
 
     ig_node_t saved_last = ctx->build_last;
     ig_builder_push(ctx, row_wrapper);
-    rt->mount_item(ctx, idx, item, ig_scope_current(ctx), rt->ud);
+    rt->mount_item(ctx, key, index_sig, rt, ig_scope_current(ctx), rt->ud);
     ig_builder_pop(ctx);
     ctx->build_last = saved_last;
 }
 
+const void *ig_for_slice_get(ig_ctx_t *ctx, const ig_for_slice_ctx_t *slice, ig_sig_t index_sig) {
+    if (!ctx || !slice || !slice->items_fn || slice->elem_stride == 0u) return NULL;
+    /* Track both list_sig and index_sig so memos/effects recompute on realloc/insert/reorder */
+    if (!ig_sig_is_null(slice->list_sig)) {
+        (void)ig_sig_get_ptr(ctx, slice->list_sig);
+    }
+    int32_t raw_idx = ig_sig_get_i32(ctx, index_sig);
+    if (raw_idx < 0) return NULL;
+    uint32_t count = 0u;
+    const void *base = slice->items_fn(slice->ud, &count);
+    if (!base || (uint32_t)raw_idx >= count) return NULL;
+    return (const uint8_t *)base + (size_t)(uint32_t)raw_idx * slice->elem_stride;
+}
+
 ig_node_t ig_for_slice(ig_ctx_t *ctx, ig_node_t parent, const ig_for_slice_t *spec) {
     if (!ctx || !spec) return IG_NODE_NULL;
-    ig_for_slice_rt_t *rt = (ig_for_slice_rt_t *)ig_scope_alloc(ctx, sizeof(ig_for_slice_rt_t));
+    ig_for_slice_ctx_t *rt = (ig_for_slice_ctx_t *)ig_scope_alloc(ctx, sizeof(ig_for_slice_ctx_t));
     if (!rt) return IG_NODE_NULL;
 
     ig_flex_dir_t dir = spec->dir ? spec->dir : IG_DIR_COL;
+    rt->list_sig    = spec->list_sig;
     rt->items_fn    = spec->items_fn;
     rt->elem_stride = spec->elem_stride;
     rt->key_offset  = spec->key_offset;

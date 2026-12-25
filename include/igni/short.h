@@ -167,7 +167,8 @@
 #define MATCH(...)          IG_MATCH(__VA_ARGS__)
 #define MATCH_DEFAULT(...)  IG_MATCH_DEFAULT(__VA_ARGS__)
 #define FOR(...)            IG_FOR(__VA_ARGS__)
-#define FOR_SLICE(...)      IG_FOR_SLICE(IG_SH_SPEC(ig_for_slice_t, __VA_ARGS__))
+#define FOR_SLICE(...)                  IG_FOR_SLICE(IG_SH_SPEC(ig_for_slice_t, __VA_ARGS__))
+#define SLICE_AT(ctx, slice, T, idx_s)  IG_SLICE_AT((ctx), (slice), T, (idx_s))
 #define BATCH(...)          IG_BATCH(__VA_ARGS__)
 #define UNTRACK(...)        IG_UNTRACK(__VA_ARGS__)
 

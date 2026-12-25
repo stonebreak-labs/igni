@@ -374,13 +374,35 @@ typedef struct {
 } ig_pref_entry_t;
 
 struct ig_prefs {
-    ig_ctx_t        *ctx;
-    ig_alloc_t       alloc;
-    char             app_id[65];
-    ig_pref_entry_t *entries;
-    uint32_t         count;
-    uint32_t         cap;
+    ig_ctx_t         *ctx;
+    ig_alloc_t        alloc;
+    char              app_id[65];
+    ig_pref_entry_t  *entries;
+    uint32_t          count;
+    uint32_t          cap;
+    ig_prefs_watch_t *watch_head;
 };
+
+void ig_prefs_watch_add(ig_prefs_t *prefs, ig_prefs_watch_t *w, ig_prefs_t **owner_ptr) {
+    if (!prefs || !w) return;
+    w->owner_ptr = owner_ptr;
+    w->prev      = NULL;
+    w->next      = prefs->watch_head;
+    if (prefs->watch_head) prefs->watch_head->prev = w;
+    prefs->watch_head = w;
+}
+
+void ig_prefs_watch_remove(ig_prefs_t *prefs, ig_prefs_watch_t *w) {
+    if (!prefs || !w) return;
+    if (w->prev) {
+        w->prev->next = w->next;
+    } else if (prefs->watch_head == w) {
+        prefs->watch_head = w->next;
+    }
+    if (w->next) w->next->prev = w->prev;
+    w->prev = NULL;
+    w->next = NULL;
+}
 
 bool ig_prefs_sanitize_app_id(const char *app_id, char *out_buf, size_t out_cap) {
     if (!out_buf || out_cap < 2u) return false;
@@ -502,6 +524,15 @@ ig_prefs_t *ig_prefs_open(ig_ctx_t *ctx, const char *app_id) {
 
 void ig_prefs_close(ig_prefs_t *prefs) {
     if (!prefs) return;
+    ig_prefs_watch_t *w = prefs->watch_head;
+    prefs->watch_head = NULL;
+    while (w) {
+        ig_prefs_watch_t *nx = w->next;
+        if (w->owner_ptr) *w->owner_ptr = NULL;
+        w->prev = NULL;
+        w->next = NULL;
+        w = nx;
+    }
     ig_alloc_t a = prefs->alloc;
     for (uint32_t i = 0u; i < prefs->count; i++) {
         ig_mem_free(&a, prefs->entries[i].key);

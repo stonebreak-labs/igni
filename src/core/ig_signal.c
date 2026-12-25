@@ -1454,9 +1454,9 @@ bool ig_sig_vfmt(ig_ctx_t *ctx, ig_sig_t sig, const char *fmt, va_list ap) {
         va_end(ap_copy);
         return ig_sig_set_str(ctx, sig, stack_buf);
     }
-    (void)vsnprintf(heap_buf, need, fmt, ap_copy);
+    int n2 = vsnprintf(heap_buf, need, fmt, ap_copy);
     va_end(ap_copy);
-    bool changed = ig_sig_set_str(ctx, sig, heap_buf);
+    bool changed = (n2 >= 0) ? ig_sig_set_str(ctx, sig, heap_buf) : false;
     ig_mem_free(&ctx->alloc, heap_buf);
     return changed;
 }

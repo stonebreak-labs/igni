@@ -2,8 +2,8 @@
  * src/core/ig_keymap.c — Unified Scoped Keymap & Command Registry (Pure ISO C11)
  *
  * Scope-owned command table with portable chord parsing, automatic text-input
- * bare-mnemonic suppression, and single-source-of-truth projections to the
- * Ctrl+K Command Palette, tooltips, and context menus.
+ * bare-mnemonic suppression, and UAF/hijack-proof single-source-of-truth
+ * projections to the Ctrl+K Command Palette, tooltips, and context menus.
  * Isolated unit: dead-code-stripped to 0 B when unused.
  */
 #include "ig_internal.h"
@@ -17,6 +17,7 @@
 typedef struct ig_km_entry {
     ig_keymap_t    *owner;
     uint32_t        id;
+    uint32_t        token; /* Monotonic non-zero token preventing UAF & slot-reuse hijack */
     char           *category;
     char           *label;
     char           *chord;
@@ -40,17 +41,20 @@ typedef struct ig_km_slab {
 } ig_km_slab_t;
 
 struct ig_keymap {
-    ig_alloc_t       alloc;
-    ig_ctx_t        *ctx;
-    ig_win_t         win;
-    ig_node_t        win_root;
-    uint32_t         listener_id;
-    bool             is_win_service;
-    ig_km_slab_t    *slabs;
-    ig_km_slab_t    *tail_slab;
-    uint32_t         alive_count;
+    ig_alloc_t        alloc;
+    ig_ctx_t         *ctx;
+    ig_win_t          win;
+    ig_node_t         win_root;
+    uint32_t          listener_id;
+    bool              is_win_service;
+    ig_km_slab_t     *slabs;
+    ig_km_slab_t     *tail_slab;
+    uint32_t          alive_count;
     struct ig_keymap *next_km;
 };
+
+/* Forward declaration needed by cleanup & sync */
+static void ig_keymap_palette_thunk(ig_ctx_t *ctx, uint32_t cmd_id, void *ud);
 
 /* ==================== Pure ISO C11 Case-Insensitive Helpers ==================== */
 
@@ -92,6 +96,7 @@ static uint32_t km_canon_key(uint32_t key) {
     if (key == IG_KEY_MINUS) return IG_KEY_CHAR + (uint32_t)'-';
     if (key >= IG_KEY_CHAR) {
         uint32_t ch = key - IG_KEY_CHAR;
+        if (ch == '=') return IG_KEY_CHAR + (uint32_t)'+';
         if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
         return IG_KEY_CHAR + ch;
     }
@@ -108,7 +113,8 @@ static bool km_key_is_char_mnemonic(uint32_t key) {
 
 /* ==================== Portable Chord Parser ==================== */
 
-bool ig_keymap_parse_chord(const char *chord, uint32_t *out_key, uint32_t *out_mods) {
+static bool km_parse_chord_ex(const char *chord, uint32_t *out_key, uint32_t *out_mods,
+                              bool *out_shifted_punct) {
     if (!chord || !chord[0]) return false;
     const char *p = chord;
     while (*p == ' ' || *p == '\t') p++;
@@ -137,6 +143,7 @@ bool ig_keymap_parse_chord(const char *chord, uint32_t *out_key, uint32_t *out_m
     tok[len] = '\0';
 
     uint32_t key = IG_KEY_NONE;
+    bool shifted_punct = false;
     if (km_eq_ci(tok, "Enter") || km_eq_ci(tok, "Return"))        key = IG_KEY_ENTER;
     else if (km_eq_ci(tok, "Escape") || km_eq_ci(tok, "Esc"))     key = IG_KEY_ESCAPE;
     else if (km_eq_ci(tok, "Space"))                              key = IG_KEY_SPACE;
@@ -153,9 +160,15 @@ bool ig_keymap_parse_chord(const char *chord, uint32_t *out_key, uint32_t *out_m
     else if (km_eq_ci(tok, "PageDown") || km_eq_ci(tok, "PgDn"))  key = IG_KEY_PAGE_DOWN;
     else if (km_eq_ci(tok, "F2"))                                 key = IG_KEY_F2;
     else if (km_eq_ci(tok, "F3"))                                 key = IG_KEY_F3;
-    else if (km_eq_ci(tok, "Plus") || strcmp(tok, "+") == 0)      key = IG_KEY_PLUS;
-    else if (km_eq_ci(tok, "Minus") || strcmp(tok, "-") == 0)     key = IG_KEY_MINUS;
-    else if (len == 1u) {
+    else if (km_eq_ci(tok, "Plus") || strcmp(tok, "+") == 0) {
+        key = IG_KEY_PLUS;
+        shifted_punct = true;
+    } else if (km_eq_ci(tok, "Equal") || strcmp(tok, "=") == 0) {
+        key = IG_KEY_PLUS;
+        shifted_punct = false;
+    } else if (km_eq_ci(tok, "Minus") || strcmp(tok, "-") == 0) {
+        key = IG_KEY_MINUS;
+    } else if (len == 1u) {
         unsigned char c = (unsigned char)tok[0];
         if (c < 0x21u || c > 0x7Eu) return false;
         if (c == '0') {
@@ -163,16 +176,37 @@ bool ig_keymap_parse_chord(const char *chord, uint32_t *out_key, uint32_t *out_m
         } else {
             if (c >= 'A' && c <= 'Z') c = (unsigned char)(c - 'A' + 'a');
             key = IG_KEY_CHAR + (uint32_t)c;
+            shifted_punct = km_is_shifted_punct_ch((uint32_t)c);
         }
     }
 
     if (key == IG_KEY_NONE) return false;
-    if (out_key)  *out_key  = key;
-    if (out_mods) *out_mods = mods;
+    if (out_key)           *out_key           = key;
+    if (out_mods)          *out_mods          = mods;
+    if (out_shifted_punct) *out_shifted_punct = shifted_punct;
     return true;
 }
 
+bool ig_keymap_parse_chord(const char *chord, uint32_t *out_key, uint32_t *out_mods) {
+    return km_parse_chord_ex(chord, out_key, out_mods, NULL);
+}
+
 /* ==================== Internal Storage & Lookup ==================== */
+
+static bool km_is_live(const ig_ctx_t *ctx, const ig_keymap_t *km) {
+    if (!ctx || !km) return false;
+    for (const ig_keymap_t *it = (const ig_keymap_t *)ctx->keymap_head; it; it = it->next_km) {
+        if (it == km) return true;
+    }
+    return false;
+}
+
+static uint32_t km_next_token(ig_ctx_t *ctx) {
+    if (!ctx) return 0u;
+    uint32_t tok = ++ctx->keymap_next_token;
+    if (tok == 0u) tok = ++ctx->keymap_next_token;
+    return tok;
+}
 
 static bool km_entry_disabled(const ig_keymap_t *km, const ig_km_entry_t *e) {
     if (!km || !e || !e->alive) return true;
@@ -189,6 +223,20 @@ static ig_km_entry_t *km_find(const ig_keymap_t *km, uint32_t cmd_id) {
         for (uint32_t i = 0u; i < sl->used; i++) {
             if (sl->items[i].alive && sl->items[i].id == cmd_id) {
                 return &sl->items[i];
+            }
+        }
+    }
+    return NULL;
+}
+
+static ig_km_entry_t *km_find_by_token(const ig_ctx_t *ctx, uint32_t token) {
+    if (!ctx || token == 0u) return NULL;
+    for (ig_keymap_t *km = (ig_keymap_t *)ctx->keymap_head; km; km = km->next_km) {
+        for (ig_km_slab_t *sl = km->slabs; sl; sl = sl->next) {
+            for (uint32_t i = 0u; i < sl->used; i++) {
+                if (sl->items[i].alive && sl->items[i].token == token) {
+                    return &sl->items[i];
+                }
             }
         }
     }
@@ -234,8 +282,11 @@ static bool km_event_matches(const ig_km_entry_t *e, uint32_t ev_canon_key, uint
 
     uint32_t norm_mods = ev_mods & (IG_MOD_CTRL | IG_MOD_SHIFT | IG_MOD_ALT | IG_MOD_SUPER);
     if (norm_mods == e->mods) return true;
-    /* Shifted punctuation chords like "?" or "+" with mods==0 also match Shift+/ or Shift+= */
-    if (e->mods == 0u && e->is_shifted_punct && norm_mods == IG_MOD_SHIFT) return true;
+    /* Shifted punctuation chords like "?" or "Ctrl+?" also match with IG_MOD_SHIFT held */
+    if ((e->mods & IG_MOD_SHIFT) == 0u && e->is_shifted_punct &&
+        norm_mods == (e->mods | IG_MOD_SHIFT)) {
+        return true;
+    }
     return false;
 }
 
@@ -272,6 +323,12 @@ static void ig_keymap_cleanup(void *ud) {
     ig_keymap_t *km = (ig_keymap_t *)ud;
     if (!km) return;
     if (km->ctx) {
+        /* Prune any window-palette entries pointing at this dying keymap */
+        uint32_t widx = 0u;
+        if (ig_win_resolve(km->ctx, km->win, &widx) && km->ctx->wins.svc_palette[widx]) {
+            ig_palette_remove_by_ud((ig_palette_t *)km->ctx->wins.svc_palette[widx],
+                                    ig_keymap_palette_thunk, km);
+        }
         ig_keymap_t **pp = (ig_keymap_t **)&km->ctx->keymap_head;
         while (*pp) {
             if (*pp == km) {
@@ -341,8 +398,9 @@ bool ig_keymap_add(ig_keymap_t *km, const ig_cmd_spec_t *spec) {
     uint32_t key = IG_KEY_NONE;
     uint32_t mods = 0u;
     bool has_chord = false;
+    bool shifted_punct = false;
     if (spec->chord && spec->chord[0]) {
-        if (!ig_keymap_parse_chord(spec->chord, &key, &mods)) return false;
+        if (!km_parse_chord_ex(spec->chord, &key, &mods, &shifted_punct)) return false;
         has_chord = true;
     }
 
@@ -364,6 +422,7 @@ bool ig_keymap_add(ig_keymap_t *km, const ig_cmd_spec_t *spec) {
         ig_mem_free(&km->alloc, chd);
         if (!is_new) {
             e->alive = false;
+            e->token = 0u;
             if (km->alive_count > 0u) km->alive_count--;
         }
         return false;
@@ -371,6 +430,7 @@ bool ig_keymap_add(ig_keymap_t *km, const ig_cmd_spec_t *spec) {
 
     e->owner            = km;
     e->id               = spec->id;
+    e->token            = km_next_token(km->ctx);
     e->category         = cat;
     e->label            = lbl;
     e->chord            = chd;
@@ -382,9 +442,7 @@ bool ig_keymap_add(ig_keymap_t *km, const ig_cmd_spec_t *spec) {
     e->key              = key;
     e->mods             = mods;
     e->is_char_mnemonic = has_chord && km_key_is_char_mnemonic(key);
-    e->is_shifted_punct = has_chord &&
-                          (key == IG_KEY_PLUS ||
-                           (key >= IG_KEY_CHAR && km_is_shifted_punct_ch(key - IG_KEY_CHAR)));
+    e->is_shifted_punct = has_chord && shifted_punct;
     e->on_exec          = spec->on_exec;
     e->ud               = spec->ud;
     if (is_new) km->alive_count++;
@@ -396,6 +454,7 @@ bool ig_keymap_remove(ig_keymap_t *km, uint32_t cmd_id) {
     if (!e) return false;
     km_entry_free_strings(km, e);
     e->alive = false;
+    e->token = 0u;
     if (km->alive_count > 0u) km->alive_count--;
     return true;
 }
@@ -406,6 +465,7 @@ void ig_keymap_clear(ig_keymap_t *km) {
         for (uint32_t i = 0u; i < sl->used; i++) {
             km_entry_free_strings(km, &sl->items[i]);
             sl->items[i].alive = false;
+            sl->items[i].token = 0u;
         }
     }
     km->alive_count = 0u;
@@ -425,8 +485,8 @@ bool ig_keymap_exec(ig_keymap_t *km, uint32_t cmd_id) {
 /* ==================== Single-Source-of-Truth Projections ==================== */
 
 static void ig_keymap_palette_thunk(ig_ctx_t *ctx, uint32_t cmd_id, void *ud) {
-    (void)ctx;
     ig_keymap_t *km = (ig_keymap_t *)ud;
+    if (!km_is_live(ctx, km)) return;
     (void)ig_keymap_exec(km, cmd_id);
 }
 
@@ -434,7 +494,7 @@ void ig_keymap_sync_palette(ig_keymap_t *km) {
     if (!km || !km->ctx) return;
     ig_palette_t *pal = ig_win_palette(km->ctx, km->win);
     if (!pal) return;
-    ig_palette_clear_cmds(pal);
+    ig_palette_remove_by_ud(pal, ig_keymap_palette_thunk, km);
     for (ig_km_slab_t *sl = km->slabs; sl; sl = sl->next) {
         for (uint32_t i = 0u; i < sl->used; i++) {
             ig_km_entry_t *e = &sl->items[i];
@@ -466,9 +526,9 @@ const char *ig_keymap_format_tooltip(const ig_keymap_t *km, uint32_t cmd_id,
 }
 
 static void ig_keymap_menu_thunk(ig_ctx_t *ctx, void *ud) {
-    ig_km_entry_t *e = (ig_km_entry_t *)ud;
-    if (!e || !e->owner || !e->alive) return;
-    if (km_entry_disabled(e->owner, e)) return;
+    uint32_t token = (uint32_t)(uintptr_t)ud;
+    ig_km_entry_t *e = km_find_by_token(ctx, token);
+    if (!e || !e->owner || km_entry_disabled(e->owner, e)) return;
     if (e->on_exec) e->on_exec(ctx, e->id, e->ud);
 }
 
@@ -492,7 +552,7 @@ uint32_t ig_keymap_build_menu(ig_keymap_t *km, const uint32_t *cmd_ids, uint32_t
         out_items[written].icon      = e->icon;
         out_items[written].disabled  = km_entry_disabled(km, e);
         out_items[written].on_select = ig_keymap_menu_thunk;
-        out_items[written].ud        = e;
+        out_items[written].ud        = (void *)(uintptr_t)e->token;
         written++;
     }
     return written;

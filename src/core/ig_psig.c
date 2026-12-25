@@ -13,17 +13,22 @@
 #include <string.h>
 
 typedef struct {
-    ig_alloc_t    alloc;
-    ig_prefs_t   *prefs;
-    char         *key;
-    ig_sig_t      sig;
-    ig_val_kind_t kind;
-    bool          mounted;
+    ig_alloc_t       alloc;
+    ig_prefs_t      *prefs;
+    ig_prefs_watch_t watch;
+    char            *key;
+    ig_sig_t         sig;
+    ig_val_kind_t    kind;
+    bool             mounted;
 } ig_psig_bind_t;
 
 static void psig_cleanup(void *ud) {
     ig_psig_bind_t *b = (ig_psig_bind_t *)ud;
     if (!b) return;
+    if (b->prefs) {
+        ig_prefs_watch_remove(b->prefs, &b->watch);
+        b->prefs = NULL;
+    }
     ig_alloc_t a = b->alloc;
     ig_mem_free(&a, b->key);
     ig_mem_free(&a, b);
@@ -69,8 +74,9 @@ static void psig_effect(ig_ctx_t *ctx, void *ud) {
                 return;
             }
             if (ig_prefs_has(b->prefs, b->key)) {
-                float cur = ig_prefs_get_f32(b->prefs, b->key, v + 1.0f);
-                if (fabsf(cur - v) <= 1e-5f) return;
+                float p0 = ig_prefs_get_f32(b->prefs, b->key, 0.0f);
+                float p1 = ig_prefs_get_f32(b->prefs, b->key, 1.0f);
+                if (p0 == p1 && fabsf(p0 - v) <= 1e-6f) return;
             }
             if (ig_prefs_set_f32(b->prefs, b->key, v)) {
                 (void)ig_prefs_flush(b->prefs);
@@ -112,6 +118,7 @@ static void psig_attach(ig_ctx_t *ctx, ig_prefs_t *prefs, const char *key,
         ig_mem_free(&ctx->alloc, b);
         return;
     }
+    ig_prefs_watch_add(prefs, &b->watch, &b->prefs);
     ig_on_cleanup(ctx, psig_cleanup, b);
     ig_effect_create(ctx, psig_effect, b);
 }

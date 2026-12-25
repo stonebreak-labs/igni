@@ -6679,6 +6679,31 @@ void ig_palette_clear_cmds(ig_palette_t *pal) {
     if (pal->open) pal_update_matches(pal);
 }
 
+void ig_palette_remove_by_ud(ig_palette_t *pal, ig_palette_cmd_fn fn, void *ud) {
+    if (!pal || !fn) return;
+    uint32_t w = 0u;
+    bool removed = false;
+    for (uint32_t i = 0u; i < pal->cmd_count; i++) {
+        if (pal->cmds[i].fn == fn && pal->cmds[i].ud == ud) {
+            ig_mem_free(&pal->alloc, pal->cmds[i].category);
+            ig_mem_free(&pal->alloc, pal->cmds[i].label);
+            ig_mem_free(&pal->alloc, pal->cmds[i].shortcut);
+            removed = true;
+        } else {
+            if (w != i) pal->cmds[w] = pal->cmds[i];
+            w++;
+        }
+    }
+    if (!removed) return;
+    pal->cmd_count = w;
+    if (pal->selected >= (int32_t)w) pal->selected = w > 0u ? (int32_t)(w - 1u) : 0;
+    if (pal->open) {
+        pal_update_matches(pal);
+    } else if (pal->match_count > w) {
+        pal->match_count = w;
+    }
+}
+
 void ig_palette_open(ig_palette_t *pal) {
     if (!pal || pal->open) return;
     pal->open     = true;

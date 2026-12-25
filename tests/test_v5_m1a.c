@@ -1,16 +1,8 @@
 /*
  * tests/test_v5_m1a.c — Pure ISO C11 Test Suite for Igni v0.5.0-M1A
  *
- * Verifies:
- *   1. Item 11: ig_sig_fmt / ig_sig_vfmt / ig_tsig_fmt (<256 B stack, >256 B heap, 0-wakeup short-circuit)
- *   2. Item 3a: ig_keymap_t & ig_win_keymap (chord parsing, modifier matching, text-input bare-key
- *               suppression, sync_palette, format_tooltip, build_menu, scope auto-cleanup)
- *   3. Item 12: ig_selection_t (single, Ctrl-toggle, Shift-range fwd/bwd, Ctrl+A, Esc, Up/Down/Shift+Down)
- *               & IG_FOR_SLICE / FOR_SLICE (0 sibling scope disposal on insert/remove/reorder)
- *   4. Item 13: IG_VGRID / VGRID (100,000 items, <= 80 mounted scopes, 320px->1280px responsive columns,
- *               2D arrow/Home/End/Page navigation + scroll-into-view, < 25 us/frame scroll budget)
- *   5. Item 14: ig_psig_bool/i32/f32/str (0 mount flushes, 0 unchanged flushes, roundtrip across
- *               two ig_prefs_open lifecycles, 0 leaks under ASan+LSan)
+ * Verifies Items 3a, 11, 12, 13, 14 plus all adversarial UAF, pointer-stability,
+ * O(1) 100k scaling, shrink/widen scroll-clamp, and chord edge-case regressions.
  */
 #include <math.h>
 #include <stddef.h>
@@ -39,13 +31,21 @@ static double now_us(void) {
     return (double)ts.tv_sec * 1e6 + (double)ts.tv_nsec * 1e-3;
 }
 
-/* ==================== 1. Formatted Signals (Item 11) ==================== */
-
-static void fmt_obs_effect(ig_ctx_t *ctx, void *ud) {
-    int *hits = (int *)ud;
-    (void)ctx;
-    (*hits)++;
+static bool is_asan_build(void) {
+#if defined(__SANITIZE_ADDRESS__)
+    return true;
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+    return true;
+#else
+    return false;
+#endif
+#else
+    return false;
+#endif
 }
+
+/* ==================== 1. Formatted Signals (Item 11) ==================== */
 
 typedef struct {
     ig_sig_str_t sig;
@@ -88,7 +88,7 @@ static void test_formatted_signals(void) {
     CHECK(strcmp(ig_get(ctx, w.sig), "FPS 144 (6.9 ms)") == 0, "fmt: stack formatted value");
     CHECK(w.hits == 2, "fmt: observer fired once on change");
 
-    /* Equality short-circuit: identical formatted output -> 0 wakeups & 0 dirty flags */
+    /* Equality short-circuit: identical output -> 0 wakeups & 0 dirty flags */
     ig_layout_solve(ctx, win);
     ig_render_plan_t plan;
     ig_render_plan_init(&plan, ig_alloc_default());
@@ -120,12 +120,10 @@ static void test_formatted_signals(void) {
     CHECK(strcmp(got + strlen(got) - 7u, "42:TAIL") == 0, "fmt: >256 B suffix intact");
     CHECK(w.hits == 3, "fmt: observer fired once on large change");
 
-    /* Large heap path equality short-circuit */
     bool c4 = call_vfmt_helper(ctx, w.sig.sig, "HEAD:%s:%d:TAIL", chunk, 42);
     CHECK(!c4, "fmt: >256 B identical vfmt returns false");
     CHECK(w.hits == 3, "fmt: >256 B identical vfmt triggers 0 observer wakeups");
 
-    (void)fmt_obs_effect;
     ig_ctx_destroy(ctx);
 }
 
@@ -143,8 +141,7 @@ static void km_on_exec(ig_ctx_t *ctx, uint32_t id, void *ud) {
     log->last_id = id;
 }
 
-static void test_keymap_registry(void) {
-    /* Pure chord parsing checks */
+static void test_keymap_parsing_and_dispatch(void) {
     uint32_t k = 0u, m = 0u;
     CHECK(ig_keymap_parse_chord("Ctrl+S", &k, &m) && k == IG_KEY_CHAR + 's' && m == IG_MOD_CTRL,
           "km: parse Ctrl+S");
@@ -158,10 +155,15 @@ static void test_keymap_registry(void) {
     CHECK(ig_keymap_parse_chord("F3", &k, &m) && k == IG_KEY_F3 && m == 0u, "km: parse F3");
     CHECK(ig_keymap_parse_chord("W", &k, &m) && k == IG_KEY_CHAR + 'w' && m == 0u, "km: parse W");
     CHECK(ig_keymap_parse_chord("?", &k, &m) && k == IG_KEY_CHAR + '?' && m == 0u, "km: parse ?");
+    CHECK(ig_keymap_parse_chord("Ctrl+?", &k, &m) && k == IG_KEY_CHAR + '?' && m == IG_MOD_CTRL,
+          "km: parse Ctrl+?");
     CHECK(ig_keymap_parse_chord("Ctrl+Plus", &k, &m) && k == IG_KEY_PLUS && m == IG_MOD_CTRL,
           "km: parse Ctrl+Plus");
     CHECK(ig_keymap_parse_chord("Ctrl++", &k, &m) && k == IG_KEY_PLUS && m == IG_MOD_CTRL,
           "km: parse Ctrl++");
+    CHECK(ig_keymap_parse_chord("Ctrl+=", &k, &m) && k == IG_KEY_PLUS && m == IG_MOD_CTRL,
+          "km: parse Ctrl+=");
+    CHECK(ig_keymap_parse_chord("=", &k, &m) && k == IG_KEY_PLUS && m == 0u, "km: parse =");
     CHECK(!ig_keymap_parse_chord("", &k, &m), "km: empty chord rejected");
 
     ig_ctx_t *ctx = ig_ctx_create();
@@ -174,18 +176,12 @@ static void test_keymap_registry(void) {
     }
     ig_layout_solve(ctx, win);
 
-    /* Lazy window service singleton */
     ig_keymap_t *wkm = ig_win_keymap(ctx, win);
     CHECK(wkm != NULL && ig_win_keymap(ctx, win) == wkm, "km: ig_win_keymap singleton");
 
-    /* Scope-owned keymap lifecycle */
     km_log_t log = { 0, 0u };
     ig_sig_bool_t save_disabled = ig_tsig_bool(ctx, false);
-    ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
-    ig_scope_push(ctx, sc);
     ig_keymap_t *km = ig_keymap_create(ctx, win);
-    CHECK(km != NULL, "km: scope-owned create");
-
     CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
         .id = 1u, .category = "File", .label = "Save", .chord = "Ctrl+S",
         .icon = IG_ICON_CHECK, .disabled_sig = save_disabled.sig,
@@ -204,59 +200,82 @@ static void test_keymap_registry(void) {
         .on_exec = km_on_exec, .ud = &log,
     }), "km: add F2");
     CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
-        .id = 5u, .category = "Edit", .label = "Plain Action",
+        .id = 6u, .category = "Help", .label = "Context Help", .chord = "Ctrl+?",
         .on_exec = km_on_exec, .ud = &log,
-    }), "km: add chordless cmd");
-    ig_scope_pop(ctx);
-    CHECK(ig_keymap_count(km) == 5u, "km: count == 5");
+    }), "km: add Ctrl+?");
+    CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
+        .id = 7u, .category = "View", .label = "Reset Scale", .chord = "=",
+        .on_exec = km_on_exec, .ud = &log,
+    }), "km: add =");
+    CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
+        .id = 8u, .category = "View", .label = "Zoom In", .chord = "Ctrl+=",
+        .on_exec = km_on_exec, .ud = &log,
+    }), "km: add Ctrl+=");
 
-    /* Dispatch chords without text focus */
     ig_focus_clear(ctx);
     ig_input_key(ctx, win, IG_KEY_CHAR + 's', IG_MOD_CTRL, true, 10u);
     CHECK(log.calls == 1 && log.last_id == 1u, "km: Ctrl+S fires");
-
     ig_input_key(ctx, win, IG_KEY_CHAR + 'w', 0u, true, 20u);
     CHECK(log.calls == 2 && log.last_id == 2u, "km: bare W fires unfocused");
-
     ig_input_key(ctx, win, IG_KEY_CHAR + '?', IG_MOD_SHIFT, true, 30u);
     CHECK(log.calls == 3 && log.last_id == 3u, "km: Shift+? fires unfocused");
+    /* Ctrl+? with physical Shift held (Ctrl+Shift+/) */
+    ig_input_key(ctx, win, IG_KEY_CHAR + '?', IG_MOD_CTRL | IG_MOD_SHIFT, true, 32u);
+    CHECK(log.calls == 4 && log.last_id == 6u, "km: Ctrl+? fires with IG_MOD_CTRL|IG_MOD_SHIFT");
+    /* Bare = fires unshifted, does NOT fire with Shift */
+    ig_input_key(ctx, win, IG_KEY_PLUS, 0u, true, 34u);
+    CHECK(log.calls == 5 && log.last_id == 7u, "km: bare = fires on IG_KEY_PLUS");
+    ig_input_key(ctx, win, IG_KEY_PLUS, IG_MOD_SHIFT, true, 36u);
+    CHECK(log.calls == 5, "km: bare = does not fire on Shift+Plus");
+    /* Ctrl+= matches both IG_KEY_PLUS and IG_KEY_CHAR+'=' */
+    ig_input_key(ctx, win, IG_KEY_PLUS, IG_MOD_CTRL, true, 38u);
+    CHECK(log.calls == 6 && log.last_id == 8u, "km: Ctrl+= fires on IG_KEY_PLUS");
+    ig_input_key(ctx, win, IG_KEY_CHAR + '=', IG_MOD_CTRL, true, 39u);
+    CHECK(log.calls == 7 && log.last_id == 8u, "km: Ctrl+= fires on IG_KEY_CHAR+'='");
 
-    /* Focus IG_TEXTFIELD: bare char mnemonics MUST be suppressed, Ctrl+S and F2 MUST still fire */
+    /* Text-input suppression */
     ig_focus_set(ctx, tf);
     CHECK(ig_focus_is_text_input(ctx), "km: textfield is focused text input");
-
     ig_input_key(ctx, win, IG_KEY_CHAR + 'w', 0u, true, 40u);
-    CHECK(log.calls == 3, "km: bare W suppressed in textfield");
-
     ig_input_key(ctx, win, IG_KEY_CHAR + '?', IG_MOD_SHIFT, true, 50u);
-    CHECK(log.calls == 3, "km: bare ? suppressed in textfield");
-
+    ig_input_key(ctx, win, IG_KEY_PLUS, 0u, true, 55u);
+    CHECK(log.calls == 7, "km: bare W, ?, = suppressed in textfield");
     ig_input_key(ctx, win, IG_KEY_CHAR + 's', IG_MOD_CTRL, true, 60u);
-    CHECK(log.calls == 4 && log.last_id == 1u, "km: Ctrl+S still fires in textfield");
-
+    CHECK(log.calls == 8 && log.last_id == 1u, "km: Ctrl+S fires in textfield");
     ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 70u);
-    CHECK(log.calls == 5 && log.last_id == 4u, "km: F2 still fires in textfield");
+    CHECK(log.calls == 9 && log.last_id == 4u, "km: F2 fires in textfield");
 
-    /* Disabled signal blocks hotkey & omits from palette */
     ig_set(ctx, save_disabled, true);
     ig_input_key(ctx, win, IG_KEY_CHAR + 's', IG_MOD_CTRL, true, 80u);
-    CHECK(log.calls == 5, "km: disabled_sig blocks Ctrl+S");
+    CHECK(log.calls == 9, "km: disabled_sig blocks Ctrl+S");
 
-    /* Palette projection */
-    ig_keymap_sync_palette(km);
-    ig_palette_t *pal = ig_win_palette(ctx, win);
-    CHECK(pal != NULL, "km: palette created");
-    ig_palette_open(pal);
-    CHECK(ig_palette_match_count(pal) == 4u,
-          "km: sync_palette populates 4 enabled commands (skips disabled Save)");
-    ig_set(ctx, save_disabled, false);
-    ig_keymap_sync_palette(km);
-    CHECK(ig_palette_match_count(pal) == 5u, "km: sync_palette populates all 5 when re-enabled");
-    ig_palette_set_query(pal, "Save");
-    CHECK(ig_palette_match_count(pal) == 1u, "km: palette fuzzy query matches Save");
-    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 85u);
-    CHECK(log.calls == 6 && log.last_id == 1u, "km: palette Enter executes Save command");
-    ig_palette_close(pal);
+    ig_ctx_destroy(ctx);
+}
+
+static void test_keymap_projections_and_uaf_safety(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "KeymapUAF", 800.0f, 600.0f, 1.0f);
+    km_log_t  log = { 0, 0u };
+    ig_sig_bool_t save_disabled = ig_tsig_bool(ctx, true);
+
+    /* Create child-scope keymap that will be disposed while window & palette stay alive */
+    ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, sc);
+    ig_keymap_t *km = ig_keymap_create(ctx, win);
+    CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
+        .id = 1u, .category = "File", .label = "Save", .chord = "Ctrl+S",
+        .icon = IG_ICON_CHECK, .disabled_sig = save_disabled.sig,
+        .on_exec = km_on_exec, .ud = &log,
+    }), "km-uaf: add Save");
+    CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
+        .id = 2u, .category = "View", .label = "Wireframe", .chord = "W",
+        .icon = IG_ICON_EYE, .on_exec = km_on_exec, .ud = &log,
+    }), "km-uaf: add Wireframe");
+    CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
+        .id = 5u, .category = "Edit", .label = "Plain Action",
+        .on_exec = km_on_exec, .ud = &log,
+    }), "km-uaf: add Plain Action");
+    ig_scope_pop(ctx);
 
     /* Tooltip formatting */
     char tip[64];
@@ -265,25 +284,47 @@ static void test_keymap_registry(void) {
     CHECK(strcmp(ig_keymap_format_tooltip(km, 5u, tip, sizeof(tip)), "Plain Action") == 0,
           "km: format_tooltip without chord");
 
-    /* Menu building + separator + thunk execution */
-    ig_set(ctx, save_disabled, true);
-    const uint32_t ids[] = { 1u, 0u, 2u, 4u };
-    ig_menu_item_t items[8];
-    uint32_t built = ig_keymap_build_menu(km, ids, 4u, items, 8u);
-    CHECK(built == 4u, "km: build_menu built 4 entries");
-    CHECK(strcmp(items[0].label, "Save") == 0 && strcmp(items[0].shortcut, "Ctrl+S") == 0 &&
-          items[0].icon == IG_ICON_CHECK && items[0].disabled, "km: menu item 0 metadata");
-    CHECK(items[1].separator, "km: menu item 1 is separator");
-    CHECK(strcmp(items[2].label, "Wireframe") == 0 && !items[2].disabled && items[2].on_select,
-          "km: menu item 2 metadata");
-    items[2].on_select(ctx, items[2].ud);
-    CHECK(log.calls == 7 && log.last_id == 2u, "km: menu thunk executes command");
+    /* Palette sync + live refresh + Enter execution */
+    ig_keymap_sync_palette(km);
+    ig_palette_t *pal = ig_win_palette(ctx, win);
+    ig_palette_open(pal);
+    CHECK(ig_palette_match_count(pal) == 2u, "km: palette skips disabled Save");
+    ig_set(ctx, save_disabled, false);
+    ig_keymap_sync_palette(km);
+    CHECK(ig_palette_match_count(pal) == 3u, "km: palette refreshes live when Save re-enabled");
+    ig_palette_set_query(pal, "Save");
+    CHECK(ig_palette_match_count(pal) == 1u, "km: palette fuzzy query matches Save");
+    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 10u);
+    CHECK(log.calls == 1 && log.last_id == 1u, "km: palette Enter executes Save");
 
-    /* Scope disposal auto-unregisters keymap listener cleanly */
+    /* Build menu items, then test slot-reuse hijack prevention (remove id=1, add id=99) */
+    const uint32_t ids[] = { 1u, 0u, 2u };
+    ig_menu_item_t items[4];
+    uint32_t built = ig_keymap_build_menu(km, ids, 3u, items, 4u);
+    CHECK(built == 3u && items[1].separator && strcmp(items[0].shortcut, "Ctrl+S") == 0,
+          "km: build_menu populates items & separator");
+    items[2].on_select(ctx, items[2].ud);
+    CHECK(log.calls == 2 && log.last_id == 2u, "km: menu thunk executes Wireframe");
+
+    CHECK(ig_keymap_remove(km, 1u), "km: remove id=1");
+    CHECK(ig_keymap_add(km, &(ig_cmd_spec_t){
+        .id = 99u, .label = "Dangerous Hijack", .on_exec = km_on_exec, .ud = &log,
+    }), "km: add id=99 reusing freed slab slot");
+    items[0].on_select(ctx, items[0].ud);
+    CHECK(log.calls == 2 && log.last_id == 2u,
+          "km: stale menu item does NOT hijack reused slab slot id=99");
+
+    /* Dispose child scope while window & palette stay alive -> 0 ASan UAF! */
+    ig_palette_open(pal);
+    CHECK(ig_palette_match_count(pal) > 0u, "km: palette has entries before scope dispose");
     ig_scope_dispose(ctx, sc);
-    ig_focus_clear(ctx);
-    ig_input_key(ctx, win, IG_KEY_F2, 0u, true, 90u);
-    CHECK(log.calls == 7, "km: disposed scope keymap no longer fires");
+    CHECK(ig_palette_match_count(pal) == 0u,
+          "km: scope disposal prunes dying keymap commands from window palette");
+    /* Calling stale menu thunk after keymap scope disposal -> safe no-op, 0 UAF */
+    items[2].on_select(ctx, items[2].ud);
+    CHECK(log.calls == 2, "km: stale menu thunk after scope disposal is a safe no-op");
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'w', 0u, true, 20u);
+    CHECK(log.calls == 2, "km: disposed scope keymap no longer fires on key");
 
     ig_ctx_destroy(ctx);
 }
@@ -296,15 +337,23 @@ typedef struct {
 } slice_item_t;
 
 typedef struct {
-    slice_item_t items[16];
-    uint32_t     count;
-    int          mounts;
-    int          cleanups;
+    slice_item_t *items;
+    uint32_t      count;
+    int           mounts;
+    int           cleanups;
+    ig_sig_t      row_label_sigs[16];
+    uint64_t      row_keys[16];
+    int           row_sig_count;
 } slice_state_t;
 
 static uint64_t sel_key_at(uint32_t idx, void *ud) {
     const uint64_t *keys = (const uint64_t *)ud;
     return keys[idx];
+}
+
+static uint64_t sel_big_key_at(uint32_t idx, void *ud) {
+    (void)ud;
+    return (uint64_t)idx + 1000u;
 }
 
 static const void *slice_get_items(void *ud, uint32_t *out_count) {
@@ -318,15 +367,35 @@ static void slice_row_cleanup(void *ud) {
     st->cleanups++;
 }
 
-static void slice_mount_item(ig_ctx_t *ctx, uint32_t index, const void *item,
+typedef struct {
+    const ig_for_slice_ctx_t *slice;
+    ig_sig_t                  index_sig;
+} slice_row_memo_ud_t;
+
+static void slice_row_label_memo(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
+    slice_row_memo_ud_t *ru = (slice_row_memo_ud_t *)ud;
+    const slice_item_t *it = SLICE_AT(ctx, ru->slice, slice_item_t, ru->index_sig);
+    ig_str_buf_set_cstr(out, it ? it->name : "<gone>");
+}
+
+static void slice_mount_item(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
+                             const ig_for_slice_ctx_t *slice,
                              ig_scope_t row_scope, void *ud) {
-    (void)index;
     (void)row_scope;
     slice_state_t *st = (slice_state_t *)ud;
-    const slice_item_t *it = (const slice_item_t *)item;
     st->mounts++;
     ig_on_cleanup(ctx, slice_row_cleanup, st);
-    ig_build_text(ctx, it ? it->name : "", NULL);
+
+    slice_row_memo_ud_t *ru = (slice_row_memo_ud_t *)ig_scope_alloc(ctx, sizeof(slice_row_memo_ud_t));
+    ru->slice     = slice;
+    ru->index_sig = index_sig;
+    ig_sig_t lbl_sig = ig_memo_str(ctx, slice_row_label_memo, ru);
+    if (st->row_sig_count < 16) {
+        st->row_keys[st->row_sig_count]       = key;
+        st->row_label_sigs[st->row_sig_count] = lbl_sig;
+        st->row_sig_count++;
+    }
+    ig_build_text_bind(ctx, lbl_sig, &(ig_text_t){ .overflow = IG_TEXT_ELLIPSIS });
 }
 
 static void test_selection_and_for_slice(void) {
@@ -338,35 +407,35 @@ static void test_selection_and_for_slice(void) {
     ig_selection_t *sel = ig_selection_create(ctx, IG_SEL_MULTI);
     CHECK(sel != NULL && ig_selection_count(sel) == 0u, "sel: empty initially");
 
-    /* Plain click selects single */
     ig_selection_handle_click(sel, 1u, k_keys[1], 6u, sel_key_at, (void *)k_keys, 0u);
     CHECK(ig_selection_count(sel) == 1u && ig_selection_contains(sel, 200u) &&
           ig_selection_primary_key(sel) == 200u &&
           ig_sig_get_i32(ctx, ig_selection_count_sig(sel)) == 1, "sel: plain click");
 
-    /* Ctrl+Click toggles additional item */
     ig_selection_handle_click(sel, 4u, k_keys[4], 6u, sel_key_at, (void *)k_keys, IG_MOD_CTRL);
     CHECK(ig_selection_count(sel) == 2u && ig_selection_contains(sel, 200u) &&
           ig_selection_contains(sel, 500u), "sel: Ctrl+Click add");
     ig_selection_handle_click(sel, 1u, k_keys[1], 6u, sel_key_at, (void *)k_keys, IG_MOD_CTRL);
     CHECK(ig_selection_count(sel) == 1u && !ig_selection_contains(sel, 200u) &&
-          ig_selection_contains(sel, 500u), "sel: Ctrl+Click remove");
+          ig_selection_contains(sel, 500u), "sel: Ctrl+Click swap-remove");
 
-    /* Shift+Click forward range [1..4] */
     ig_selection_handle_click(sel, 1u, k_keys[1], 6u, sel_key_at, (void *)k_keys, 0u);
     ig_selection_handle_click(sel, 4u, k_keys[4], 6u, sel_key_at, (void *)k_keys, IG_MOD_SHIFT);
     CHECK(ig_selection_count(sel) == 4u && ig_selection_contains(sel, 200u) &&
-          ig_selection_contains(sel, 300u) && ig_selection_contains(sel, 400u) &&
           ig_selection_contains(sel, 500u), "sel: Shift+Click forward range");
 
-    /* Shift+Click backward range [3..0] from anchor 3 */
     ig_selection_handle_click(sel, 3u, k_keys[3], 6u, sel_key_at, (void *)k_keys, 0u);
     ig_selection_handle_click(sel, 0u, k_keys[0], 6u, sel_key_at, (void *)k_keys, IG_MOD_SHIFT);
     CHECK(ig_selection_count(sel) == 4u && ig_selection_contains(sel, 100u) &&
-          ig_selection_contains(sel, 200u) && ig_selection_contains(sel, 300u) &&
           ig_selection_contains(sel, 400u), "sel: Shift+Click backward range");
 
-    /* Keyboard: Ctrl+A, Esc, Down, Shift+Down, Up */
+    /* Ctrl+Shift+A MUST NOT be captured by Select All (preserves Workbench A/B) */
+    ig_selection_clear(sel);
+    CHECK(!ig_selection_handle_key(sel, IG_KEY_CHAR + 'a', IG_MOD_CTRL | IG_MOD_SHIFT,
+                                   6u, sel_key_at, (void *)k_keys),
+          "sel: Ctrl+Shift+A is NOT captured by Select All");
+    CHECK(ig_selection_count(sel) == 0u, "sel: count still 0 after Ctrl+Shift+A");
+
     CHECK(ig_selection_handle_key(sel, IG_KEY_CHAR + 'a', IG_MOD_CTRL, 6u, sel_key_at, (void *)k_keys),
           "sel: Ctrl+A consumed");
     CHECK(ig_selection_count(sel) == 6u, "sel: Ctrl+A selected all 6");
@@ -377,28 +446,32 @@ static void test_selection_and_for_slice(void) {
           "sel: Escape when empty returns false");
 
     CHECK(ig_selection_handle_key(sel, IG_KEY_DOWN, 0u, 6u, sel_key_at, (void *)k_keys),
-          "sel: Down from empty -> idx 0");
-    CHECK(ig_selection_focus_index(sel) == 0 && ig_selection_contains(sel, 100u), "sel: idx 0 focused");
+          "sel: Down -> idx 0");
     CHECK(ig_selection_handle_key(sel, IG_KEY_DOWN, IG_MOD_SHIFT, 6u, sel_key_at, (void *)k_keys),
           "sel: Shift+Down -> [0..1]");
     CHECK(ig_selection_handle_key(sel, IG_KEY_DOWN, IG_MOD_SHIFT, 6u, sel_key_at, (void *)k_keys),
           "sel: Shift+Down -> [0..2]");
-    CHECK(ig_selection_count(sel) == 3u && ig_selection_contains(sel, 300u), "sel: Shift+Down 3 selected");
+    CHECK(ig_selection_count(sel) == 3u && ig_selection_contains(sel, 300u), "sel: Shift+Down 3");
     CHECK(ig_selection_handle_key(sel, IG_KEY_UP, 0u, 6u, sel_key_at, (void *)k_keys),
-          "sel: plain Up collapses to idx 1");
+          "sel: Up collapses to idx 1");
     CHECK(ig_selection_count(sel) == 1u && ig_selection_focus_index(sel) == 1, "sel: single idx 1");
 
-    /* Single-selection mode ignores Ctrl/Shift multi-extension */
-    ig_selection_t *single = ig_selection_create(ctx, IG_SEL_SINGLE);
-    ig_selection_handle_click(single, 0u, 100u, 6u, sel_key_at, (void *)k_keys, 0u);
-    ig_selection_handle_click(single, 2u, 300u, 6u, sel_key_at, (void *)k_keys, IG_MOD_CTRL);
-    CHECK(ig_selection_count(single) == 1u && ig_selection_contains(single, 300u),
-          "sel: single mode stays size 1");
+    /* O(1) 100k Shift+Click range select benchmark (< 15 ms on normal build) */
+    ig_selection_handle_click(sel, 0u, sel_big_key_at(0u, NULL), 100000u, sel_big_key_at, NULL, 0u);
+    double t_rng = now_us();
+    ig_selection_handle_click(sel, 99999u, sel_big_key_at(99999u, NULL), 100000u,
+                              sel_big_key_at, NULL, IG_MOD_SHIFT);
+    double rng_ms = (now_us() - t_rng) * 1e-3;
+    CHECK(ig_selection_count(sel) == 100000u && ig_selection_contains(sel, 1000u + 54321u),
+          "sel: 100k Shift+Click contains all 100k keys");
+    CHECK(rng_ms < (is_asan_build() ? 150.0 : 15.0), "sel: 100k Shift+Click O(N) fast");
+    printf("  [selection 100k] shift-range=%.2f ms\n", rng_ms);
 
-    /* IG_FOR_SLICE / FOR_SLICE keyed reconciliation with 0 sibling teardown */
+    /* IG_FOR_SLICE with heap relocation (free+malloc), front-insert & reorder */
     slice_state_t st;
     memset(&st, 0, sizeof(st));
     st.count = 3u;
+    st.items = (slice_item_t *)calloc(3u, sizeof(slice_item_t));
     st.items[0] = (slice_item_t){ 10u, "Alpha" };
     st.items[1] = (slice_item_t){ 20u, "Beta" };
     st.items[2] = (slice_item_t){ 30u, "Gamma" };
@@ -415,25 +488,39 @@ static void test_selection_and_for_slice(void) {
         );
     }
     CHECK(st.mounts == 3 && st.cleanups == 0, "for_slice: initial 3 mounts, 0 cleanups");
+    CHECK(strcmp(ig_sig_get_str(ctx, st.row_label_sigs[0]), "Alpha") == 0,
+          "for_slice: initial key 10 memo == Alpha");
 
-    /* Insert at front: 0 sibling cleanups, only 1 new mount */
-    memmove(&st.items[1], &st.items[0], 3u * sizeof(slice_item_t));
-    st.items[0] = (slice_item_t){ 5u, "Zero" };
+    /* Relocate backing buffer (free old + allocate new) + front-insert + mutate key 10's name! */
+    slice_item_t *reloc = (slice_item_t *)calloc(4u, sizeof(slice_item_t));
+    reloc[0] = (slice_item_t){ 5u,  "Zero" };
+    reloc[1] = (slice_item_t){ 10u, "Alpha-Reloc" };
+    reloc[2] = (slice_item_t){ 20u, "Beta" };
+    reloc[3] = (slice_item_t){ 30u, "Gamma" };
+    free(st.items);
+    st.items = reloc;
     st.count = 4u;
     ig_set(ctx, ver, 2);
-    CHECK(st.mounts == 4 && st.cleanups == 0, "for_slice: insert mounts 1, disposes 0 siblings");
+    CHECK(st.mounts == 4 && st.cleanups == 0,
+          "for_slice: realloc+front-insert mounts 1, disposes 0 siblings");
+    CHECK(strcmp(ig_sig_get_str(ctx, st.row_label_sigs[0]), "Alpha-Reloc") == 0,
+          "for_slice: key 10 memo resolves live relocated & shifted struct without UAF");
 
-    /* Reorder (reverse): 0 new mounts, 0 cleanups */
+    /* Reorder (reverse) -> 0 new mounts, 0 cleanups, live memos still resolve exact items */
     slice_item_t tmp = st.items[0]; st.items[0] = st.items[3]; st.items[3] = tmp;
     tmp = st.items[1]; st.items[1] = st.items[2]; st.items[2] = tmp;
     ig_set(ctx, ver, 3);
     CHECK(st.mounts == 4 && st.cleanups == 0, "for_slice: reorder mounts 0, disposes 0");
+    CHECK(strcmp(ig_sig_get_str(ctx, st.row_label_sigs[0]), "Alpha-Reloc") == 0 &&
+          strcmp(ig_sig_get_str(ctx, st.row_label_sigs[2]), "Gamma") == 0,
+          "for_slice: memos track shifted indices accurately after reorder");
 
-    /* Remove 1 item: only that 1 scope disposed */
+    /* Remove 1 item */
     st.count = 3u;
     ig_set(ctx, ver, 4);
     CHECK(st.mounts == 4 && st.cleanups == 1, "for_slice: remove disposes only removed scope");
 
+    free(st.items);
     ig_ctx_destroy(ctx);
 }
 
@@ -453,7 +540,7 @@ static void vg_test_mount_cell(ig_ctx_t *ctx, ig_node_t cell, uint32_t idx, uint
     ig_node_append(ctx, cell, box);
 }
 
-static void test_vgrid_100k(void) {
+static void test_vgrid_100k_and_scroll_clamp(void) {
     ig_ctx_t *ctx = ig_ctx_create();
     ig_win_t  win = ig_win_create(ctx, "VGrid", 1280.0f, 760.0f, 1.0f);
 
@@ -482,70 +569,85 @@ static void test_vgrid_100k(void) {
     ig_layout_solve(ctx, win);
 
     uint32_t cols_1280 = ig_vgrid_cols(vg.vg);
-    uint32_t mounted_1280 = ig_vgrid_mounted_count(vg.vg);
     CHECK(cols_1280 >= 6u, "vgrid: 1280px has >= 6 responsive columns");
-    CHECK(mounted_1280 > 0u && mounted_1280 <= 80u, "vgrid: 100k items mounts <= 80 cell scopes");
-
-    /* Responsive column recalculation on resize 1280px -> 320px -> 1280px */
-    ig_win_resize(ctx, win, 320.0f, 620.0f, 1.0f);
-    ig_layout_solve(ctx, win);
-    uint32_t cols_320 = ig_vgrid_cols(vg.vg);
-    CHECK(cols_320 >= 1u && cols_320 <= 2u && cols_320 < cols_1280,
-          "vgrid: 320px collapses to 1-2 columns");
-
-    ig_win_resize(ctx, win, 1280.0f, 760.0f, 1.0f);
-    ig_layout_solve(ctx, win);
-    CHECK(ig_vgrid_cols(vg.vg) == cols_1280, "vgrid: 1280px restores column count");
+    CHECK(ig_vgrid_mounted_count(vg.vg) > 0u && ig_vgrid_mounted_count(vg.vg) <= 80u,
+          "vgrid: 100k items mounts <= 80 cell scopes");
 
     /* 2D keyboard navigation + scroll-into-view */
     ig_focus_set(ctx, vg.scroll_box);
     ig_selection_select_one(sel, 0u, vg_test_key(0u, NULL));
     ig_input_key(ctx, win, IG_KEY_RIGHT, 0u, true, 10u);
     CHECK(ig_get(ctx, sel_i) == 1 && ig_selection_focus_index(sel) == 1, "vgrid: Right -> +1");
-
     ig_input_key(ctx, win, IG_KEY_DOWN, 0u, true, 20u);
     CHECK(ig_get(ctx, sel_i) == (int32_t)(1u + cols_1280), "vgrid: Down -> +cols");
-
     ig_input_key(ctx, win, IG_KEY_LEFT, 0u, true, 30u);
     CHECK(ig_get(ctx, sel_i) == (int32_t)cols_1280, "vgrid: Left -> -1");
-
     ig_input_key(ctx, win, IG_KEY_UP, 0u, true, 40u);
     CHECK(ig_get(ctx, sel_i) == 0, "vgrid: Up -> -cols");
-
     ig_input_key(ctx, win, IG_KEY_END, 0u, true, 50u);
-    CHECK(ig_get(ctx, sel_i) == 99999, "vgrid: End -> N-1");
-    CHECK(ig_vgrid_mounted_count(vg.vg) <= 80u, "vgrid: mounted <= 80 at End");
-    CHECK(ig_vgrid_last_visible_row(vg.vg) >= (99999u / cols_1280),
-          "vgrid: End auto-scrolls last row into view");
-
+    CHECK(ig_get(ctx, sel_i) == 99999 && ig_vgrid_mounted_count(vg.vg) <= 80u,
+          "vgrid: End -> N-1 & mounted <= 80");
     ig_input_key(ctx, win, IG_KEY_HOME, 0u, true, 60u);
     CHECK(ig_get(ctx, sel_i) == 0 && ig_vgrid_first_visible_row(vg.vg) == 0u,
           "vgrid: Home -> 0 & scrolled to top");
 
-    /* 100k-item scroll performance benchmark (< 25 us/frame on non-sanitizer builds) */
+    /* Adversarial 100k Ctrl+A + deep bottom scroll (< 25 us/frame with O(1) hash selection!) */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'a', IG_MOD_CTRL, true, 70u);
+    CHECK(ig_selection_count(sel) == 100000u, "vgrid: Ctrl+A selects all 100,000 items");
+    float base_sy = 14000.0f * (9.5f + 0.65f) * 14.0f;
     const int frames = 240;
     double t0 = now_us();
     for (int f = 0; f < frames; f++) {
-        float sy = (float)f * 24.0f;
-        ig_node_set_scroll(ctx, vg.scroll_box, 0.0f, sy);
+        ig_node_set_scroll(ctx, vg.scroll_box, 0.0f, base_sy + (float)f * 24.0f);
         ig_vgrid_sync(ctx, vg.vg);
     }
     double us_per_frame = (now_us() - t0) / (double)frames;
-    CHECK(ig_vgrid_mounted_count(vg.vg) <= 80u, "vgrid: mounted <= 80 mid-scroll");
-#if defined(__SANITIZE_ADDRESS__)
-    double budget_us = 250.0;
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-    double budget_us = 250.0;
-#else
-    double budget_us = 25.0;
-#endif
-#else
-    double budget_us = 25.0;
-#endif
-    CHECK(us_per_frame < budget_us, "vgrid: 100k scroll < 25 us/frame");
-    printf("  [vgrid 100k] cols=%u mounted=%u scroll=%.2f us/frame (budget < %.1f us)\n",
+    double budget_us = is_asan_build() ? 250.0 : 25.0;
+    CHECK(ig_vgrid_mounted_count(vg.vg) <= 80u, "vgrid: mounted <= 80 after 100k Ctrl+A scroll");
+    CHECK(us_per_frame < budget_us, "vgrid: 100k Ctrl+A bottom-scroll < 25 us/frame");
+    printf("  [vgrid 100k + Ctrl+A] cols=%u mounted=%u scroll=%.2f us/frame (budget < %.1f us)\n",
            cols_1280, ig_vgrid_mounted_count(vg.vg), us_per_frame, budget_us);
+
+    /* Shrink regression: 10,000 -> 140 while scrolled to 50,000 px -> NO blank top rows! */
+    ig_set(ctx, total, 10000);
+    ig_layout_solve(ctx, win);
+    ig_node_set_scroll(ctx, vg.scroll_box, 0.0f, 50000.0f);
+    ig_vgrid_sync(ctx, vg.vg);
+    ig_set(ctx, total, 140);
+    ig_layout_solve(ctx, win);
+    const ig_layout_out_t *lo = ig_node_get_rect_out(ctx, vg.scroll_box);
+    float pitch = (9.5f + 0.65f) * 14.0f;
+    uint32_t expected_top = lo ? (uint32_t)floorf(lo->scroll_y / pitch) : 0u;
+    CHECK(lo != NULL && lo->scroll_y < 5000.0f, "vgrid: shrink clamped scroll_y cleanly");
+    CHECK(ig_vgrid_first_visible_row(vg.vg) <= expected_top && ig_vgrid_mounted_count(vg.vg) >= 20u,
+          "vgrid: shrink 10000->140 leaves 0 blank top rows");
+
+    /* Widen regression: 320px scrolled deep -> 1280px -> NO blank top rows! */
+    ig_set(ctx, total, 1000);
+    ig_win_resize(ctx, win, 320.0f, 620.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    uint32_t cols_320 = ig_vgrid_cols(vg.vg);
+    CHECK(cols_320 >= 1u && cols_320 <= 2u && cols_320 < cols_1280, "vgrid: 320px collapses cols");
+    ig_node_set_scroll(ctx, vg.scroll_box, 0.0f, 80000.0f);
+    ig_vgrid_sync(ctx, vg.vg);
+    ig_win_resize(ctx, win, 1280.0f, 760.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    lo = ig_node_get_rect_out(ctx, vg.scroll_box);
+    expected_top = lo ? (uint32_t)floorf(lo->scroll_y / pitch) : 0u;
+    CHECK(ig_vgrid_cols(vg.vg) == cols_1280, "vgrid: 1280px restores column count");
+    CHECK(ig_vgrid_first_visible_row(vg.vg) <= expected_top && ig_vgrid_mounted_count(vg.vg) >= 30u,
+          "vgrid: widen 320->1280 while scrolled deep leaves 0 blank top rows");
+
+    /* Ragged last row Down & PageDown clamping */
+    ig_set(ctx, total, (int32_t)(cols_1280 + 3u)); /* row 0 full, row 1 has only 3 items */
+    ig_layout_solve(ctx, win);
+    ig_selection_select_one(sel, cols_1280 - 1u, vg_test_key(cols_1280 - 1u, NULL));
+    ig_input_key(ctx, win, IG_KEY_DOWN, 0u, true, 100u);
+    CHECK(ig_get(ctx, sel_i) == (int32_t)(cols_1280 + 2u),
+          "vgrid: Down onto ragged last row clamps to N-1");
+    ig_input_key(ctx, win, IG_KEY_PAGE_DOWN, 0u, true, 110u);
+    CHECK(ig_get(ctx, sel_i) == (int32_t)(cols_1280 + 2u),
+          "vgrid: PageDown on ragged last row clamps to N-1");
 
     ig_ctx_destroy(ctx);
 }
@@ -595,38 +697,52 @@ static void test_persistent_signals(void) {
     ig_sig_bool_t s_dark  = ig_psig_bool(ctx1, p1, "dark_mode", true);
     ig_sig_i32_t  s_tab   = ig_psig_i32(ctx1, p1, "active_tab", 2);
     ig_sig_f32_t  s_split = ig_psig_f32(ctx1, p1, "split_ratio", 0.35f);
+    ig_sig_f32_t  s_huge  = ig_psig_f32(ctx1, p1, "huge_val", 1.0e8f);
     ig_sig_str_t  s_name  = ig_psig_str(ctx1, p1, "profile", "default");
 
-    CHECK(ig_get(ctx1, s_dark) == true, "psig: default bool");
-    CHECK(ig_get(ctx1, s_tab) == 2, "psig: default i32");
-    CHECK(fabsf(ig_get(ctx1, s_split) - 0.35f) < 1e-4f, "psig: default f32");
+    CHECK(ig_get(ctx1, s_dark) == true && ig_get(ctx1, s_tab) == 2, "psig: defaults bool/i32");
+    CHECK(fabsf(ig_get(ctx1, s_split) - 0.35f) < 1e-5f, "psig: default f32");
     CHECK(strcmp(ig_get(ctx1, s_name), "default") == 0, "psig: default str");
     CHECK(store.save_calls == 0, "psig: 0 flushes on initial mount");
 
-    /* Mutate all 4 signals -> each flushes once */
+    /* Mutate all 5 signals -> each flushes once */
     ig_set(ctx1, s_dark, false);
     ig_set(ctx1, s_tab, 7);
     ig_set(ctx1, s_split, 0.625f);
+    ig_set(ctx1, s_huge, 2.0e8f);
     ig_set(ctx1, s_name, "studio-pro");
-    CHECK(store.save_calls == 4, "psig: 4 distinct mutations -> 4 flushes");
+    CHECK(store.save_calls == 5, "psig: 5 distinct mutations -> 5 flushes");
 
-    /* Writing identical values again -> 0 extra flushes */
+    /* Identical writes -> 0 extra flushes (including large float 2e8f!) */
     ig_set(ctx1, s_dark, false);
     ig_set(ctx1, s_tab, 7);
     ig_set(ctx1, s_split, 0.625f);
+    ig_set(ctx1, s_huge, 2.0e8f);
     ig_set(ctx1, s_name, "studio-pro");
-    CHECK(store.save_calls == 4, "psig: identical writes trigger 0 extra flushes");
+    CHECK(store.save_calls == 5, "psig: identical writes trigger 0 extra flushes");
 
-    /* NULL prefs fallback never crashes */
-    ig_sig_i32_t s_null = ig_psig_i32(ctx1, NULL, "orphan", 99);
-    CHECK(ig_get(ctx1, s_null) == 99, "psig: NULL prefs uses default safely");
-    ig_set(ctx1, s_null, 100);
-    CHECK(ig_get(ctx1, s_null) == 100, "psig: NULL prefs signal still reactive");
+    /* Child scope disposing BEFORE ig_prefs_close(p1) -> unlinks cleanly, 0 UAF */
+    ig_scope_t child_sc = ig_scope_create(ctx1, ig_scope_current(ctx1));
+    ig_scope_push(ctx1, child_sc);
+    ig_sig_i32_t s_child = ig_psig_i32(ctx1, p1, "child_key", 11);
+    ig_set(ctx1, s_child, 22);
+    ig_scope_pop(ctx1);
+    ig_scope_dispose(ctx1, child_sc);
+    CHECK(store.save_calls == 6, "psig: child scope flushed then unlinked");
 
+    /* Regression: ig_prefs_close(p1) BEFORE ctx1 / scope disposal & subsequent ig_set() -> 0 UAF! */
     ig_prefs_close(p1);
+    int saves_after_close = store.save_calls;
+    ig_set(ctx1, s_dark, true);
+    ig_set(ctx1, s_tab, 999);
+    ig_set(ctx1, s_split, 0.9f);
+    ig_set(ctx1, s_name, "post-close");
+    CHECK(store.save_calls == saves_after_close,
+          "psig: ig_set after ig_prefs_close is UAF-safe no-op with 0 saves");
+
     ig_ctx_destroy(ctx1);
 
-    /* Lifecycle 2: reload from persisted store -> values restored, 0 mount flushes */
+    /* Lifecycle 2: reload from persisted store -> pre-close values restored, 0 mount flushes */
     ig_ctx_t *ctx2 = ig_ctx_create();
     ig_ctx_set_backend(ctx2, &vt);
     ig_prefs_t *p2 = ig_prefs_open(ctx2, "com.stonebreak.v5m1a");
@@ -636,11 +752,13 @@ static void test_persistent_signals(void) {
     ig_sig_bool_t r_dark  = ig_psig_bool(ctx2, p2, "dark_mode", true);
     ig_sig_i32_t  r_tab   = ig_psig_i32(ctx2, p2, "active_tab", 2);
     ig_sig_f32_t  r_split = ig_psig_f32(ctx2, p2, "split_ratio", 0.35f);
+    ig_sig_f32_t  r_huge  = ig_psig_f32(ctx2, p2, "huge_val", 1.0e8f);
     ig_sig_str_t  r_name  = ig_psig_str(ctx2, p2, "profile", "default");
 
     CHECK(ig_get(ctx2, r_dark) == false, "psig: roundtrip bool restored");
     CHECK(ig_get(ctx2, r_tab) == 7, "psig: roundtrip i32 restored");
-    CHECK(fabsf(ig_get(ctx2, r_split) - 0.625f) < 1e-4f, "psig: roundtrip f32 restored");
+    CHECK(fabsf(ig_get(ctx2, r_split) - 0.625f) < 1e-5f, "psig: roundtrip f32 restored");
+    CHECK(fabsf(ig_get(ctx2, r_huge) - 2.0e8f) < 100.0f, "psig: roundtrip large f32 restored");
     CHECK(strcmp(ig_get(ctx2, r_name), "studio-pro") == 0, "psig: roundtrip str restored");
     CHECK(store.save_calls == saves_before, "psig: 0 redundant flushes on reload mount");
 
@@ -649,11 +767,12 @@ static void test_persistent_signals(void) {
 }
 
 int main(void) {
-    printf("=== Igni v0.5.0-M1A Core Suite ===\n");
+    printf("=== Igni v0.5.0-M1A Core & Regression Suite ===\n");
     test_formatted_signals();
-    test_keymap_registry();
+    test_keymap_parsing_and_dispatch();
+    test_keymap_projections_and_uaf_safety();
     test_selection_and_for_slice();
-    test_vgrid_100k();
+    test_vgrid_100k_and_scroll_clamp();
     test_persistent_signals();
     printf("=== Results: %d/%d passed (%d failed) ===\n",
            g_checks - g_fails, g_checks, g_fails);

@@ -69,6 +69,7 @@ struct ig_vgrid_rt {
     float                last_rem_px;
     float                last_avail_w;
     float                last_view_h;
+    float                last_scroll_y;
 };
 
 /* ==================== Geometry & Selection Paint Helpers ==================== */
@@ -223,6 +224,20 @@ void ig_vgrid_sync(ig_ctx_t *ctx, ig_vgrid_rt_t *vg) {
         ig_node_mark_dirty(ctx, vg->spacer, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
 
+    /* Clamp scroll_y against new content height so shrinks & widening resizes never leave blank rows */
+    float max_sy = fmaxf(0.0f, tot_rem * rem - view_h);
+    if (scroll_y > max_sy) {
+        scroll_y = max_sy;
+        if (isfinite(raw_vh) && raw_vh > 1.0f) {
+            ctx->nodes.layout_out[pidx].scroll_y = scroll_y;
+            if (ctx->nodes.layout_out[pidx].scroll_anim_active &&
+                ctx->nodes.layout_out[pidx].scroll_target_y > max_sy) {
+                ctx->nodes.layout_out[pidx].scroll_target_y = max_sy;
+            }
+            ig_node_mark_dirty(ctx, vg->scroll_box, IG_DIRTY_PAINT);
+        }
+    }
+
     uint32_t first_row = 0u, last_row = 0u, first_idx = 0u, last_idx = 0u, want_n = 0u;
     if (total > 0u && tot_rows > 0u) {
         float rf = floorf(scroll_y / pitch_y);
@@ -247,7 +262,8 @@ void ig_vgrid_sync(ig_ctx_t *ctx, ig_vgrid_rt_t *vg) {
                      fabsf(vg->last_avail_w - avail_w) <= 0.5f &&
                      fabsf(vg->last_rem_px - rem) <= 0.01f;
 
-    vg->last_view_h = raw_vh;
+    vg->last_view_h   = raw_vh;
+    vg->last_scroll_y = scroll_y;
     if (geom_same && vg->first_idx == first_idx && vg->last_idx == last_idx &&
         vg->slot_count == want_n) {
         return;
@@ -405,22 +421,27 @@ static void vg_on_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud
     float rem     = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
     float avail_w = vg_resolve_avail_w(ctx, pidx, sidx, rem);
     float row_h   = fmaxf(16.0f, vg->row_height_rem * rem);
+    float cur_sy  = ctx->nodes.layout_out[pidx].scroll_y;
+    if (!isfinite(cur_sy) || cur_sy < 0.0f) cur_sy = 0.0f;
     if (!vg->has_synced ||
         fabsf(avail_w - vg->last_avail_w) > 0.5f ||
-        fabsf(rect.h - vg->last_view_h) > row_h * 0.5f) {
+        fabsf(rect.h - vg->last_view_h) > row_h * 0.5f ||
+        fabsf(cur_sy - vg->last_scroll_y) > 0.5f) {
         ig_vgrid_sync(ctx, vg);
     }
 }
 
 void ig_vgrid_scroll_to_index(ig_ctx_t *ctx, ig_vgrid_rt_t *vg, uint32_t index) {
     if (!ctx || !vg) return;
-    uint32_t cols = vg->cols > 0u ? vg->cols : 1u;
-    float rem     = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
-    float row_h   = fmaxf(16.0f, vg->row_height_rem * rem);
-    float gap_px  = fmaxf(0.0f, vg->gap_rem * rem);
-    float pitch_y = fmaxf(1.0f, row_h + gap_px);
-    uint32_t row  = index / cols;
-    float target_y = (float)row * pitch_y;
+    int32_t raw_tot = ig_sig_get_i32(ctx, vg->total_sig);
+    uint32_t total  = raw_tot > 0 ? (uint32_t)raw_tot : 0u;
+    uint32_t cols   = vg->cols > 0u ? vg->cols : 1u;
+    float rem       = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    float row_h     = fmaxf(16.0f, vg->row_height_rem * rem);
+    float gap_px    = fmaxf(0.0f, vg->gap_rem * rem);
+    float pitch_y   = fmaxf(1.0f, row_h + gap_px);
+    uint32_t row    = index / cols;
+    float target_y  = (float)row * pitch_y;
 
     const ig_layout_out_t *lo = ig_node_get_rect_out(ctx, vg->scroll_box);
     if (!lo) return;
@@ -431,7 +452,11 @@ void ig_vgrid_scroll_to_index(ig_ctx_t *ctx, ig_vgrid_rt_t *vg, uint32_t index) 
     } else if (target_y + row_h > sy + vh) {
         sy = target_y + row_h - vh;
     }
-    if (sy < 0.0f) sy = 0.0f;
+    uint32_t tot_rows = total > 0u ? (total + cols - 1u) / cols : 0u;
+    float content_h   = tot_rows > 0u ? ((float)tot_rows * pitch_y - gap_px) : 0.0f;
+    float max_sy      = fmaxf(0.0f, content_h - vh);
+    if (sy > max_sy) sy = max_sy;
+    if (sy < 0.0f)   sy = 0.0f;
     ig_node_set_scroll(ctx, vg->scroll_box, 0.0f, sy);
     ig_vgrid_sync(ctx, vg);
 }
@@ -473,20 +498,20 @@ static void vg_on_key(ig_ev_t *ev, void *ud) {
     int32_t page_rows = (int32_t)floorf(vh / pitch_y);
     if (page_rows < 1) page_rows = 1;
 
-    int32_t nxt = cur;
-    if (ev->key == IG_KEY_LEFT)           nxt = (cur > 0) ? (cur - 1) : 0;
-    else if (ev->key == IG_KEY_RIGHT)     nxt = (cur < 0) ? 0 : (cur + 1);
-    else if (ev->key == IG_KEY_UP)        nxt = (cur < 0) ? 0 : ((cur >= (int32_t)cols) ? (cur - (int32_t)cols) : cur);
-    else if (ev->key == IG_KEY_DOWN)      nxt = (cur < 0) ? 0 : (cur + (int32_t)cols);
+    int64_t nxt = (int64_t)cur;
+    if (ev->key == IG_KEY_LEFT)           nxt = (cur > 0) ? ((int64_t)cur - 1) : 0;
+    else if (ev->key == IG_KEY_RIGHT)     nxt = (cur < 0) ? 0 : ((int64_t)cur + 1);
+    else if (ev->key == IG_KEY_UP)        nxt = (cur < 0) ? 0 : ((cur >= (int32_t)cols) ? ((int64_t)cur - (int64_t)cols) : (int64_t)cur);
+    else if (ev->key == IG_KEY_DOWN)      nxt = (cur < 0) ? 0 : ((int64_t)cur + (int64_t)cols);
     else if (ev->key == IG_KEY_HOME)      nxt = 0;
-    else if (ev->key == IG_KEY_END)       nxt = (int32_t)(tot - 1u);
-    else if (ev->key == IG_KEY_PAGE_DOWN) nxt = (cur < 0 ? 0 : cur) + page_rows * (int32_t)cols;
-    else if (ev->key == IG_KEY_PAGE_UP)   nxt = (cur < 0 ? 0 : cur) - page_rows * (int32_t)cols;
+    else if (ev->key == IG_KEY_END)       nxt = (int64_t)tot - 1;
+    else if (ev->key == IG_KEY_PAGE_DOWN) nxt = (int64_t)(cur < 0 ? 0 : cur) + (int64_t)page_rows * (int64_t)cols;
+    else if (ev->key == IG_KEY_PAGE_UP)   nxt = (int64_t)(cur < 0 ? 0 : cur) - (int64_t)page_rows * (int64_t)cols;
     else return;
 
     if (nxt < 0) nxt = 0;
-    if ((uint32_t)nxt >= tot) nxt = (int32_t)(tot - 1u);
-    vg->focus_idx = nxt;
+    if (nxt >= (int64_t)tot) nxt = (int64_t)tot - 1;
+    vg->focus_idx = (int32_t)nxt;
 
     if (vg->selection) {
         uint64_t nk = vg->key_fn ? vg->key_fn((uint32_t)nxt, vg->ud) : (uint64_t)nxt;
