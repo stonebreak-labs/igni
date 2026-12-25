@@ -3009,11 +3009,13 @@ export async function mountIgni(canvas, opts = {}) {
     }
   }, { passive: true });
 
+  let lastTrackpadMs = -1e9;
   inputSurface.addEventListener("wheel", (ev) => {
     if (ev.ctrlKey || ev.metaKey) return;
     ev.preventDefault();
     flushPendingPtr();
     const [x, y] = relPos(ev);
+    const ts = performance.now();
     let dx = ev.deltaX, dy = ev.deltaY;
     const rawDx = dx, rawDy = dy;
     let v120x = 0, v120y = 0;
@@ -3029,21 +3031,43 @@ export async function mountIgni(canvas, opts = {}) {
       v120y = rawDy > 0 ? 120 : (rawDy < 0 ? -120 : 0);
       dx *= 400; dy *= 400;
     } else {
-      const isDetent = (v) => {
-        const a = Math.abs(v);
-        if (a < 50 || Math.abs(v - Math.round(v)) > 0.01) return false;
-        return (a % 100 === 0) || (a % 120 === 0) || (a >= 96 && a <= 125);
+      const inTrackpadStream = (ts - lastTrackpadMs) < 220;
+      const isInt = (v) => Math.abs(v - Math.round(v)) <= 0.001;
+      const isClassicStep = (v) => {
+        if (!isInt(v)) return false;
+        const a = Math.abs(Math.round(v));
+        return a > 0 && ((a % 100 === 0) || (a % 120 === 0));
       };
-      const discX = rawDx !== 0 && isDetent(rawDx);
-      const discY = rawDy !== 0 && isDetent(rawDy);
-      if (discX || discY) {
+      const wdX = (typeof ev.wheelDeltaX === "number") ? ev.wheelDeltaX : 0;
+      const wdY = (typeof ev.wheelDeltaY === "number") ? ev.wheelDeltaY : 0;
+      const hasWheelDelta = (wdX !== 0 || wdY !== 0);
+      const isAxisDiscrete = (d, wd) => {
+        if (d === 0) return !hasWheelDelta || wd === 0;
+        if (!isClassicStep(d)) return false;
+        if (hasWheelDelta) {
+          return wd !== 0 && (Math.abs(wd) % 120 === 0);
+        }
+        return true;
+      };
+      const anyNonZero = (rawDx !== 0 || rawDy !== 0);
+      if (!inTrackpadStream && anyNonZero &&
+          isAxisDiscrete(rawDx, wdX) && isAxisDiscrete(rawDy, wdY)) {
         source = 0;
-        const ux = (Math.abs(rawDx) % 120 === 0) ? 120 : 100;
-        const uy = (Math.abs(rawDy) % 120 === 0) ? 120 : 100;
-        if (discX) v120x = Math.round(rawDx / ux) * 120;
-        if (discY) v120y = Math.round(rawDy / uy) * 120;
+        if (rawDx !== 0) {
+          const ux = (Math.abs(Math.round(rawDx)) % 120 === 0) ? 120 : 100;
+          v120x = (hasWheelDelta && wdX !== 0 && (Math.abs(wdX) % 120 === 0))
+            ? (Math.sign(rawDx) * Math.abs(Math.round(wdX)))
+            : (Math.round(rawDx / ux) * 120);
+        }
+        if (rawDy !== 0) {
+          const uy = (Math.abs(Math.round(rawDy)) % 120 === 0) ? 120 : 100;
+          v120y = (hasWheelDelta && wdY !== 0 && (Math.abs(wdY) % 120 === 0))
+            ? (Math.sign(rawDy) * Math.abs(Math.round(wdY)))
+            : (Math.round(rawDy / uy) * 120);
+        }
       } else {
         source = 1;
+        lastTrackpadMs = ts;
       }
     }
     if (ev.shiftKey && Math.abs(dy) > 0.01 && Math.abs(dx) < 0.01) {
@@ -3051,7 +3075,6 @@ export async function mountIgni(canvas, opts = {}) {
       v120x = v120y; v120y = 0;
     }
     const smooth = (source === 0) ? 1 : 0;
-    const ts = performance.now();
     lastInteractionMs = ts;
     lastScrollInputMs = ts;
     armIdleChunkPreloader();

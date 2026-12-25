@@ -1377,47 +1377,74 @@ static uint8_t ev_next_click_streak(const ig_ctx_t *ctx, ig_node_t tgt,
     return (ctx->click_streak < 3u) ? (uint8_t)(ctx->click_streak + 1u) : 1u;
 }
 
+static bool ev_node_matches_win(const ig_ctx_t *ctx, ig_node_t node, ig_win_t win) {
+    return ig_win_is_null(win) || (!ig_node_is_null(node) && ig_win_eq(ig_node_window(ctx, node), win));
+}
+
 void ig_input_pointer_cancel(ig_ctx_t *ctx, ig_win_t win) {
     if (!ctx) return;
     uint64_t now = (ctx->has_backend && ctx->backend.now_ms)
                  ? ctx->backend.now_ms(ctx->backend.ud) : ctx->now_ms;
 
+    bool all_wins = ig_win_is_null(win);
+    bool m_cap    = ev_node_matches_win(ctx, ctx->pointer_capture, win);
+    bool m_drag   = ev_node_matches_win(ctx, ctx->drag_source, win);
+    bool m_press  = ev_node_matches_win(ctx, ctx->press_target, win);
+    bool m_sb     = ev_node_matches_win(ctx, ctx->sb_drag_node, win);
+
     ig_node_t targets[3] = {
-        ctx->pointer_capture,
-        ctx->drag_active ? ctx->drag_source : IG_NODE_NULL,
-        ctx->press_target
+        m_cap ? ctx->pointer_capture : IG_NODE_NULL,
+        (m_drag && ctx->drag_active) ? ctx->drag_source : IG_NODE_NULL,
+        m_press ? ctx->press_target : IG_NODE_NULL
     };
-    ig_node_t prev_sb    = ctx->sb_drag_node;
-    ig_node_t prev_press = ctx->press_target;
-    uint8_t   prev_btn   = ctx->press_button;
+    ig_node_t prev_sb  = m_sb ? ctx->sb_drag_node : IG_NODE_NULL;
+    uint8_t   prev_btn = ctx->press_button;
 
-    ctx->sb_drag_node              = IG_NODE_NULL;
-    ctx->drag_active               = false;
-    ctx->drag_candidate            = false;
-    ctx->drag_source               = IG_NODE_NULL;
-    ctx->drag_over                 = IG_NODE_NULL;
-    ctx->text_sel_dragging         = false;
-    ctx->text_sel_fallback_pending = false;
-    ctx->text_sel_fallback_hit     = IG_NODE_NULL;
-    ctx->insp_suppressed_press     = false;
-    ctx->press_target              = IG_NODE_NULL;
-    ctx->pointer_capture           = IG_NODE_NULL;
-    ctx->click_streak              = 0u;
-    ctx->last_click_target         = IG_NODE_NULL;
+    if (m_sb) ctx->sb_drag_node = IG_NODE_NULL;
+    if (m_drag) {
+        ctx->drag_active    = false;
+        ctx->drag_candidate = false;
+        ctx->drag_source    = IG_NODE_NULL;
+        ctx->drag_over      = IG_NODE_NULL;
+    }
+    if (ctx->text_sel_dragging && (all_wins || ig_win_eq(ctx->text_sel_win, win))) {
+        ctx->text_sel_dragging = false;
+    }
+    if (ctx->text_sel_fallback_pending && (all_wins || ig_win_eq(ctx->text_sel_fallback_win, win))) {
+        ctx->text_sel_fallback_pending = false;
+        ctx->text_sel_fallback_hit     = IG_NODE_NULL;
+    }
+    if (m_press) {
+        ctx->insp_suppressed_press = false;
+        ctx->press_target          = IG_NODE_NULL;
+    }
+    if (m_cap) ctx->pointer_capture = IG_NODE_NULL;
+    if (m_press || ev_node_matches_win(ctx, ctx->last_click_target, win)) {
+        ctx->click_streak      = 0u;
+        ctx->last_click_target = IG_NODE_NULL;
+    }
 
-    if (ig_node_is_alive(ctx, prev_sb)) ig_node_mark_dirty(ctx, prev_sb, IG_DIRTY_PAINT);
-    if (!ig_node_is_null(prev_press))   ig_mark_tactile_ancestors_paint(ctx, prev_press);
+    if (!ig_node_is_null(prev_sb))    ig_node_mark_dirty(ctx, prev_sb, IG_DIRTY_PAINT);
+    if (!ig_node_is_null(targets[2])) ig_mark_tactile_ancestors_paint(ctx, targets[2]);
 
+    /* Dispatch along the deepest live descendant of each active ancestor chain so
+     * shared ancestors never receive redundant capture/bubble cancellation events. */
     for (uint32_t i = 0u; i < 3u; i++) {
-        if (!ig_node_is_alive(ctx, targets[i])) continue;
-        bool dup = false;
-        for (uint32_t j = 0u; j < i; j++) {
-            if (ig_node_eq(targets[j], targets[i])) { dup = true; break; }
+        ig_win_t tw = ig_node_window(ctx, targets[i]);
+        if (ig_win_is_null(tw)) continue;
+        bool skip = false;
+        for (uint32_t j = 0u; j < 3u; j++) {
+            if (j == i || ig_node_is_null(targets[j])) continue;
+            bool same = ig_node_eq(targets[j], targets[i]);
+            if ((same && j < i) || (!same && ig_node_is_ancestor_or_eq(ctx, targets[i], targets[j]))) {
+                skip = true;
+                break;
+            }
         }
-        if (dup) continue;
+        if (skip) continue;
         ig_ev_t ev;
         memset(&ev, 0, sizeof(ev));
-        ev.win     = !ig_win_is_null(win) ? win : ig_node_window(ctx, targets[i]);
+        ev.win     = tw;
         ev.type    = IG_EV_POINTER_CANCEL;
         ev.target  = targets[i];
         ev.x       = ctx->hover_x;
@@ -1428,12 +1455,20 @@ void ig_input_pointer_cancel(ig_ctx_t *ctx, ig_win_t win) {
         ig_event_dispatch(ctx, &ev);
     }
 
-    ig_input_touch_cancel(ctx, win, -1, now);
+    if (all_wins ||
+        (ctx->touch_active && ig_win_eq(ctx->touch_win, win)) ||
+        (ctx->touch_mom_active && ig_win_eq(ctx->touch_mom_win, win))) {
+        ig_input_touch_cancel(ctx, win, -1, now);
+    }
 }
 
 void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
     ig_touch_cancel_momentum(ctx);
+    if (button != IG_MOUSE_LEFT) {
+        ctx->click_streak      = 0u;
+        ctx->last_click_target = IG_NODE_NULL;
+    }
     if (button == IG_MOUSE_BACK || button == IG_MOUSE_FORWARD) {
         if (!ctx->host_owns_nav_shortcuts) {
             ig_input_nav(ctx, win, button == IG_MOUSE_FORWARD, time_ms);
@@ -1628,6 +1663,10 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
 
 void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
+    if (button != IG_MOUSE_LEFT) {
+        ctx->click_streak      = 0u;
+        ctx->last_click_target = IG_NODE_NULL;
+    }
     if (button == IG_MOUSE_BACK || button == IG_MOUSE_FORWARD) return;
     ctx->hover_x       = x;
     ctx->hover_y       = y;
@@ -1719,7 +1758,9 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
         up.local_x     = local.x;
         up.local_y     = local.y;
         up.button      = button;
-        up.click_count = (button == IG_MOUSE_LEFT && !ig_node_is_null(ctx->press_target))
+        up.click_count = (button == IG_MOUSE_LEFT &&
+                          button == ctx->press_button &&
+                          !ig_node_is_null(ctx->press_target))
                        ? ev_next_click_streak(ctx, hit, x, y, time_ms) : 1u;
         up.mods        = ctx->input_mods;
         up.time_ms     = time_ms;

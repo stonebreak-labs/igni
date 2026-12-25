@@ -53,26 +53,27 @@ static int32_t wheel_stepper_step(ig_wheel_stepper_t *st, int32_t steps, int32_t
         st->last_ms = time_ms;
     }
 
-    /* Discrete physical mouse detent: return immediately with 0 accumulator lag */
-    if (steps != 0) {
-        st->accum_px   = 0.0f;
-        st->accum_v120 = 0;
-        st->last_dir   = (steps > 0) ? 1 : -1;
-        return steps;
-    }
-
-    /* High-resolution mouse wheel sub-notch (e.g. ±60 v120 half-notches) */
+    /* High-resolution or standard mouse detent via v120 (±120 = 1 notch, 0 lag + remainder preserved) */
     if (v120 != 0) {
         int8_t dir = (v120 > 0) ? 1 : -1;
         if (st->last_dir != 0 && dir != st->last_dir) {
             st->accum_v120 = 0;
             st->accum_px   = 0.0f;
         }
+        st->accum_px    = 0.0f;
         st->last_dir    = dir;
         st->accum_v120 += v120;
         int32_t out = st->accum_v120 / 120;
-        st->accum_v120 -= out * 120;
+        st->accum_v120 %= 120;
         return out;
+    }
+
+    /* Fallback discrete mouse detent when caller only populated wheel_steps */
+    if (steps != 0) {
+        st->accum_px   = 0.0f;
+        st->accum_v120 = 0;
+        st->last_dir   = (steps > 0) ? 1 : -1;
+        return steps;
     }
 
     /* Smooth touchpad / continuous pixel stream */
@@ -180,6 +181,7 @@ static void drag_begin_common(ig_drag_gesture_t *g, bool is_touch, uint8_t butto
 static ig_gesture_state_t drag_move_common(ig_drag_gesture_t *g, float x, float y, uint64_t time_ms) {
     g->dx = 0.0f;
     g->dy = 0.0f;
+    if (!isfinite(x) || !isfinite(y)) return g->state;
     if (g->state != IG_GESTURE_PENDING && g->state != IG_GESTURE_ACTIVE) {
         return g->state;
     }
@@ -234,6 +236,10 @@ static ig_gesture_state_t drag_end_common(ig_drag_gesture_t *g, float x, float y
         return g->state;
     }
     if (g->state != IG_GESTURE_ACTIVE) return g->state;
+    if (!isfinite(x) || !isfinite(y)) {
+        x = g->last_x;
+        y = g->last_y;
+    }
 
     uint64_t prev_ms = g->last_ms;
     if (fabsf(x - g->last_x) > 1e-4f || fabsf(y - g->last_y) > 1e-4f) {
@@ -300,6 +306,10 @@ ig_gesture_state_t ig_drag_gesture_on_event(ig_drag_gesture_t *g, const ig_ev_t 
     if (!g || !ev) return IG_GESTURE_IDLE;
     switch (ev->type) {
         case IG_EV_POINTER_DOWN:
+            if (!isfinite(ev->x) || !isfinite(ev->y)) return g->state;
+            if (g->state == IG_GESTURE_PENDING || g->state == IG_GESTURE_ACTIVE) {
+                return g->state;
+            }
             drag_begin_common(g, false, ev->button, -1, ev->x, ev->y, ev->time_ms);
             return g->state;
         case IG_EV_POINTER_MOVE:
@@ -318,6 +328,7 @@ ig_gesture_state_t ig_drag_gesture_on_event(ig_drag_gesture_t *g, const ig_ev_t 
 ig_gesture_state_t ig_drag_gesture_touch_down(ig_drag_gesture_t *g, int32_t touch_id,
                                               float x, float y, uint64_t time_ms) {
     if (!g) return IG_GESTURE_IDLE;
+    if (!isfinite(x) || !isfinite(y)) return g->state;
     if (g->state == IG_GESTURE_PENDING || g->state == IG_GESTURE_ACTIVE) return g->state;
     drag_begin_common(g, true, 0xFFu, touch_id, x, y, time_ms);
     return g->state;
@@ -357,6 +368,7 @@ void ig_long_press_reset(ig_long_press_t *lp) {
 
 static bool lp_check_slop_and_time(ig_long_press_t *lp, float x, float y, uint64_t time_ms) {
     if (lp->state != IG_GESTURE_PENDING) return false;
+    if (!isfinite(x) || !isfinite(y)) return false;
     float slop = (isfinite(lp->slop_px) && lp->slop_px > 0.0f) ? lp->slop_px : IG_DRAG_SLOP_TOUCH_PX;
     if (gest_hypot(x - lp->start_x, y - lp->start_y) > slop) {
         lp->state = IG_GESTURE_CANCELLED;
@@ -389,7 +401,7 @@ bool ig_long_press_on_event(ig_long_press_t *lp, const ig_ev_t *ev) {
     if (!lp || !ev) return false;
     switch (ev->type) {
         case IG_EV_POINTER_DOWN:
-            if (ev->button != IG_MOUSE_LEFT) return false;
+            if (ev->button != IG_MOUSE_LEFT || !isfinite(ev->x) || !isfinite(ev->y)) return false;
             lp->state    = IG_GESTURE_PENDING;
             lp->fired    = false;
             lp->is_touch = false;
@@ -416,7 +428,13 @@ bool ig_long_press_on_event(ig_long_press_t *lp, const ig_ev_t *ev) {
 }
 
 bool ig_long_press_touch_down(ig_long_press_t *lp, int32_t touch_id, float x, float y, uint64_t time_ms) {
-    if (!lp) return false;
+    if (!lp || !isfinite(x) || !isfinite(y)) return false;
+    if (lp->is_touch &&
+        (lp->state == IG_GESTURE_PENDING || lp->state == IG_GESTURE_ACTIVE) &&
+        lp->touch_id != touch_id) {
+        ig_long_press_cancel(lp);
+        return false;
+    }
     lp->state    = IG_GESTURE_PENDING;
     lp->fired    = false;
     lp->is_touch = true;
@@ -452,7 +470,7 @@ void ig_pinch_gesture_reset(ig_pinch_gesture_t *p) {
 }
 
 bool ig_pinch_gesture_touch_down(ig_pinch_gesture_t *p, int32_t touch_id, float x, float y) {
-    if (!p) return false;
+    if (!p || !isfinite(x) || !isfinite(y)) return false;
     p->pan_dx       = 0.0f;
     p->pan_dy       = 0.0f;
     p->scale_factor = 1.0f;
@@ -470,6 +488,7 @@ bool ig_pinch_gesture_touch_down(ig_pinch_gesture_t *p, int32_t touch_id, float 
         p->pts[0].id     = touch_id;
         p->pts[0].x      = x;
         p->pts[0].y      = y;
+        p->had_active    = false;
         p->state         = IG_GESTURE_PENDING;
         return false;
     }
@@ -484,6 +503,7 @@ bool ig_pinch_gesture_touch_down(ig_pinch_gesture_t *p, int32_t touch_id, float 
         p->prev_dist     = p->dist;
         p->scale_factor  = 1.0f;
         p->total_scale   = 1.0f;
+        p->had_active    = true;
         p->state         = IG_GESTURE_ACTIVE;
         return true;
     }
@@ -491,7 +511,7 @@ bool ig_pinch_gesture_touch_down(ig_pinch_gesture_t *p, int32_t touch_id, float 
 }
 
 bool ig_pinch_gesture_touch_move(ig_pinch_gesture_t *p, int32_t touch_id, float x, float y) {
-    if (!p) return false;
+    if (!p || !isfinite(x) || !isfinite(y)) return false;
     p->pan_dx       = 0.0f;
     p->pan_dy       = 0.0f;
     p->scale_factor = 1.0f;
@@ -545,9 +565,11 @@ void ig_pinch_gesture_touch_up(ig_pinch_gesture_t *p, int32_t touch_id) {
         return;
     }
     if (p->pts[0].active) {
+        if (was_active) p->had_active = true;
         p->state = IG_GESTURE_PENDING;
     } else {
-        p->state = was_active ? IG_GESTURE_ENDED : IG_GESTURE_IDLE;
+        p->state = (was_active || p->had_active) ? IG_GESTURE_ENDED : IG_GESTURE_IDLE;
+        p->had_active = false;
     }
 }
 
@@ -558,6 +580,7 @@ void ig_pinch_gesture_cancel(ig_pinch_gesture_t *p) {
     p->pan_dx        = 0.0f;
     p->pan_dy        = 0.0f;
     p->scale_factor  = 1.0f;
+    p->had_active    = false;
     if (p->state == IG_GESTURE_PENDING || p->state == IG_GESTURE_ACTIVE) {
         p->state = IG_GESTURE_CANCELLED;
     }

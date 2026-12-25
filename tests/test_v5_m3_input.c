@@ -106,6 +106,27 @@ static void test_wheel_v120_and_stepper(void) {
     CHECK(probe.last_step == 1 && probe.total_steps == 1,
           "wheel: second +60 v120 completes 1 full detent step");
 
+    /* High-res remainder preservation: +60 + +180 = +240 -> 2 steps with 0 lost remainder */
+    probe.total_steps = 0;
+    ig_wheel_stepper_reset(&probe.stepper);
+    ig_input_wheel_v120(ctx, win, 200.0f, 150.0f, 0.0f, 45.0f, 0, 60,
+                        IG_WHEEL_MOUSE, true, 1100u);
+    CHECK(probe.last_step == 0 && probe.stepper.accum_v120 == 60,
+          "wheel: +60 v120 buffers 60 remainder");
+    ig_input_wheel_v120(ctx, win, 200.0f, 150.0f, 0.0f, 135.0f, 0, 180,
+                        IG_WHEEL_MOUSE, true, 1116u);
+    CHECK(probe.last_step == 2 && probe.total_steps == 2 && probe.stepper.accum_v120 == 0,
+          "wheel: +60 + +180 v120 emits 2 steps with 0 lost remainder");
+    /* Reverse high-res: -180 -> -1 (rem -60), then -60 -> -1 (rem 0) */
+    ig_input_wheel_v120(ctx, win, 200.0f, 150.0f, 0.0f, -135.0f, 0, -180,
+                        IG_WHEEL_MOUSE, true, 1132u);
+    CHECK(probe.last_step == -1 && probe.stepper.accum_v120 == -60,
+          "wheel: -180 v120 emits -1 and keeps -60 sub-notch remainder");
+    ig_input_wheel_v120(ctx, win, 200.0f, 150.0f, 0.0f, -45.0f, 0, -60,
+                        IG_WHEEL_MOUSE, true, 1148u);
+    CHECK(probe.last_step == -1 && probe.total_steps == 0 && probe.stepper.accum_v120 == 0,
+          "wheel: follow-up -60 v120 completes -2nd step with 0 remainder");
+
     /* 2. Smooth 120 Hz touchpad stream: 12 frames * 4.0px = 48.0px -> exactly 1 step! */
     probe.total_steps = 0;
     ig_wheel_stepper_reset(&probe.stepper);
@@ -201,6 +222,47 @@ static void test_core_gesture_recognizers(void) {
         CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_CANCELLED &&
               feq(g.vx_px_s, 0.0f, 0.01f) && feq(g.vy_px_s, 0.0f, 0.01f),
               "drag: IG_EV_POINTER_CANCEL aborts drag cleanly with 0 fling velocity");
+
+        /* Secondary mouse button POINTER_DOWN ignored while drag is PENDING/ACTIVE */
+        ig_drag_gesture_reset(&g);
+        ev.type = IG_EV_POINTER_DOWN; ev.button = IG_MOUSE_LEFT;
+        ev.x = 10.0f; ev.y = 10.0f; ev.time_ms = 3000u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_PENDING,
+              "drag: left down starts PENDING");
+        ev.button = IG_MOUSE_RIGHT; ev.x = 90.0f; ev.y = 90.0f; ev.time_ms = 3010u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_PENDING &&
+              g.button == IG_MOUSE_LEFT && feq(g.start_x, 10.0f, 0.01f),
+              "drag: secondary button POINTER_DOWN ignored while PENDING");
+        ev.type = IG_EV_POINTER_MOVE; ev.button = IG_MOUSE_LEFT;
+        ev.x = 40.0f; ev.y = 10.0f; ev.time_ms = 3020u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_ACTIVE,
+              "drag: original left drag activates cleanly");
+        ev.type = IG_EV_POINTER_DOWN; ev.button = IG_MOUSE_RIGHT;
+        ev.x = 200.0f; ev.y = 200.0f; ev.time_ms = 3025u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_ACTIVE &&
+              g.button == IG_MOUSE_LEFT && feq(g.total_dx, 30.0f, 0.01f),
+              "drag: secondary button POINTER_DOWN ignored while ACTIVE");
+
+        /* dt == 0 & NaN safety */
+        const float nan_v = strtof("NAN", NULL);
+        ev.type = IG_EV_POINTER_MOVE; ev.x = nan_v; ev.y = nan_v; ev.time_ms = 3025u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_ACTIVE &&
+              isfinite(g.last_x) && isfinite(g.total_dx),
+              "drag: NaN POINTER_MOVE ignored without corrupting state");
+        ig_drag_gesture_reset(&g);
+        ev.type = IG_EV_POINTER_DOWN; ev.button = IG_MOUSE_LEFT;
+        ev.x = nan_v; ev.y = 10.0f; ev.time_ms = 4000u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_IDLE,
+              "drag: NaN POINTER_DOWN ignored");
+        ev.x = 20.0f; ev.y = 20.0f; ev.time_ms = 4000u;
+        (void)ig_drag_gesture_on_event(&g, &ev);
+        ev.type = IG_EV_POINTER_MOVE; ev.x = 60.0f; ev.y = 20.0f; ev.time_ms = 4000u;
+        (void)ig_drag_gesture_on_event(&g, &ev);
+        ev.type = IG_EV_POINTER_UP; ev.x = 80.0f; ev.y = 20.0f; ev.time_ms = 4000u;
+        CHECK(ig_drag_gesture_on_event(&g, &ev) == IG_GESTURE_ENDED &&
+              isfinite(g.vx_px_s) && isfinite(g.vy_px_s) &&
+              feq(g.vx_px_s, 0.0f, 0.01f) && feq(g.vy_px_s, 0.0f, 0.01f),
+              "drag: dt == 0 release ends cleanly with finite 0 fling velocity");
     }
 
     /* B. ig_long_press_t: 450 ms fire vs slop cancel vs pointer cancel */
@@ -238,6 +300,18 @@ static void test_core_gesture_recognizers(void) {
         (void)ig_long_press_on_event(&lp, &ev);
         CHECK(lp.state == IG_GESTURE_CANCELLED && !ig_long_press_tick(&lp, 3600u),
               "long_press: POINTER_CANCEL aborts armed hold");
+
+        /* Multi-touch: 2nd finger down cancels single-finger long-press rather than re-arming */
+        ig_long_press_reset(&lp);
+        CHECK(!ig_long_press_touch_down(&lp, 10, 100.0f, 100.0f, 4000u) && lp.state == IG_GESTURE_PENDING,
+              "long_press: 1st touch finger arms PENDING");
+        CHECK(!ig_long_press_touch_down(&lp, 11, 140.0f, 100.0f, 4100u) &&
+              lp.state == IG_GESTURE_CANCELLED && !lp.fired,
+              "long_press: 2nd touch finger cancels PENDING long-press instead of re-arming");
+        CHECK(!ig_long_press_tick(&lp, 5000u) && !lp.fired,
+              "long_press: cancelled 2-finger hold never fires on tick");
+        ig_long_press_touch_up(&lp, 10);
+        CHECK(lp.state == IG_GESTURE_IDLE, "long_press: releasing original finger resets to IDLE");
     }
 
     /* C. ig_pinch_gesture_t: 2-finger centroid, pan delta & scale factor with ig_viewport_2d_t */
@@ -267,6 +341,31 @@ static void test_core_gesture_recognizers(void) {
 
         ig_pinch_gesture_touch_up(&pinch, 2);
         CHECK(pinch.state == IG_GESTURE_PENDING, "pinch: lifting 1 finger returns to PENDING");
+        ig_pinch_gesture_touch_up(&pinch, 1);
+        CHECK(pinch.state == IG_GESTURE_ENDED, "pinch: lifting final finger after active pinch transitions to ENDED");
+
+        /* Single-finger down -> up (never pinched) returns to IDLE, not ENDED */
+        ig_pinch_gesture_reset(&pinch);
+        (void)ig_pinch_gesture_touch_down(&pinch, 5, 50.0f, 50.0f);
+        ig_pinch_gesture_touch_up(&pinch, 5);
+        CHECK(pinch.state == IG_GESTURE_IDLE, "pinch: single-finger tap returns to IDLE");
+
+        /* Degenerate dist == 0 & >2 fingers safety */
+        ig_pinch_gesture_reset(&pinch);
+        (void)ig_pinch_gesture_touch_down(&pinch, 1, 100.0f, 100.0f);
+        CHECK(ig_pinch_gesture_touch_down(&pinch, 2, 100.0f, 100.0f) &&
+              pinch.state == IG_GESTURE_ACTIVE && feq(pinch.dist, 0.0f, 0.001f),
+              "pinch: dist == 0 activates safely without NaN");
+        CHECK(!ig_pinch_gesture_touch_down(&pinch, 3, 250.0f, 250.0f) &&
+              pinch.state == IG_GESTURE_ACTIVE && pinch.pts[0].id == 1 && pinch.pts[1].id == 2,
+              "pinch: 3rd finger ignored without disturbing active 2-finger pair");
+        CHECK(ig_pinch_gesture_touch_move(&pinch, 2, 200.0f, 100.0f) &&
+              isfinite(pinch.scale_factor) && feq(pinch.scale_factor, 1.0f, 0.001f) &&
+              feq(pinch.dist, 100.0f, 0.01f),
+              "pinch: expanding from dist == 0 produces finite 1.0x scale then tracks new dist");
+        CHECK(ig_pinch_gesture_touch_move(&pinch, 2, 300.0f, 100.0f) &&
+              feq(pinch.scale_factor, 2.0f, 0.01f),
+              "pinch: subsequent move after dist == 0 yields exact 2.0x scale");
         ig_pinch_gesture_cancel(&pinch);
         CHECK(pinch.state == IG_GESTURE_CANCELLED, "pinch: cancel resets active gesture");
     }
@@ -345,6 +444,10 @@ static void test_key_char_and_punctuation_keymap(void) {
     ig_input_key_ex(ctx, win, IG_KEY_NONE, IG_MOD_CTRL, true, ",", 170u);
     CHECK(kp.last_key == IG_KEY_CHAR + (uint32_t)',' && strcmp(kp.last_text, ",") == 0 && kp.cmd_hits[7] == 1,
           "key: ig_input_key_ex normalizes UTF-8 ',' with IG_KEY_NONE into IG_KEY_CHAR+','");
+
+    ig_input_key_ex(ctx, win, IG_KEY_NONE, 0u, true, " ", 180u);
+    CHECK(kp.last_key == IG_KEY_SPACE && strcmp(kp.last_text, " ") == 0,
+          "key: ig_input_key_ex normalizes single space \" \" into IG_KEY_SPACE");
 
     ig_ctx_destroy(ctx);
 }
@@ -435,6 +538,17 @@ static void test_universal_multiclick(void) {
     ig_input_pointer_up(ctx, win, cx + 20.0f, cy, IG_MOUSE_LEFT, 1020u);
     CHECK(cp.click_counts[4] == 1u && cp.dbls == 1,
           "multiclick: >6px move resets click_count to 1");
+
+    /* Left -> Right -> Left within 400ms & 0px must reset click_streak (no false DBLCLICK!) */
+    ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_LEFT, 1500u);
+    ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_LEFT, 1510u);
+    ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_RIGHT, 1550u);
+    ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_RIGHT, 1560u);
+    ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_LEFT, 1600u);
+    ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_LEFT, 1610u);
+    CHECK(cp.click_counts[5] == 1u && cp.click_counts[6] == 1u &&
+          cp.dbls == 1 && cp.decl_dbls == 1,
+          "multiclick: Left -> Right -> Left resets click_streak so click_count == 1 & no DBLCLICK");
 
     ig_ctx_destroy(ctx);
 }
@@ -593,12 +707,112 @@ static void test_pointer_cancel_widgets(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== 6. Multi-Window Scoped Cancel & Single Ancestor Dispatch ==================== */
+
+typedef struct {
+    int      parent_root_cancels;
+    int      parent_box_cancels;
+    int      popup_root_cancels;
+    int      parent_clicks;
+    ig_win_t last_ev_win;
+} multi_cancel_probe_t;
+
+static void on_parent_root_cancel(ig_ev_t *ev, void *ud) {
+    multi_cancel_probe_t *p = (multi_cancel_probe_t *)ud;
+    p->parent_root_cancels++;
+    p->last_ev_win = ev->win;
+}
+static void on_parent_box_cancel(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((multi_cancel_probe_t *)ud)->parent_box_cancels++;
+}
+static void on_popup_root_cancel(ig_ev_t *ev, void *ud) {
+    multi_cancel_probe_t *p = (multi_cancel_probe_t *)ud;
+    p->popup_root_cancels++;
+    p->last_ev_win = ev->win;
+}
+static void on_parent_btn_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((multi_cancel_probe_t *)ud)->parent_clicks++;
+}
+
+static void test_multi_window_scoped_cancel(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t parent_win = ig_win_create(ctx, "ParentWin", 400.0f, 300.0f, 1.0f);
+    ig_win_t popup_win  = ig_win_create_popup(ctx, parent_win,
+                                              (ig_rect_t){ 20.0f, 20.0f, 80.0f, 30.0f },
+                                              200.0f, 120.0f);
+
+    multi_cancel_probe_t mp;
+    memset(&mp, 0, sizeof(mp));
+
+    ig_node_t parent_box = IG_NODE_NULL, parent_child = IG_NODE_NULL, popup_box = IG_NODE_NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, parent_win)) {
+        parent_box = ig_build_box(ctx, &(ig_box_t){
+            .layout = { .w = ig_rem(14.0f), .h = ig_rem(6.0f), .pad = ig_pad_rem(0.5f) },
+            .interactive = true,
+            .on_click    = on_parent_btn_click,
+            .ud          = &mp,
+        });
+    }
+    IG_MOUNT(ctx, parent_box) {
+        parent_child = ig_build_box(ctx, &(ig_box_t){
+            .layout = { .w = ig_rem(8.0f), .h = ig_rem(3.0f) },
+        });
+    }
+    IG_MOUNT(ctx, ig_win_root(ctx, popup_win)) {
+        popup_box = ig_build_box(ctx, &(ig_box_t){
+            .layout = { .w = ig_rem(10.0f), .h = ig_rem(4.0f) },
+        });
+    }
+    (void)popup_box;
+    ig_node_on(ctx, ig_win_root(ctx, parent_win), IG_EV_POINTER_CANCEL, true,  on_parent_root_cancel, &mp);
+    ig_node_on(ctx, parent_box,                   IG_EV_POINTER_CANCEL, false, on_parent_box_cancel,  &mp);
+    ig_node_on(ctx, ig_win_root(ctx, popup_win),  IG_EV_POINTER_CANCEL, true,  on_popup_root_cancel,  &mp);
+    ig_layout_solve(ctx, parent_win);
+    ig_layout_solve(ctx, popup_win);
+
+    /* Press on parent_child and capture on parent_box (same ancestor chain!) */
+    ig_rect_t cr = ig_node_rect(ctx, parent_child);
+    float px = cr.x + cr.w * 0.5f, py = cr.y + cr.h * 0.5f;
+    ig_input_pointer_down(ctx, parent_win, px, py, IG_MOUSE_LEFT, 100u);
+    ig_pointer_capture(ctx, parent_box);
+
+    /* Cancelling popup_win must NOT touch parent_win's press or capture! */
+    ig_input_pointer_cancel(ctx, popup_win);
+    CHECK(ig_node_eq(ig_pointer_captured_node(ctx), parent_box) &&
+          ig_node_eq(ctx->press_target, parent_child) &&
+          mp.parent_root_cancels == 0 && mp.popup_root_cancels == 0,
+          "scoped_cancel: cancelling popup_win preserves parent_win capture & press");
+
+    /* Cancelling parent_win fires ancestor listeners ONCE (not twice for parent_box + parent_child!) */
+    ig_input_pointer_cancel(ctx, parent_win);
+    CHECK(ig_node_is_null(ig_pointer_captured_node(ctx)) &&
+          ig_node_is_null(ctx->press_target) &&
+          mp.parent_root_cancels == 1 && mp.parent_box_cancels == 1 &&
+          ig_win_eq(mp.last_ev_win, parent_win),
+          "scoped_cancel: ancestor capture & child press fire single cancel chain with exact ev.win");
+
+    /* Releasing after parent cancel does NOT fire click */
+    ig_input_pointer_up(ctx, parent_win, px, py, IG_MOUSE_LEFT, 120u);
+    CHECK(mp.parent_clicks == 0, "scoped_cancel: release after parent cancel emits no click");
+
+    /* Re-press on parent_win, cancel popup_win, then release -> parent click STILL succeeds! */
+    ig_input_pointer_down(ctx, parent_win, px, py, IG_MOUSE_LEFT, 200u);
+    ig_input_pointer_cancel(ctx, popup_win);
+    ig_input_pointer_up(ctx, parent_win, px, py, IG_MOUSE_LEFT, 220u);
+    CHECK(mp.parent_clicks == 1, "scoped_cancel: popup_win cancel does not abort parent_win click");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_wheel_v120_and_stepper();
     test_core_gesture_recognizers();
     test_key_char_and_punctuation_keymap();
     test_universal_multiclick();
     test_pointer_cancel_widgets();
+    test_multi_window_scoped_cancel();
 
     printf("test_v5_m3_input: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

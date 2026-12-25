@@ -266,7 +266,8 @@ static void ig_slider_on_move(ig_ev_t *ev, void *ud) {
 }
 
 static void ig_slider_on_up(ig_ev_t *ev, void *ud) {
-    if (ev->button != IG_MOUSE_LEFT) return;
+    bool is_cancel = (ev->type == IG_EV_POINTER_CANCEL);
+    if (!is_cancel && ev->button != IG_MOUSE_LEFT) return;
     ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
     ig_node_t track = s->track;
     if (ig_node_eq(ig_pointer_captured_node(ev->ctx), track)) {
@@ -275,29 +276,17 @@ static void ig_slider_on_up(ig_ev_t *ev, void *ud) {
     if (s->dragging) {
         s->dragging = false;
         float commit_val = s->drag_val;
-        void (*on_commit)(ig_ctx_t *, float, void *) = s->on_commit;
+        void (*on_commit)(ig_ctx_t *, float, void *) = is_cancel ? NULL : s->on_commit;
         void *cb_ud = s->ud;
         ig_slider_sync_thumb(ev->ctx, s);
         if (on_commit) on_commit(ev->ctx, commit_val, cb_ud);
-        if (!ig_node_is_alive(ev->ctx, track)) return;
+        if (is_cancel || !ig_node_is_alive(ev->ctx, track)) return;
         if (!ig_sig_is_null(s->val_sig)) {
             float cur_v = ig_sig_get_f32(ev->ctx, s->val_sig);
             if (!s->has_last || fabsf(cur_v - s->last_v) > 1e-6f) {
                 ig_slider_apply_visual(ev->ctx, s, cur_v);
             }
         }
-    }
-}
-
-static void ig_slider_on_cancel(ig_ev_t *ev, void *ud) {
-    ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
-    if (!s || !ev || !ev->ctx) return;
-    if (ig_node_eq(ig_pointer_captured_node(ev->ctx), s->track)) {
-        ig_pointer_release(ev->ctx);
-    }
-    if (s->dragging) {
-        s->dragging = false;
-        ig_slider_sync_thumb(ev->ctx, s);
     }
 }
 
@@ -536,8 +525,8 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
             ig_node_on(ctx, track, IG_EV_BLUR,          false, ig_slider_on_blur,  rt);
             ig_node_on(ctx, track, IG_EV_POINTER_DOWN,  false, ig_slider_on_down,  rt);
             ig_node_on(ctx, track, IG_EV_POINTER_MOVE,   false, ig_slider_on_move,   rt);
-            ig_node_on(ctx, track, IG_EV_POINTER_UP,     false, ig_slider_on_up,     rt);
-            ig_node_on(ctx, track, IG_EV_POINTER_CANCEL, false, ig_slider_on_cancel, rt);
+            ig_node_on(ctx, track, IG_EV_POINTER_UP,     false, ig_slider_on_up,   rt);
+            ig_node_on(ctx, track, IG_EV_POINTER_CANCEL, false, ig_slider_on_up,   rt);
             ig_node_on(ctx, track, IG_EV_KEY_DOWN,       false, ig_slider_on_key,    rt);
         }
     }

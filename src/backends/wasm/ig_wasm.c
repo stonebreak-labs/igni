@@ -2120,8 +2120,8 @@ void ig_wasm_pointer_cancel(double now_ms) {
     (void)now_ms;
     g_touch_win_active = false;
     g_touch_win        = IG_WIN_NULL;
-    ig_win_t target_win = wasm_active_input_win();
-    ig_input_pointer_cancel(g_ctx, target_win);
+    /* Browser pointercancel / window blur / tab hidden cancels active input across all virtual windows */
+    ig_input_pointer_cancel(g_ctx, IG_WIN_NULL);
 }
 
 __attribute__((export_name("ig_wasm_touch_down")))

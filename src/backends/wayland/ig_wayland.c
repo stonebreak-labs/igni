@@ -295,6 +295,46 @@ static void dispatch_key_to_ctx(ig_wl_backend_t *be, uint32_t keycode, bool pres
 
 /* ==================== Wayland Input, Clipboard & IME Listeners ==================== */
 
+static void wl_reset_wheel_frame(ig_wl_backend_t *be) {
+    if (!be) return;
+    be->wheel_dx          = 0.0f;
+    be->wheel_dy          = 0.0f;
+    be->wheel_disc_x      = 0;
+    be->wheel_disc_y      = 0;
+    be->wheel_v120_x      = 0;
+    be->wheel_v120_y      = 0;
+    be->wheel_source      = 0u;
+    be->wheel_has_source  = false;
+    be->wheel_has_v120    = false;
+    be->wheel_has_pending = false;
+}
+
+static bool wl_win_has_active_child_popup(const ig_wl_backend_t *be, ig_win_t parent_win) {
+    if (!be || ig_win_is_null(parent_win)) return false;
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        if (be->wins[i].active && be->wins[i].is_popup && !be->wins[i].close_requested &&
+            ig_win_eq(be->wins[i].parent_handle, parent_win)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void wl_cancel_pointer_for_win(ig_wl_backend_t *be, ig_win_t win) {
+    if (!be || !be->ctx || ig_win_is_null(win)) return;
+    bool owns_press = (be->ptr_pressed_mask != 0u && ig_win_eq(be->ptr_press_win, win));
+    ig_node_t cap = ig_pointer_captured_node(be->ctx);
+    bool owns_cap = (!ig_node_is_null(cap) && ig_win_eq(ig_node_window(be->ctx, cap), win));
+    bool may_own_drag = ig_is_dragging(be->ctx) &&
+                        (owns_press || owns_cap || ig_win_eq(be->ptr_win, win) || ig_win_is_null(be->ptr_press_win));
+    if (!owns_press && !owns_cap && !may_own_drag) return;
+    if (owns_press) {
+        be->ptr_pressed_mask = 0u;
+        be->ptr_press_win    = IG_WIN_NULL;
+    }
+    ig_input_pointer_cancel(be->ctx, win);
+}
+
 static void wl_flush_pending_motion(ig_wl_backend_t *be) {
     if (!be || !be->ptr_motion_pending) return;
     be->ptr_motion_pending = false;
@@ -336,6 +376,7 @@ static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial, struct 
     ig_win_t prev_win = be->ptr_win;
     be->ptr_motion_pending = false;
     be->ptr_win = IG_WIN_NULL;
+    wl_reset_wheel_frame(be);
     if (be->ptr_dismiss && (!surf || be->ptr_dismiss->wl_surf == surf)) {
         be->ptr_dismiss = NULL;
     }
@@ -384,6 +425,9 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     uint64_t now = wl_now_ms(be);
     ig_input_set_mods(be->ctx, be->mods);
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        if (be->ptr_pressed_mask == 0u || ig_win_is_null(be->ptr_press_win)) {
+            be->ptr_press_win = be->ptr_win;
+        }
         be->ptr_pressed_mask |= (1u << b);
         ig_input_pointer_down(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
         if (b == IG_MOUSE_RIGHT) {
@@ -391,6 +435,9 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
         }
     } else {
         be->ptr_pressed_mask &= ~(1u << b);
+        if (be->ptr_pressed_mask == 0u) {
+            be->ptr_press_win = IG_WIN_NULL;
+        }
         ig_input_pointer_up(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
     }
     wl_sync_cursor(be);
@@ -409,6 +456,7 @@ static void ptr_axis(void *data, struct wl_pointer *p, uint32_t t, uint32_t axis
 static void ptr_axis_src(void *data, struct wl_pointer *p, uint32_t s) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (ig_win_is_null(be->ptr_win)) return;
     be->wheel_source = s;
     be->wheel_has_source = true;
 }
@@ -420,6 +468,7 @@ static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a)
 static void ptr_axis_disc(void *data, struct wl_pointer *p, uint32_t axis, int32_t steps) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (ig_win_is_null(be->ptr_win)) return;
     if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) be->wheel_disc_x += steps;
     else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) be->wheel_disc_y += steps;
     be->wheel_has_pending = true;
@@ -429,6 +478,7 @@ static void ptr_axis_disc(void *data, struct wl_pointer *p, uint32_t axis, int32
 static void ptr_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, int32_t value120) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (ig_win_is_null(be->ptr_win)) return;
     if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) be->wheel_v120_x += value120;
     else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) be->wheel_v120_y += value120;
     be->wheel_has_v120 = true;
@@ -439,7 +489,10 @@ static void ptr_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, i
 static void ptr_frame(void *data, struct wl_pointer *p) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    if (!be->wheel_has_pending || ig_win_is_null(be->ptr_win)) return;
+    if (!be->wheel_has_pending || ig_win_is_null(be->ptr_win)) {
+        wl_reset_wheel_frame(be);
+        return;
+    }
     wl_flush_pending_motion(be);
 
     const ig_tokens_t *tok = ig_ctx_tokens(be->ctx);
@@ -488,15 +541,7 @@ static void ptr_frame(void *data, struct wl_pointer *p) {
         v120_y = 0;
     }
 
-    be->wheel_dx          = 0.0f;
-    be->wheel_dy          = 0.0f;
-    be->wheel_disc_x      = 0;
-    be->wheel_disc_y      = 0;
-    be->wheel_v120_x      = 0;
-    be->wheel_v120_y      = 0;
-    be->wheel_has_source  = false;
-    be->wheel_has_v120    = false;
-    be->wheel_has_pending = false;
+    wl_reset_wheel_frame(be);
 
     if (fabsf(wx) > 1e-4f || fabsf(wy) > 1e-4f || v120_x != 0 || v120_y != 0) {
         ig_input_wheel_v120(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y,
@@ -540,18 +585,17 @@ static void kbd_enter(void *data, struct wl_keyboard *k, uint32_t serial,
 }
 
 static void kbd_leave(void *data, struct wl_keyboard *k, uint32_t serial, struct wl_surface *surf) {
-    (void)k; (void)serial; (void)surf;
+    (void)k; (void)serial;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    ig_win_t prev_win = !ig_win_is_null(be->kbd_win) ? be->kbd_win : be->ptr_win;
+    ig_wl_win_t *sw = find_win_by_surface(be, surf);
+    ig_win_t prev_win = sw ? sw->handle : be->kbd_win;
     repeat_disarm(be);
     be->kbd_win = IG_WIN_NULL;
     be->mods = 0u;
     if (be->ctx) {
         ig_input_set_mods(be->ctx, 0u);
-        if (be->ptr_pressed_mask != 0u || !ig_node_is_null(ig_pointer_captured_node(be->ctx)) ||
-            ig_is_dragging(be->ctx)) {
-            be->ptr_pressed_mask = 0u;
-            ig_input_pointer_cancel(be->ctx, prev_win);
+        if (!ig_win_is_null(prev_win) && !wl_win_has_active_child_popup(be, prev_win)) {
+            wl_cancel_pointer_for_win(be, prev_win);
         }
     }
 }
@@ -803,10 +847,11 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
             be->cursor_dev = wp_cursor_shape_manager_v1_get_pointer(be->cursor_mgr, be->ptr);
         }
     } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && be->ptr) {
+        wl_reset_wheel_frame(be);
+        be->ptr_pressed_mask = 0u;
+        be->ptr_press_win    = IG_WIN_NULL;
         if (be->ctx) {
-            ig_win_t pw = !ig_win_is_null(be->ptr_win) ? be->ptr_win : be->primary_win;
-            be->ptr_pressed_mask = 0u;
-            ig_input_pointer_cancel(be->ctx, pw);
+            ig_input_pointer_cancel(be->ctx, IG_WIN_NULL);
         }
         if (be->cursor_dev) {
             wp_cursor_shape_device_v1_destroy(be->cursor_dev);
@@ -1517,10 +1562,8 @@ static void xdg_top_configure(void *data, struct xdg_toplevel *xt, int32_t width
     w->is_fullscreen = full;
     w->is_activated  = actv;
     if (lost_active && w->be && w->be->ctx &&
-        (w->be->ptr_pressed_mask != 0u || !ig_node_is_null(ig_pointer_captured_node(w->be->ctx)) ||
-         ig_is_dragging(w->be->ctx))) {
-        w->be->ptr_pressed_mask = 0u;
-        ig_input_pointer_cancel(w->be->ctx, w->handle);
+        !wl_win_has_active_child_popup(w->be, w->handle)) {
+        wl_cancel_pointer_for_win(w->be, w->handle);
     }
     wl_win_sync_state(w);
 }
@@ -1547,8 +1590,7 @@ static void xdg_pop_done(void *data, struct xdg_popup *xp) {
     (void)xp;
     ig_wl_win_t *w = (ig_wl_win_t *)data;
     if (w && w->be && w->be->ctx) {
-        w->be->ptr_pressed_mask = 0u;
-        ig_input_pointer_cancel(w->be->ctx, w->handle);
+        wl_cancel_pointer_for_win(w->be, w->handle);
     }
     if (w) w->close_requested = true;
 }
@@ -1944,7 +1986,14 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     if (w->xdg_top)    xdg_toplevel_destroy(w->xdg_top);
     if (w->xdg_surf)   xdg_surface_destroy(w->xdg_surf);
     if (w->wl_surf)    wl_surface_destroy(w->wl_surf);
-    if (ig_win_eq(be->ptr_win, win)) be->ptr_win = IG_WIN_NULL;
+    if (ig_win_eq(be->ptr_win, win)) {
+        be->ptr_win = IG_WIN_NULL;
+        wl_reset_wheel_frame(be);
+    }
+    if (ig_win_eq(be->ptr_press_win, win)) {
+        be->ptr_pressed_mask = 0u;
+        be->ptr_press_win    = IG_WIN_NULL;
+    }
     if (ig_win_eq(be->kbd_win, win)) {
         repeat_disarm(be);
         be->kbd_win = IG_WIN_NULL;
@@ -3754,7 +3803,8 @@ static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mo
     else if (strcasecmp(p, "F10") == 0)                     key = IG_KEY_F10;
     else if (strlen(p) == 1u) {
         unsigned char c = (unsigned char)p[0];
-        if (c == '0')      key = IG_KEY_0;
+        if (c == ' ')      key = IG_KEY_SPACE;
+        else if (c == '0') key = IG_KEY_0;
         else if (c >= 0x20u && c != 0x7Fu) key = IG_KEY_CHAR + (uint32_t)c;
     }
     if (key == IG_KEY_NONE) return false;
@@ -4229,7 +4279,10 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         }
     } else if (strcmp(line, "pointer-cancel") == 0) {
         be->sim_time_ms += 16u;
-        be->ptr_pressed_mask = 0u;
+        if (ig_win_eq(be->ptr_press_win, win)) {
+            be->ptr_pressed_mask = 0u;
+            be->ptr_press_win    = IG_WIN_NULL;
+        }
         ig_input_pointer_cancel(ctx, win);
         ctl_settle_frame(be);
         ig_str_fmt(&resp, "{\"ok\":true,\"captured\":%u,\"dragging\":%s}\n",

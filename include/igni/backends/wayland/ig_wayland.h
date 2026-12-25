@@ -333,6 +333,7 @@ struct ig_wl_backend {
     bool                                   wheel_has_v120;
     bool                                   wheel_has_pending;
     uint32_t                               ptr_pressed_mask;
+    ig_win_t                               ptr_press_win;
     uint32_t                               ptr_enter_serial;
     uint32_t                               cur_cursor_shape;
 

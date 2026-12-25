@@ -147,6 +147,7 @@ typedef struct {
     float              prev_dist;    /* Previous inter-finger distance */
     float              scale_factor; /* Instantaneous dist / prev_dist (1.0f if degenerate) */
     float              total_scale;  /* Cumulative pinch scale since gesture start */
+    bool               had_active;   /* Preserved across 2->1->0 finger liftoff for IG_GESTURE_ENDED */
 } ig_pinch_gesture_t;
 
 void ig_pinch_gesture_init(ig_pinch_gesture_t *p);
