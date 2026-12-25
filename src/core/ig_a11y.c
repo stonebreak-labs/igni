@@ -1891,6 +1891,23 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w
     if (hidden)    ig_str_buf_append_cstr(out, ",\"hidden\":true");
     if (disabled)  ig_str_buf_append_cstr(out, ",\"disabled\":true");
     if (bg_opaque) ig_str_buf_append_cstr(out, ",\"opaque\":true");
+    if (n->kind[idx] == IG_NODE_TEXT) {
+        const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
+        if (cn) {
+            ig_rgba_t fg = (cn->fg_tok != IG_TOK_NONE)
+                         ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+            float fga = ig_clampf(fg.a * eff_op, 0.0f, 1.0f);
+            int fr = (int)(ig_clampf(fg.r, 0.0f, 1.0f) * 255.0f + 0.5f);
+            int fg_g = (int)(ig_clampf(fg.g, 0.0f, 1.0f) * 255.0f + 0.5f);
+            int fb = (int)(ig_clampf(fg.b, 0.0f, 1.0f) * 255.0f + 0.5f);
+            float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
+            uint8_t fw = ig_type_role_weight(cn->type_role);
+            char fbuf[96];
+            snprintf(fbuf, sizeof(fbuf), ",\"fg\":[%d,%d,%d,%.3f],\"font_px\":%.1f,\"bold\":%s",
+                     fr, fg_g, fb, (double)fga, (double)fpx, fw >= 2u ? "true" : "false");
+            ig_str_buf_append_cstr(out, fbuf);
+        }
+    }
     {
         const ig_node_a11y_t *a = ig_node_a11y_ro(ctx, idx);
         if (a && a->href && a->href[0]) {

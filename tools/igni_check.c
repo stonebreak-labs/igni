@@ -413,6 +413,7 @@ static void chk_usage(void) {
            "  --stress-text             Forward --stress-text to igni verify\n"
            "  --no-dynamic-gate         Skip live-tick remount, click-cancel & resize gate\n"
            "  --ref <png-or-dir>        Side-by-side visual reference diff + 3-col heatmap sheet\n"
+           "  --ref-sheet <path>        Explicit output path for the 3-col ref-diff heatmap PNG\n"
            "  --max-diff-mae <f>        Max perceptual RGB MAE [0..255] for --ref (default 0.25)\n"
            "  --screenshots-dir <dir>   Save route/overlay PNGs + auto-generate contact_sheet.png\n"
            "  --contact-sheet <path>    Explicit output path for the composited Contact-Sheet PNG\n"
@@ -437,7 +438,7 @@ static void chk_cleanup_temp_dir(const char *dir) {
 }
 
 typedef struct {
-    const char *target, *routes_csv, *wasm_dir, *screenshots_dir, *contact_sheet, *sdk_dir, *ref_path;
+    const char *target, *routes_csv, *wasm_dir, *screenshots_dir, *contact_sheet, *ref_sheet, *sdk_dir, *ref_path;
     double      max_diff_mae;
     bool        stress_text, dynamic_gate, release_mode, json_mode;
     bool        is_dir, is_csrc, is_bin;
@@ -640,10 +641,20 @@ static void chk_step_audit_ref_wasm(chk_state_t *st) {
                 }
             }
             char ref_sheet[512] = "";
-            if (st->screenshots_dir && st->screenshots_dir[0]) {
+            if (st->ref_sheet && st->ref_sheet[0]) {
+                snprintf(ref_sheet, sizeof(ref_sheet), "%.511s", st->ref_sheet);
+            } else if (st->screenshots_dir && st->screenshots_dir[0]) {
                 snprintf(ref_sheet, sizeof(ref_sheet), "%.460s/ref_diff_sheet.png", st->screenshots_dir);
             } else if (st->contact_sheet && st->contact_sheet[0]) {
-                snprintf(ref_sheet, sizeof(ref_sheet), "%.511s", st->contact_sheet);
+                const char *slash = strrchr(st->contact_sheet, '/');
+                const char *dot   = strrchr(st->contact_sheet, '.');
+                if (dot && (!slash || dot > slash)) {
+                    size_t stem = (size_t)(dot - st->contact_sheet);
+                    if (stem > 480u) stem = 480u;
+                    snprintf(ref_sheet, sizeof(ref_sheet), "%.*s_ref_diff.png", (int)stem, st->contact_sheet);
+                } else {
+                    snprintf(ref_sheet, sizeof(ref_sheet), "%.480s_ref_diff.png", st->contact_sheet);
+                }
             }
             refdiff_run(st->ref_path, audit_sdir, primary_slug, st->max_diff_mae, ref_sheet, &st->ref_rep);
             st->ref_ok = st->ref_rep.ok;
@@ -651,17 +662,23 @@ static void chk_step_audit_ref_wasm(chk_state_t *st) {
                 if (st->ref_rep.error[0]) {
                     cj_push_finding(st->findings, &st->finding_count, "ref_diff", "REF_DIFF_ERROR",
                                     st->ref_path, st->ref_rep.error, st->ref_rep.sheet_path);
-                } else {
-                    for (int pi = 0; pi < st->ref_rep.pair_count; pi++) {
-                        if (!st->ref_rep.pairs[pi].ok) {
-                            char rmsg[256];
+                }
+                for (int pi = 0; pi < st->ref_rep.pair_count; pi++) {
+                    const refdiff_pair_t *pr = &st->ref_rep.pairs[pi];
+                    if (!pr->ok) {
+                        char rmsg[256];
+                        if (pr->dim_mismatch) {
+                            snprintf(rmsg, sizeof(rmsg), "Reference %ux%u != Current %ux%u",
+                                     pr->ref_w, pr->ref_h, pr->cur_w, pr->cur_h);
+                            cj_push_finding(st->findings, &st->finding_count, "ref_diff", "REF_SIZE_MISMATCH",
+                                            pr->name, rmsg, st->ref_rep.sheet_path);
+                        } else {
                             snprintf(rmsg, sizeof(rmsg),
                                      "MAE=%.3f > %.3f (RMSE=%.3f, changed=%.2f%%, block_shift=%.1f%%, max_delta=%d)",
-                                     st->ref_rep.pairs[pi].mae, st->max_diff_mae,
-                                     st->ref_rep.pairs[pi].rmse, st->ref_rep.pairs[pi].changed_px_pct,
-                                     st->ref_rep.pairs[pi].block_shift_pct, st->ref_rep.pairs[pi].max_delta);
+                                     pr->mae, st->max_diff_mae, pr->rmse, pr->changed_px_pct,
+                                     pr->block_shift_pct, pr->max_delta);
                             cj_push_finding(st->findings, &st->finding_count, "ref_diff", "REF_DIFF_EXCEEDED",
-                                            st->ref_rep.pairs[pi].name, rmsg, st->ref_rep.sheet_path);
+                                            pr->name, rmsg, st->ref_rep.sheet_path);
                         }
                     }
                 }
@@ -795,6 +812,7 @@ int igni_cmd_check(int argc, char **argv) {
         else if (strcmp(argv[i], "--wasm") == 0 && i + 1 < argc)              st.wasm_dir = argv[++i];
         else if (strcmp(argv[i], "--screenshots-dir") == 0 && i + 1 < argc)   st.screenshots_dir = argv[++i];
         else if (strcmp(argv[i], "--contact-sheet") == 0 && i + 1 < argc)     st.contact_sheet = argv[++i];
+        else if (strcmp(argv[i], "--ref-sheet") == 0 && i + 1 < argc)         st.ref_sheet = argv[++i];
         else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc)               st.sdk_dir = argv[++i];
         else if (strcmp(argv[i], "--ref") == 0 && i + 1 < argc)               st.ref_path = argv[++i];
         else if (strcmp(argv[i], "--max-diff-mae") == 0 && i + 1 < argc) {

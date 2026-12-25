@@ -6,38 +6,64 @@
  *
  * Verifies 4 dynamic invariants per explored route:
  *   1. TICK_REMOUNT:        Visible interactive controls keep their 32-bit generational
- *                           ig_node_t handle across N live streaming ticks (no coarse
- *                           IG_REACTIVE_SLOT rebuilds).
- *   2. CLICK_CANCELLED:     An in-flight pointer-down -> 8x64ms ticks -> pointer-up on a
+ *                           ig_node_t handle across 18x64ms (1152ms > 1Hz timer) live
+ *                           streaming ticks (no coarse IG_REACTIVE_SLOT rebuilds).
+ *   2. CLICK_CANCELLED:     An in-flight pointer-down -> 18x64ms ticks -> pointer-up on a
  *                           visible interactive control does NOT orphan/destroy the
  *                           pressed ig_node_t before pointer-up.
- *   3. TICK_LAYOUT_THRASH:  Steady-state ticks do not force a full layout solve on every
- *                           single tick when no resize or user interaction occurred.
+ *   3. TICK_LAYOUT_THRASH:  Steady-state ticks do not force a full layout solve on nearly
+ *                           every tick when no resize or user interaction occurred.
  *   4. RESIZE_RECOVERY:     Live viewport transition (1280x760 -> 450x540 -> 1280x760)
  *                           without remounting recovers with 0 audit defects.
  */
 #ifndef IGNI_CHECK_DYNAMIC_H
 #define IGNI_CHECK_DYNAMIC_H
 
-#define DYN_TICK_STEPS 8
+#define DYN_TICK_STEPS 18
 #define DYN_TICK_MS    64
+
+static bool dyn_label_is_risky(const char *lbl) {
+    if (!lbl || !lbl[0]) return false;
+    return str_icontains(lbl, "close") || str_icontains(lbl, "cancel") ||
+           str_icontains(lbl, "delete") || str_icontains(lbl, "remove") ||
+           str_icontains(lbl, "reset") || str_icontains(lbl, "theme") ||
+           str_icontains(lbl, "dark") || str_icontains(lbl, "light") ||
+           str_icontains(lbl, "quit") || str_icontains(lbl, "exit") ||
+           str_icontains(lbl, "inspector") || str_icontains(lbl, "hints") ||
+           str_icontains(lbl, "palette") || str_icontains(lbl, "modal") ||
+           str_icontains(lbl, "drawer") || str_icontains(lbl, "clear") ||
+           str_icontains(lbl, "font") || str_icontains(lbl, "zoom");
+}
+
+static bool dyn_target_is_risky(const locator_t *L) {
+    if (!L) return true;
+    if (dyn_label_is_risky(L->label)) return true;
+    if (strcmp(L->role, "link") == 0 || strcmp(L->role, "tab") == 0 ||
+        strcmp(L->role, "menuitem") == 0 || strcmp(L->role, "combobox") == 0 ||
+        strcmp(L->role, "listbox") == 0 || strcmp(L->role, "option") == 0) {
+        return true;
+    }
+    return false;
+}
 
 static const locator_t *dyn_pick_press_target(const locator_list_t *locs) {
     const locator_t *best = NULL;
-    int best_score = -1;
+    int best_score = -1000;
     for (int i = 0; i < locs->count; i++) {
         const locator_t *L = &locs->items[i];
         if (!L->in_viewport || L->disabled || L->w < 12.0f || L->h < 12.0f) continue;
         if (control_should_skip(L)) continue;
         int score = 10;
-        if (strcmp(L->role, "button") == 0) score = 50;
-        else if (strcmp(L->role, "checkbox") == 0 || strcmp(L->role, "switch") == 0) score = 40;
-        else if (strcmp(L->role, "tab") == 0) score = 30;
-        else if (strcmp(L->role, "link") == 0) score = 20;
-        else if (strcmp(L->role, "textbox") == 0 || strcmp(L->role, "combobox") == 0) score = 15;
-        if (str_icontains(L->label, "inspector") || str_icontains(L->label, "hints") ||
-            str_icontains(L->label, "palette") || str_icontains(L->label, "modal")) {
-            score -= 25;
+        if (strcmp(L->role, "button") == 0) score = 60;
+        else if (strcmp(L->role, "checkbox") == 0 || strcmp(L->role, "switch") == 0 ||
+                 strcmp(L->role, "radio") == 0) score = 45;
+        else if (strcmp(L->role, "textbox") == 0 || strcmp(L->role, "slider") == 0) score = 25;
+        else if (strcmp(L->role, "tab") == 0) score = 12;
+        else if (strcmp(L->role, "link") == 0) score = 8;
+        else if (strcmp(L->role, "menuitem") == 0 || strcmp(L->role, "combobox") == 0 ||
+                 strcmp(L->role, "listbox") == 0 || strcmp(L->role, "option") == 0) score = 5;
+        if (dyn_label_is_risky(L->label)) {
+            score -= 45;
         }
         if (score > best_score) {
             best_score = score;
@@ -65,8 +91,9 @@ static uint32_t dyn_find_remount_replacement(const locator_list_t *after, const 
 static void dyn_check_remounts(const char *sock, const char *sdir, const char *slug,
                                const locator_list_t *before, const locator_list_t *after,
                                route_result_t *res) {
-    char rstep[128];
+    char rstep[128], tstep[48];
     snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
+    snprintf(tstep, sizeof(tstep), "tick %d %d (x%d)", DYN_TICK_MS, DYN_TICK_MS, DYN_TICK_STEPS);
     int reported = 0;
     for (int i = 0; i < before->count && reported < 3; i++) {
         const locator_t *L = &before->items[i];
@@ -83,7 +110,7 @@ static void dyn_check_remounts(const char *sock, const char *sdir, const char *s
                  "Interactive control '%.56s' remounted during live ticks (id %u -> %u); "
                  "bind signals instead of coarse IG_REACTIVE_SLOT",
                  L->label[0] ? L->label : ctrl, L->id, repl);
-        const char *st[] = { rstep, "tick 64 64 (x8)", "locators interactive" };
+        const char *st[] = { rstep, tstep, "locators interactive" };
         record_defect_ex(res, sock, sdir, slug, "2.2.2", "TICK_REMOUNT",
                          ctrl, repl, true, (double)res->dyn_remounts, 0.0, st, 3, msg);
     }
@@ -149,6 +176,9 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
     (void)ctl_send(sock, "scroll-top", resp, sizeof(resp));
     (void)ctl_send(sock, "hover 0 0", resp, sizeof(resp));
 
+    bool dark_before = true;
+    (void)query_state_dark(sock, &dark_before);
+
     locator_list_t locs_init;
     memset(&locs_init, 0, sizeof(locs_init));
     if (!query_locators(sock, "interactive", &locs_init)) {
@@ -162,7 +192,11 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
     locator_t tgt_copy;
     memset(&tgt_copy, 0, sizeof(tgt_copy));
     bool has_target = (target != NULL);
-    if (has_target) tgt_copy = *target;
+    bool risky_target = false;
+    if (has_target) {
+        tgt_copy = *target;
+        risky_target = dyn_target_is_risky(&tgt_copy);
+    }
 
     uint32_t pressed_id = 0u;
     float cx = 0.0f, cy = 0.0f;
@@ -174,7 +208,11 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
         char hov_cmd[96];
         snprintf(hov_cmd, sizeof(hov_cmd), "hover %.1f %.1f", (double)cx, (double)cy);
         snprintf(down_cmd, sizeof(down_cmd), "pointer-down %.1f %.1f 0", (double)cx, (double)cy);
-        snprintf(up_cmd, sizeof(up_cmd), "pointer-up %.1f %.1f 0", (double)cx, (double)cy);
+        if (risky_target) {
+            snprintf(up_cmd, sizeof(up_cmd), "pointer-up 0.0 0.0 0");
+        } else {
+            snprintf(up_cmd, sizeof(up_cmd), "pointer-up %.1f %.1f 0", (double)cx, (double)cy);
+        }
 
         (void)ctl_send(sock, hov_cmd, resp, sizeof(resp));
         if (ctl_send(sock, down_cmd, resp, sizeof(resp))) {
@@ -190,8 +228,9 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
     int ticks_with_layout = 0;
     uint32_t total_lp_delta = 0u;
     bool dropped_mid_tick = false;
-    char tick_cmd[32];
+    char tick_cmd[32], tstep[48];
     snprintf(tick_cmd, sizeof(tick_cmd), "tick %d %d", DYN_TICK_MS, DYN_TICK_MS);
+    snprintf(tstep, sizeof(tstep), "tick %d %d (x%d)", DYN_TICK_MS, DYN_TICK_MS, DYN_TICK_STEPS);
 
     for (int step = 0; step < DYN_TICK_STEPS; step++) {
         if (ctl_send(sock, tick_cmd, resp, sizeof(resp))) {
@@ -246,7 +285,7 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
                      tgt_copy.label[0] ? tgt_copy.label : ctrl, tgt_copy.id,
                      DYN_TICK_STEPS, DYN_TICK_MS,
                      pressed_before_up, pressed_alive ? "true" : "false");
-            const char *st[] = { rstep, down_cmd, "tick 64 64 (x8)", up_cmd };
+            const char *st[] = { rstep, down_cmd, tstep, up_cmd };
             record_defect_ex(res, sock, sdir, slug, "2.5.2", "CLICK_CANCELLED",
                              ctrl, report_id ? report_id : tgt_copy.id,
                              true, 0.0, 1.0, st, 4, msg);
@@ -257,13 +296,13 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
         dyn_check_remounts(sock, sdir, slug, &locs_down, &locs_after, res);
     }
 
-    if (same_route && ticks_with_layout >= (DYN_TICK_STEPS - 1)) {
+    if (same_route && ticks_with_layout >= (DYN_TICK_STEPS - 2)) {
         char rstep[128], msg[256];
         snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
         snprintf(msg, sizeof(msg),
                  "Steady-state ticks forced layout on %d/%d steps (%u passes total; expected <= 2 settling passes)",
                  ticks_with_layout, DYN_TICK_STEPS, (unsigned)total_lp_delta);
-        const char *st[] = { rstep, "tick 64 64 (x8)" };
+        const char *st[] = { rstep, tstep };
         record_defect_ex(res, sock, sdir, slug, "2.2.2", "TICK_LAYOUT_THRASH",
                          "<route>", 0u, true, (double)ticks_with_layout, 2.0, st, 2, msg);
     }
@@ -272,19 +311,9 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
     locator_list_free(&locs_down);
     locator_list_free(&locs_init);
 
-    /* Clean up any overlay or route change caused by pointer-up before resize recovery */
+    /* Restore theme, route, overlays & scroll cleanly before resize recovery & explore */
     (void)ctl_send(sock, "hover 0 0", resp, sizeof(resp));
-    (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
-    (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
-    if (routing_supported && init_route && init_route[0]) {
-        char cur_r[256] = "";
-        if (query_route(sock, cur_r, sizeof(cur_r)) && strcmp(cur_r, init_route) != 0) {
-            char rcmd[320];
-            snprintf(rcmd, sizeof(rcmd), "route \"%s\"", init_route);
-            (void)ctl_send(sock, rcmd, resp, sizeof(resp));
-        }
-    }
-    (void)ctl_send(sock, "scroll-top", resp, sizeof(resp));
+    restore_clean_route(sock, init_route, dark_before, routing_supported);
 
     dyn_run_resize_recovery(sock, sdir, slug, size_str, res);
 }

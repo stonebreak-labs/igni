@@ -304,6 +304,74 @@ static void test_bad_tick_remount_and_click_cancel(void) {
     (void)rmdir(dir);
 }
 
+/* ==================== Test 1b: 1 Hz (1000ms) ig_timer_every Remount Detection ==================== */
+
+static void test_bad_1hz_timer_remount(void) {
+    printf("  [1b] Dynamic gate catches 1 Hz (1000ms) ig_timer_every remounts\n");
+    const char *dir = "/tmp/test_m4_bad_1hz";
+    (void)mkdir(dir, 0755);
+    char src[256], bin[256];
+    snprintf(src, sizeof(src), "%s/main.c", dir);
+    snprintf(bin, sizeof(bin), "%s/bad_1hz_app", dir);
+
+    const char *code =
+        "#include <igni/igni.h>\n"
+        "typedef struct { ig_sig_i32_t ver; } hz_st_t;\n"
+        "static void on_btn_noop(ig_ev_t *ev, void *ud) { (void)ev; (void)ud; }\n"
+        "static void mount_clock_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+        "    (void)ud;\n"
+        "    IG_MOUNT(ctx, parent) {\n"
+        "        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER }) {\n"
+        "            IG_BUTTON(&(ig_btn_t){ .label = \"Sync Clock\", .variant = IG_BTN_SOLID, .on_click = on_btn_noop });\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "static void on_1hz(ig_ctx_t *ctx, void *ud) {\n"
+        "    hz_st_t *s = (hz_st_t *)ud;\n"
+        "    ig_set(ctx, s->ver, ig_get(ctx, s->ver) + 1);\n"
+        "}\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+        "    (void)ud;\n"
+        "    hz_st_t *s = (hz_st_t *)ig_scope_calloc(ctx, 1u, sizeof(hz_st_t));\n"
+        "    s->ver = ig_tsig_i32(ctx, 1);\n"
+        "    (void)ig_timer_every(ctx, 1000u, on_1hz, s);\n"
+        "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+        "        IG_BOX(&(ig_box_t){\n"
+        "            .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.5f), .gap = ig_rem(1.0f) },\n"
+        "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
+        "            .role   = IG_A11Y_ROLE_REGION, .a11y_label = \"ClockApp\",\n"
+        "        }) {\n"
+        "            IG_TEXT(\"1 Hz Clock Toolbar\", &(ig_text_t){ .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });\n"
+        "            IG_REACTIVE_SLOT(s->ver.sig, mount_clock_bar, s);\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "int main(int argc, char **argv) {\n"
+        "    ig_app_desc_t desc = {\n"
+        "        .title = \"Bad1Hz\", .app_id = \"bad-1hz\",\n"
+        "        .default_w = 800.0f, .default_h = 500.0f, .on_mount = mount_app,\n"
+        "    };\n"
+        "    return ig_app_run(&desc, argc, argv);\n"
+        "}\n";
+
+    CHECK(write_text_file(src, code), "wrote 1Hz timer remount test app");
+    CHECK(build_temp_app(dir, bin), "built 1Hz timer remount test app");
+
+    char *av[] = { "./bin/igni", "check", bin, "--json", NULL };
+    char *out = NULL;
+    int rc = run_capture(av, &out);
+    CHECK(rc == 1, "igni check FAILS on 1000ms ig_timer_every remount");
+    CHECK(out && is_valid_json(out), "1Hz remount check emits strict RFC 8259 JSON");
+    CHECK(out && strstr(out, "CLICK_CANCELLED") != NULL, "1Hz timer triggers CLICK_CANCELLED");
+    CHECK(out && strstr(out, "TICK_REMOUNT") != NULL, "1Hz timer triggers TICK_REMOUNT");
+    CHECK(out && strstr(out, "Sync Clock") != NULL, "1Hz remount reports Sync Clock button");
+    free(out);
+
+    (void)unlink(bin);
+    (void)unlink(src);
+    (void)rmdir(dir);
+}
+
 /* ==================== Test 2: White Text Over Bright White IG_SHADER_CANVAS ==================== */
 
 static void test_bad_shader_backdrop_contrast(void) {
@@ -368,6 +436,9 @@ static void test_bad_shader_backdrop_contrast(void) {
         "                IG_TEXT(\"Invisible White Headline\", &(ig_text_t){\n"
         "                    .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,\n"
         "                });\n"
+        "                IG_TEXT(\"Faint Gray Over White\", &(ig_text_t){\n"
+        "                    .role = IG_TYPE_BODY, .fg_color = ig_rgba(0.6f, 0.6f, 0.6f, 1.0f), .wrap = true,\n"
+        "                });\n"
         "            }\n"
         "        }\n"
         "    }\n"
@@ -395,12 +466,15 @@ static void test_bad_shader_backdrop_contrast(void) {
           "flagged SHADER_BACKDROP_CONTRAST defect");
     CHECK(out && strstr(out, "Invisible White Headline") != NULL,
           "reported exact invisible headline label/path");
+    CHECK(out && strstr(out, "Faint Gray Over White") != NULL,
+          "caught #999999 dark-on-light text (2.85:1) over bright #FFFFFF shader");
     free(out);
 
     (void)unlink(bin);
     (void)unlink(src);
     (void)unlink(frag);
     (void)rmdir(sdir);
+    (void)rmdir(dir);
 }
 
 /* ==================== Test 3: Blank IG_CANVAS_2D vs Populated IG_CANVAS_2D ==================== */
@@ -430,7 +504,7 @@ static void test_bad_blank_canvas_2d(void) {
         "            IG_CANVAS_2D(&(ig_canvas_2d_t){\n"
         "                .w = ig_pct(100.0f), .h = ig_rem(10.0f),\n"
         "                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE,\n"
-        "                .radius_rem = 0.5f, .a11y_label = \"Empty Telemetry Plot\",\n"
+        "                .radius_rem = 1.25f, .a11y_label = \"Empty Telemetry Plot\",\n"
         "                .on_paint = on_paint_nothing,\n"
         "            });\n"
         "        }\n"
@@ -555,6 +629,11 @@ static void test_ref_diff_pass_and_drift(void) {
     CHECK(pout && strstr(pout, "\"mae\":0.0000") != NULL, "ref_diff.mae==0.0000 on exact match");
     CHECK(pout && strstr(pout, "/tmp/test_m4_ref_pass/ref_diff_sheet.png") != NULL,
           "emitted ref_diff_sheet.png path");
+    {
+        const char *pd = pout ? strstr(pout, "default_dark.png") : NULL;
+        const char *pl = pout ? strstr(pout, "default_light.png") : NULL;
+        CHECK(pd && pl && pd < pl, "--ref directory pairs sorted deterministically (dark before light)");
+    }
     free(pout);
 
     uint32_t pw = 0u, ph = 0u;
@@ -604,6 +683,59 @@ static void test_ref_diff_pass_and_drift(void) {
     CHECK(ok_fail_png && png_has_magenta_heatmap(frgba, fw, fh),
           "fail ref_diff_sheet.png renders vivid magenta/red diff heatmap pixels");
     free(frgba);
+
+    /* 4c. Dimension mismatch emits REF_SIZE_MISMATCH with exact dims & tiny heatmap tile */
+    const char *mm_dir = "/tmp/test_m4_ref_mismatch";
+    (void)mkdir(mm_dir, 0755);
+    uint8_t *small_px = (uint8_t *)calloc(320u * 200u * 4u, 1u);
+    CHECK(small_px && ig_minipng_write_rgba("/tmp/test_m4_ref_small.png", small_px, 320u, 200u),
+          "wrote 320x200 mismatched reference PNG");
+    free(small_px);
+
+    char *mav[] = {
+        "./bin/igni", "check", "./bin/igni-hello",
+        "--ref", "/tmp/test_m4_ref_small.png",
+        "--screenshots-dir", (char *)mm_dir, "--json", NULL
+    };
+    char *mout = NULL;
+    int mrc = run_capture(mav, &mout);
+    CHECK(mrc == 1 && mout && is_valid_json(mout), "dimension mismatch fails with strict JSON");
+    CHECK(mout && strstr(mout, "REF_SIZE_MISMATCH") != NULL, "emits REF_SIZE_MISMATCH rule");
+    CHECK(mout && strstr(mout, "Reference 320x200 != Current 1280x760") != NULL,
+          "reports exact mismatched dimensions");
+    free(mout);
+    uint32_t mw = 0u, mh = 0u;
+    uint8_t *mrgba = NULL;
+    CHECK(ig_minipng_read_rgba("/tmp/test_m4_ref_mismatch/ref_diff_sheet.png", &mw, &mh, &mrgba) &&
+          mw >= 1280u && mh >= 300u, "dimension mismatch emits valid 3-col ref_diff_sheet.png");
+    free(mrgba);
+
+    /* 4d. Corrupt PNG in --ref dir fails cleanly while still emitting sheet for valid pairs */
+    const char *cor_ref = "/tmp/test_m4_ref_corrupt";
+    (void)mkdir(cor_ref, 0755);
+    uint32_t gdw = 0u, gdh = 0u;
+    uint8_t *gdpx = NULL;
+    if (ig_minipng_read_rgba("/tmp/test_m4_ref_golden/default_dark.png", &gdw, &gdh, &gdpx)) {
+        (void)ig_minipng_write_rgba("/tmp/test_m4_ref_corrupt/default_dark.png", gdpx, gdw, gdh);
+        free(gdpx);
+    }
+    CHECK(write_text_file("/tmp/test_m4_ref_corrupt/default_light.png", "NOT A VALID PNG"),
+          "wrote corrupt PNG into --ref directory");
+    char *cav[] = {
+        "./bin/igni", "check", "./bin/igni-hello",
+        "--ref", (char *)cor_ref,
+        "--contact-sheet", "/tmp/test_m4_cs_keep.png", "--json", NULL
+    };
+    char *cout = NULL;
+    int crc = run_capture(cav, &cout);
+    CHECK(crc == 1 && cout && is_valid_json(cout), "corrupt --ref PNG fails with strict JSON");
+    CHECK(cout && strstr(cout, "REF_DIFF_ERROR") != NULL, "corrupt --ref PNG emits REF_DIFF_ERROR");
+    CHECK(cout && strstr(cout, "/tmp/test_m4_cs_keep_ref_diff.png") != NULL,
+          "--contact-sheet derives distinct _ref_diff.png path (no clobber)");
+    free(cout);
+    CHECK(access("/tmp/test_m4_cs_keep.png", R_OK) == 0 &&
+          access("/tmp/test_m4_cs_keep_ref_diff.png", R_OK) == 0,
+          "both contact_sheet and derived _ref_diff.png exist separately");
 }
 
 /* ==================== Test 5: Real Apps & Static bin/musl/igni Parity ==================== */
@@ -621,6 +753,20 @@ static void test_real_apps_and_musl_parity(void) {
     int src = run_capture(sav, &sout);
     CHECK(src == 0 && sout && strstr(sout, "\"ok\":true") != NULL, "igni-sysmon passes full M4 check");
     free(sout);
+
+    if (access("./bin/igni-site", X_OK) == 0) {
+        char *site_av[] = {
+            "./bin/igni", "check", "./bin/igni-site",
+            "--routes", "/,#/manifesto,#/components/shader-canvas,#/docs/canvas-motion",
+            "--json", NULL
+        };
+        char *site_out = NULL;
+        int site_rc = run_capture(site_av, &site_out);
+        CHECK(site_rc == 0 && site_out && is_valid_json(site_out) &&
+              strstr(site_out, "\"ok\":true") != NULL,
+              "bin/igni-site routes (/, #/manifesto, shader-canvas, canvas-motion) pass full M4 check");
+        free(site_out);
+    }
 
     if (access("./bin/musl/igni", X_OK) == 0) {
         char *m1[] = { "./bin/musl/igni", "check", "--help", NULL };
@@ -647,6 +793,7 @@ static void test_real_apps_and_musl_parity(void) {
 int main(void) {
     printf("=== Igni v0.5.0-M4 Dynamic Gate, Pixel Audit & Ref-Diff Suite ===\n");
     test_bad_tick_remount_and_click_cancel();
+    test_bad_1hz_timer_remount();
     test_bad_shader_backdrop_contrast();
     test_bad_blank_canvas_2d();
     test_ref_diff_pass_and_drift();

@@ -971,9 +971,6 @@ static bool control_should_skip(const locator_t *loc) {
     return false;
 }
 
-#include "igni_check_dynamic.h"
-#include "igni_audit_pixels.h"
-
 static bool label_hints_overlay(const char *lbl) {
     if (!lbl || !lbl[0]) return false;
     return str_icontains(lbl, "modal") || str_icontains(lbl, "drawer") ||
@@ -1009,6 +1006,9 @@ static void restore_clean_route(const char *sock, const char *init_route, bool i
     }
     (void)ctl_send(sock, "scroll-top", resp, sizeof(resp));
 }
+
+#include "igni_check_dynamic.h"
+#include "igni_audit_pixels.h"
 
 static void explore_run_phases(const char *sock, const char *sdir, const char *slug,
                                int route_idx, bool capture_overlays,
@@ -2105,21 +2105,23 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
     snprintf(cmd_lt, sizeof(cmd_lt), "screenshot %s", p_lt);
     snprintf(cmd_d2, sizeof(cmd_d2), "screenshot %s", p_d2);
 
-    int f_t1 = ctl_open_write(sock, "theme dark");
-    int f_s1 = ctl_open_write(sock, cmd_d1);
-    int f_tr = ctl_open_write(sock, "tree");
-    int f_t2 = ctl_open_write(sock, "theme light");
-    int f_s2 = ctl_open_write(sock, cmd_lt);
-    int f_t3 = ctl_open_write(sock, "theme dark");
-    int f_s3 = ctl_open_write(sock, cmd_d2);
+    int f_t1  = ctl_open_write(sock, "theme dark");
+    int f_s1  = ctl_open_write(sock, cmd_d1);
+    int f_trd = ctl_open_write(sock, "tree");
+    int f_t2  = ctl_open_write(sock, "theme light");
+    int f_s2  = ctl_open_write(sock, cmd_lt);
+    int f_trl = ctl_open_write(sock, "tree");
+    int f_t3  = ctl_open_write(sock, "theme dark");
+    int f_s3  = ctl_open_write(sock, cmd_d2);
 
-    char *b_t1 = ctl_read_dyn_close(f_t1, NULL);
-    char *b_s1 = ctl_read_dyn_close(f_s1, NULL);
-    char *b_tr = ctl_read_dyn_close(f_tr, NULL);
-    char *b_t2 = ctl_read_dyn_close(f_t2, NULL);
-    char *b_s2 = ctl_read_dyn_close(f_s2, NULL);
-    char *b_t3 = ctl_read_dyn_close(f_t3, NULL);
-    char *b_s3 = ctl_read_dyn_close(f_s3, NULL);
+    char *b_t1  = ctl_read_dyn_close(f_t1, NULL);
+    char *b_s1  = ctl_read_dyn_close(f_s1, NULL);
+    char *b_trd = ctl_read_dyn_close(f_trd, NULL);
+    char *b_t2  = ctl_read_dyn_close(f_t2, NULL);
+    char *b_s2  = ctl_read_dyn_close(f_s2, NULL);
+    char *b_trl = ctl_read_dyn_close(f_trl, NULL);
+    char *b_t3  = ctl_read_dyn_close(f_t3, NULL);
+    char *b_s3  = ctl_read_dyn_close(f_s3, NULL);
 
     bool rt_cmds = (b_t1 != NULL) && (b_t2 != NULL) && (b_t3 != NULL) &&
                    (b_s1 != NULL && strstr(b_s1, "\"ok\":true") != NULL) &&
@@ -2137,10 +2139,11 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
         if (!res->error[0]) snprintf(res->error, sizeof(res->error), "theme roundtrip screenshot/diff failed");
     }
 
-    if (rt_cmds && b_tr) {
-        audit_pixels_run(sock, screenshots_dir, slug, p_d1, p_lt, b_tr, cfg->size_str, res);
+    if (rt_cmds && (b_trd || b_trl)) {
+        audit_pixels_run(sock, screenshots_dir, slug, p_d1, p_lt, b_trd, b_trl, cfg->size_str, res);
     }
-    free(b_tr);
+    free(b_trd);
+    free(b_trl);
 
     unlink(p_d2);
     if (screenshots_dir && screenshots_dir[0] && rt_cmds) {

@@ -43,6 +43,7 @@ typedef struct {
     proc_entry_t   shown_procs[SYSMON_SHOW_ROWS];
     char           cell_buf[SYSMON_SHOW_ROWS * 5u][48];
     const char    *cell_ptrs[SYSMON_SHOW_ROWS * 5u];
+    ig_sig_t       cell_sigs[SYSMON_SHOW_ROWS * 5u];
     uint32_t       shown_rows;
     int32_t        selected_pid;
     ig_node_t     pause_icon_node;
@@ -361,13 +362,21 @@ static void rebuild_process_cells(ig_ctx_t *ctx, sysmon_state_t *s) {
         snprintf(s->cell_buf[base + 2u], 48u, "%c", p->state);
         snprintf(s->cell_buf[base + 3u], 48u, "%.1f MiB", (double)p->rss_mib);
         snprintf(s->cell_buf[base + 4u], 48u, "%.1fs", (double)p->cpu_sec);
-        for (uint32_t c = 0u; c < 5u; c++) s->cell_ptrs[base + c] = s->cell_buf[base + c];
+        for (uint32_t c = 0u; c < 5u; c++) {
+            s->cell_ptrs[base + c] = s->cell_buf[base + c];
+            if (!ig_sig_is_null(s->cell_sigs[base + c])) {
+                ig_sig_set_str(ctx, s->cell_sigs[base + c], s->cell_buf[base + c]);
+            }
+        }
         out++;
     }
+    uint32_t prev_rows = s->shown_rows;
     s->shown_rows = out;
     ig_set(ctx, s->sel_row, sel_idx);
     update_proc_inspector(ctx, s);
-    ig_set(ctx, s->table_ver, ig_get(ctx, s->table_ver) + 1);
+    if (out != prev_rows) {
+        ig_set(ctx, s->table_ver, ig_get(ctx, s->table_ver) + 1);
+    }
 }
 
 static void sample_all(ig_ctx_t *ctx, sysmon_state_t *s) {
@@ -463,6 +472,7 @@ static void mount_proc_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                         .cols         = k_cols,
                         .col_count    = 5u,
                         .cells        = s->cell_ptrs,
+                        .cell_sigs    = s->cell_sigs,
                         .row_count    = s->shown_rows,
                         .selected_row = s->sel_row.sig,
                         .on_select    = on_select_proc,
@@ -503,6 +513,9 @@ static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     s->sel_row     = ig_tsig_i32(ctx, -1);
     s->filter_doc  = ig_doc_create(ctx, "");
     s->filter_str  = ig_tsig_str(ctx, "");
+    for (uint32_t i = 0u; i < SYSMON_SHOW_ROWS * 5u; i++) {
+        s->cell_sigs[i] = ig_sig_str(ctx, "");
+    }
 
     /* Seed initial real snapshot with subtle warm-start variation around live reading so sparkline never flattens */
     sample_all(ctx, s);
