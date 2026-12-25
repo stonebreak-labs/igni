@@ -5292,7 +5292,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .header = "<igni/core/ig_theme.h>",
         .chapter_slug = "rendering",
         .signature = "enum ig_text_clarity_t { ..., IG_TEXT_CLARITY_BALANCED, ... };",
-        .summary = "Default DPI/PPI-aware text clarity: 2-phase stem grid-fitting at 1.0x/1.25x and smooth 4-phase at HiDPI.",
+        .summary = "Default DPI/PPI-aware text clarity: integer-snapped stem grid-fitting at 1.0x/1.25x and smooth 4-phase at HiDPI.",
         .param_count = 0u,
         .related = { 382, 383, 369 },
     },

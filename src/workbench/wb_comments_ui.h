@@ -510,8 +510,6 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
     float rem = (tok && tok->rem_px > 1.0f) ? tok->rem_px : 14.0f;
     ig_rect_t ob = wb_overlay_bounds(wb);
     float min_y = wb_toolbar_bottom_y_local(wb);
-    float list_max_h = fmaxf(rem * 8.0f, ob.h - min_y - rem * 6.5f);
-
     uint32_t ab_n = ig_ab_count(wb->ctx);
     uint32_t sh_n = wb_visible_shader_count(wb);
 
@@ -530,6 +528,9 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
     tab_labels[wb->drawer_tab_count]         = "Pins";
     wb->drawer_tab_map[wb->drawer_tab_count] = 1;
     wb->drawer_tab_count++;
+
+    float hdr_reserve = (wb->drawer_tab_count > 1u) ? 9.5f : 6.5f;
+    float list_max_h = fmaxf(rem * 8.0f, ob.h - min_y - rem * hdr_reserve);
 
     if (wb->drawer_tab == 0 && ab_n == 0u) wb->drawer_tab = (sh_n > 0u) ? 2 : 1;
     if (wb->drawer_tab == 2 && sh_n == 0u) wb->drawer_tab = (ab_n > 0u) ? 0 : 1;
@@ -551,7 +552,10 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
 
     IG_MOUNT(wb->ctx, wb->drawer_body) {
         if (wb->drawer_tab_count > 1u) {
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                            .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true, .no_shrink = true },
+            }) {
                 IG_SEGMENTED(&(ig_segmented_t){
                     .labels = tab_labels, .count = wb->drawer_tab_count,
                     .active = wb->drawer_tab_sig,

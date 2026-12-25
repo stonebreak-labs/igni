@@ -317,7 +317,8 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
                 IG_BOX(&(ig_box_t){
                     .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                                 .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.55f, 0.25f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .radius_rem = 0.45f },
+                    .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .inner_rim = 0.08f, .radius_rem = 0.45f },
                 }) {
                     IG_TEXT_BIND(wb->composer_ab_sig, &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,

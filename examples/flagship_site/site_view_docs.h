@@ -236,6 +236,7 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
             });
             if (!ig_node_is_null(sh2)) {
                 ig_layout_in_t hli = *ig_node_get_layout(ctx, sh2);
+                hli.width = ig_pct(100.0f);
                 hli.flex_shrink = 1.0f;
                 ig_node_set_layout(ctx, sh2, &hli);
             }
@@ -278,6 +279,7 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
                         ig_node_t sh3 = docs_mount_prose(ctx, st->title, IG_TYPE_H3, IG_TOK_FG_PRIMARY);
                         if (!ig_node_is_null(sh3)) {
                             ig_layout_in_t hli = *ig_node_get_layout(ctx, sh3);
+                            hli.flex_grow = 1.0f;
                             hli.flex_shrink = 1.0f;
                             ig_node_set_layout(ctx, sh3, &hli);
                         }

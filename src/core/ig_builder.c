@@ -276,6 +276,11 @@ ig_node_t ig_build_card_plain_(ig_ctx_t *ctx, const ig_card_t *spec) {
             ig_node_t t = ig_build_text_plain_(ctx, spec->title, &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
             });
+            if (!spec->badge && !ig_node_is_null(t)) {
+                ig_layout_in_t tli = *ig_node_get_layout(ctx, t);
+                tli.width = ig_pct(100.0f);
+                ig_node_set_layout(ctx, t, &tli);
+            }
             ig_a11y_set_role(ctx, t, IG_A11Y_ROLE_HEADING);
             ig_a11y_set_heading_level(ctx, t, 3u);
         }

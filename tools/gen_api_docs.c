@@ -349,7 +349,7 @@ static const curated_meta_t k_curated[] = {
     { "IG_PRESET_STONEBREAK_LIGHT", "Rendering", "rendering", "Default light preset: Cool Alabaster surfaces with Deep Cyan and Burnt Amber accents." },
     { "IG_PRESET_WARM_PAPER",       "Rendering", "rendering", "Optional editorial warm ivory paper preset with high-contrast terracotta ink." },
     { "ig_text_clarity_t",              "Rendering", "rendering", "Native and OLED desktop text clarity mode: BALANCED (default), CRISP_STEMS, or SOFT_EDITORIAL." },
-    { "IG_TEXT_CLARITY_BALANCED",       "Rendering", "rendering", "Default DPI/PPI-aware text clarity: 2-phase stem grid-fitting at 1.0x/1.25x and smooth 4-phase at HiDPI." },
+    { "IG_TEXT_CLARITY_BALANCED",       "Rendering", "rendering", "Default DPI/PPI-aware text clarity: integer-snapped stem grid-fitting at 1.0x/1.25x and smooth 4-phase at HiDPI." },
     { "IG_TEXT_CLARITY_CRISP_STEMS",    "Rendering", "rendering", "Integer-snapped horizontal/vertical grayscale stem grid-fitting with high-acuity CIE L* coverage calibration." },
     { "IG_TEXT_CLARITY_SOFT_EDITORIAL", "Rendering", "rendering", "Unhinted-X 4-phase FT_LOAD_TARGET_LIGHT rendering with the classic v0.4.1 editorial CIE L* coverage curve." },
     { "ig_tokens_t",       "Rendering", "rendering", "Deterministically computed WCAG 2.2 AA+ semantic colors, 7-step type sizes, and spatial tokens." },

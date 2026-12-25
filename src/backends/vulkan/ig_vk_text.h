@@ -155,17 +155,14 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
     }
 
     bool grid_fit_stems = false;
-    uint8_t phase_mode = 4u;
     if (text_clarity == (uint8_t)IG_TEXT_CLARITY_BALANCED) {
         if (scale <= 1.375f && phys_px <= 20u) {
             /* Integer-snapped 2D stem grid-fitting (never half-pixel-shift a grid-fitted stem!) */
             grid_fit_stems = true;
-            phase_mode = 1u;
         }
     } else if (text_clarity == (uint8_t)IG_TEXT_CLARITY_CRISP_STEMS) {
         if (scale <= 1.60f && phys_px <= 24u) {
             grid_fit_stems = true;
-            phase_mode = 1u;
         }
     }
     float sharp = vk_text_clarity_sharp(text_clarity, scale, phys_px);
@@ -181,13 +178,9 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
         float fx = pen + (float)sg->x_offset / 64.0f;
         int32_t int_x = 0;
         uint8_t phase = 0u;
-        if (phase_mode == 1u) {
+        if (grid_fit_stems) {
             int_x = (int32_t)floorf(fx + 0.5f);
             phase = 0u;
-        } else if (phase_mode == 2u) {
-            int32_t hqx = (int32_t)floorf(fx * 2.0f + 0.5f);
-            int_x = (hqx >= 0) ? (hqx / 2) : -(((-hqx) + 1) / 2);
-            phase = (uint8_t)((hqx - int_x * 2) * 2);
         } else {
             int32_t qx = (int32_t)floorf(fx * 4.0f + 0.5f);
             int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
