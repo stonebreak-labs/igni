@@ -2006,11 +2006,57 @@ static void w4_dp_key_cap(ig_ev_t *ev, void *ud) {
     if (ev->stop_propagation || ev->prevent_default) return;
     if (!ig_sig_get_bool(ev->ctx, rt->open_sig)) return;
     if (w4_ovl_higher_open(ev->ctx, IG_OVL_POPOVER)) return;
+    if (!ig_node_is_effectively_visible(ev->ctx, rt->pop)) return;
     if (ev->key == IG_KEY_ESCAPE) {
         ig_node_t trig = rt->trigger;
         ig_focus_enter_keyboard_mode(ev->ctx);
         ig_sig_set_bool(ev->ctx, rt->open_sig, false);
         if (ig_node_is_alive(ev->ctx, trig)) ig_focus_set(ev->ctx, trig);
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+        return;
+    }
+    if (ev->key == IG_KEY_TAB) {
+        uint32_t pidx = 0u;
+        if (!ig_node_resolve(ev->ctx, rt->pop, &pidx)) return;
+        ig_node_t *list = NULL;
+        uint32_t count = 0u, cap = 0u;
+        ig_event_collect_focusables(ev->ctx, pidx, true, &list, &count, &cap);
+        int dir = (ev->mods & IG_MOD_SHIFT) ? -1 : +1;
+        ig_node_t cur = ig_focus_get(ev->ctx);
+        int cur_pos = -1;
+        for (uint32_t i = 0u; i < count; i++) {
+            if (ig_node_eq(list[i], cur)) { cur_pos = (int)i; break; }
+        }
+        if (count > 0u && cur_pos >= 0 &&
+            ((dir > 0 && cur_pos + 1 < (int)count) || (dir < 0 && cur_pos > 0))) {
+            uint32_t nxt = (uint32_t)(cur_pos + dir);
+            ig_focus_enter_keyboard_mode(ev->ctx);
+            ig_focus_set(ev->ctx, list[nxt]);
+            ig_mem_free(&ev->ctx->alloc, list);
+            ev->stop_propagation = true;
+            ev->prevent_default  = true;
+            return;
+        }
+        if (count > 0u && cur_pos < 0 && dir > 0 && ig_node_eq(cur, rt->trigger)) {
+            ig_focus_enter_keyboard_mode(ev->ctx);
+            ig_focus_set(ev->ctx, list[0]);
+            ig_mem_free(&ev->ctx->alloc, list);
+            ev->stop_propagation = true;
+            ev->prevent_default  = true;
+            return;
+        }
+        ig_mem_free(&ev->ctx->alloc, list);
+
+        /* Non-modal Tab-out: dismiss DatePicker popover, anchor at trigger, and continue sequential focus! */
+        ig_node_t trig = ig_node_is_alive(ev->ctx, rt->trigger) ? rt->trigger : IG_NODE_NULL;
+        ig_node_set_display(ev->ctx, rt->pop, IG_DISPLAY_NONE);
+        w4_ovl_set(ev->ctx, IG_OVL_POPOVER, &rt->ovl_counted, false);
+        ig_sig_set_bool(ev->ctx, rt->open_sig, false);
+        if (!ig_node_is_null(trig)) ig_focus_set(ev->ctx, trig);
+        else                        ig_focus_clear(ev->ctx);
+        if (dir >= 0) (void)ig_focus_next(ev->ctx, ev->win);
+        else          (void)ig_focus_prev(ev->ctx, ev->win);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
     }
@@ -4403,7 +4449,7 @@ ig_node_t ig_build_chart(ig_ctx_t *ctx, const ig_chart_t *spec) {
         },
         .style = {
             .bg_tok = IG_TOK_SURFACE_CARD, .border_w = 0.0f,
-            .radius_rem = 0.55f, .elev = IG_ELEV_1, .inner_rim = 0.145f,
+            .radius_rem = 0.68f, .elev = IG_ELEV_1, .inner_rim = 0.145f,
         },
         .role       = IG_A11Y_ROLE_REGION,
         .a11y_label = (spec && spec->a11y_label && spec->a11y_label[0])
