@@ -51,7 +51,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-testing",
       "displayName": "Igni Testing",
-      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook centering on one-shot igni check (1152 ms dynamic live-tick remount/click-cancelled gate, --ref 3-column visual diff, rendered-pixel shader/vector contrast audit, --stress-text & Contact-Sheet PNG), igni workbench --detach, anti-off-road igni lint, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl automation, igni learn, and igni doctor --check-drift.",
+      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook centering on one-shot igni check (1152 ms dynamic live-tick remount/click-cancelled gate, --ref 3-column visual diff, rendered-pixel shader/vector contrast audit, --stress-text & Contact-Sheet PNG), igni workbench --detach, anti-off-road igni lint, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl automation, igni learn, and igni doctor --wasm.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-testing/SKILL.md",
       "representativeQueries": [

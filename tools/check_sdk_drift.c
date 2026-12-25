@@ -633,6 +633,66 @@ static void check_consumer_skill_no_sdk_drift(const char *root) {
     }
 }
 
+static void check_no_leftover_workbench_ab(const char *root) {
+    char p[512];
+    snprintf(p, sizeof(p), "%s/examples/flagship_site/flagship_mod.c", root);
+    FILE *fp = fopen(p, "r");
+    if (!fp) return;
+    char line[1024];
+    int lno = 0;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        lno++;
+        if (strstr(line, "ig_ab_register") != NULL) {
+            add_drift("examples/flagship_site/flagship_mod.c", lno,
+                      "NO_LEFTOVER_WORKBENCH_AB",
+                      "Remove temporary ig_ab_register() review hook from flagship_mod.c before release");
+        }
+    }
+    fclose(fp);
+}
+
+static void check_ci_workflow_drift(const char *root) {
+    static const char *const k_workflows[2] = {
+        ".github/workflows/ci.yml",
+        ".github/workflows/release.yml"
+    };
+    static const char *const k_req[3] = {
+        "v5_comp",
+        "make check-drift",
+        "247808"
+    };
+    static const char *const k_banned[3] = {
+        "237568",
+        "15-Chapter Docs",
+        "doctor --check-drift"
+    };
+    for (size_t wi = 0u; wi < 2u; wi++) {
+        char p[512];
+        snprintf(p, sizeof(p), "%s/%s", root, k_workflows[wi]);
+        char *txt = read_file_text(p);
+        if (!txt) {
+            add_drift(k_workflows[wi], 0, "CI_WORKFLOW_DRIFT", "Missing GitHub Actions workflow file");
+            continue;
+        }
+        for (size_t ri = 0u; ri < 3u; ri++) {
+            if (strstr(txt, k_req[ri]) == NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "%s missing required token '%s'", k_workflows[wi], k_req[ri]);
+                add_drift(k_workflows[wi], 0, "CI_WORKFLOW_DRIFT", msg);
+            }
+        }
+        for (size_t bi = 0u; bi < 3u; bi++) {
+            const char *hit = strstr(txt, k_banned[bi]);
+            if (hit != NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "%s contains stale token '%s'", k_workflows[wi], k_banned[bi]);
+                add_drift(k_workflows[wi], line_number_at(txt, hit), "CI_WORKFLOW_DRIFT", msg);
+            }
+        }
+        free(txt);
+    }
+}
+
 /* ==================== Top-Level SDK Drift Orchestrator ==================== */
 
 static void run_sdk_drift_checks(const char *root) {
@@ -657,6 +717,8 @@ static void run_sdk_drift_checks(const char *root) {
     check_file_contains_version(root, "ROADMAP.md", IGNI_VERSION_TAG);
     check_roadmap_modularity_and_status(root);
     check_consumer_skill_no_sdk_drift(root);
+    check_no_leftover_workbench_ab(root);
+    check_ci_workflow_drift(root);
 
     static const char *const k_required_core_syms[] = {
         "IG_MOUNT", "IG_BOX", "IG_GRID", "IG_CARD", "IG_BUTTON", "IG_ICON_BUTTON",

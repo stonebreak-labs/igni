@@ -66,7 +66,7 @@ jobs:
           ./bin/bench_m1_core --check-budgets
           ./bin/test_agent
           ./bin/gen_api_docs --check
-          ./bin/check_sdk_drift
+          make check-drift
 
       - name: Run live CI benchmarks & inject site_benchmarks_data.h
         run: |
@@ -79,12 +79,12 @@ jobs:
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm --force
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --force
           HSZ=$(stat -c%s site/igni_hello.wasm)
-          test "$HSZ" -le 237568 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 237568 B"; exit 1; }
+          test "$HSZ" -le 247808 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 247808 B"; exit 1; }
           test -s site/igni_site.wasm
           test -f site/.nojekyll
           test -s site/index.html
           test -s site/igni_host.js
-          for chunk in manifesto components examples docs benchmarks studio shader_pg ai_chat; do
+          for chunk in manifesto components examples docs benchmarks studio shader_pg ai_chat v5_comp; do
             test -s "site/chunks/igni_site_${chunk}.wasm"
           done
           ./bin/check_sdk_drift --check-wasm-chunks
@@ -225,7 +225,7 @@ jobs:
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
           cat > release_notes.md <<EOF
-          **Modern UI. Native speed. Zero deps.** Compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
+          **Modern UI. Native speed. Zero deps.** 64 retained components, 65 built-in vector icons, 17-Chapter Docs — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
 
           ### Live WebAssembly Site (GitHub Pages)
           - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[17-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**

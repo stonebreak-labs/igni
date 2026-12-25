@@ -1112,20 +1112,21 @@ int main(int argc, char **argv) {
 
     if (igni_bin) {
         /* Build live file list for `igni lint` */
-        char lint_paths[128][512];
+        char lint_paths[256][512];
         snprintf(lint_paths[lint_files++], 512u, "include/igni/igni.h");
-        collect_dir_files("include/igni/core", ".h", lint_paths, &lint_files, 128u);
-        collect_dir_files("src/core", ".c", lint_paths, &lint_files, 128u);
+        collect_dir_files("include/igni/core", ".h", lint_paths, &lint_files, 256u);
+        collect_dir_files("src/core", ".c", lint_paths, &lint_files, 256u);
         if (file_exists_nonempty("examples/hello_app/main.c", NULL))
             snprintf(lint_paths[lint_files++], 512u, "examples/hello_app/main.c");
         if (file_exists_nonempty("examples/sysmon/main.c", NULL))
             snprintf(lint_paths[lint_files++], 512u, "examples/sysmon/main.c");
         if (file_exists_nonempty("examples/notes/main.c", NULL))
             snprintf(lint_paths[lint_files++], 512u, "examples/notes/main.c");
-        collect_dir_files("examples/flagship_site", ".c", lint_paths, &lint_files, 128u);
-        collect_dir_files("examples/flagship_site", ".h", lint_paths, &lint_files, 128u);
+        collect_dir_files("examples/flagship_site", ".c", lint_paths, &lint_files, 256u);
+        collect_dir_files("examples/flagship_site", ".h", lint_paths, &lint_files, 256u);
+        collect_dir_files("examples/flagship_site/chunks", ".c", lint_paths, &lint_files, 256u);
 
-        char *lint_av[132];
+        char *lint_av[264];
         uint32_t k = 0u;
         lint_av[k++] = (char *)igni_bin;
         lint_av[k++] = "lint";
@@ -1185,6 +1186,17 @@ int main(int argc, char **argv) {
     double   audit_explore_s   = base.audit_explore_s;
     bool     gpu_timings_live  = false;
 
+    static const char k_audit_routes[] =
+        "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
+        "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
+        "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
+        "#/components/lists-collections,#/components/canvas-2d,"
+        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio";
+    uint32_t explore_routes = 1u;
+    for (const char *rp = k_audit_routes; *rp; rp++) {
+        if (*rp == ',') explore_routes++;
+    }
+
     if (!ci_mode && igni_bin && is_executable("./bin/igni-site") && has_vulkan_icd()) {
         char *v20_av[] = {
             (char *)igni_bin, "verify", "--bin", "./bin/igni-site",
@@ -1207,11 +1219,7 @@ int main(int argc, char **argv) {
 
         char *aud_av[] = {
             (char *)igni_bin, "audit", "--bin", "./bin/igni-site", "--explore",
-            "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
-                        "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
-                        "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
-                        "#/components/lists-collections,#/components/canvas-2d,"
-                        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
+            "--routes", (char *)k_audit_routes,
             "--json", NULL
         };
         double t1 = now_ms();
@@ -1347,13 +1355,13 @@ int main(int argc, char **argv) {
     if (gpu_timings_live) {
         snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases) / ~1.1 s (864 cases)",
                  verify_fast_ms / 1000.0, verify_fast_cases);
-        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (17 routes + 0.0000%% diff + anti-flicker)",
-                 audit_explore_s);
+        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (%u routes + 0.0000%% diff + anti-flicker)",
+                 audit_explore_s, explore_routes);
     } else {
         snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases, hw-baseline) / ~1.1 s (864 cases)",
                  verify_fast_ms / 1000.0, verify_fast_cases);
-        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (17 routes + 0.0000%% diff, hw-baseline)",
-                 audit_explore_s);
+        snprintf(audit_cell, sizeof(audit_cell), "%.1f s (%u routes + 0.0000%% diff, hw-baseline)",
+                 audit_explore_s, explore_routes);
     }
 
     char build_s_str[32], build_cell[96];
@@ -1588,6 +1596,8 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_VERIFY_FAST_CASES     %uu\n"
         "#define IG_BENCH_VERIFY_FAST_S_STR     \"%s\"\n"
         "#define IG_BENCH_VERIFY_CELL_STR       \"%s\"\n"
+        "#define IG_BENCH_EXPLORE_ROUTES        %uu\n"
+        "#define IG_BENCH_EXPLORE_ROUTES_STR    \"%u\"\n"
         "#define IG_BENCH_AUDIT_EXPLORE_S       %.2ff\n"
         "#define IG_BENCH_AUDIT_EXPLORE_S_STR   \"%s\"\n"
         "#define IG_BENCH_AUDIT_CELL_STR        \"%s\"\n"
@@ -1598,6 +1608,7 @@ int main(int argc, char **argv) {
         doc_ms, schema_ms, doc_ms_s, schema_ms_s, doc_schema_cell,
         doctor_ms, doctor_ms_s,
         verify_fast_ms, verify_fast_cases, verify_s_str, verify_cell,
+        explore_routes, explore_routes,
         audit_explore_s, audit_s_str, audit_cell,
         gpu_timings_live ? 1 : 0);
 

@@ -382,7 +382,7 @@ static void bench_mount_toolchain_and_codebase(ig_ctx_t *ctx, bool compact) {
                                     "Headless browser visual & a11y matrix: 30-180 s",
                                     "~30-160x faster, warm worker pool",
 
-                                    "17-Route Stateful Audit + Diff",
+                                    IG_BENCH_EXPLORE_ROUTES_STR "-Route Stateful Audit + Diff",
                                     IG_BENCH_AUDIT_CELL_STR,
                                     "Playwright + axe-core E2E suite: 45-180 s",
                                     "~7-28x faster, zero test scripts",

@@ -6,7 +6,7 @@
 
 ## Active Focus: `v0.5.0` — Zero-Boilerplate Craft, Motion, 2D Canvas & First-Shot Agent Intuition
 
-> **Status:** All 30 `v0.5.0` deliverables (`M1`–`M4`) are implemented; final local pre-release benchmark, drift, and multi-browser CI sign-off is completing before tagging.
+> **Status:** All 30 `v0.5.0` deliverables (`M1`–`M4`) are implemented and verified locally across all 5 toolchains, `make check-drift`, `make bench-tools`, `igni check --stress-text`, and multi-browser `igni verify --wasm` — ready for founder tag/push sign-off.
 > **Latest Shipped Release:** **`v0.4.1`** ([GitHub Releases](https://github.com/stonebreak-labs/igni/releases) · [Live Site](https://igni.stonebreak.dev/)) under the MIT License (`linux-x86_64` and `linux-arm64`). Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`**. *(Never `git push` without explicit user approval.)*
 
 ### Non-Negotiable `v0.5.0` Guardrails
