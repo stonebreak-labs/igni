@@ -35,18 +35,30 @@ static void ex_mc_schematic_zoom_out(ig_ev_t *ev, void *ud) {
     ex_mc_schematic_sync_zoom_txt(ev->ctx, rt);
 }
 
+static void ex_mc_schematic_fit_rect(ig_ctx_t *ctx, ex_mc_rt_t *rt, ig_rect_t r) {
+    if (!ctx || !rt) return;
+    if (r.w > 20.0f && r.h > 20.0f) {
+        ig_viewport_fit_rect_ctx(ctx, &rt->schematic_vp,
+                                 (ig_rect_t){ 0.0f, 0.0f, 860.0f, 404.0f }, r, 18.0f);
+    } else {
+        rt->schematic_vp.pan_x = 16.0f; rt->schematic_vp.pan_y = 16.0f; rt->schematic_vp.zoom = 1.0f;
+        ig_viewport_2d_notify(ctx, &rt->schematic_vp);
+    }
+    ex_mc_schematic_sync_zoom_txt(ctx, rt);
+}
+
 static void ex_mc_schematic_fit(ig_ev_t *ev, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     if (!rt) return;
-    ig_rect_t r = ig_node_rect(ev->ctx, rt->schematic_cv);
-    if (r.w > 20.0f && r.h > 20.0f) {
-        ig_viewport_fit_rect_ctx(ev->ctx, &rt->schematic_vp,
-                                 (ig_rect_t){ 0.0f, 0.0f, 860.0f, 410.0f }, r, 24.0f);
-    } else {
-        rt->schematic_vp.pan_x = 16.0f; rt->schematic_vp.pan_y = 16.0f; rt->schematic_vp.zoom = 1.0f;
-        ig_viewport_2d_notify(ev->ctx, &rt->schematic_vp);
-    }
-    ex_mc_schematic_sync_zoom_txt(ev->ctx, rt);
+    ex_mc_schematic_fit_rect(ev->ctx, rt, ig_node_rect(ev->ctx, rt->schematic_cv));
+}
+
+static void ex_mc_schematic_on_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {
+    (void)node;
+    ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
+    if (!rt || rt->schematic_auto_fitted || rect.w <= 20.0f || rect.h <= 20.0f) return;
+    rt->schematic_auto_fitted = true;
+    ex_mc_schematic_fit_rect(ctx, rt, rect);
 }
 
 static void ex_mc_schematic_draw_node(ig_painter_t *p, const ig_tokens_t *tok,
@@ -80,13 +92,25 @@ static void ex_mc_schematic_paint(ig_ctx_t *ctx, ig_painter_t *p, ig_rect_t rect
     ig_paint_save(p);
     ig_paint_apply_viewport(p, &rt->schematic_vp);
 
-    /* Subtle schematic coordinate grid */
+    /* Infinite world-space coordinate grid filling 100% of visible canvas at any pan/zoom */
+    ig_vec2_t w_tl = ig_viewport_screen_to_world(&rt->schematic_vp, (ig_vec2_t){ 0.0f, 0.0f });
+    ig_vec2_t w_br = ig_viewport_screen_to_world(&rt->schematic_vp, (ig_vec2_t){ rect.w, rect.h });
+    float min_x = w_tl.x < w_br.x ? w_tl.x : w_br.x;
+    float max_x = w_tl.x > w_br.x ? w_tl.x : w_br.x;
+    float min_y = w_tl.y < w_br.y ? w_tl.y : w_br.y;
+    float max_y = w_tl.y > w_br.y ? w_tl.y : w_br.y;
+    float gstep = 40.0f;
+    while ((max_x - min_x) / gstep > 96.0f || (max_y - min_y) / gstep > 96.0f) gstep *= 2.0f;
+    float gx0 = floorf(min_x / gstep) * gstep;
+    float gy0 = floorf(min_y / gstep) * gstep;
     ig_rgba_t grid_c = ig_rgba_a(tok->border_subtle, 0.45f);
-    for (float gx = 0.0f; gx <= 860.0f; gx += 40.0f) {
-        ig_paint_line(p, (ig_vec2_t){ gx, 0.0f }, (ig_vec2_t){ gx, 410.0f }, 1.0f, grid_c);
+    uint32_t gcnt = 0u;
+    for (float gx = gx0; gx <= max_x + gstep && gcnt < 128u; gx += gstep, gcnt++) {
+        ig_paint_line(p, (ig_vec2_t){ gx, min_y }, (ig_vec2_t){ gx, max_y }, 1.0f, grid_c);
     }
-    for (float gy = 0.0f; gy <= 410.0f; gy += 40.0f) {
-        ig_paint_line(p, (ig_vec2_t){ 0.0f, gy }, (ig_vec2_t){ 860.0f, gy }, 1.0f, grid_c);
+    gcnt = 0u;
+    for (float gy = gy0; gy <= max_y + gstep && gcnt < 128u; gy += gstep, gcnt++) {
+        ig_paint_line(p, (ig_vec2_t){ min_x, gy }, (ig_vec2_t){ max_x, gy }, 1.0f, grid_c);
     }
 
     const ig_rect_t r_cpu[2] = { { 16.0f, 84.0f, 146.0f, 56.0f }, { 16.0f, 224.0f, 146.0f, 56.0f } };
@@ -164,6 +188,7 @@ static void ex_mc_schematic_vp_effect(ig_ctx_t *ctx, void *ud) {
 }
 
 static void ex_mc_mount_schematic_stage(ig_ctx_t *ctx, ex_mc_rt_t *rt) {
+    rt->schematic_auto_fitted = false;
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .w = ig_pct(100.0f), .h = ig_grow(1.0f), .min_h = ig_rem(24.0f) },
@@ -201,6 +226,7 @@ static void ex_mc_mount_schematic_stage(ig_ctx_t *ctx, ex_mc_rt_t *rt) {
                 .on_paint = ex_mc_schematic_paint, .on_hit = ex_mc_schematic_on_hit, .ud = rt,
                 .a11y_label = "Interactive zoomable hardware topology routing schematic",
             });
+            ig_node_on_layout(ctx, rt->schematic_cv, ex_mc_schematic_on_layout, rt);
         }
     }
 }

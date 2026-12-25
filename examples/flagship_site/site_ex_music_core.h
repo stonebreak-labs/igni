@@ -136,7 +136,6 @@ typedef struct {
     ig_node_t       dock_txts[5];
     ig_sig_t        drawer_open_sig;
     ig_node_t       drawer_dlg;
-    bool            syncing_drawer;
 } ex_swamp_rt_t;
 
 typedef struct {
@@ -313,14 +312,10 @@ static void ex_swamp_start_radio(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t seed_
     if (!ctx || !rt || !rt->app) return;
     if (seed_ti < 0 || (uint32_t)seed_ti >= EX_SWAMP_TRACK_COUNT) seed_ti = 0;
     rt->queue_order[0] = seed_ti;
-    uint32_t w = 1u;
-    for (uint32_t k = 1u; k < EX_SWAMP_TRACK_COUNT; k++) {
-        rt->queue_order[w++] = (seed_ti + (int32_t)((k * 2u) % EX_SWAMP_TRACK_COUNT)) % (int32_t)EX_SWAMP_TRACK_COUNT;
-    }
     /* Ensure all 5 unique tracks remain in queue_order */
     bool seen[EX_SWAMP_TRACK_COUNT] = { false };
     seen[seed_ti] = true;
-    w = 1u;
+    uint32_t w = 1u;
     for (uint32_t step = 1u; step < EX_SWAMP_TRACK_COUNT; step++) {
         int32_t cand = (seed_ti + (int32_t)((step * 2u) % EX_SWAMP_TRACK_COUNT)) % (int32_t)EX_SWAMP_TRACK_COUNT;
         if (!seen[cand]) { seen[cand] = true; rt->queue_order[w++] = cand; }
@@ -631,7 +626,6 @@ static void ex_swamp_drawer_close_watch(ig_ctx_t *ctx, void *ud) {
     ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
     if (!rt || !rt->app) return;
     bool is_open = ig_sig_get_bool(ctx, rt->drawer_open_sig);
-    if (rt->syncing_drawer) return;
     if (!is_open && ig_sig_get_i32(ctx, rt->app->ex_swamp_drawer) != 0) {
         IG_UNTRACK(ctx) {
             ig_sig_set_i32(ctx, rt->app->ex_swamp_drawer, 0);

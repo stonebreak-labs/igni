@@ -154,6 +154,7 @@ typedef struct {
     ig_sig_t         schematic_vp_ver;
     ig_sig_t         schematic_zoom_txt;
     ig_node_t        schematic_cv;
+    bool             schematic_auto_fitted;
 
     ex_mc_ws_t *active_ws;
 } ex_mc_rt_t;
