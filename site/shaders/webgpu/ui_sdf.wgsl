@@ -244,7 +244,8 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
     if (kind == 5) {
         let ca = clamp(atlas_s.a, 0.0, 1.0);
         if (ca <= 0.002) { discard; }
-        let lin = srgbToLin(clamp(atlas_s.rgb, vec3<f32>(0.0), vec3<f32>(1.0)));
+        let srgb = clamp(atlas_s.rgb / max(ca, 1e-4), vec3<f32>(0.0), vec3<f32>(1.0));
+        let lin = srgbToLin(srgb);
         let a = ca * opacity;
         if (a <= 0.001) { discard; }
         return vec4<f32>(lin * a, a);

@@ -14,6 +14,30 @@
  * - Automatically disables IME and clears active preedit when focus leaves editable text,
  *   the window loses keyboard/text-input focus, or the entered window is destroyed. */
 
+static size_t wl_ime_copy_utf8(char *dst, size_t cap, const char *src, uint32_t *io_cursor) {
+    if (!dst || cap == 0u) return 0u;
+    if (!src || !src[0]) {
+        dst[0] = '\0';
+        if (io_cursor) *io_cursor = 0u;
+        return 0u;
+    }
+    size_t len = strlen(src);
+    if (len >= cap) {
+        size_t n = cap - 1u;
+        while (n > 0u && (((uint8_t)src[n] & 0xC0u) == 0x80u)) n--;
+        len = n;
+    }
+    memcpy(dst, src, len);
+    dst[len] = '\0';
+    if (io_cursor) {
+        uint32_t cur = *io_cursor;
+        if (cur > (uint32_t)len) cur = (uint32_t)len;
+        while (cur > 0u && (((uint8_t)dst[cur] & 0xC0u) == 0x80u)) cur--;
+        *io_cursor = cur;
+    }
+    return len;
+}
+
 static void wl_ime_reset_pending(ig_wl_backend_t *be) {
     if (!be) return;
     be->ime_has_preedit         = false;
@@ -31,13 +55,15 @@ static void wl_ime_disable_now(ig_wl_backend_t *be, ig_win_t clear_win) {
     if (be->ctx && !ig_win_is_null(clear_win) && ig_win_is_alive(be->ctx, clear_win)) {
         ig_input_ime_preedit(be->ctx, clear_win, "", 0u, wl_now_ms(be));
     }
-    if (be->ti && be->ime_enabled) {
+    /* Per zwp_text_input_v3 spec: never send requests or advance commit serial after leave! */
+    if (be->ti && be->ime_entered && be->ime_enabled) {
         zwp_text_input_v3_disable(be->ti);
         zwp_text_input_v3_commit(be->ti);
         be->ime_commit_serial++;
     }
-    be->ime_enabled = false;
-    be->ime_has_rect = false;
+    be->ime_enabled    = false;
+    be->ime_has_rect   = false;
+    be->ime_focus_node = IG_NODE_NULL;
     wl_ime_reset_pending(be);
 }
 
@@ -80,7 +106,17 @@ static void wl_ime_sync(ig_wl_backend_t *be) {
                   : (uint32_t)ZWP_TEXT_INPUT_V3_CONTENT_HINT_NONE;
     uint32_t purpose = (uint32_t)ZWP_TEXT_INPUT_V3_CONTENT_PURPOSE_NORMAL;
 
-    if (!be->ime_enabled) {
+    ig_node_t cur_focus = ig_focus_get(be->ctx);
+    bool node_switched  = be->ime_enabled && !ig_node_eq(be->ime_focus_node, cur_focus);
+    if (node_switched) {
+        if (ig_node_is_alive(be->ctx, be->ime_focus_node)) {
+            ig_doc_t old_doc = ig_node_get_doc(be->ctx, be->ime_focus_node);
+            if (!ig_doc_is_null(old_doc)) ig_doc_set_preedit(be->ctx, old_doc, "", 0u);
+        }
+        wl_ime_reset_pending(be);
+    }
+
+    if (!be->ime_enabled || node_switched) {
         zwp_text_input_v3_enable(be->ti);
         zwp_text_input_v3_set_content_type(be->ti, hint, purpose);
         zwp_text_input_v3_set_cursor_rectangle(be->ti, rx, ry, rw, rh);
@@ -88,6 +124,7 @@ static void wl_ime_sync(ig_wl_backend_t *be) {
         be->ime_commit_serial++;
         be->ime_enabled         = true;
         be->ime_has_rect        = true;
+        be->ime_focus_node      = cur_focus;
         be->ime_rect_x          = rx;
         be->ime_rect_y          = ry;
         be->ime_rect_w          = rw;
@@ -146,21 +183,31 @@ static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface
     be->ime_win     = w ? w->handle : IG_WIN_NULL;
     be->ime_entered = (w != NULL);
     /* Per zwp_text_input_v3 spec: enter invalidates all previous state. */
-    be->ime_enabled  = false;
-    be->ime_has_rect = false;
+    be->ime_enabled    = false;
+    be->ime_has_rect   = false;
+    be->ime_focus_node = IG_NODE_NULL;
     wl_ime_reset_pending(be);
     wl_ime_sync(be);
 }
 
 static void ti_leave(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
-    (void)ti; (void)surf;
+    (void)ti;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
     if (!be) return;
+    if (surf && be->ti_surface && surf != be->ti_surface) return;
     ig_win_t prev = be->ime_win;
-    be->ime_entered = false;
-    be->ti_surface  = NULL;
-    be->ime_win     = IG_WIN_NULL;
-    wl_ime_disable_now(be, prev);
+    /* Per zwp_text_input_v3 spec: after leave, compositor ignores all requests until next enter.
+     * Never send disable/commit or increment ime_commit_serial here. */
+    be->ime_entered    = false;
+    be->ti_surface     = NULL;
+    be->ime_win        = IG_WIN_NULL;
+    be->ime_enabled    = false;
+    be->ime_has_rect   = false;
+    be->ime_focus_node = IG_NODE_NULL;
+    wl_ime_reset_pending(be);
+    if (be->ctx && !ig_win_is_null(prev) && ig_win_is_alive(be->ctx, prev)) {
+        ig_input_ime_preedit(be->ctx, prev, "", 0u, wl_now_ms(be));
+    }
 }
 
 static void ti_preedit(void *data, struct zwp_text_input_v3 *ti,
@@ -168,8 +215,9 @@ static void ti_preedit(void *data, struct zwp_text_input_v3 *ti,
     (void)ti; (void)end;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
     if (!be) return;
-    snprintf(be->ime_preedit, sizeof(be->ime_preedit), "%s", text ? text : "");
-    be->ime_preedit_cursor = begin > 0 ? (uint32_t)begin : 0u;
+    uint32_t cur = begin > 0 ? (uint32_t)begin : 0u;
+    (void)wl_ime_copy_utf8(be->ime_preedit, sizeof(be->ime_preedit), text, &cur);
+    be->ime_preedit_cursor = cur;
     be->ime_has_preedit    = true;
 }
 
@@ -177,7 +225,7 @@ static void ti_commit(void *data, struct zwp_text_input_v3 *ti, const char *text
     (void)ti;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
     if (!be) return;
-    snprintf(be->ime_commit, sizeof(be->ime_commit), "%s", text ? text : "");
+    (void)wl_ime_copy_utf8(be->ime_commit, sizeof(be->ime_commit), text, NULL);
     be->ime_has_commit = true;
 }
 

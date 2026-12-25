@@ -165,6 +165,39 @@ static void test_multiscript_fallback_and_parity(void) {
         const ig_shaped_run_t *rv = ig_text_atlas_shape_run(&atlas, 0u, 22u, vs16, strlen(vs16));
         CHECK(rv != NULL && rv->glyph_count > 0u && count_notdef(rv) == 0u,
               "fallback: VS16 emoji sequence '☀️' routes cleanly to color emoji face");
+
+        /* Non-emoji base + ZWJ + emoji ('a\u200D🚀'): 'a' stays on primary font, '🚀' routes to color emoji */
+        const char *mixed_zwj = "a\xE2\x80\x8D🚀";
+        const ig_shaped_run_t *rmz = ig_text_atlas_shape_run(&atlas, 0u, 20u, mixed_zwj, strlen(mixed_zwj));
+        bool has_primary_a = false, has_color_rocket = false;
+        if (rmz) {
+            for (uint32_t i = 0u; i < rmz->glyph_count; i++) {
+                if (rmz->glyphs[i].font_id == 0u && !(rmz->glyphs[i].flags & IG_SHAPED_GLYPH_COLOR)) has_primary_a = true;
+                if (rmz->glyphs[i].flags & IG_SHAPED_GLYPH_COLOR) has_color_rocket = true;
+            }
+        }
+        CHECK(has_primary_a && has_color_rocket,
+              "fallback: non-emoji 'a' + ZWJ + '🚀' keeps 'a' on primary font and routes '🚀' to color emoji");
+    }
+    if (has_arab) {
+        /* Multi-word Arabic RTL ('مرحبا بكم') must stay in ONE contiguous Arabic fallback run (no space split!) */
+        const char *ar2 = "مرحبا بكم";
+        const ig_shaped_run_t *ra2 = ig_text_atlas_shape_run(&atlas, 0u, 20u, ar2, strlen(ar2));
+        bool one_fb_run = (ra2 != NULL && ra2->glyph_count >= 5u && count_notdef(ra2) == 0u);
+        uint16_t ar_fid = (ra2 && ra2->glyph_count > 0u) ? ra2->glyphs[0].font_id : 0u;
+        if (one_fb_run) {
+            if (ar_fid < IG_ATLAS_MAX_FONTS) one_fb_run = false;
+            for (uint32_t i = 1u; i < ra2->glyph_count; i++) {
+                if (ra2->glyphs[i].font_id != ar_fid) { one_fb_run = false; break; }
+            }
+        }
+        CHECK(one_fb_run, "fallback: multi-word Arabic RTL 'مرحبا بكم' shapes as ONE contiguous HarfBuzz run");
+
+        /* Primary Latin base + missing Arabic combining mark (U+064E) resolves fallback with 0 .notdef */
+        const char *comb = "a\xD9\x8E";
+        const ig_shaped_run_t *rcm = ig_text_atlas_shape_run(&atlas, 0u, 20u, comb, strlen(comb));
+        CHECK(rcm != NULL && rcm->glyph_count > 0u && count_notdef(rcm) == 0u,
+              "fallback: Latin base + missing combining mark resolves fallback without .notdef tofu");
     }
 
     /* Mixed string shaping + fallback caching (0 extra fallback loads on repeat) */
@@ -401,7 +434,7 @@ static void test_core_ime_rect_and_surrounding(void) {
     CHECK(ig_win_focused_ime_rect(ctx, win1, &r1) && r1.x > r0.x + 15.0f,
           "core-ime: typing advances IG_TEXTFIELD caret rect x monotonically");
 
-    /* Surrounding delete on UTF-8 multi-byte text */
+    /* Surrounding delete on UTF-8 multi-byte text + >45-byte multi-char Japanese ig_input_text */
     ig_input_text(ctx, win1, "日本語", 110u);
     ig_input_ime_delete_surrounding(ctx, win1, 3u, 0u, 120u); /* delete last 3-byte kanji 語 */
     ig_str_buf_t sbuf;
@@ -409,6 +442,11 @@ static void test_core_ime_rect_and_surrounding(void) {
     ig_doc_get_text(ctx, tf_doc, &sbuf);
     CHECK(strcmp(ig_str_buf_cstr(&sbuf), "ABCDE日本") == 0,
           "core-ime: ig_input_ime_delete_surrounding cleanly deletes multi-byte UTF-8 before caret");
+    const char *long_jp = "日本語の入力テスト文字列を完全に送信する確認"; /* 66 bytes (> 31 B ev.text) */
+    ig_input_text(ctx, win1, long_jp, 125u);
+    ig_doc_get_text(ctx, tf_doc, &sbuf);
+    CHECK(strcmp(ig_str_buf_cstr(&sbuf), "ABCDE日本日本語の入力テスト文字列を完全に送信する確認") == 0,
+          "core-ime: ig_input_text delivers >45-byte multi-char Japanese cleanly across UTF-8 chunks");
     ig_str_buf_free(&sbuf);
 
     /* IG_TEXTAREA -> true + multiline */
@@ -618,27 +656,30 @@ static void *ime_e2e_driver(void *arg) {
     pthread_mutex_unlock(&s->mu);
     CHECK(x3 > x2 + 10, "wl-ime: committing '日本語' advances set_cursor_rectangle.x further");
 
-    /* 8. Send delete_surrounding_text(3, 0) + commit_string("語!") + done(cur_serial) */
+    /* 8. Send delete_surrounding_text(3, 0) + >45-byte multi-char Japanese commit_string + done(cur_serial) */
+    const char *long_commit = "語日本語入力テスト文字列を完全に送信確認"; /* 60 bytes (> 31 B ev.text) */
     memset(&m, 0, sizeof(m)); m.op = 'D'; m.u0 = 3u; m.u1 = 0u; m.serial = (uint32_t)com4;
-    snprintf(m.text, sizeof(m.text), "語!");
+    snprintf(m.text, sizeof(m.text), "%s", long_commit);
     im_srv_send(s, &m);
     sleep_ms(30);
     ime_e2e_cmd(e, 'S');
     pthread_mutex_lock(&e->snap_mu);
-    bool del_ok = (strcmp(e->snap_text, "Hello日本語!") == 0);
+    bool del_ok = (strcmp(e->snap_text, "Hello日本語日本語入力テスト文字列を完全に送信確認") == 0);
     pthread_mutex_unlock(&e->snap_mu);
-    CHECK(del_ok, "wl-ime: delete_surrounding_text + commit_string updates ig_doc_t cleanly");
+    CHECK(del_ok, "wl-ime: delete_surrounding + >45-byte Japanese commit_string delivers intact into ig_doc_t");
 
-    /* 9. Focus IG_TEXTAREA -> switches content_type to MULTILINE and moves caret rect y */
+    /* 9. Direct same-window textbox switch (IG_TEXTFIELD -> IG_TEXTAREA) MUST issue fresh enable! */
+    pthread_mutex_lock(&s->mu); int en_before_ta = s->ti_enable_count; pthread_mutex_unlock(&s->mu);
     ime_e2e_cmd(e, 'A');
     sleep_ms(30);
     pthread_mutex_lock(&s->mu);
-    int32_t y_ta = s->last_rect_y;
+    int en_after_ta  = s->ti_enable_count;
+    int32_t y_ta     = s->last_rect_y;
     uint32_t hint_ta = s->last_hint;
-    int com5 = s->ti_commit_count;
+    int com5         = s->ti_commit_count;
     pthread_mutex_unlock(&s->mu);
-    CHECK(y_ta > y1 + 20 && (hint_ta & 0x200u) != 0u,
-          "wl-ime: focusing IG_TEXTAREA updates cursor_rectangle.y and sets MULTILINE hint");
+    CHECK(en_after_ta == en_before_ta + 1 && y_ta > y1 + 20 && (hint_ta & 0x200u) != 0u,
+          "wl-ime: tf -> ta focus switch issues fresh enable, updates cursor_rectangle.y, and sets MULTILINE");
 
     /* 10. Blur to IG_BUTTON -> sends disable + commit */
     ime_e2e_cmd(e, 'B');
@@ -649,7 +690,7 @@ static void *ime_e2e_driver(void *arg) {
     pthread_mutex_unlock(&s->mu);
     CHECK(dis1 == 1 && !en_after_btn, "wl-ime: focusing non-editable button disables zwp_text_input_v3");
 
-    /* 11. Re-focus textfield, set preedit, then keyboard leave -> disables IME & clears preedit */
+    /* 11. ti.leave (compositor ignores post-leave reqs) -> NO post-leave commit, re-enter keeps serials synced! */
     ime_e2e_cmd(e, 'F');
     sleep_ms(30);
     pthread_mutex_lock(&s->mu); int com6 = s->ti_commit_count; pthread_mutex_unlock(&s->mu);
@@ -657,19 +698,44 @@ static void *ime_e2e_driver(void *arg) {
     snprintf(m.text, sizeof(m.text), "abc");
     im_srv_send(s, &m);
     sleep_ms(25);
-    memset(&m, 0, sizeof(m)); m.op = 'L';
+    memset(&m, 0, sizeof(m)); m.op = 'X'; /* zwp_text_input_v3.leave */
     im_srv_send(s, &m);
     sleep_ms(35);
     ime_e2e_cmd(e, 'S');
     pthread_mutex_lock(&s->mu);
+    int post_leave_reqs = s->ti_post_leave_reqs;
+    int com_after_leave = s->ti_commit_count;
+    pthread_mutex_unlock(&s->mu);
+    pthread_mutex_lock(&e->snap_mu);
+    bool pre_cleared_x = (e->snap_preedit[0] == '\0');
+    pthread_mutex_unlock(&e->snap_mu);
+    CHECK(post_leave_reqs == 0 && pre_cleared_x,
+          "wl-ime: ti.leave sends 0 post-leave requests/commits and clears active preedit");
+
+    /* Re-enter surface via ti.enter -> client re-enables (+1 commit), then done(serial) commits cleanly! */
+    memset(&m, 0, sizeof(m)); m.op = 'R';
+    im_srv_send(s, &m);
+    CHECK(ime_wait_commits(s, com_after_leave + 1, 1000), "wl-ime: ti.enter after ti.leave re-enables cleanly");
+    pthread_mutex_lock(&s->mu); int com7 = s->ti_commit_count; pthread_mutex_unlock(&s->mu);
+    memset(&m, 0, sizeof(m)); m.op = 'C'; m.serial = (uint32_t)com7;
+    snprintf(m.text, sizeof(m.text), "OK");
+    im_srv_send(s, &m);
+    sleep_ms(30);
+    ime_e2e_cmd(e, 'S');
+    pthread_mutex_lock(&e->snap_mu);
+    bool reenter_ok = (strstr(e->snap_text, "確認OK") != NULL);
+    pthread_mutex_unlock(&e->snap_mu);
+    CHECK(reenter_ok, "wl-ime: post-leave re-enter preserves exact ti_done serial sync");
+
+    /* 12. wl_keyboard.leave while ti still entered -> disables IME cleanly */
+    memset(&m, 0, sizeof(m)); m.op = 'L';
+    im_srv_send(s, &m);
+    sleep_ms(35);
+    pthread_mutex_lock(&s->mu);
     int dis2 = s->ti_disable_count;
     bool en_after_leave = s->cur_enabled;
     pthread_mutex_unlock(&s->mu);
-    pthread_mutex_lock(&e->snap_mu);
-    bool pre_cleared = (e->snap_preedit[0] == '\0');
-    pthread_mutex_unlock(&e->snap_mu);
-    CHECK(dis2 == 2 && !en_after_leave && pre_cleared,
-          "wl-ime: wl_keyboard.leave disables IME and clears active preedit");
+    CHECK(dis2 == 2 && !en_after_leave, "wl-ime: wl_keyboard.leave disables IME cleanly");
 
     ime_e2e_cmd(e, 'Q');
     return NULL;

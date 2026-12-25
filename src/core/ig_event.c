@@ -2450,23 +2450,37 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
     ctx->key_entered_kb_mode = false;
 }
 
+static size_t ig_utf8_snap_len(const char *s, size_t max_len) {
+    if (!s || max_len == 0u) return 0u;
+    size_t n = max_len;
+    while (n > 0u && (((uint8_t)s[n] & 0xC0u) == 0x80u)) n--;
+    return n > 0u ? n : max_len;
+}
+
 void ig_input_text(ig_ctx_t *ctx, ig_win_t win, const char *utf8_text, uint64_t time_ms) {
     if (!ctx || !utf8_text || !*utf8_text) return;
     ig_node_t target = ig_node_is_alive(ctx, ctx->focus_node)
                       ? ctx->focus_node : ig_win_root(ctx, win);
     if (ig_node_is_null(target)) return;
 
-    ig_ev_t ev;
-    memset(&ev, 0, sizeof(ev));
-    ev.win     = win;
-    ev.type    = IG_EV_TEXT_INPUT;
-    ev.target  = target;
-    ev.time_ms = time_ms;
-    size_t len = strlen(utf8_text);
-    if (len >= sizeof(ev.text)) len = sizeof(ev.text) - 1u;
-    memcpy(ev.text, utf8_text, len);
-    ev.text[len] = '\0';
-    ig_event_dispatch(ctx, &ev);
+    size_t total = strlen(utf8_text);
+    size_t off = 0u;
+    while (off < total && ig_node_is_alive(ctx, target)) {
+        size_t rem = total - off;
+        size_t chunk = (rem < sizeof(((ig_ev_t *)0)->text))
+                     ? rem
+                     : ig_utf8_snap_len(utf8_text + off, sizeof(((ig_ev_t *)0)->text) - 1u);
+        ig_ev_t ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.win     = win;
+        ev.type    = IG_EV_TEXT_INPUT;
+        ev.target  = target;
+        ev.time_ms = time_ms;
+        memcpy(ev.text, utf8_text + off, chunk);
+        ev.text[chunk] = '\0';
+        ig_event_dispatch(ctx, &ev);
+        off += chunk;
+    }
 }
 
 void ig_input_ime_preedit(ig_ctx_t *ctx, ig_win_t win, const char *utf8_preedit,
@@ -2478,17 +2492,24 @@ void ig_input_ime_preedit(ig_ctx_t *ctx, ig_win_t win, const char *utf8_preedit,
 
     ig_ev_t ev;
     memset(&ev, 0, sizeof(ev));
-    ev.win        = win;
-    ev.type       = IG_EV_IME_PREEDIT;
-    ev.target     = target;
-    ev.time_ms    = time_ms;
-    ev.ime_cursor = cursor_byte;
+    ev.win     = win;
+    ev.type    = IG_EV_IME_PREEDIT;
+    ev.target  = target;
+    ev.time_ms = time_ms;
+    size_t len = 0u;
     if (utf8_preedit && utf8_preedit[0]) {
-        size_t len = strlen(utf8_preedit);
-        if (len >= sizeof(ev.ime_preedit)) len = sizeof(ev.ime_preedit) - 1u;
+        len = strlen(utf8_preedit);
+        if (len >= sizeof(ev.ime_preedit)) {
+            len = ig_utf8_snap_len(utf8_preedit, sizeof(ev.ime_preedit) - 1u);
+        }
         memcpy(ev.ime_preedit, utf8_preedit, len);
         ev.ime_preedit[len] = '\0';
     }
+    if (cursor_byte > (uint32_t)len) cursor_byte = (uint32_t)len;
+    while (cursor_byte > 0u && (((uint8_t)ev.ime_preedit[cursor_byte] & 0xC0u) == 0x80u)) {
+        cursor_byte--;
+    }
+    ev.ime_cursor = cursor_byte;
     ig_event_dispatch(ctx, &ev);
 }
 
@@ -2844,14 +2865,19 @@ bool ig_win_focused_ime_is_multiline(const ig_ctx_t *ctx, ig_win_t win) {
 }
 
 bool ig_focus_caret_rect(const ig_ctx_t *ctx, ig_rect_t *out_rect) {
-    uint32_t fidx = 0u;
-    if (!ctx || !out_rect || !ig_node_resolve(ctx, ctx->focus_node, &fidx)) return false;
-    uint16_t widx = ctx->nodes.window_idx[fidx];
-    if (widx < ctx->wins.count && ctx->wins.alive[widx]) {
-        ig_win_t win = { ig_handle_make(widx, ctx->wins.generation[widx]) };
-        return ig_win_focused_ime_rect(ctx, win, out_rect);
+    uint32_t idx = 0u;
+    if (!ctx || !out_rect || !ig_focus_is_text_input(ctx)) return false;
+    if (ig_node_resolve(ctx, ctx->ime_caret_node, &idx) &&
+        !ig_node_is_display_hidden(ctx, idx) &&
+        ctx->nodes.layout_out[idx].rect.h > 1.0f) {
+        *out_rect = ctx->nodes.layout_out[idx].rect;
+        return true;
     }
-    return false;
+    if (!ig_node_resolve(ctx, ctx->focus_node, &idx)) return false;
+    const ig_rect_t r = ctx->nodes.layout_out[idx].rect;
+    if (r.w <= 0.5f || r.h <= 0.5f) return false;
+    *out_rect = (ig_rect_t){ r.x + 8.0f, r.y + 4.0f, 2.0f, fmaxf(14.0f, r.h - 8.0f) };
+    return true;
 }
 
 static void ig_collect_focusables_rec(const ig_ctx_t *ctx, uint32_t idx,

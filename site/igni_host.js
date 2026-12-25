@@ -866,14 +866,14 @@ function clampLetterSpacingEm(em) {
   return Math.max(-0.25, Math.min(1.0, em));
 }
 
-const EMOJI_QUICK_RE = /[\u{1F000}-\u{1FAFF}\u{231A}-\u{23FA}\u{2600}-\u{27BF}\u{2B1B}-\u{2B55}\uFE0F\u200D]/u;
+const EMOJI_QUICK_RE = /[\u{1F000}-\u{1FAFF}\u{231A}-\u{23FA}\u{25AA}-\u{25FE}\u{2600}-\u{27BF}\u{2B1B}-\u{2B55}\uFE0F\u20E3]/u;
 
 function isEmojiPresCp(cp) {
   if (cp >= 0x1F300 && cp <= 0x1FAFF) return true;
   if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return true;
   if (cp === 0x1F004 || cp === 0x1F0CF || cp === 0x1F18E || (cp >= 0x1F191 && cp <= 0x1F19A) || (cp >= 0x1F201 && cp <= 0x1F251)) return true;
   if ((cp >= 0x231A && cp <= 0x231B) || (cp >= 0x23E9 && cp <= 0x23EC) || cp === 0x23F0 || cp === 0x23F3) return true;
-  if ((cp >= 0x2600 && cp <= 0x27BF) || cp === 0x2B1B || cp === 0x2B1C || cp === 0x2B50 || cp === 0x2B55) return true;
+  if ((cp >= 0x25AA && cp <= 0x25FE) || (cp >= 0x2600 && cp <= 0x27BF) || cp === 0x2B1B || cp === 0x2B1C || cp === 0x2B50 || cp === 0x2B55) return true;
   return false;
 }
 
@@ -900,6 +900,8 @@ function splitEmojiRuns(str) {
       else if ((nxt >= 0x1F3FB && nxt <= 0x1F3FF) || (nxt >= 0xE0020 && nxt <= 0xE007F) || nxt === 0x20E3) {
         forceEmoji = true; cluster += cps[i++];
       } else if (nxt === 0x200D) {
+        const emojiBase = !forceText && (forceEmoji || isEmojiPresCp(cp0) || cp0 >= 0x2300);
+        if (!emojiBase) break;
         hasZwj = true; cluster += cps[i++];
         if (i < cps.length) {
           const jcp = cps[i].codePointAt(0);
@@ -1175,11 +1177,13 @@ class GlyphAtlas {
     if (EMOJI_QUICK_RE.test(str)) {
       const img = this.ctx.getImageData(x, y, w, h).data;
       for (let pi = 0; pi < img.length; pi += 4) {
-        if (img[pi + 3] > 24) {
-          const dr = Math.abs(img[pi] - img[pi + 1]);
-          const dg = Math.abs(img[pi + 1] - img[pi + 2]);
-          const db = Math.abs(img[pi] - img[pi + 2]);
-          if (dr > 10 || dg > 10 || db > 10) { hasColor = true; break; }
+        const a = img[pi + 3];
+        if (a > 24) {
+          const r = img[pi], gv = img[pi + 1], b = img[pi + 2];
+          const maxC = r > gv ? (r > b ? r : b) : (gv > b ? gv : b);
+          const minC = r < gv ? (r < b ? r : b) : (gv < b ? gv : b);
+          /* Monochrome text uses fillStyle="#ffffff"; detect both chromatic and shaded/grayscale color emoji */
+          if ((maxC - minC) > 10 || (a > 180 && maxC < 225)) { hasColor = true; break; }
         }
       }
     }
@@ -1205,6 +1209,18 @@ class GlyphAtlas {
     const y1 = Math.max(y0 + 1, Math.min(ATLAS_H, this.dirtyY1));
     const h = y1 - y0;
     const pixels = this.ctx.getImageData(x0, y0, w, h).data;
+    /* Premultiply sRGB RGB by alpha before GPU upload so linear texture filtering around
+     * transformed/scaled color emoji edges matches Vulkan's premultiplied RGBA8 atlas (0 dark halos). */
+    for (let pi = 0; pi < pixels.length; pi += 4) {
+      const a = pixels[pi + 3];
+      if (a === 0) {
+        pixels[pi] = 0; pixels[pi + 1] = 0; pixels[pi + 2] = 0;
+      } else if (a < 255) {
+        pixels[pi]     = (pixels[pi]     * a + 127) / 255 | 0;
+        pixels[pi + 1] = (pixels[pi + 1] * a + 127) / 255 | 0;
+        pixels[pi + 2] = (pixels[pi + 2] * a + 127) / 255 | 0;
+      }
+    }
     this.dirtyX0 = ATLAS_W;
     this.dirtyY0 = ATLAS_H;
     this.dirtyX1 = 0;

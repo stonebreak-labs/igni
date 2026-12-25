@@ -37,6 +37,8 @@ typedef struct {
     uint32_t            next_serial;
 
     /* Recorded zwp_text_input_v3 client requests */
+    bool                ti_entered;
+    int                 ti_post_leave_reqs;
     int                 ti_enable_count;
     int                 ti_disable_count;
     int                 ti_commit_count;
@@ -238,6 +240,12 @@ static int im_ti_disp(const void *i, void *t, uint32_t op, const struct wl_messa
         return 0;
     }
     pthread_mutex_lock(&s->mu);
+    /* Per zwp_text_input_v3 spec: compositor ignores requests after leave until next enter */
+    if (!s->ti_entered) {
+        s->ti_post_leave_reqs++;
+        pthread_mutex_unlock(&s->mu);
+        return 0;
+    }
     if (op == 1u) { /* enable */
         s->ti_enable_count++;
         s->cur_enabled = true;
@@ -307,7 +315,19 @@ static int im_ctrl_cb(int fd, uint32_t mask, void *data) {
                 wl_keyboard_send_enter(kbd, kser, surf, &keys);
                 wl_array_release(&keys);
             }
-            if (ti) wl_resource_post_event(ti, 0u, surf);
+            if (ti) {
+                pthread_mutex_lock(&s->mu); s->ti_entered = true; pthread_mutex_unlock(&s->mu);
+                wl_resource_post_event(ti, 0u, surf);
+            }
+        } else if (msg.op == 'X' && surf && ti) { /* ti.leave (spec: compositor ignores post-leave reqs) */
+            pthread_mutex_lock(&s->mu);
+            s->ti_entered  = false;
+            s->cur_enabled = false;
+            pthread_mutex_unlock(&s->mu);
+            wl_resource_post_event(ti, 1u, surf);
+        } else if (msg.op == 'R' && surf && ti) { /* ti.enter re-entry */
+            pthread_mutex_lock(&s->mu); s->ti_entered = true; pthread_mutex_unlock(&s->mu);
+            wl_resource_post_event(ti, 0u, surf);
         } else if (msg.op == 'L' && surf) { /* kbd.leave */
             if (kbd) wl_keyboard_send_leave(kbd, kser, surf);
         } else if (msg.op == 'P' && ti) { /* preedit_string + done */

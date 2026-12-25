@@ -189,7 +189,8 @@ void main() {
         vec4 tex_c = texture(u_atlas, v_uv);
         float ca = clamp(tex_c.a, 0.0, 1.0);
         if (ca <= 0.002) discard;
-        vec3 col = (u_linear_rt != 0) ? srgbToLin(clamp(tex_c.rgb, vec3(0.0), vec3(1.0))) : tex_c.rgb;
+        vec3 srgb = clamp(tex_c.rgb / max(ca, 1e-4), vec3(0.0), vec3(1.0));
+        vec3 col = (u_linear_rt != 0) ? srgbToLin(srgb) : srgb;
         float a = ca * opacity;
         if (a <= 0.001) discard;
         o_color = vec4(col * a, a);

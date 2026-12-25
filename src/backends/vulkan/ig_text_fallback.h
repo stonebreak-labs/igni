@@ -170,22 +170,24 @@ static void ig_fb_set_size(ig_text_atlas_t *a, uint16_t font_id, uint16_t px_siz
     if (fb->cur_px == px_size) return;
 
     if (fb->is_fixed_size && fb->face->num_fixed_sizes > 0) {
-        int best = 0;
-        int best_diff = 100000;
+        int best_ge_idx = -1, best_ge_diff = 100000;
+        int largest_idx = 0;
+        float largest_ppem = -1.0f;
         for (int s = 0; s < fb->face->num_fixed_sizes; s++) {
             float ppem = fb->face->available_sizes[s].y_ppem > 0
                        ? ((float)fb->face->available_sizes[s].y_ppem / 64.0f)
                        : (float)fb->face->available_sizes[s].height;
+            if (ppem > largest_ppem) {
+                largest_ppem = ppem;
+                largest_idx  = s;
+            }
             int diff = (int)lroundf(ppem) - (int)px_size;
-            /* Prefer smallest strike >= target px_size; otherwise largest available */
-            if (diff >= 0 && (best_diff < 0 || diff < best_diff)) {
-                best = s;
-                best_diff = diff;
-            } else if (best_diff < 0 && diff > best_diff) {
-                best = s;
-                best_diff = diff;
+            if (diff >= 0 && diff < best_ge_diff) {
+                best_ge_diff = diff;
+                best_ge_idx  = s;
             }
         }
+        int best = (best_ge_idx >= 0) ? best_ge_idx : largest_idx;
         if (FT_Select_Size(fb->face, best) == 0) {
             float strike_ppem = fb->face->available_sizes[best].y_ppem > 0
                               ? ((float)fb->face->available_sizes[best].y_ppem / 64.0f)
@@ -222,8 +224,8 @@ static void ig_fb_miss_record(ig_text_atlas_t *a, uint32_t key) {
 
 static bool ig_fb_face_has_cp(const ig_atlas_fb_font_t *fb, uint32_t cp) {
     if (!fb || !fb->in_use || !fb->face) return false;
-    if (fb->fc_charset && FcCharSetHasChar((const FcCharSet *)fb->fc_charset, (FcChar32)cp)) {
-        return FT_Get_Char_Index(fb->face, (FT_ULong)cp) != 0u;
+    if (fb->fc_charset && !FcCharSetHasChar((const FcCharSet *)fb->fc_charset, (FcChar32)cp)) {
+        return false;
     }
     return FT_Get_Char_Index(fb->face, (FT_ULong)cp) != 0u;
 }
@@ -443,7 +445,10 @@ static uint32_t ig_fb_segment_runs(ig_text_atlas_t *a, uint16_t base_font_id,
                 force_emoji = true;
                 pos = peek;
             } else if (nxt == 0x200Du) {
-                /* ZWJ joins with the immediately following codepoint into one cluster */
+                /* Only consume ZWJ into an emoji cluster when the cluster is already emoji-capable */
+                bool emoji_base = !force_text &&
+                                  (force_emoji || ig_fb_cp_is_emoji_presentation(cp0) || cp0 >= 0x2300u);
+                if (!emoji_base) break;
                 has_zwj = true;
                 pos = peek;
                 if (pos < len) {
@@ -452,8 +457,28 @@ static uint32_t ig_fb_segment_runs(ig_text_atlas_t *a, uint16_t base_font_id,
                 }
             } else if (ig_fb_cp_is_combining(nxt)) {
                 if (primary && FT_Get_Char_Index(primary, (FT_ULong)nxt) == 0u && !has_missing) {
+                    /* If primary covers cp0 but NOT combining mark nxt, check whether a fallback
+                     * face covers BOTH cp0 and nxt; if not, stop the cluster before nxt so cp0
+                     * stays in primary and nxt resolves independently with 0 .notdef tofu. */
+                    uint16_t both_fid = base_font_id;
+                    for (uint32_t fi = 0u; fi < a->fallback_count; fi++) {
+                        if (!a->fallbacks[fi].is_color &&
+                            ig_fb_face_has_cp(&a->fallbacks[fi], cp0) &&
+                            ig_fb_face_has_cp(&a->fallbacks[fi], nxt)) {
+                            both_fid = (uint16_t)(IG_ATLAS_MAX_FONTS + fi);
+                            break;
+                        }
+                    }
+                    if (both_fid == base_font_id) {
+                        uint16_t cand = ig_fb_resolve_font_for_cp(a, base_font_id, nxt, false);
+                        if (cand >= IG_ATLAS_MAX_FONTS &&
+                            ig_fb_face_has_cp(&a->fallbacks[cand - IG_ATLAS_MAX_FONTS], cp0)) {
+                            both_fid = cand;
+                        }
+                    }
+                    if (both_fid == base_font_id) break;
                     has_missing = true;
-                    missing_cp = cp0;
+                    missing_cp  = nxt;
                 }
                 pos = peek;
             } else {
@@ -470,7 +495,21 @@ static uint32_t ig_fb_segment_runs(ig_text_atlas_t *a, uint16_t base_font_id,
         } else if (want_emoji) {
             fid = ig_fb_resolve_font_for_cp(a, base_font_id, cp0, true);
         } else if (has_missing) {
-            fid = ig_fb_resolve_font_for_cp(a, base_font_id, missing_cp ? missing_cp : cp0, false);
+            uint32_t qcp = missing_cp ? missing_cp : cp0;
+            fid = ig_fb_resolve_font_for_cp(a, base_font_id, qcp, false);
+            /* If a combining mark triggered fallback over a primary base char, prefer a cached
+             * non-color fallback that covers BOTH cp0 and missing_cp so neither turns to tofu. */
+            if (qcp != cp0 && fid >= IG_ATLAS_MAX_FONTS &&
+                !ig_fb_face_has_cp(&a->fallbacks[fid - IG_ATLAS_MAX_FONTS], cp0)) {
+                for (uint32_t fi = 0u; fi < a->fallback_count; fi++) {
+                    if (!a->fallbacks[fi].is_color &&
+                        ig_fb_face_has_cp(&a->fallbacks[fi], cp0) &&
+                        ig_fb_face_has_cp(&a->fallbacks[fi], qcp)) {
+                        fid = (uint16_t)(IG_ATLAS_MAX_FONTS + fi);
+                        break;
+                    }
+                }
+            }
         }
 
         if (n_runs > 0u && out_runs[n_runs - 1u].font_id == fid) {
@@ -483,6 +522,38 @@ static uint32_t ig_fb_segment_runs(ig_text_atlas_t *a, uint16_t base_font_id,
         } else {
             out_runs[n_runs - 1u].end = (uint32_t)pos;
         }
+    }
+
+    /* Post-pass: bridge whitespace-only base_font runs sitting between two runs of the SAME
+     * non-color script fallback face (if that face covers the whitespace) so multi-word RTL
+     * phrases like Arabic "مرحبا بكم" shape as ONE contiguous HarfBuzz run without word reversal. */
+    if (n_runs >= 3u) {
+        uint32_t w = 0u;
+        for (uint32_t r = 0u; r < n_runs; r++) {
+            if (w > 0u && r + 1u < n_runs && out_runs[r].font_id == base_font_id) {
+                uint16_t prev_f = out_runs[w - 1u].font_id;
+                uint16_t next_f = out_runs[r + 1u].font_id;
+                if (prev_f == next_f && prev_f >= IG_ATLAS_MAX_FONTS && !ig_fb_is_color_id(a, prev_f)) {
+                    const ig_atlas_fb_font_t *fb = &a->fallbacks[prev_f - IG_ATLAS_MAX_FONTS];
+                    bool bridgeable = true;
+                    size_t sp = out_runs[r].start;
+                    while (sp < out_runs[r].end) {
+                        uint32_t scp = ig_fb_utf8_decode(str, out_runs[r].end, &sp);
+                        if ((scp != 0x20u && scp != 0x00A0u) || !ig_fb_face_has_cp(fb, scp)) {
+                            bridgeable = false;
+                            break;
+                        }
+                    }
+                    if (bridgeable) {
+                        out_runs[w - 1u].end = out_runs[r + 1u].end;
+                        r++; /* consume bridged whitespace + next run */
+                        continue;
+                    }
+                }
+            }
+            out_runs[w++] = out_runs[r];
+        }
+        n_runs = w;
     }
     return n_runs;
 }
