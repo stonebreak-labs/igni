@@ -372,7 +372,9 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
-    uint8_t wt = ig_type_role_weight(cn->type_role);
+    uint8_t wt    = g_ig_typo_ext_registered ? ig_text_effective_weight(cn, cn->type_role) : ig_type_role_weight(cn->type_role);
+    uint8_t flags = g_ig_typo_ext_registered ? ig_text_meas_flags(cn) : 0u;
+    float   ls_em = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(cn->letter_spacing_em) : 0.0f;
     float line_h = ceilf(fpx * 1.38f);
     float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
 
@@ -404,8 +406,8 @@ static void find_emit_range_quads(ig_ctx_t *ctx, ig_render_plan_t *plan,
     float ly = lo->rect.y;
     uint32_t pos = 0u, lnum = 0u;
     ig_text_line_t ln;
-    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                             fpx, mono, wt, cn->wrap, max_w, pos, &ln)) {
+    while (ig_text_next_line_ex(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                fpx, mono, wt, flags, ls_em, cn->wrap, max_w, pos, &ln)) {
         if (shi > ln.start && slo < ln.end) {
             uint32_t r0 = slo > ln.start ? slo : ln.start;
             uint32_t r1 = shi < ln.end ? shi : ln.end;
@@ -566,15 +568,17 @@ static bool find_compute_text_match_rect(const ig_ctx_t *ctx, uint32_t idx,
 
     float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
     bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
-    uint8_t wt = ig_type_role_weight(cn->type_role);
+    uint8_t wt    = g_ig_typo_ext_registered ? ig_text_effective_weight(cn, cn->type_role) : ig_type_role_weight(cn->type_role);
+    uint8_t flags = g_ig_typo_ext_registered ? ig_text_meas_flags(cn) : 0u;
+    float   ls_em = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(cn->letter_spacing_em) : 0.0f;
     float line_h = ceilf(fpx * 1.38f);
     float max_w = lo->rect.w > 1.0f ? lo->rect.w : 1e6f;
 
     float ly = lo->rect.y;
     uint32_t pos = 0u, lnum = 0u;
     ig_text_line_t ln;
-    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                             fpx, mono, wt, cn->wrap, max_w, pos, &ln)) {
+    while (ig_text_next_line_ex(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                fpx, mono, wt, flags, ls_em, cn->wrap, max_w, pos, &ln)) {
         if (shi > ln.start && slo < ln.end) {
             uint32_t r0 = slo > ln.start ? slo : ln.start;
             uint32_t r1 = shi < ln.end ? shi : ln.end;

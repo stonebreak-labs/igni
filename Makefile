@@ -96,6 +96,11 @@ TEST_V5_M2_DND_BIN   := $(BIN_DIR)/test_v5_m2_dnd
 TEST_V5_M2_DND_CLANG := $(BIN_DIR)/test_v5_m2_dnd_clang
 TEST_V5_M2_DND_MUSL  := $(BIN_DIR)/test_v5_m2_dnd_musl
 TEST_V5_M2_DND_ASAN  := $(BIN_DIR)/test_v5_m2_dnd_asan
+TEST_V5_M3_TYPO_BIN   := $(BIN_DIR)/test_v5_m3_typography
+TEST_V5_M3_TYPO_CLANG := $(BIN_DIR)/test_v5_m3_typography_clang
+TEST_V5_M3_TYPO_MUSL  := $(BIN_DIR)/test_v5_m3_typography_musl
+TEST_V5_M3_TYPO_ASAN  := $(BIN_DIR)/test_v5_m3_typography_asan
+TEST_V5_M3_TYPO_VK    := $(BIN_DIR)/test_v5_m3_typography_vk
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -136,7 +141,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_app.h \
 	include/igni/core/ig_workbench.h
 
-CORE_INTERNAL := src/core/ig_internal.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h
+CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_baseline.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
 
 CORE_SRCS := \
@@ -214,7 +219,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
-        m2 test-m2 test-wayland-layer test-wayland-session-lock test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-workbench-shared \
+        m2 test-m2 test-wayland-layer test-wayland-session-lock test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-typography test-workbench-shared \
         test-m4 test-m10 test-build-transforms test-igni-check test-igni-index test-text-stress pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
@@ -1864,13 +1869,36 @@ test-v5-m2-dnd: $(TEST_V5_M2_DND_BIN) $(TEST_V5_M2_DND_CLANG) $(TEST_V5_M2_DND_M
 	./$(TEST_V5_M2_DND_MUSL)
 	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M2_DND_ASAN)
 
+# ── v0.5.0-M3 Slice W3: Baseline Alignment, Tabular Nums, Letter-Spacing & Weights ─
+$(TEST_V5_M3_TYPO_BIN): tests/test_v5_m3_typography.c $(GCC_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M3_TYPO_CLANG): tests/test_v5_m3_typography.c $(CLANG_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M3_TYPO_MUSL): tests/test_v5_m3_typography.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_V5_M3_TYPO_ASAN): tests/test_v5_m3_typography.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+$(TEST_V5_M3_TYPO_VK): tests/test_v5_m3_typography.c $(FULL_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) include/igni/backends/vulkan/ig_text_atlas.h | $(BIN_DIR)
+	$(CC) $(NATIVE_CFLAGS) -DIG_TEST_TYPO_VK $< $(FULL_LIB) -o $@ $(WL_LIBS) -ldl
+
+test-v5-m3-typography: $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_CLANG) $(TEST_V5_M3_TYPO_MUSL) $(TEST_V5_M3_TYPO_ASAN) $(TEST_V5_M3_TYPO_VK)
+	./$(TEST_V5_M3_TYPO_BIN)
+	./$(TEST_V5_M3_TYPO_CLANG)
+	./$(TEST_V5_M3_TYPO_MUSL)
+	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M3_TYPO_ASAN)
+	./$(TEST_V5_M3_TYPO_VK)
+
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
 	$(CORE_HEADERS) $(CORE_SRCS) \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN)
+check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -1893,6 +1921,8 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_V5_M2_LI_BIN)
 	./$(TEST_V5_M2_IC_BIN)
 	./$(TEST_V5_M2_DND_BIN)
+	./$(TEST_V5_M3_TYPO_BIN)
+	./$(TEST_V5_M3_TYPO_VK)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(IGNI_BIN) doctor --check-drift
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -1915,7 +1945,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-typography test-m4 test-m10 test-igni-index check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -1937,6 +1967,7 @@ clean-core:
 		$(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_LI_CLANG) $(TEST_V5_M2_LI_MUSL) $(TEST_V5_M2_LI_ASAN) \
 		$(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_IC_CLANG) $(TEST_V5_M2_IC_MUSL) $(TEST_V5_M2_IC_ASAN) \
 		$(TEST_V5_M2_DND_BIN) $(TEST_V5_M2_DND_CLANG) $(TEST_V5_M2_DND_MUSL) $(TEST_V5_M2_DND_ASAN) \
+		$(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_CLANG) $(TEST_V5_M3_TYPO_MUSL) $(TEST_V5_M3_TYPO_ASAN) $(TEST_V5_M3_TYPO_VK) \
 		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:

@@ -50,8 +50,21 @@ typedef enum {
     IG_STRETCH,
     IG_SPACE_BETWEEN,
     IG_SPACE_AROUND,
-    IG_SPACE_EVENLY
+    IG_SPACE_EVENLY,
+    IG_ALIGN_BASELINE
 } ig_align_t;
+
+#define IG_BASELINE IG_ALIGN_BASELINE
+
+typedef enum {
+    IG_WEIGHT_AUTO     = 0, /* keep role's default weight (e.g. H1=Bold, Body=Regular) */
+    IG_WEIGHT_REGULAR  = 1, /* 400 */
+    IG_WEIGHT_MEDIUM   = 2, /* 500 */
+    IG_WEIGHT_SEMIBOLD = 3, /* 600 */
+    IG_WEIGHT_BOLD     = 4  /* 700 */
+} ig_font_weight_t;
+
+#define IG_WEIGHT_DEFAULT IG_WEIGHT_AUTO
 
 typedef enum {
     IG_POS_RELATIVE = 0,
@@ -407,6 +420,7 @@ ig_style_t            ig_style_default(void);
 void                   ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in);
 void                   ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in);
 void                   ig_sticky_register_(ig_ctx_t *ctx);
+void                   ig_baseline_register_(ig_ctx_t *ctx);
 #if defined(__GNUC__) || defined(__clang__)
 static inline __attribute__((always_inline)) void ig_node_set_layout_dispatch_(
     ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
@@ -415,9 +429,11 @@ static inline void ig_node_set_layout_dispatch_(
     ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
 #endif
 {
-    bool is_sticky = in && in->pos == IG_POS_STICKY;
+    bool is_sticky   = in && in->pos == IG_POS_STICKY;
+    bool is_baseline = in && (in->align_items == IG_ALIGN_BASELINE || in->align_self == IG_ALIGN_BASELINE);
     ig_node_set_layout_core_(ctx, node, in);
-    if (is_sticky) ig_sticky_register_(ctx);
+    if (is_sticky)   ig_sticky_register_(ctx);
+    if (is_baseline) ig_baseline_register_(ctx);
 }
 #define ig_node_set_layout(ctx, node, ...) ig_node_set_layout_dispatch_((ctx), (node), __VA_ARGS__)
 const ig_layout_in_t *ig_node_get_layout(const ig_ctx_t *ctx, ig_node_t node);
@@ -453,6 +469,9 @@ void        ig_node_set_fg_tok(ig_ctx_t *ctx, ig_node_t node, ig_color_tok_t tok
 void        ig_node_set_text_overflow(ig_ctx_t *ctx, ig_node_t node, ig_text_overflow_t overflow);
 void        ig_node_set_text_max_lines(ig_ctx_t *ctx, ig_node_t node, uint16_t max_lines);
 void        ig_node_set_text_align(ig_ctx_t *ctx, ig_node_t node, ig_text_align_t align);
+void        ig_node_set_text_weight(ig_ctx_t *ctx, ig_node_t node, ig_font_weight_t weight);
+void        ig_node_set_text_tabular_nums(ig_ctx_t *ctx, ig_node_t node, bool tabular_nums);
+void        ig_node_set_text_letter_spacing(ig_ctx_t *ctx, ig_node_t node, float letter_spacing_em);
 bool        ig_node_is_text_truncated(const ig_ctx_t *ctx, ig_node_t node);
 void        ig_node_set_text_spans(ig_ctx_t *ctx, ig_node_t node, const ig_text_span_t *spans, uint32_t count);
 void        ig_node_set_span_click(ig_ctx_t *ctx, ig_node_t node, ig_span_click_fn fn, void *ud);

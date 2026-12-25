@@ -23,6 +23,7 @@ extern "C" {
 
 typedef struct {
     uint32_t codepoint;
+    uint32_t cluster;
     int32_t  x_offset;
     int32_t  y_offset;
     int32_t  x_advance;
@@ -36,10 +37,12 @@ typedef struct {
     uint32_t            text_cap;
     uint32_t            glyph_count;
     uint32_t            glyph_cap;
+    uint32_t            cluster_count;
     float               total_adv_phys;
     uint64_t            last_use;
     char               *text;
     ig_shaped_glyph_t *glyphs;
+    uint8_t             flags; /* IG_TEXT_MEAS_* bitmask (e.g. IG_TEXT_MEAS_TABULAR_NUMS) */
     bool                used;
 } ig_shaped_run_t;
 
@@ -87,6 +90,10 @@ typedef struct ig_text_atlas {
     char              mono_family[128];
     char              font_paths[IG_ATLAS_MAX_FONTS][512];
     float             desktop_base_font_px;
+    float             sans_ascent_em;
+    float             sans_descent_em;
+    float             mono_ascent_em;
+    float             mono_descent_em;
     bool              sans_is_proportional;
 
     uint32_t          glyph_count;
@@ -133,10 +140,16 @@ const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
                                             uint8_t phase);
 
 /* Cached HarfBuzz shaped run lookup (O(1) 4-way cache, bit-exact hb_shape() output) */
+const ig_shaped_run_t *ig_text_atlas_shape_run_ex(ig_text_atlas_t *a, uint16_t font_id,
+                                                  uint16_t px_size, uint8_t flags,
+                                                  const char *str, size_t len);
 const ig_shaped_run_t *ig_text_atlas_shape_run(ig_text_atlas_t *a, uint16_t font_id,
                                                  uint16_t px_size, const char *str, size_t len);
 
 /* Single-run horizontal advance in logical pixels */
+float ig_text_atlas_measure_run_ex(ig_text_atlas_t *a, uint16_t font_id, float logical_px,
+                                   float scale, uint8_t flags, float letter_spacing_em,
+                                   const char *str, size_t len);
 float ig_text_atlas_measure_run(ig_text_atlas_t *a, uint16_t font_id, float logical_px,
                                  float scale, const char *str, size_t len);
 
@@ -146,6 +159,8 @@ ig_vec2_t ig_text_atlas_measure_v1(const char *text, size_t len, float font_px,
 ig_vec2_t ig_text_atlas_measure_v1_w(const char *text, size_t len, float font_px,
                                        bool monospace, uint8_t weight, bool wrap,
                                        float max_w, void *ud);
+ig_vec2_t ig_text_atlas_measure_v1_ex(const char *text, size_t len, float font_px,
+                                      const ig_text_meas_opts_t *opts, float max_w, void *ud);
 
 #ifdef __cplusplus
 }

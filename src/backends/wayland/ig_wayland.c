@@ -1984,6 +1984,12 @@ static ig_vec2_t wl_vtable_measure_text_w(const char *text, size_t len, float fo
     return ig_text_atlas_measure_v1_w(text, len, font_px, monospace, weight, wrap, max_w, &be->atlas);
 }
 
+static ig_vec2_t wl_vtable_measure_text_ex(const char *text, size_t len, float font_px,
+                                            const ig_text_meas_opts_t *opts, float max_w, void *ud) {
+    ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
+    return ig_text_atlas_measure_v1_ex(text, len, font_px, opts, max_w, &be->atlas);
+}
+
 static float wl_vtable_measure_advance(const char *text, size_t len, float font_px,
                                        bool monospace, void *ud) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
@@ -2454,7 +2460,12 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
         .win_set_route      = wl_vtable_win_set_route,
         .measure_text       = wl_vtable_measure_text,
         .measure_text_w     = wl_vtable_measure_text_w,
+        .measure_text_ex    = wl_vtable_measure_text_ex,
         .measure_advance    = wl_vtable_measure_advance,
+        .sans_ascent_em     = be->atlas.sans_ascent_em,
+        .sans_descent_em    = be->atlas.sans_descent_em,
+        .mono_ascent_em     = be->atlas.mono_ascent_em,
+        .mono_descent_em    = be->atlas.mono_descent_em,
         .submit_render_plan = wl_vtable_submit_plan,
         .present            = wl_vtable_present,
         .clipboard_get      = wl_vtable_clip_get,

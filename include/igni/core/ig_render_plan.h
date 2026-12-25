@@ -95,6 +95,10 @@ typedef struct {
 
     /* Optional secondary bound ig_image_t for IG_CMD_SHADER (u_image_b, 0 = none) */
     uint32_t       image_b_id;
+
+    /* Optional extended typography overrides (for IG_CMD_TEXT) */
+    float          letter_spacing_em; /* extra tracking per glyph cluster in em */
+    bool           tabular_nums;      /* OpenType tnum / tabular-nums fixed-width proportional digits */
 } ig_render_cmd_t;
 
 typedef struct {

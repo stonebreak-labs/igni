@@ -9,11 +9,24 @@ extern "C" {
 #endif
 
 /* Pluggable text measurement callbacks (pure C11 fallback used if unset) */
+#define IG_TEXT_MEAS_TABULAR_NUMS (1u << 0)
+
+typedef struct {
+    uint8_t weight;            /* 0=400, 1=500, 2=600, 3=700 */
+    uint8_t flags;             /* IG_TEXT_MEAS_* bitmask */
+    float   letter_spacing_em; /* extra tracking per glyph cluster in em, clamped [-0.25..1.0] */
+    bool    monospace;
+    bool    wrap;
+} ig_text_meas_opts_t;
+
 typedef ig_vec2_t (*ig_measure_text_fn)(const char *text, size_t len, float font_px,
                                           bool monospace, bool wrap, float max_w, void *ud);
 typedef ig_vec2_t (*ig_measure_text_w_fn)(const char *text, size_t len, float font_px,
                                             bool monospace, uint8_t weight, bool wrap,
                                             float max_w, void *ud);
+typedef ig_vec2_t (*ig_measure_text_ex_fn)(const char *text, size_t len, float font_px,
+                                             const ig_text_meas_opts_t *opts, float max_w,
+                                             void *ud);
 typedef float      (*ig_measure_advance_fn)(const char *text, size_t len, float font_px,
                                              bool monospace, void *ud);
 
@@ -23,6 +36,13 @@ typedef struct {
     uint64_t total_node_visits;  /* cumulative visits across context lifetime */
     uint64_t cache_hits;         /* clean subtrees / cached measurements skipped in O(1) */
 } ig_layout_stats_t;
+
+/* Install an extended text measurer (weight + OpenType tnum + letter-spacing). */
+void ig_layout_set_measurer_ex(ig_ctx_t *ctx, ig_measure_text_ex_fn fn, void *ud);
+
+/* Optional cached font ascent/descent ratios (em units, 0 = fallback 0.80 / 0.20) for IG_ALIGN_BASELINE. */
+void ig_layout_set_font_metrics(ig_ctx_t *ctx, float sans_ascent_em, float sans_descent_em,
+                                float mono_ascent_em, float mono_descent_em);
 
 /* Install a weight-aware text measurer (preferred — matches HarfBuzz/Canvas weight shaping 1:1). */
 void ig_layout_set_measurer_w(ig_ctx_t *ctx, ig_measure_text_w_fn fn, void *ud);

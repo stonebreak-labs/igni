@@ -849,15 +849,21 @@ function srgbToLin(c) {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
-// 0..3: proportional system UI sans (400/500/600/700), 4..7: system monospace (400/500/600/700)
+// Bits 0..1: weight (400/500/600/700), bit 2: monospace, bit 3: tabular-nums
 function fontCss(slot, px) {
-  const mono = slot >= 4;
+  const base = slot & 7;
+  const mono = base >= 4;
   const weights = [400, 500, 600, 700];
-  const w = weights[slot & 3];
+  const w = weights[base & 3];
   const fam = mono
     ? '"JetBrains Mono", "Adwaita Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
     : '"Adwaita Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   return `${w} ${px}px ${fam}`;
+}
+
+function clampLetterSpacingEm(em) {
+  if (!Number.isFinite(em) || Math.abs(em) < 1e-5) return 0;
+  return Math.max(-0.25, Math.min(1.0, em));
 }
 
 class GlyphAtlas {
@@ -906,34 +912,68 @@ class GlyphAtlas {
     return false;
   }
 
-  measureRun(slot, logicalPx, scale, str) {
+  _applyFontState(slot, physPx) {
+    this.ctx.font = fontCss(slot, physPx);
+    if ("fontVariantNumeric" in this.ctx) {
+      this.ctx.fontVariantNumeric = (slot & 8) ? "tabular-nums" : "normal";
+    }
+  }
+
+  measureRun(slot, logicalPx, scale, str, letterSpacingEm = 0) {
     const sc = (scale && scale >= 0.25) ? scale : 1;
     const physPx = Math.max(8, Math.round(logicalPx * sc));
-    const key = `${slot}:${physPx}:${str}`;
+    const lsEm = clampLetterSpacingEm(letterSpacingEm);
+    const lsQ = lsEm !== 0 ? Math.round(lsEm * 10000) : 0;
+    const key = lsQ !== 0 ? `${slot}:${physPx}:${lsQ}:${str}` : `${slot}:${physPx}:${str}`;
     let physW = this.measureCache.get(key);
     if (physW === undefined) {
-      this.ctx.font = fontCss(slot, physPx);
-      physW = this.ctx.measureText(str).width;
+      this._applyFontState(slot, physPx);
+      if (lsEm === 0) {
+        physW = this.ctx.measureText(str).width;
+      } else {
+        const cps = Array.from(str);
+        const lsPhys = lsEm * physPx;
+        let acc = 0;
+        for (let i = 0; i < cps.length; i++) {
+          if (i > 0) acc += lsPhys;
+          acc += this.ctx.measureText(cps[i]).width;
+        }
+        physW = Math.max(0, acc);
+      }
       if (this.measureCache.size > 8192) this.measureCache.clear();
       this.measureCache.set(key, physW);
     }
     return physW / sc;
   }
 
-  getRun(slot, logicalPx, scale, str) {
+  getRun(slot, logicalPx, scale, str, letterSpacingEm = 0) {
     const sc = (scale && scale >= 0.25) ? scale : 1;
     const physPx = Math.max(8, Math.round(logicalPx * sc));
-    const key = `${slot}:${physPx}:${str}`;
+    const lsEm = clampLetterSpacingEm(letterSpacingEm);
+    const lsQ = lsEm !== 0 ? Math.round(lsEm * 10000) : 0;
+    const key = lsQ !== 0 ? `${slot}:${physPx}:${lsQ}:${str}` : `${slot}:${physPx}:${str}`;
     let g = this.cache.get(key);
     if (g) return g;
 
-    this.ctx.font = fontCss(slot, physPx);
+    this._applyFontState(slot, physPx);
     const tm = this.ctx.measureText(str);
+    let runW = tm.width;
+    let cps = null;
+    const lsPhys = lsEm * physPx;
+    if (lsEm !== 0) {
+      cps = Array.from(str);
+      let acc = 0;
+      for (let i = 0; i < cps.length; i++) {
+        if (i > 0) acc += lsPhys;
+        acc += this.ctx.measureText(cps[i]).width;
+      }
+      runW = Math.max(0, acc);
+    }
     const bbL = Number.isFinite(tm.actualBoundingBoxLeft) ? Math.max(0, tm.actualBoundingBoxLeft) : 0;
     const bbR = Number.isFinite(tm.actualBoundingBoxRight) ? Math.max(tm.width, tm.actualBoundingBoxRight) : tm.width;
     const padL = Math.max(2, Math.min(16, Math.ceil(bbL) + 1));
     const padR = Math.max(2, Math.min(16, Math.ceil(Math.max(0, bbR - tm.width)) + 1));
-    const w = Math.min(ATLAS_W - 8, Math.max(1, Math.ceil(tm.width) + padL + padR));
+    const w = Math.min(ATLAS_W - 8, Math.max(1, Math.ceil(runW) + padL + padR));
     const lineH = Math.max(6, Math.round(Math.ceil(logicalPx * 1.38) * sc));
     const asc = (tm.fontBoundingBoxAscent > 0) ? tm.fontBoundingBoxAscent : (physPx * 0.78);
     const desc = (tm.fontBoundingBoxDescent > 0) ? tm.fontBoundingBoxDescent : (physPx * 0.22);
@@ -958,7 +998,16 @@ class GlyphAtlas {
 
     this.ctx.fillStyle = "#ffffff";
     this.ctx.textBaseline = "alphabetic";
-    this.ctx.fillText(str, x + padL, y + baselineOff);
+    if (!cps) {
+      this.ctx.fillText(str, x + padL, y + baselineOff);
+    } else {
+      let curX = x + padL;
+      for (let i = 0; i < cps.length; i++) {
+        if (i > 0) curX += lsPhys;
+        this.ctx.fillText(cps[i], curX, y + baselineOff);
+        curX += this.ctx.measureText(cps[i]).width;
+      }
+    }
     this.dirtyX0 = Math.min(this.dirtyX0, Math.max(0, x - 1));
     this.dirtyY0 = Math.min(this.dirtyY0, Math.max(0, y - 1));
     this.dirtyX1 = Math.max(this.dirtyX1, Math.min(ATLAS_W, x + w + 1));
@@ -1762,13 +1811,13 @@ export async function mountIgni(canvas, opts = {}) {
         new Uint8Array(mem.buffer, outPtr, bytes.length).set(bytes);
         return bytes.length >>> 0;
       },
-      ig_wasm_js_measure_run: (slot, logicalPx, scale, ptr, len) => {
+      ig_wasm_js_measure_run: (slot, logicalPx, scale, lsEm, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
-        return atlas.measureRun(slot, logicalPx, scale, str);
+        return atlas.measureRun(slot, logicalPx, scale, str, lsEm);
       },
-      ig_wasm_js_emit_run: (slot, logicalPx, scale, pxX, pxY, r, g, b, a, stemDark, ptr, len) => {
+      ig_wasm_js_emit_run: (slot, logicalPx, scale, lsEm, pxX, pxY, r, g, b, a, stemDark, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
-        const run = atlas.getRun(slot, logicalPx, scale, str);
+        const run = atlas.getRun(slot, logicalPx, scale, str, lsEm);
         wasm.ig_wasm_push_glyph_quad(
           Math.round(pxX) - run.padL, Math.round(pxY), run.w, run.h,
           run.u0, run.v0, run.u1, run.v1, r, g, b, a, stemDark

@@ -40,6 +40,11 @@ typedef struct ig_backend_vtable {
     ig_measure_text_fn    measure_text;
     ig_measure_text_w_fn  measure_text_w;  /* Optional exact-weight measurer (0=400..3=700) */
     ig_measure_advance_fn measure_advance; /* Optional exact unpadded advance for carets/selection */
+    ig_measure_text_ex_fn measure_text_ex; /* Optional extended measurer (weight + tnum + letter-spacing) */
+    float                 sans_ascent_em;  /* Optional cached sans ascender/em (0 = default 0.80) */
+    float                 sans_descent_em; /* Optional cached sans descender/em (0 = default 0.20) */
+    float                 mono_ascent_em;  /* Optional cached mono ascender/em (0 = default 0.80) */
+    float                 mono_descent_em; /* Optional cached mono descender/em (0 = default 0.20) */
 
     /* GPU render plan submission & presentation */
     bool (*submit_render_plan)(void *ud, ig_win_t win, const ig_render_plan_t *plan);

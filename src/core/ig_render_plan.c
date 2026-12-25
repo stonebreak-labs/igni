@@ -83,7 +83,9 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
 
     float line_h = ceilf(fpx * 1.38f);
     float max_w = rect.w > 1.0f ? rect.w : 1e6f;
-    uint8_t sel_wt = ig_type_role_weight(cn->type_role);
+    uint8_t sel_wt    = g_ig_typo_ext_registered ? ig_text_effective_weight(cn, cn->type_role) : ig_type_role_weight(cn->type_role);
+    uint8_t sel_flags = g_ig_typo_ext_registered ? ig_text_meas_flags(cn) : 0u;
+    float   sel_ls    = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(cn->letter_spacing_em) : 0.0f;
     ig_rgba_t sel_col = overlay_pills
         ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.40f : 0.34f)
         : ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.34f : 0.26f);
@@ -94,8 +96,8 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
     uint32_t pos = 0u;
     uint32_t lnum = 0u;
     ig_text_line_t ln;
-    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                             fpx, mono, sel_wt, cn->wrap, max_w, pos, &ln)) {
+    while (ig_text_next_line_ex(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                fpx, mono, sel_wt, sel_flags, sel_ls, cn->wrap, max_w, pos, &ln)) {
         uint32_t ls = ln.start, le = ln.end;
         if (shi > ls && slo < le) {
             uint32_t r0 = slo > ls ? slo : ls;
@@ -697,11 +699,17 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             tc->rect        = eff_rect;
             tc->color       = (cn->fg_tok != IG_TOK_NONE)
                             ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
-            tc->font_px     = fpx;
-            tc->font_weight = ig_type_role_weight(cn->type_role);
-            tc->text_align  = cn->text_align;
-            tc->monospace   = mono;
-            tc->wrap        = cn->wrap;
+            tc->font_px           = fpx;
+            tc->font_weight       = g_ig_typo_ext_registered ? ig_text_effective_weight(cn, cn->type_role)
+                                                             : ig_type_role_weight(cn->type_role);
+            tc->text_align        = cn->text_align;
+            tc->monospace         = mono;
+            tc->wrap              = cn->wrap;
+            tc->tabular_nums      = g_ig_typo_ext_registered ? cn->tabular_nums : false;
+            tc->letter_spacing_em = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(cn->letter_spacing_em) : 0.0f;
+
+            uint8_t tc_flags = g_ig_typo_ext_registered ? ig_text_meas_flags(cn) : 0u;
+            float tc_ls      = tc->letter_spacing_em;
 
             float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
             float pl = ig_len_resolve(ig_lh_len(li->pad_l, li->pad_l_u), lo->rect.w, rem_px, 0.0f);
@@ -718,8 +726,9 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                     bool truncated = false;
                     uint32_t pos = 0u, lcnt = 0u;
                     ig_text_line_t ln;
-                    while (ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                                             fpx, mono, tc->font_weight, true, box_w, pos, &ln)) {
+                    while (ig_text_next_line_ex(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                                fpx, mono, tc->font_weight, tc_flags, tc_ls,
+                                                true, box_w, pos, &ln)) {
                         if (ln.mid_word_break) needs_prewrap = true;
                         pos = ln.next_pos;
                         lcnt++;
@@ -748,8 +757,9 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                         uint32_t span_emitted = 0u;
                         pos = 0u;
                         for (uint32_t li_i = 0u; li_i < lcnt; li_i++) {
-                            if (!ig_text_next_line(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
-                                                   fpx, mono, tc->font_weight, true, box_w, pos, &ln)) {
+                            if (!ig_text_next_line_ex(ctx, cn->text, cn->text_len, cn->spans, cn->span_count,
+                                                      fpx, mono, tc->font_weight, tc_flags, tc_ls,
+                                                      true, box_w, pos, &ln)) {
                                 break;
                             }
                             if (li_i > 0u) ig_str_buf_append(&out_s, "\n", 1u);
@@ -757,11 +767,12 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                             uint32_t keep_end = ln.end;
                             bool add_dots = (truncated && li_i + 1u == lcnt);
                             if (add_dots) {
-                                float dots_w = ig_measure_str_px_w(ctx, "...", 3u, fpx, mono, tc->font_weight);
+                                float dots_w = ig_measure_str_px_ex(ctx, "...", 3u, fpx, mono,
+                                                                    tc->font_weight, tc_flags, tc_ls);
                                 float budget = box_w > dots_w ? (box_w - dots_w) : 0.0f;
-                                keep_end = ig_text_fit_utf8_prefix(ctx, cn->text, cn->spans, cn->span_count,
-                                                                   fpx, mono, tc->font_weight,
-                                                                   ln.start, ln.end, budget + 0.1f, true, NULL);
+                                keep_end = ig_text_fit_utf8_prefix_ex(ctx, cn->text, cn->spans, cn->span_count,
+                                                                      fpx, mono, tc->font_weight, tc_flags, tc_ls,
+                                                                      ln.start, ln.end, budget + 0.1f, true, NULL);
                                 while (keep_end > ln.start && cn->text[keep_end - 1u] == ' ') keep_end--;
                             }
                             if (keep_end > ln.start) {
@@ -801,14 +812,16 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 if (cn->overflow == IG_TEXT_ELLIPSIS && !cn->wrap && lo->rect.w > 0.5f) {
                     uint32_t line_len = 0u;
                     while (line_len < cn->text_len && cn->text[line_len] != '\n') line_len++;
-                    float full_w = ig_measure_str_px_w(ctx, cn->text, line_len, fpx, mono, tc->font_weight);
+                    float full_w = ig_measure_str_px_ex(ctx, cn->text, line_len, fpx, mono,
+                                                        tc->font_weight, tc_flags, tc_ls);
                     if (line_len < cn->text_len || full_w > box_w + 0.5f) {
                         ellipsized = true;
-                        float dots_w = ig_measure_str_px_w(ctx, "...", 3u, fpx, mono, tc->font_weight);
+                        float dots_w = ig_measure_str_px_ex(ctx, "...", 3u, fpx, mono,
+                                                            tc->font_weight, tc_flags, tc_ls);
                         float budget = box_w > dots_w ? (box_w - dots_w) : 0.0f;
-                        keep_bytes = ig_text_fit_utf8_prefix(ctx, cn->text, NULL, 0u, fpx, mono,
-                                                             tc->font_weight, 0u, line_len,
-                                                             budget + 0.1f, true, NULL);
+                        keep_bytes = ig_text_fit_utf8_prefix_ex(ctx, cn->text, NULL, 0u, fpx, mono,
+                                                                tc->font_weight, tc_flags, tc_ls,
+                                                                0u, line_len, budget + 0.1f, true, NULL);
                     }
                 }
 
