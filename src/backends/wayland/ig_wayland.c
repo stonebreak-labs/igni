@@ -575,6 +575,10 @@ static void kbd_keymap(void *data, struct wl_keyboard *k, uint32_t fmt, int32_t 
     munmap(map, sz);
 }
 
+static void wl_ime_sync(ig_wl_backend_t *be);
+static void wl_ime_on_kbd_leave(ig_wl_backend_t *be, ig_win_t prev_kbd_win);
+static void wl_ime_on_win_destroy(ig_wl_backend_t *be, ig_win_t win);
+
 static void kbd_enter(void *data, struct wl_keyboard *k, uint32_t serial,
                       struct wl_surface *surf, struct wl_array *keys) {
     (void)k; (void)keys;
@@ -582,6 +586,7 @@ static void kbd_enter(void *data, struct wl_keyboard *k, uint32_t serial,
     be->last_input_serial = serial;
     ig_wl_win_t *w = find_win_by_surface(be, surf);
     be->kbd_win = w ? w->handle : IG_WIN_NULL;
+    wl_ime_sync(be);
 }
 
 static void kbd_leave(void *data, struct wl_keyboard *k, uint32_t serial, struct wl_surface *surf) {
@@ -589,9 +594,11 @@ static void kbd_leave(void *data, struct wl_keyboard *k, uint32_t serial, struct
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
     ig_wl_win_t *sw = find_win_by_surface(be, surf);
     ig_win_t prev_win = sw ? sw->handle : be->kbd_win;
+    ig_win_t prev_kbd = be->kbd_win;
     repeat_disarm(be);
     be->kbd_win = IG_WIN_NULL;
     be->mods = 0u;
+    wl_ime_on_kbd_leave(be, prev_kbd);
     if (be->ctx) {
         ig_input_set_mods(be->ctx, 0u);
         if (!ig_win_is_null(prev_win) && !wl_win_has_active_child_popup(be, prev_win)) {
@@ -2114,6 +2121,7 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
         repeat_disarm(be);
         be->kbd_win = IG_WIN_NULL;
     }
+    wl_ime_on_win_destroy(be, win);
     wl_touch_state_clear_win(be, win);
     memset(w, 0, sizeof(*w));
     if (be->win_count > 0u) be->win_count--;
@@ -2579,55 +2587,7 @@ static void wl_vtable_load_system_theme(ig_theme_t *theme, void *ud) {
     }
 }
 
-static void ti_enter(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
-    (void)data; (void)surf;
-    zwp_text_input_v3_enable(ti);
-    zwp_text_input_v3_commit(ti);
-}
-static void ti_leave(void *data, struct zwp_text_input_v3 *ti, struct wl_surface *surf) {
-    (void)surf;
-    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    be->ime_has_preedit = false;
-    be->ime_has_commit  = false;
-    zwp_text_input_v3_disable(ti);
-    zwp_text_input_v3_commit(ti);
-}
-static void ti_preedit(void *data, struct zwp_text_input_v3 *ti, const char *text, int32_t begin, int32_t end) {
-    (void)ti; (void)end;
-    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    snprintf(be->ime_preedit, sizeof(be->ime_preedit), "%s", text ? text : "");
-    be->ime_preedit_cursor = begin > 0 ? (uint32_t)begin : 0u;
-    be->ime_has_preedit = true;
-}
-static void ti_commit(void *data, struct zwp_text_input_v3 *ti, const char *text) {
-    (void)ti;
-    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    snprintf(be->ime_commit, sizeof(be->ime_commit), "%s", text ? text : "");
-    be->ime_has_commit = true;
-}
-static void ti_del_surrounding(void *d, struct zwp_text_input_v3 *ti, uint32_t b, uint32_t a) {
-    (void)d; (void)ti; (void)b; (void)a;
-}
-static void ti_done(void *data, struct zwp_text_input_v3 *ti, uint32_t serial) {
-    (void)ti; (void)serial;
-    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    if (!be || !be->ctx) return;
-    ig_win_t win = !ig_win_is_null(be->kbd_win) ? be->kbd_win : be->primary_win;
-    uint64_t now = wl_now_ms(be);
-    if (be->ime_has_preedit) {
-        ig_input_ime_preedit(be->ctx, win, be->ime_preedit, be->ime_preedit_cursor, now);
-        be->ime_has_preedit = false;
-    }
-    if (be->ime_has_commit) {
-        ig_input_ime_preedit(be->ctx, win, "", 0u, now);
-        if (be->ime_commit[0]) ig_input_text(be->ctx, win, be->ime_commit, now);
-        be->ime_has_commit = false;
-    }
-}
-static const struct zwp_text_input_v3_listener k_ti_l = {
-    .enter = ti_enter, .leave = ti_leave, .preedit_string = ti_preedit,
-    .commit_string = ti_commit, .delete_surrounding_text = ti_del_surrounding, .done = ti_done,
-};
+#include "ig_wayland_ime.h"
 
 static void wl_vtable_win_set_route(void *ud, ig_win_t win, const char *hash, const char *title) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
@@ -2894,6 +2854,7 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
 
     ig_frame_begin(be->ctx);
     ig_layout_solve(be->ctx, win);
+    if (!be->headless) wl_ime_sync(be);
     bool compiled = ig_render_plan_compile(be->ctx, win, &w->plan, force_compile);
     ig_frame_end(be->ctx);
 

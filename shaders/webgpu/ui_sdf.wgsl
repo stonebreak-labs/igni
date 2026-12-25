@@ -63,7 +63,7 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     let is_xformed = abs(q.xform_mat.y) > 1e-4 || abs(q.xform_mat.z) > 1e-4 ||
                      abs(q.xform_mat.x - 1.0) > 1e-4 || abs(q.xform_mat.w - 1.0) > 1e-4;
     var pad = clamp(2.5 / min_sc, 2.0, 6.0);
-    if (kind == 1) {
+    if (kind == 1 || kind == 5) {
         pad = select(0.0, 1.0, is_xformed);
     } else if (kind == 2) {
         let sigma = max(q.uv.z * 0.5, 0.5);
@@ -86,7 +86,7 @@ fn vs_main(@builtin(vertex_index) vid : u32, @builtin(instance_index) iid : u32)
     out.clip_pos  = vec4<f32>(ndc, 0.0, 1.0);
     out.v_local   = local_pos;
     out.v_size    = base_wh;
-    let uv_t      = select(c, local_pos / max(base_wh, vec2<f32>(1.0, 1.0)), kind == 4 || (kind == 1 && is_xformed));
+    let uv_t      = select(c, local_pos / max(base_wh, vec2<f32>(1.0, 1.0)), kind == 4 || ((kind == 1 || kind == 5) && is_xformed));
     out.v_uv      = mix(q.uv.xy, q.uv.zw, uv_t);
     out.v_frag_px  = screen_px;
     out.v_idx      = iid;
@@ -237,6 +237,16 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         let cov_light = pow(cov, 1.48);
         cov = mix(cov_dark, cov_light, fg_p);
         let a = cov * q.fill_rgba.a * opacity;
+        if (a <= 0.001) { discard; }
+        return vec4<f32>(lin * a, a);
+    }
+
+    if (kind == 5) {
+        let ca = clamp(atlas_s.a, 0.0, 1.0);
+        if (ca <= 0.002) { discard; }
+        let srgb = clamp(atlas_s.rgb / max(ca, 1e-4), vec3<f32>(0.0), vec3<f32>(1.0));
+        let lin = srgbToLin(srgb);
+        let a = ca * opacity;
         if (a <= 0.001) { discard; }
         return vec4<f32>(lin * a, a);
     }

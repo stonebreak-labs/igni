@@ -18,8 +18,15 @@ extern "C" {
 #define IG_ATLAS_H                 2048
 #define IG_ATLAS_MAX_GLYPHS        16384u
 #define IG_ATLAS_MAX_FONTS         8u /* 0..3: proportional sans (400/500/600/700), 4..7: monospace (400/500/600/700) */
+#define IG_ATLAS_MAX_FALLBACKS     16u /* lazy Fontconfig script & color-emoji fallback faces (8..23) */
+#define IG_ATLAS_TOTAL_FONTS       (IG_ATLAS_MAX_FONTS + IG_ATLAS_MAX_FALLBACKS)
+#define IG_ATLAS_MISS_CACHE_SLOTS  64u
 #define IG_ATLAS_SHAPE_CACHE_SLOTS 2048u /* 4-way set-associative shaped-run cache (power of 2) */
 #define IG_ATLAS_SHAPE_MAX_TEXT    256u
+#define IG_COLOR_ATLAS_W           1024
+#define IG_COLOR_ATLAS_H           1024
+
+#define IG_SHAPED_GLYPH_COLOR      (1u << 0)
 
 typedef struct {
     uint32_t codepoint;
@@ -27,6 +34,8 @@ typedef struct {
     int32_t  x_offset;
     int32_t  y_offset;
     int32_t  x_advance;
+    uint16_t font_id;   /* 0..7 primary, 8..23 fallback */
+    uint16_t flags;     /* IG_SHAPED_GLYPH_* */
 } ig_shaped_glyph_t;
 
 typedef struct {
@@ -66,9 +75,24 @@ typedef struct {
     uint16_t w;
     uint16_t h;
     float    u0, v0, u1, v1;
-    uint8_t  phase; /* 0..3 horizontal fractional phase: 0.00, 0.25, 0.50, 0.75 px */
+    uint8_t  phase;    /* 0..3 horizontal fractional phase: 0.00, 0.25, 0.50, 0.75 px */
+    bool     is_color; /* true = packed in lazy RGBA8 color_pixels atlas */
     bool     used;
 } ig_atlas_glyph_t;
+
+typedef struct {
+    FT_Face    face;
+    hb_font_t *hb_font;
+    void      *fc_charset; /* FcCharSet * (opaque in public header) */
+    char       path[512];
+    int        face_index;
+    uint16_t   cur_px;
+    float      bitmap_scale; /* 1.0f scalable; phys_px / strike_ppem for fixed CBDT strikes */
+    bool       is_color;
+    bool       is_fixed_size;
+    bool       uses_ot_funcs;
+    bool       in_use;
+} ig_atlas_fb_font_t;
 
 typedef struct ig_text_atlas {
     FT_Library        ft;
@@ -84,6 +108,23 @@ typedef struct ig_text_atlas {
     int               dirty_y0;
     int               dirty_y1;
     float             measure_dpi_scale;
+
+    /* Lazy Fontconfig script & color-emoji fallback cache (0 per-frame Fc calls once cached) */
+    ig_atlas_fb_font_t fallbacks[IG_ATLAS_MAX_FALLBACKS];
+    uint32_t           fallback_count;
+    uint32_t           miss_cps[IG_ATLAS_MISS_CACHE_SLOTS];
+    uint32_t           miss_cursor;
+
+    /* Lazily allocated RGBA8 Color Emoji atlas (0 B allocated until first color glyph!) */
+    uint8_t          *color_pixels; /* NULL until first color glyph; IG_COLOR_ATLAS_W * IG_COLOR_ATLAS_H * 4 premul sRGB RGBA8 */
+    int               color_pen_x;
+    int               color_pen_y;
+    int               color_row_h;
+    bool              color_dirty;
+    int               color_dirty_y0;
+    int               color_dirty_y1;
+    uint32_t          color_glyph_count;
+    uint32_t          color_reset_gen;
 
     /* Discovered desktop system typography metadata (resolves ISS-001) */
     char              sans_family[128];

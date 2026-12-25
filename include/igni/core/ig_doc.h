@@ -64,6 +64,8 @@ bool ig_doc_delete(ig_ctx_t *ctx, ig_doc_t doc, uint32_t pos, uint32_t len, uint
 bool ig_doc_insert_at_cursor(ig_ctx_t *ctx, ig_doc_t doc, const char *utf8, uint32_t len, uint64_t time_ms);
 bool ig_doc_backspace(ig_ctx_t *ctx, ig_doc_t doc, bool word, uint64_t time_ms);
 bool ig_doc_delete_forward(ig_ctx_t *ctx, ig_doc_t doc, bool word, uint64_t time_ms);
+bool ig_doc_delete_surrounding(ig_ctx_t *ctx, ig_doc_t doc,
+                               uint32_t before_bytes, uint32_t after_bytes, uint64_t time_ms);
 
 /* Cursor & Selection Engine */
 uint32_t ig_doc_cursor(const ig_ctx_t *ctx, ig_doc_t doc);

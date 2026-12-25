@@ -746,7 +746,7 @@ static void test_wasm_backend_and_host_runtime_contracts(void) {
               strstr(next_tmr_fn, "scroll_wake") != NULL,
               "ig_wasm_touch_up & ig_wasm_next_timer_ms defer ARIA timers during active touch and wake pending urgent/scroll flushes cleanly after release");
         CHECK(strstr(wasm_c, "wasm_emit_word_runs") != NULL &&
-              strstr(wasm_c, "wasm_measure_run_words") != NULL,
+              strstr(wasm_c, "wasm_measure_lines") != NULL,
               "ig_wasm.c splits multi-word lines into cached word runs");
         CHECK(strstr(wasm_c, "export_name(\"ig_wasm_router_chunk_at\")") != NULL &&
               strstr(wasm_c, "ig_ctx_router_chunk_at(g_ctx, idx)") != NULL,

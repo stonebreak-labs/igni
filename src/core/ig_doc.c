@@ -766,6 +766,21 @@ bool ig_doc_delete_forward(ig_ctx_t *ctx, ig_doc_t doc, bool word, uint64_t time
     return ig_doc_delete(ctx, doc, d->cursor, next - d->cursor, time_ms);
 }
 
+bool ig_doc_delete_surrounding(ig_ctx_t *ctx, ig_doc_t doc,
+                               uint32_t before_bytes, uint32_t after_bytes, uint64_t time_ms) {
+    ig_doc_rec_t *d = ig_doc_resolve(ctx, doc, NULL);
+    if (!d || (before_bytes == 0u && after_bytes == 0u)) return false;
+    uint32_t total = doc_len_raw(d);
+    uint32_t cur   = d->cursor <= total ? d->cursor : total;
+    uint32_t start = (before_bytes >= cur) ? 0u : (cur - before_bytes);
+    while (start > 0u && is_utf8_cont((uint8_t)doc_byte_at(d, start))) start--;
+    uint32_t rem = total - cur;
+    uint32_t end = (after_bytes >= rem) ? total : (cur + after_bytes);
+    while (end < total && is_utf8_cont((uint8_t)doc_byte_at(d, end))) end++;
+    if (end <= start) return false;
+    return ig_doc_delete(ctx, doc, start, end - start, time_ms);
+}
+
 /* ==================== Cursor & Selection Navigation ==================== */
 
 uint32_t ig_doc_cursor(const ig_ctx_t *ctx, ig_doc_t doc) {
@@ -2035,7 +2050,14 @@ static void ig_tf_on_text(ig_ev_t *ev, void *ud) {
 static void ig_tf_on_ime(ig_ev_t *ev, void *ud) {
     ig_tf_rt_t *rt = (ig_tf_rt_t *)ud;
     if (rt->disabled) return;
-    ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
+    if (ev->type == IG_EV_IME_DELETE_SURROUNDING) {
+        if (ig_doc_delete_surrounding(ev->ctx, rt->doc, ev->ime_del_before, ev->ime_del_after, ev->time_ms) &&
+            rt->on_change) {
+            rt->on_change(ev->ctx, rt->doc, rt->ud);
+        }
+    } else {
+        ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
+    }
     ev->prevent_default = true;
 }
 
@@ -2185,6 +2207,7 @@ ig_node_t ig_build_textfield(ig_ctx_t *ctx, const ig_textfield_t *spec) {
     ig_node_on(ctx, box, IG_EV_KEY_DOWN,     false, ig_tf_on_key,        rt);
     ig_node_on(ctx, box, IG_EV_TEXT_INPUT,   false, ig_tf_on_text,       rt);
     ig_node_on(ctx, box, IG_EV_IME_PREEDIT,  false, ig_tf_on_ime,        rt);
+    ig_node_on(ctx, box, IG_EV_IME_DELETE_SURROUNDING, false, ig_tf_on_ime, rt);
     ig_node_on(ctx, box, IG_EV_FOCUS,        false, ig_tf_on_focus_blur,   rt);
     ig_node_on(ctx, box, IG_EV_BLUR,         false, ig_tf_on_focus_blur,   rt);
     ig_node_on(ctx, box, IG_EV_CONTEXT_MENU, false, ig_tf_on_context_menu, rt);
@@ -3208,7 +3231,14 @@ static void ig_ed_on_text(ig_ev_t *ev, void *ud) {
 static void ig_ed_on_ime(ig_ev_t *ev, void *ud) {
     ig_ed_rt_t *rt = (ig_ed_rt_t *)ud;
     if (rt->read_only) return;
-    ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
+    if (ev->type == IG_EV_IME_DELETE_SURROUNDING) {
+        if (ig_doc_delete_surrounding(ev->ctx, rt->doc, ev->ime_del_before, ev->ime_del_after, ev->time_ms) &&
+            rt->on_change) {
+            rt->on_change(ev->ctx, rt->doc, rt->ud);
+        }
+    } else {
+        ig_doc_set_preedit(ev->ctx, rt->doc, ev->ime_preedit, ev->ime_cursor);
+    }
     ev->prevent_default = true;
 }
 
@@ -3340,6 +3370,7 @@ ig_node_t ig_build_code_editor(ig_ctx_t *ctx, const ig_editor_t *spec) {
     ig_node_on(ctx, box, IG_EV_KEY_DOWN,     false, ig_ed_on_key,        rt);
     ig_node_on(ctx, box, IG_EV_TEXT_INPUT,   false, ig_ed_on_text,       rt);
     ig_node_on(ctx, box, IG_EV_IME_PREEDIT,  false, ig_ed_on_ime,        rt);
+    ig_node_on(ctx, box, IG_EV_IME_DELETE_SURROUNDING, false, ig_ed_on_ime, rt);
     ig_node_on(ctx, box, IG_EV_FOCUS,        false, ig_ed_on_focus_blur,   rt);
     ig_node_on(ctx, box, IG_EV_BLUR,         false, ig_ed_on_focus_blur,   rt);
     ig_node_on(ctx, box, IG_EV_CONTEXT_MENU, false, ig_ed_on_context_menu, rt);

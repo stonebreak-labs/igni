@@ -35,7 +35,8 @@ typedef enum {
     IG_EV_NAV_FORWARD,
     IG_EV_CONTEXT_MENU,
     IG_EV_FILE_DROP,
-    IG_EV_POINTER_CANCEL
+    IG_EV_POINTER_CANCEL,
+    IG_EV_IME_DELETE_SURROUNDING
 } ig_ev_type_t;
 
 #define IG_EV_DOUBLE_CLICK IG_EV_DBLCLICK
@@ -139,6 +140,8 @@ typedef struct {
     char           text[32];
     char           ime_preedit[128];
     uint32_t       ime_cursor;
+    uint32_t       ime_del_before;
+    uint32_t       ime_del_after;
 
     bool           stop_propagation;
     bool           prevent_default;
@@ -186,6 +189,9 @@ void ig_input_key_ex(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods, b
 void ig_input_text(ig_ctx_t *ctx, ig_win_t win, const char *utf8_text, uint64_t time_ms);
 void ig_input_ime_preedit(ig_ctx_t *ctx, ig_win_t win, const char *utf8_preedit,
                            uint32_t cursor_byte, uint64_t time_ms);
+void ig_input_ime_delete_surrounding(ig_ctx_t *ctx, ig_win_t win,
+                                     uint32_t before_bytes, uint32_t after_bytes,
+                                     uint64_t time_ms);
 void ig_input_nav(ig_ctx_t *ctx, ig_win_t win, bool forward, uint64_t time_ms);
 void ig_input_set_mods(ig_ctx_t *ctx, uint32_t mods);
 bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32_t mods, uint64_t time_ms);
@@ -228,6 +234,8 @@ ig_node_t ig_focus_get(const ig_ctx_t *ctx);
 bool       ig_focus_is_keyboard_mode(const ig_ctx_t *ctx);
 bool       ig_focus_is_text_input(const ig_ctx_t *ctx);
 bool       ig_focus_caret_rect(const ig_ctx_t *ctx, ig_rect_t *out_rect);
+bool       ig_win_focused_ime_rect(const ig_ctx_t *ctx, ig_win_t win, ig_rect_t *out_rect);
+bool       ig_win_focused_ime_is_multiline(const ig_ctx_t *ctx, ig_win_t win);
 ig_node_t ig_focus_next(ig_ctx_t *ctx, ig_win_t win);
 ig_node_t ig_focus_prev(ig_ctx_t *ctx, ig_win_t win);
 ig_node_t ig_focus_step_ex(ig_ctx_t *ctx, ig_win_t win, int dir,

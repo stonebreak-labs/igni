@@ -320,11 +320,27 @@ struct ig_wl_backend {
     /* IME (zwp_text_input_v3) */
     struct zwp_text_input_manager_v3      *ti_mgr;
     struct zwp_text_input_v3              *ti;
-    char                                   ime_preedit[128];
+    struct wl_surface                     *ti_surface;
+    ig_win_t                               ime_win;
+    ig_node_t                              ime_focus_node;
+    bool                                   ime_entered;
+    bool                                   ime_enabled;
+    uint32_t                               ime_commit_serial;
+    bool                                   ime_has_rect;
+    int32_t                                ime_rect_x;
+    int32_t                                ime_rect_y;
+    int32_t                                ime_rect_w;
+    int32_t                                ime_rect_h;
+    uint32_t                               ime_content_hint;
+    uint32_t                               ime_content_purpose;
+    char                                   ime_preedit[256];
     uint32_t                               ime_preedit_cursor;
-    char                                   ime_commit[128];
+    char                                   ime_commit[512];
+    uint32_t                               ime_del_before;
+    uint32_t                               ime_del_after;
     bool                                   ime_has_preedit;
     bool                                   ime_has_commit;
+    bool                                   ime_has_del_surrounding;
 
     /* Control socket (--ctl-sock) */
     int                                    ctl_fd;

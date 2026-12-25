@@ -866,6 +866,62 @@ function clampLetterSpacingEm(em) {
   return Math.max(-0.25, Math.min(1.0, em));
 }
 
+const EMOJI_QUICK_RE = /[\u{1F000}-\u{1FAFF}\u{231A}-\u{23FA}\u{25AA}-\u{25FE}\u{2600}-\u{27BF}\u{2B1B}-\u{2B55}\uFE0F\u20E3]/u;
+
+function isEmojiPresCp(cp) {
+  if (cp >= 0x1F300 && cp <= 0x1FAFF) return true;
+  if (cp >= 0x1F1E6 && cp <= 0x1F1FF) return true;
+  if (cp === 0x1F004 || cp === 0x1F0CF || cp === 0x1F18E || (cp >= 0x1F191 && cp <= 0x1F19A) || (cp >= 0x1F201 && cp <= 0x1F251)) return true;
+  if ((cp >= 0x231A && cp <= 0x231B) || (cp >= 0x23E9 && cp <= 0x23EC) || cp === 0x23F0 || cp === 0x23F3) return true;
+  if ((cp >= 0x25AA && cp <= 0x25FE) || (cp >= 0x2600 && cp <= 0x27BF) || cp === 0x2B1B || cp === 0x2B1C || cp === 0x2B50 || cp === 0x2B55) return true;
+  return false;
+}
+
+function splitEmojiRuns(str) {
+  if (!EMOJI_QUICK_RE.test(str)) return null;
+  const cps = Array.from(str);
+  const segs = [];
+  let i = 0;
+  while (i < cps.length) {
+    let cluster = cps[i];
+    const cp0 = cps[i].codePointAt(0);
+    let forceEmoji = false;
+    let forceText = false;
+    let hasZwj = false;
+    i++;
+    if (cp0 >= 0x1F1E6 && cp0 <= 0x1F1FF && i < cps.length) {
+      const cp1 = cps[i].codePointAt(0);
+      if (cp1 >= 0x1F1E6 && cp1 <= 0x1F1FF) { cluster += cps[i++]; forceEmoji = true; }
+    }
+    while (i < cps.length) {
+      const nxt = cps[i].codePointAt(0);
+      if (nxt === 0xFE0F) { forceEmoji = true; cluster += cps[i++]; }
+      else if (nxt === 0xFE0E) { forceText = true; cluster += cps[i++]; }
+      else if ((nxt >= 0x1F3FB && nxt <= 0x1F3FF) || (nxt >= 0xE0020 && nxt <= 0xE007F) || nxt === 0x20E3) {
+        forceEmoji = true; cluster += cps[i++];
+      } else if (nxt === 0x200D) {
+        const emojiBase = !forceText && (forceEmoji || isEmojiPresCp(cp0) || cp0 >= 0x2300);
+        if (!emojiBase) break;
+        hasZwj = true; cluster += cps[i++];
+        if (i < cps.length) {
+          const jcp = cps[i].codePointAt(0);
+          if (isEmojiPresCp(jcp)) forceEmoji = true;
+          cluster += cps[i++];
+        }
+      } else {
+        break;
+      }
+    }
+    const isEm = !forceText && (forceEmoji || isEmojiPresCp(cp0) || (hasZwj && cp0 >= 0x2300));
+    if (segs.length > 0 && segs[segs.length - 1].isEmoji === isEm) {
+      segs[segs.length - 1].text += cluster;
+    } else {
+      segs.push({ text: cluster, isEmoji: isEm });
+    }
+  }
+  return segs;
+}
+
 class GlyphAtlas {
   constructor() {
     this.canvas = document.createElement("canvas");
@@ -1117,8 +1173,23 @@ class GlyphAtlas {
     this.dirtyY1 = Math.max(this.dirtyY1, Math.min(ATLAS_H, y + h + 1));
     this.dirty = true;
 
+    let hasColor = false;
+    if (EMOJI_QUICK_RE.test(str)) {
+      const img = this.ctx.getImageData(x, y, w, h).data;
+      for (let pi = 0; pi < img.length; pi += 4) {
+        const a = img[pi + 3];
+        if (a > 24) {
+          const r = img[pi], gv = img[pi + 1], b = img[pi + 2];
+          const maxC = r > gv ? (r > b ? r : b) : (gv > b ? gv : b);
+          const minC = r < gv ? (r < b ? r : b) : (gv < b ? gv : b);
+          /* Monochrome text uses fillStyle="#ffffff"; detect both chromatic and shaded/grayscale color emoji */
+          if ((maxC - minC) > 10 || (a > 180 && maxC < 225)) { hasColor = true; break; }
+        }
+      }
+    }
+
     g = {
-      w, h, padL,
+      w, h, padL, hasColor,
       u0: x / ATLAS_W, v0: y / ATLAS_H,
       u1: (x + w) / ATLAS_W, v1: (y + h) / ATLAS_H,
     };
@@ -1138,6 +1209,18 @@ class GlyphAtlas {
     const y1 = Math.max(y0 + 1, Math.min(ATLAS_H, this.dirtyY1));
     const h = y1 - y0;
     const pixels = this.ctx.getImageData(x0, y0, w, h).data;
+    /* Premultiply sRGB RGB by alpha before GPU upload so linear texture filtering around
+     * transformed/scaled color emoji edges matches Vulkan's premultiplied RGBA8 atlas (0 dark halos). */
+    for (let pi = 0; pi < pixels.length; pi += 4) {
+      const a = pixels[pi + 3];
+      if (a === 0) {
+        pixels[pi] = 0; pixels[pi + 1] = 0; pixels[pi + 2] = 0;
+      } else if (a < 255) {
+        pixels[pi]     = (pixels[pi]     * a + 127) / 255 | 0;
+        pixels[pi + 1] = (pixels[pi + 1] * a + 127) / 255 | 0;
+        pixels[pi + 2] = (pixels[pi + 2] * a + 127) / 255 | 0;
+      }
+    }
     this.dirtyX0 = ATLAS_W;
     this.dirtyY0 = ATLAS_H;
     this.dirtyX1 = 0;
@@ -1920,11 +2003,30 @@ export async function mountIgni(canvas, opts = {}) {
       },
       ig_wasm_js_emit_run: (slot, logicalPx, scale, lsEm, pxX, pxY, r, g, b, a, stemDark, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
-        const run = atlas.getRun(slot, logicalPx, scale, str, lsEm);
-        wasm.ig_wasm_push_glyph_quad(
-          Math.round(pxX) - run.padL, Math.round(pxY), run.w, run.h,
-          run.u0, run.v0, run.u1, run.v1, r, g, b, a, stemDark
-        );
+        const segs = splitEmojiRuns(str);
+        if (!segs || segs.length <= 1) {
+          const run = atlas.getRun(slot, logicalPx, scale, str, lsEm);
+          wasm.ig_wasm_push_glyph_quad(
+            Math.round(pxX) - run.padL, Math.round(pxY), run.w, run.h,
+            run.u0, run.v0, run.u1, run.v1, r, g, b, a, run.hasColor ? 2.0 : stemDark
+          );
+          return;
+        }
+        const sc = (scale && scale >= 0.25) ? scale : 1;
+        const physPx = Math.max(8, Math.round(logicalPx * sc));
+        const lsPhys = clampLetterSpacingEm(lsEm) * physPx;
+        let curX = pxX;
+        for (let si = 0; si < segs.length; si++) {
+          const seg = segs[si];
+          const run = atlas.getRun(slot, logicalPx, scale, seg.text, lsEm);
+          wasm.ig_wasm_push_glyph_quad(
+            Math.round(curX) - run.padL, Math.round(pxY), run.w, run.h,
+            run.u0, run.v0, run.u1, run.v1, r, g, b, a, run.hasColor ? 2.0 : stemDark
+          );
+          if (si + 1 < segs.length) {
+            curX += atlas.measureRun(slot, logicalPx, scale, seg.text, lsEm) * sc + lsPhys;
+          }
+        }
       },
       ig_wasm_js_a11y_begin: (focusedRaw, kbMode) => {
         a11yBridge.begin(focusedRaw, kbMode);
