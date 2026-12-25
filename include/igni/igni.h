@@ -25,6 +25,7 @@
 #include "core/ig_components.h"
 #include "core/ig_keymap.h"
 #include "core/ig_collections.h"
+#include "core/ig_listitem.h"
 #include "core/ig_datagrid.h"
 #include "core/ig_resource.h"
 #include "core/ig_widgets_v4.h"
