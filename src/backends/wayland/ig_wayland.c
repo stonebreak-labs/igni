@@ -1291,7 +1291,7 @@ static void output_geometry(void *data, struct wl_output *wo,
                             int32_t phys_w, int32_t phys_h,
                             int32_t subpixel, const char *make, const char *model,
                             int32_t transform) {
-    (void)wo; (void)make; (void)model;
+    (void)wo;
     ig_wl_output_info_t *o = (ig_wl_output_info_t *)data;
     if (!o || !o->active) return;
     o->x = x;
@@ -1300,6 +1300,11 @@ static void output_geometry(void *data, struct wl_output *wo,
     o->phys_height_mm = phys_h;
     o->subpixel       = subpixel;
     o->transform      = transform;
+    if (o->description[0] == '\0' && ((make && make[0]) || (model && model[0]))) {
+        snprintf(o->description, sizeof(o->description), "%s%s%s",
+                 make ? make : "", (make && make[0] && model && model[0]) ? " " : "",
+                 model ? model : "");
+    }
 }
 
 static void output_mode(void *data, struct wl_output *wo,

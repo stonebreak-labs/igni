@@ -593,6 +593,9 @@ const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_i
             int byte_w = lcd_subpixel ? (gw * 3) : gw;
 
             if (byte_w > 0 && gh > 0) {
+                if (byte_w + 4 >= IG_ATLAS_W || gh + 4 >= IG_ATLAS_H) {
+                    return NULL;
+                }
                 if (a->pen_x + byte_w + 2 >= IG_ATLAS_W) {
                     a->pen_x = 2;
                     a->pen_y += a->row_h + 2;
