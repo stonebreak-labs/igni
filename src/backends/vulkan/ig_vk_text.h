@@ -116,25 +116,16 @@ static inline float vk_clamp01(float x) {
     return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
 }
 
-static float vk_text_clarity_sharp(uint8_t text_clarity, float scale, uint16_t phys_px) {
-    if (text_clarity == (uint8_t)IG_TEXT_CLARITY_SOFT_EDITORIAL) {
-        return 0.0f;
-    }
-    if (text_clarity == (uint8_t)IG_TEXT_CLARITY_CRISP_STEMS) {
-        float sz_t = vk_clamp01((28.0f - (float)phys_px) / 8.0f);
-        if (sz_t < 0.25f) sz_t = 0.25f;
-        float dpi_t = vk_clamp01((1.85f - scale) / 0.60f);
-        return sz_t * dpi_t;
-    }
-    float dpi_t = vk_clamp01((1.60f - scale) / 0.60f);
-    float sz_t  = vk_clamp01((24.0f - (float)phys_px) / 8.0f);
-    return dpi_t * sz_t * 0.60f;
+static float vk_default_text_sharp(float scale, uint16_t phys_px) {
+    float dpi_t = vk_clamp01((1.75f - scale) / 0.75f);
+    float sz_t  = vk_clamp01((26.0f - (float)phys_px) / 10.0f);
+    return dpi_t * sz_t * 0.45f;
 }
 
 static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
                                uint16_t slot, float logical_px, float scale,
                                uint8_t flags, float letter_spacing_em,
-                               uint8_t text_clarity,
+                               uint8_t eff_subpixel,
                                float pen_x_phys, float baseline_y_phys,
                                ig_rgba_t col, bool stem_dark, bool underline,
                                const float clip[4], vk_mat2d_t mat, float opacity,
@@ -154,18 +145,10 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
         return;
     }
 
-    bool grid_fit_stems = false;
-    if (text_clarity == (uint8_t)IG_TEXT_CLARITY_BALANCED) {
-        if (scale <= 1.375f && phys_px <= 20u) {
-            /* Integer-snapped 2D stem grid-fitting (never half-pixel-shift a grid-fitted stem!) */
-            grid_fit_stems = true;
-        }
-    } else if (text_clarity == (uint8_t)IG_TEXT_CLARITY_CRISP_STEMS) {
-        if (scale <= 1.60f && phys_px <= 24u) {
-            grid_fit_stems = true;
-        }
-    }
-    float sharp = vk_text_clarity_sharp(text_clarity, scale, phys_px);
+    bool is_axis_aligned = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
+                            fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
+    bool use_lcd = (eff_subpixel != 0u) && is_axis_aligned && v->has_dual_src_blend;
+    float sharp = vk_default_text_sharp(scale, phys_px);
 
     float ls_em   = vk_clamp_ls_em(letter_spacing_em);
     float ls_phys = (ls_em != 0.0f) ? (ls_em * (float)phys_px) : 0.0f;
@@ -175,29 +158,35 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
         if (i > 0u && ls_phys != 0.0f && sg->cluster != run->glyphs[i - 1u].cluster) {
             pen += ls_phys;
         }
-        float fx = pen + (float)sg->x_offset / 64.0f;
-        int32_t int_x = 0;
-        uint8_t phase = 0u;
-        if (grid_fit_stems) {
-            int_x = (int32_t)floorf(fx + 0.5f);
-            phase = 0u;
-        } else {
-            int32_t qx = (int32_t)floorf(fx * 4.0f + 0.5f);
-            int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
-            phase = (uint8_t)(qx - int_x * 4);
-        }
+        float fx_base = pen + (float)sg->x_offset / 64.0f;
+        float fx_q    = is_axis_aligned ? (fx_base + mat.tx) : fx_base;
+        int32_t qx    = (int32_t)floorf(fx_q * 4.0f + 0.5f);
+        int32_t int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
+        uint8_t phase = (uint8_t)(qx - int_x * 4);
         const ig_atlas_glyph_t *g = ig_text_atlas_get_ex(atlas, sg->font_id, phys_px,
-                                                         sg->codepoint, phase, grid_fit_stems);
+                                                         sg->codepoint, phase, use_lcd);
         if (g && g->w > 0u && g->h > 0u) {
-            float gx = (float)int_x + (float)g->bearing_x;
-            float gy = roundf(baseline_y_phys - (float)sg->y_offset / 64.0f) - (float)g->bearing_y;
+            float gx = is_axis_aligned
+                     ? ((float)(int_x + g->bearing_x) - mat.tx)
+                     : ((float)int_x + (float)g->bearing_x);
+            float gy = is_axis_aligned
+                     ? (roundf(baseline_y_phys - (float)sg->y_offset / 64.0f + mat.ty) - mat.ty - (float)g->bearing_y)
+                     : (roundf(baseline_y_phys - (float)sg->y_offset / 64.0f) - (float)g->bearing_y);
             ig_gpu_quad_t q;
             memset(&q, 0, sizeof(q));
             q.rect[0] = gx; q.rect[1] = gy; q.rect[2] = (float)g->w; q.rect[3] = (float)g->h;
-            q.uv[0] = g->u0; q.uv[1] = g->v0; q.uv[2] = g->u1; q.uv[3] = g->v1;
+            if (g->is_lcd && !g->is_color) {
+                q.uv[0] = (float)g->atlas_x;
+                q.uv[1] = (float)g->atlas_y;
+                q.uv[2] = (eff_subpixel == 2u) ? 1.0f : 0.0f;
+                q.uv[3] = 0.0f;
+                q.params[0] = 6.0f; /* 6 = linear-light 3x horizontal LCD subpixel glyph */
+            } else {
+                q.uv[0] = g->u0; q.uv[1] = g->v0; q.uv[2] = g->u1; q.uv[3] = g->v1;
+                q.params[0] = g->is_color ? 5.0f : 1.0f; /* 5 = color RGBA8 emoji, 1 = monochrome R8 glyph */
+            }
             q.fill_rgba[0] = col.r; q.fill_rgba[1] = col.g; q.fill_rgba[2] = col.b; q.fill_rgba[3] = col.a;
             memcpy(q.clip_rect, clip, sizeof(q.clip_rect));
-            q.params[0] = g->is_color ? 5.0f : 1.0f; /* 5 = color RGBA8 emoji, 1 = monochrome R8 glyph */
             q.params[1] = g->is_color ? 0.0f : sharp;
             q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
             q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = opacity;
@@ -325,7 +314,8 @@ static float vk_measure_spanned_range(ig_text_atlas_t *atlas, const ig_render_cm
 }
 
 static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_render_cmd_t *cmd,
-                             float scale, bool is_dark, const float clip[4], vk_mat2d_t mat, float opacity) {
+                             float scale, bool is_dark, uint8_t eff_subpixel,
+                             const float clip[4], vk_mat2d_t mat, float opacity) {
     ig_text_atlas_t *atlas = v->text_atlas;
     if (!atlas || !plan->text_arena || cmd->text_len == 0u) return;
     const char *txt = plan->text_arena + cmd->text_offset;
@@ -456,7 +446,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                                              line_h_phys, scale, &pill, clip, mat, opacity);
                     }
                     float adv = 0.0f;
-                    vk_emit_shaped_run(v, atlas, rslot, rfpx, scale, tflags, ls_em, plan->text_clarity,
+                    vk_emit_shaped_run(v, atlas, rslot, rfpx, scale, tflags, ls_em, eff_subpixel,
                                        text_x, pen_y, rcol, rdark, rul, clip, mat, opacity,
                                        txt + p, run_end - p, &adv);
                     pen_x = text_x + adv + (ins.right_inner + ins.right_outer) * scale;
@@ -492,7 +482,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                 if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - lw) * 0.5f);
                 else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - lw);
             }
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, tflags, ls_em, plan->text_clarity,
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, tflags, ls_em, eff_subpixel,
                                base_x_phys + dx * scale, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, i - ls, NULL);
@@ -530,7 +520,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
             float dx = 0.0f;
             if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - cur_w) * 0.5f);
             else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - cur_w);
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, tflags, ls_em, plan->text_clarity,
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, tflags, ls_em, eff_subpixel,
                                base_x_phys + dx * scale, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, le - ls, NULL);

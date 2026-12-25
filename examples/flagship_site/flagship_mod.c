@@ -58,8 +58,8 @@ static void flagship_mod_clarity_effect(ig_ctx_t *ctx, void *ud) {
     flagship_mod_state_t *s = (flagship_mod_state_t *)ud;
     if (!s || ig_sig_is_null(s->clarity_ab_sig.sig)) return;
     int32_t opt = ig_get(ctx, s->clarity_ab_sig);
-    if (opt < 0 || opt > 2) opt = 0;
-    ig_theme_set_text_clarity(ctx, (ig_text_clarity_t)opt);
+    if (opt < 0 || opt > 3) opt = 0;
+    ig_theme_set_subpixel_policy(ctx, (ig_subpixel_policy_t)opt);
     if (!ig_sig_is_null(s->app.cw_clarity_mode) && ig_sig_is_alive(ctx, s->app.cw_clarity_mode)) {
         IG_UNTRACK(ctx) {
             ig_sig_set_i32(ctx, s->app.cw_clarity_mode, opt);
@@ -70,23 +70,25 @@ static void flagship_mod_clarity_effect(ig_ctx_t *ctx, void *ud) {
 static void flagship_mod_mount(ig_ctx_t *ctx, ig_node_t root, void *st_raw) {
     flagship_mod_state_t *s = (flagship_mod_state_t *)st_raw;
     if (!s) return;
-    static const char *const k_clarity_opts[3] = {
-        "Balanced Desktop & OLED (Default)",
-        "Crisp Stem Grid-Fit",
-        "Soft Editorial (v0.4.1)",
+    static const char *const k_subpixel_opts[4] = {
+        "Auto Per-Monitor (Default)",
+        "Grayscale (OLED)",
+        "RGB LCD (3x Linear)",
+        "BGR LCD (3x Linear)",
     };
-    static const char *const k_clarity_notes[3] = {
-        "DPI-aware 1.0x/1.25x integer-snapped stem grid-fit + smooth 4-phase at HiDPI (0 LSB chroma).",
-        "Integer-snapped horizontal & vertical stem grid-fit + high-acuity CIE L* curve.",
-        "Unhinted-X 4-phase FT_LOAD_TARGET_LIGHT + v0.4.1 editorial CIE L* curve.",
+    static const char *const k_subpixel_notes[4] = {
+        "Auto-detects per-monitor LCD RGB/BGR vs OLED/HiDPI/transparent grayscale (0 layout passes).",
+        "Spacing-locked 4-phase pure grayscale (0 LSB chroma, ideal for QD-OLED / WOLED).",
+        "Force 3x horizontal RGB linear-light LCD subpixel AA (opaque surfaces).",
+        "Force 3x horizontal BGR linear-light LCD subpixel AA (opaque surfaces).",
     };
     s->clarity_ab_sig = ig_ab_register(ctx, &(ig_ab_spec_t){
-        .id           = "text_clarity",
-        .title        = "Desktop & OLED Text Clarity (1.0x / 1.25x)",
-        .description  = "Compare stem alignment & CIE L* coverage calibration live across routes, zoom, and themes.",
-        .options      = k_clarity_opts,
-        .option_notes = k_clarity_notes,
-        .option_count = 3u,
+        .id           = "subpixel_policy",
+        .title        = "Text Subpixel Policy (Auto / OLED / RGB / BGR)",
+        .description  = "Compare spacing-locked 4-phase grayscale and 3x linear-light LCD subpixel rendering live.",
+        .options      = k_subpixel_opts,
+        .option_notes = k_subpixel_notes,
+        .option_count = 4u,
         .default_idx  = 0,
     });
     ig_win_t win = ig_node_window(ctx, root);

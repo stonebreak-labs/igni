@@ -434,6 +434,12 @@ void ig_wasm_push_glyph_quad(float x, float y, float w, float h,
                               float r, float g, float b, float a, float stem_dark) {
     wasm_gpu_quad_t q;
     memset(&q, 0, sizeof(q));
+    bool is_axis_aligned = (fabsf(g_cur_mat[1]) < 1e-4f && fabsf(g_cur_mat[2]) < 1e-4f &&
+                            fabsf(g_cur_mat[0] - 1.0f) < 1e-4f && fabsf(g_cur_mat[3] - 1.0f) < 1e-4f);
+    if (is_axis_aligned) {
+        x = roundf(x + g_cur_tx[0]) - g_cur_tx[0];
+        y = roundf(y + g_cur_tx[1]) - g_cur_tx[1];
+    }
     q.rect[0] = x; q.rect[1] = y; q.rect[2] = w; q.rect[3] = h;
     q.uv[0] = u0; q.uv[1] = v0; q.uv[2] = u1; q.uv[3] = v1;
     q.fill_rgba[0] = r; q.fill_rgba[1] = g; q.fill_rgba[2] = b; q.fill_rgba[3] = a;

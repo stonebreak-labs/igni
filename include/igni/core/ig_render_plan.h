@@ -129,7 +129,7 @@ typedef struct {
     ig_rgba_t        theme_accent;
     bool              reduced_motion;
     bool              has_pointer;
-    uint8_t           text_clarity;
+    uint8_t           subpixel_policy;
     float             pointer_x;
     float             pointer_y;
     float             shader_render_scale;

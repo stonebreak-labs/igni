@@ -152,12 +152,22 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
             }
         }
     }
+    VkPhysicalDeviceFeatures sup_feats;
+    vkGetPhysicalDeviceFeatures(v->phys, &sup_feats);
+    VkPhysicalDeviceFeatures en_feats;
+    memset(&en_feats, 0, sizeof(en_feats));
+    if (sup_feats.dualSrcBlend) {
+        en_feats.dualSrcBlend = VK_TRUE;
+        v->has_dual_src_blend = true;
+    }
+
     VkDeviceCreateInfo dci = {
         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
         .queueCreateInfoCount = 1u,
         .pQueueCreateInfos = &qci,
         .enabledExtensionCount = dev_ext_cnt,
         .ppEnabledExtensionNames = dev_ext_cnt ? dev_exts : NULL,
+        .pEnabledFeatures = v->has_dual_src_blend ? &en_feats : NULL,
     };
     if (vkCreateDevice(v->phys, &dci, NULL, &v->device) != VK_SUCCESS) return false;
     vkGetDeviceQueue(v->device, v->queue_family, 0u, &v->queue);
@@ -445,6 +455,22 @@ static bool vk_init_pipelines(ig_vk_t *v) {
         .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
                           VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
     };
+    VkPipelineColorBlendAttachmentState dual_src_blend = {
+        .blendEnable = VK_TRUE,
+        .srcColorBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstColorBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR,
+        .colorBlendOp = VK_BLEND_OP_ADD,
+        .srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE,
+        .dstAlphaBlendFactor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA,
+        .alphaBlendOp = VK_BLEND_OP_ADD,
+        .colorWriteMask = VK_COLOR_COMPONENT_R_BIT | VK_COLOR_COMPONENT_G_BIT |
+                          VK_COLOR_COMPONENT_B_BIT | VK_COLOR_COMPONENT_A_BIT,
+    };
+    VkPipelineColorBlendStateCreateInfo cb_sdf = {
+        .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+        .attachmentCount = 1u,
+        .pAttachments = v->has_dual_src_blend ? &dual_src_blend : &premul_blend,
+    };
     VkPipelineColorBlendStateCreateInfo cb_premul = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
         .attachmentCount = 1u, .pAttachments = &premul_blend,
@@ -457,9 +483,11 @@ static bool vk_init_pipelines(ig_vk_t *v) {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO,
     };
 
-    /* 1. SDF Pipeline */
+    /* 1. SDF Pipeline (dual-source blend when supported for 3x linear-light LCD glyphs) */
     VkShaderModule sdf_vs = vk_shader_mod_z(v->device, k_ui_sdf_vert_spv_z, sizeof(k_ui_sdf_vert_spv_z), k_ui_sdf_vert_spv_raw_size);
-    VkShaderModule sdf_fs = vk_shader_mod_z(v->device, k_ui_sdf_frag_spv_z, sizeof(k_ui_sdf_frag_spv_z), k_ui_sdf_frag_spv_raw_size);
+    VkShaderModule sdf_fs = v->has_dual_src_blend
+        ? vk_shader_mod_z(v->device, k_ui_sdf_frag_spv_z, sizeof(k_ui_sdf_frag_spv_z), k_ui_sdf_frag_spv_raw_size)
+        : vk_shader_mod_z(v->device, k_ui_sdf_nodual_frag_spv_z, sizeof(k_ui_sdf_nodual_frag_spv_z), k_ui_sdf_nodual_frag_spv_raw_size);
     VkPipelineShaderStageCreateInfo sdf_stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,   .module = sdf_vs, .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = sdf_fs, .pName = "main" },
@@ -469,7 +497,7 @@ static bool vk_init_pipelines(ig_vk_t *v) {
         .stageCount = 2u, .pStages = sdf_stages,
         .pVertexInputState = &vi_empty, .pInputAssemblyState = &ia,
         .pViewportState = &vp_st, .pRasterizationState = &rs, .pMultisampleState = &ms_scene,
-        .pColorBlendState = &cb_premul, .pDynamicState = &dyn,
+        .pColorBlendState = &cb_sdf, .pDynamicState = &dyn,
         .layout = v->sdf_pl, .renderPass = v->rp_scene_clear,
     };
     VkResult pipe_res = (sdf_vs && sdf_fs)
@@ -498,6 +526,7 @@ static bool vk_init_pipelines(ig_vk_t *v) {
     };
     gpi.pStages = vec_stages;
     gpi.pVertexInputState = &vi_vec;
+    gpi.pColorBlendState = &cb_premul;
     gpi.layout = v->vec_pl;
     gpi.renderPass = v->rp_scene_clear;
     pipe_res = (vec_vs && vec_fs)

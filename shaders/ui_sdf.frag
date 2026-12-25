@@ -12,6 +12,7 @@
  *   3 = Multi-pass Kawase frosted backdrop blur clipped cleanly to 4-corner sdRoundBox
  *   4 = Rounded-rect clipped image
  *   5 = Full-color RGBA8 emoji glyph (premultiplied sRGB in u_image color atlas, linear-light composited)
+ *   6 = Linear-light 3x horizontal LCD subpixel glyph (dual-source blend, 4-phase X)
  */
 
 struct UiQuad {
@@ -53,7 +54,21 @@ layout(location = 3) in vec2      v_frag_px;
 layout(location = 4) flat in uint v_idx;
 layout(location = 5) in vec2      v_world_px;
 
+#ifndef IG_NO_DUAL_SRC
+layout(location = 0, index = 0) out vec4 o_color;
+layout(location = 0, index = 1) out vec4 o_blend;
+
+void emitPremul(vec4 pm) {
+    o_color = pm;
+    o_blend = vec4(pm.a);
+}
+#else
 layout(location = 0) out vec4 o_color;
+
+void emitPremul(vec4 pm) {
+    o_color = pm;
+}
+#endif
 
 vec3 srgbToLin(vec3 c) {
     vec3 lo = c / 12.92;
@@ -214,9 +229,45 @@ void main() {
         cov = mix(cov_dark, cov_light, fg_p);
         float a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.001) discard;
-        o_color = vec4(lin * a, a);
+        emitPremul(vec4(lin * a, a));
         return;
     }
+
+#ifndef IG_NO_DUAL_SRC
+    if (kind == 6) {
+        /* Linear-light 3x horizontal LCD subpixel glyph (dual-source blend, 4-phase X) */
+        ivec2 lp = ivec2(floor(v_local));
+        if (lp.x < 0 || lp.y < 0 || lp.x >= int(v_size.x + 0.5) || lp.y >= int(v_size.y + 0.5)) {
+            discard;
+        }
+        int ax = int(q.uv.x + 0.5) + lp.x * 3;
+        int ay = int(q.uv.y + 0.5) + lp.y;
+        vec3 cov_raw = vec3(
+            texelFetch(u_atlas, ivec2(ax,     ay), 0).r,
+            texelFetch(u_atlas, ivec2(ax + 1, ay), 0).r,
+            texelFetch(u_atlas, ivec2(ax + 2, ay), 0).r
+        );
+        if (q.uv.z > 0.5) {
+            cov_raw = cov_raw.bgr;
+        }
+        if (max(cov_raw.r, max(cov_raw.g, cov_raw.b)) <= 0.002) discard;
+        vec3 lin = srgbToLin(q.fill_rgba.rgb);
+        float fg_luma = dot(lin, vec3(0.2126, 0.7152, 0.0722));
+        float fg_p = pow(clamp(fg_luma, 0.0, 1.0), 1.0 / 3.0);
+        float sharp = clamp(q.params.y, 0.0, 1.0);
+        float exp_dark  = mix(1.95, 2.18, sharp);
+        float exp_light = mix(1.48, 1.16, sharp);
+        vec3 cov_dark  = vec3(1.0) - pow(max(vec3(1.0) - cov_raw, vec3(0.0)), vec3(exp_dark));
+        vec3 cov_light = pow(cov_raw, vec3(exp_light));
+        vec3 cov = mix(cov_dark, cov_light, fg_p);
+        vec3 a_rgb = cov * (q.fill_rgba.a * opacity);
+        float a_luma = dot(a_rgb, vec3(0.2126, 0.7152, 0.0722));
+        if (max(a_rgb.r, max(a_rgb.g, a_rgb.b)) <= 0.001) discard;
+        o_color = vec4(lin * a_rgb, a_luma);
+        o_blend = vec4(a_rgb, a_luma);
+        return;
+    }
+#endif
 
     if (kind == 5) {
         /* Full-color RGBA8 emoji glyph (premultiplied sRGB in lazily bound color emoji atlas).
@@ -229,7 +280,7 @@ void main() {
         vec3 lin = srgbToLin(rgb_srgb);
         float a = ca * opacity;
         if (a <= 0.001) discard;
-        o_color = vec4(lin * a, a);
+        emitPremul(vec4(lin * a, a));
         return;
     }
 
@@ -247,7 +298,7 @@ void main() {
         float a = cov * q.fill_rgba.a * opacity;
         if (a <= 0.0005) discard;
         vec3 lin = srgbToLin(q.fill_rgba.rgb);
-        o_color = vec4(lin * a, a);
+        emitPremul(vec4(lin * a, a));
         return;
     }
 
@@ -274,7 +325,7 @@ void main() {
         if (q.params.z < 0.5) {
             vec2 uv_screen = clamp(v_frag_px / vp, vec2(0.0), vec2(1.0));
             vec4 blur_lin = texture(u_blur, uv_screen);
-            o_color = vec4(blur_lin.rgb * a, a);
+            emitPremul(vec4(blur_lin.rgb * a, a));
             return;
         }
 
@@ -339,7 +390,7 @@ void main() {
                       ? mix(spec_tint, srgbToLin(q.border_rgba.rgb), 0.22) : spec_tint;
         c += lip_tint * (crisp_lip * lip_dir * lip_gain);
 
-        o_color = vec4(max(c, vec3(0.0)) * a, a);
+        emitPremul(vec4(max(c, vec3(0.0)) * a, a));
         return;
     }
 
@@ -401,7 +452,7 @@ void main() {
         }
         float out_a = img_a * clamp(q.fill_rgba.a, 0.0, 1.0) * outer_cov * opacity;
         if (out_a <= 0.001) discard;
-        o_color = vec4(rgb_lin * out_a, out_a);
+        emitPremul(vec4(rgb_lin * out_a, out_a));
         return;
     }
 
@@ -498,5 +549,5 @@ void main() {
     float mask = outer_cov * opacity;
     float out_a = comb_a * mask;
     if (out_a <= 0.001) discard;
-    o_color = vec4(comb_pm * mask, out_a);
+    emitPremul(vec4(comb_pm * mask, out_a));
 }

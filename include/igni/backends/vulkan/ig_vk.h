@@ -128,6 +128,7 @@ typedef struct {
     bool           swap_transfer_src;
     bool           swapchain_out_of_date;
     bool           minimized;
+    uint8_t        output_subpixel; /* 0 = none/grayscale, 1 = horizontal RGB, 2 = horizontal BGR */
     VkSurfaceKHR   surface;
     VkSwapchainKHR swapchain;
     VkFormat       present_fmt;
@@ -289,7 +290,8 @@ typedef struct ig_vk {
     uint32_t              image_count;
     uint32_t              image_cap;
 
-    /* Guarded zero-copy external memory capabilities (safe on lavapipe/software GPUs) */
+    /* Guarded zero-copy external memory & dual-source blend capabilities (safe on lavapipe/software GPUs) */
+    bool                  has_dual_src_blend;
     bool                  has_ext_mem_fd;
     bool                  has_ext_mem_dmabuf;
     bool                  has_drm_modifier;

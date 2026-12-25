@@ -223,21 +223,21 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
             .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.45f },
         }) {
-            IG_TEXT("Native & OLED Text Clarity (ig_theme_set_text_clarity — 0 layout passes, 0 LSB chroma)", &(ig_text_t){
+            IG_TEXT("Per-Monitor Subpixel Policy (ig_theme_set_subpixel_policy — 0 layout passes, spacing-locked)", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
             });
-            static const char *const k_clarity_full[3] = {
-                "Balanced (Default)", "Crisp Stems", "Soft (v0.4.1)"
+            static const char *const k_clarity_full[4] = {
+                "Auto (Default)", "Grayscale (OLED)", "RGB LCD", "BGR LCD"
             };
-            static const char *const k_clarity_short[3] = {
-                "Balanced", "Crisp", "Soft"
+            static const char *const k_clarity_short[4] = {
+                "Auto", "Gray", "RGB", "BGR"
             };
             IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
                 IG_SEGMENTED(&(ig_segmented_t){
                     .labels     = k_clarity_full,
-                    .count      = 3u,
+                    .count      = 4u,
                     .active     = app->cw_clarity_mode,
-                    .a11y_label = "Native and OLED text clarity mode",
+                    .a11y_label = "Text subpixel rendering policy",
                     .on_change  = cw_clarity_on_change,
                     .ud         = app,
                 });
@@ -245,14 +245,14 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
             IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
                 IG_SEGMENTED(&(ig_segmented_t){
                     .labels     = k_clarity_short,
-                    .count      = 3u,
+                    .count      = 4u,
                     .active     = app->cw_clarity_mode,
-                    .a11y_label = "Text clarity mode compact",
+                    .a11y_label = "Text subpixel policy compact",
                     .on_change  = cw_clarity_on_change,
                     .ud         = app,
                 });
             }
-            IG_TEXT("Il1|HMN EFG 0123456789  \xC2\xB7  ig_scope_alloc(ctx, sizeof(app_t))  \xC2\xB7  1.0x/1.25x stem grid-fit", &(ig_text_t){
+            IG_TEXT("Il1|HMN EFG 0123456789  \xC2\xB7  ig_scope_alloc(ctx, sizeof(app_t))  \xC2\xB7  4-phase spacing-locked", &(ig_text_t){
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
             });
         }

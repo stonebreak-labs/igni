@@ -1204,7 +1204,7 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
     plan->theme_accent       = ctx->tokens.accent;
     plan->reduced_motion     = ctx->calm_motion;
     plan->has_pointer         = ctx->has_hover_pos;
-    plan->text_clarity        = ctx->text_clarity;
+    plan->subpixel_policy     = ctx->subpixel_policy;
     plan->pointer_x           = ctx->hover_x;
     plan->pointer_y           = ctx->hover_y;
     plan->shader_render_scale = ig_shader_render_scale(ctx);

@@ -295,8 +295,8 @@ static void cw_arc_set_smile(ig_ev_t *ev, void *ud) { ig_sig_set_f32(ev->ctx, ((
 
 static void cw_clarity_on_change(ig_ctx_t *ctx, int32_t idx, void *ud) {
     (void)ud;
-    if (idx < 0 || idx > 2) idx = 0;
-    ig_theme_set_text_clarity(ctx, (ig_text_clarity_t)idx);
+    if (idx < 0 || idx > 3) idx = 0;
+    ig_theme_set_subpixel_policy(ctx, (ig_subpixel_policy_t)idx);
 }
 
 static void cw_tnum_on_step(ig_ev_t *ev, void *ud) {

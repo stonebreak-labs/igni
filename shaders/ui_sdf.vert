@@ -61,7 +61,7 @@ void main() {
                       abs(q.xform_mat.x - 1.0) > 1e-4 || abs(q.xform_mat.w - 1.0) > 1e-4;
     float pad = clamp(2.5 / min_sc, 2.0, 6.0);
 
-    if (kind == 1 || kind == 5) {
+    if (kind == 1 || kind == 5 || kind == 6) {
         /* Exact 1:1 when axis-aligned; 1px transparent-gutter apron when rotated/scaled */
         pad = is_xformed ? 1.0 : 0.0;
     } else if (kind == 2) {

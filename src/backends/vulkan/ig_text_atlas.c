@@ -6,6 +6,7 @@
 #include <fcntl.h>
 #include <fontconfig/fontconfig.h>
 #include FT_DRIVER_H
+#include FT_LCD_FILTER_H
 #include FT_MODULE_H
 #include <hb-ot.h>
 #include <math.h>
@@ -371,6 +372,7 @@ bool ig_text_atlas_init_ex(ig_text_atlas_t *a,
     a->measure_dpi_scale = 1.0f;
 
     if (FT_Init_FreeType(&a->ft) != 0) return false;
+    (void)FT_Library_SetLcdFilter(a->ft, FT_LCD_FILTER_DEFAULT);
 
     /* Enable FreeType native stem darkening for linear-light RGBA16F grayscale OLED
      * rendering (autofitter + CFF/Type1/CID). Tuned moderate darkening preserves crisp
@@ -492,9 +494,9 @@ void ig_text_atlas_set_size(ig_text_atlas_t *a, uint16_t font_id, uint16_t px_si
 }
 
 static uint32_t glyph_hash(uint16_t font_id, uint16_t px_size, uint32_t glyph_idx,
-                           uint8_t phase, bool grid_fit_stems) {
+                           uint8_t phase, bool lcd_subpixel) {
     uint32_t h = ((uint32_t)font_id * 0x9e3779b1u) ^ ((uint32_t)px_size << 18) ^
-                 ((uint32_t)((phase & 3u) | (grid_fit_stems ? 4u : 0u)) << 15) ^ glyph_idx;
+                 ((uint32_t)((phase & 3u) | (lcd_subpixel ? 4u : 0u)) << 15) ^ glyph_idx;
     h ^= h >> 16;
     h *= 0x7feb352du;
     h ^= h >> 15;
@@ -529,24 +531,24 @@ static void atlas_reset_shelf(ig_text_atlas_t *a) {
 
 const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_id,
                                               uint16_t px_size, uint32_t glyph_idx,
-                                              uint8_t phase, bool grid_fit_stems) {
+                                              uint8_t phase, bool lcd_subpixel) {
     if (!a) return NULL;
     if (font_id >= IG_ATLAS_TOTAL_FONTS) font_id = 0u;
     if (px_size < 8u) px_size = 8u;
     if (px_size > 128u) px_size = 128u;
     bool color_face = ig_fb_is_color_id(a, font_id);
     phase = color_face ? 0u : (uint8_t)(phase & 3u);
-    if (color_face) grid_fit_stems = false;
+    if (color_face) lcd_subpixel = false;
 
     for (int attempt = 0; attempt < 2; attempt++) {
-        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx, phase, grid_fit_stems);
+        uint32_t slot = glyph_hash(font_id, px_size, glyph_idx, phase, lcd_subpixel);
         for (uint32_t probe = 0u; probe < IG_ATLAS_MAX_GLYPHS; probe++) {
             uint32_t idx = (slot + probe) & (IG_ATLAS_MAX_GLYPHS - 1u);
             ig_atlas_glyph_t *g = &a->table[idx];
             if (g->used) {
                 if (g->font_id == font_id && g->px_size == px_size &&
                     g->glyph_idx == glyph_idx && g->phase == phase &&
-                    g->grid_fit_stems == grid_fit_stems) {
+                    g->is_lcd == lcd_subpixel) {
                     return g;
                 }
                 continue;
@@ -559,21 +561,23 @@ const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_i
                 bool color_retry = false;
                 if (ig_fb_try_raster_color(a, font_id, px_size, glyph_idx, g, &color_retry)) {
                     if (color_retry) break; /* retry once on clean shelf */
-                    g->grid_fit_stems = false;
+                    g->atlas_x = 0u;
+                    g->atlas_y = 0u;
+                    g->is_lcd  = false;
                     return g;
                 }
             }
             ig_text_atlas_set_size(a, font_id, px_size);
             FT_Face face = ig_fb_face_for_id(a, font_id);
             if (!face) return NULL;
-            /* Pure 8-bit grayscale rasterization (0 RGB subpixel channels -> 0 LSB QD-OLED/WOLED fringing):
-             *   - grid_fit_stems == false: FT_LOAD_TARGET_LIGHT vertical-only auto-hinting + 4-phase X
-             *   - grid_fit_stems == true : FT_LOAD_TARGET_NORMAL 2D stem grid-fitting for crisp 1.0x/1.25x stems */
+            /* Spacing-locked vertical-only hinting + 4-phase quarter-pixel X shift for BOTH
+             * grayscale (FT_LOAD_TARGET_LIGHT) and 3x LCD (FT_LOAD_TARGET_LCD, FreeType's
+             * Y-only-hinted light variant -> 100% identical horizontal advances & kerning). */
             FT_Vector delta = { (FT_Pos)phase * 16, 0 };
             FT_Set_Transform(face, NULL, &delta);
             FT_Int32 load_flags = FT_LOAD_NO_BITMAP |
-                                  (grid_fit_stems ? FT_LOAD_TARGET_NORMAL : FT_LOAD_TARGET_LIGHT);
-            FT_Render_Mode render_mode = grid_fit_stems ? FT_RENDER_MODE_NORMAL : FT_RENDER_MODE_LIGHT;
+                                  (lcd_subpixel ? FT_LOAD_TARGET_LCD : FT_LOAD_TARGET_LIGHT);
+            FT_Render_Mode render_mode = lcd_subpixel ? FT_RENDER_MODE_LCD : FT_RENDER_MODE_LIGHT;
             FT_Error ft_err = FT_Load_Glyph(face, glyph_idx, load_flags);
             if (ft_err == 0 && face->glyph->format != FT_GLYPH_FORMAT_BITMAP) {
                 ft_err = FT_Render_Glyph(face->glyph, render_mode);
@@ -583,11 +587,13 @@ const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_i
                 return NULL;
             }
             FT_GlyphSlot gs = face->glyph;
-            int gw = (int)gs->bitmap.width;
+            bool got_lcd = lcd_subpixel && (gs->bitmap.pixel_mode == FT_PIXEL_MODE_LCD) && (gs->bitmap.width >= 3u);
             int gh = (int)gs->bitmap.rows;
+            int gw = got_lcd ? (int)(gs->bitmap.width / 3u) : (int)gs->bitmap.width;
+            int byte_w = lcd_subpixel ? (gw * 3) : gw;
 
-            if (gw > 0 && gh > 0) {
-                if (a->pen_x + gw + 2 >= IG_ATLAS_W) {
+            if (byte_w > 0 && gh > 0) {
+                if (a->pen_x + byte_w + 2 >= IG_ATLAS_W) {
                     a->pen_x = 2;
                     a->pen_y += a->row_h + 2;
                     a->row_h = 2;
@@ -596,6 +602,8 @@ const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_i
                     atlas_reset_shelf(a);
                     break; /* retry once on clean shelf */
                 }
+                int ax = a->pen_x;
+                int ay = a->pen_y;
                 if (gs->bitmap.buffer) {
                     int pitch = gs->bitmap.pitch;
                     size_t stride = (size_t)(pitch >= 0 ? pitch : -pitch);
@@ -606,34 +614,49 @@ const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_i
                         const uint8_t *src_row = (pitch >= 0)
                             ? (src_base + (size_t)r * stride)
                             : (src_base - (size_t)r * stride);
-                        memcpy(a->pixels + (size_t)(a->pen_y + r) * (size_t)IG_ATLAS_W + (size_t)a->pen_x,
-                               src_row,
-                               (size_t)gw);
+                        uint8_t *dst_row = a->pixels + (size_t)(ay + r) * (size_t)IG_ATLAS_W + (size_t)ax;
+                        if (!lcd_subpixel || got_lcd) {
+                            memcpy(dst_row, src_row, (size_t)byte_w);
+                        } else {
+                            /* Fallback bitmap-only gray/mono strike: expand to neutral [v,v,v] RGB triples */
+                            for (int c = 0; c < gw; c++) {
+                                uint8_t v = (gs->bitmap.pixel_mode == FT_PIXEL_MODE_MONO)
+                                          ? ((src_row[c >> 3] & (0x80u >> (c & 7))) ? 255u : 0u)
+                                          : src_row[c];
+                                dst_row[c * 3 + 0] = v;
+                                dst_row[c * 3 + 1] = v;
+                                dst_row[c * 3 + 2] = v;
+                            }
+                        }
                     }
                 }
-                g->u0 = (float)a->pen_x / (float)IG_ATLAS_W;
-                g->v0 = (float)a->pen_y / (float)IG_ATLAS_H;
-                g->u1 = (float)(a->pen_x + gw) / (float)IG_ATLAS_W;
-                g->v1 = (float)(a->pen_y + gh) / (float)IG_ATLAS_H;
-                a->pen_x += gw + 2;
+                g->atlas_x = (uint16_t)ax;
+                g->atlas_y = (uint16_t)ay;
+                g->u0 = (float)ax / (float)IG_ATLAS_W;
+                g->v0 = (float)ay / (float)IG_ATLAS_H;
+                g->u1 = (float)(ax + byte_w) / (float)IG_ATLAS_W;
+                g->v1 = (float)(ay + gh) / (float)IG_ATLAS_H;
+                a->pen_x += byte_w + 2;
                 if (gh > a->row_h) a->row_h = gh;
-                if (a->pen_y < a->dirty_y0) a->dirty_y0 = a->pen_y;
-                if (a->pen_y + gh > a->dirty_y1) a->dirty_y1 = a->pen_y + gh;
+                if (ay < a->dirty_y0) a->dirty_y0 = ay;
+                if (ay + gh > a->dirty_y1) a->dirty_y1 = ay + gh;
                 a->dirty = true;
             } else {
+                g->atlas_x = 0u;
+                g->atlas_y = 0u;
                 g->u0 = g->v0 = g->u1 = g->v1 = 0.0f;
             }
-            g->font_id        = font_id;
-            g->px_size        = px_size;
-            g->glyph_idx      = glyph_idx;
-            g->bearing_x      = (int16_t)gs->bitmap_left;
-            g->bearing_y      = (int16_t)gs->bitmap_top;
-            g->w              = (uint16_t)gw;
-            g->h              = (uint16_t)gh;
-            g->phase          = phase;
-            g->grid_fit_stems = grid_fit_stems;
-            g->is_color       = false;
-            g->used           = true;
+            g->font_id   = font_id;
+            g->px_size   = px_size;
+            g->glyph_idx = glyph_idx;
+            g->bearing_x = (int16_t)gs->bitmap_left;
+            g->bearing_y = (int16_t)gs->bitmap_top;
+            g->w         = (uint16_t)gw;
+            g->h         = (uint16_t)gh;
+            g->phase     = phase;
+            g->is_lcd    = lcd_subpixel;
+            g->is_color  = false;
+            g->used      = true;
             a->glyph_count++;
             return g;
         }

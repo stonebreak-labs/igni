@@ -73,6 +73,7 @@ typedef struct {
     int32_t           x;
     int32_t           y;
     int32_t           transform;
+    int32_t           subpixel; /* WL_OUTPUT_SUBPIXEL_* */
     ig_wl_backend_t  *be;
 } ig_wl_output_info_t;
 
@@ -198,6 +199,7 @@ typedef struct {
     uint64_t                       frame_cb_armed_ms;
 
     uint32_t                       target_output_global;
+    uint32_t                       entered_output_mask;
     bool                           fit_content_w;
     bool                           fit_content_h;
     bool                           fit_dirty;
@@ -500,6 +502,8 @@ void                       ig_wl_backend_set_output_callbacks(ig_wl_backend_t *b
                                                               ig_wl_output_fn on_added,
                                                               ig_wl_output_fn on_removed,
                                                               void *ud);
+uint8_t                    ig_wl_output_resolve_subpixel(const ig_wl_output_info_t *o);
+uint8_t                    ig_wl_win_resolve_subpixel(const ig_wl_backend_t *be, const ig_wl_win_t *w);
 
 /* Multi-surface wlr-layer-shell-unstable-v1 lifecycle & live updates */
 bool     ig_wl_backend_has_layer_shell(const ig_wl_backend_t *be);

@@ -17,6 +17,7 @@
 /* Embedded DEFLATE-packed SPIR-V shaders (glslc -Os -> bin/pack_spv, inflated once via ig_inflate_raw) */
 #include "shaders/ui_sdf.vert.spv.h"
 #include "shaders/ui_sdf.frag.spv.h"
+#include "shaders/ui_sdf_nodual.frag.spv.h"
 #include "shaders/ui_vector.vert.spv.h"
 #include "shaders/ui_vector.frag.spv.h"
 #include "shaders/ui_blur.vert.spv.h"
@@ -628,12 +629,23 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
      * reset while rasterizing later text commands, early text quads in this frame
      * would reference cleared atlas UVs. Re-flatten once against the clean shelf
      * (bounded to 1 retry so an impossibly large single frame can never loop). */
+    uint8_t eff_subpixel = 0u;
+    if (!s->transparent && v->has_dual_src_blend) {
+        if (plan->subpixel_policy == (uint8_t)IG_SUBPIXEL_RGB) {
+            eff_subpixel = 1u;
+        } else if (plan->subpixel_policy == (uint8_t)IG_SUBPIXEL_BGR) {
+            eff_subpixel = 2u;
+        } else if (plan->subpixel_policy == (uint8_t)IG_SUBPIXEL_AUTO) {
+            eff_subpixel = (dpi_scale < 1.95f) ? s->output_subpixel : 0u;
+        }
+    }
+
     uint32_t atlas_gen = v->text_atlas ? v->text_atlas->reset_gen : 0u;
     uint32_t color_gen = v->text_atlas ? v->text_atlas->color_reset_gen : 0u;
-    vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
+    vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark, eff_subpixel);
     if (v->text_atlas &&
         (v->text_atlas->reset_gen != atlas_gen || v->text_atlas->color_reset_gen != color_gen)) {
-        vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark);
+        vk_flatten_render_plan(v, plan, s->width, s->height, dpi_scale, is_dark, eff_subpixel);
     }
 
     /* Pre-compile/lookup ALL custom shader pipelines BEFORE command buffer recording / render pass */

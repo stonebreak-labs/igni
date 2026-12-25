@@ -446,7 +446,7 @@ void ig_theme_init_ctx(ig_ctx_t *ctx) {
     ctx->pending_dark          = ctx->theme.is_dark;
     ctx->high_contrast         = false;
     ctx->pending_high_contrast = false;
-    ctx->text_clarity          = (uint8_t)IG_TEXT_CLARITY_BALANCED;
+    ctx->subpixel_policy       = (uint8_t)IG_SUBPIXEL_AUTO;
     ctx->pending_base_font     = ctx->theme.base_font_px;
     ctx->pending_zoom          = ctx->theme.zoom;
     ctx->pending_corner_radius = ctx->theme.corner_radius;
@@ -574,12 +574,12 @@ bool ig_theme_high_contrast(const ig_ctx_t *ctx) {
     return ctx->pending_theme_change ? ctx->pending_high_contrast : ctx->high_contrast;
 }
 
-void ig_theme_set_text_clarity(ig_ctx_t *ctx, ig_text_clarity_t mode) {
+void ig_theme_set_subpixel_policy(ig_ctx_t *ctx, ig_subpixel_policy_t policy) {
     if (!ctx) return;
-    uint8_t m = ((uint32_t)mode <= (uint32_t)IG_TEXT_CLARITY_SOFT_EDITORIAL)
-              ? (uint8_t)mode : (uint8_t)IG_TEXT_CLARITY_BALANCED;
-    if (ctx->text_clarity == m) return;
-    ctx->text_clarity = m;
+    uint8_t p = ((uint32_t)policy <= (uint32_t)IG_SUBPIXEL_BGR)
+              ? (uint8_t)policy : (uint8_t)IG_SUBPIXEL_AUTO;
+    if (ctx->subpixel_policy == p) return;
+    ctx->subpixel_policy = p;
     /* Paint-only invalidation across all windows (0 layout passes!) */
     for (uint32_t i = 0u; i < ctx->wins.count; i++) {
         if (!ctx->wins.alive[i]) continue;
@@ -587,8 +587,8 @@ void ig_theme_set_text_clarity(ig_ctx_t *ctx, ig_text_clarity_t mode) {
     }
 }
 
-ig_text_clarity_t ig_theme_text_clarity(const ig_ctx_t *ctx) {
-    return ctx ? (ig_text_clarity_t)ctx->text_clarity : IG_TEXT_CLARITY_BALANCED;
+ig_subpixel_policy_t ig_theme_subpixel_policy(const ig_ctx_t *ctx) {
+    return ctx ? (ig_subpixel_policy_t)ctx->subpixel_policy : IG_SUBPIXEL_AUTO;
 }
 
 void ig_theme_set_loader(ig_ctx_t *ctx, ig_theme_loader_fn loader, void *ud) {

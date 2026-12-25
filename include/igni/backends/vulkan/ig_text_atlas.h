@@ -74,9 +74,11 @@ typedef struct {
     int16_t  bearing_y;
     uint16_t w;
     uint16_t h;
+    uint16_t atlas_x;
+    uint16_t atlas_y;
     float    u0, v0, u1, v1;
     uint8_t  phase;          /* 0..3 horizontal fractional phase: 0.00, 0.25, 0.50, 0.75 px */
-    bool     grid_fit_stems; /* true = FT_LOAD_TARGET_NORMAL 2D grayscale stem grid-fitting */
+    bool     is_lcd;         /* true = 3x horizontal LCD subpixel bytes [R,G,B,...] packed in R8 atlas */
     bool     is_color;       /* true = packed in lazy RGBA8 color_pixels atlas */
     bool     used;
 } ig_atlas_glyph_t;
@@ -179,7 +181,7 @@ static inline uint16_t ig_text_atlas_slot(bool monospace, uint8_t weight) {
 void ig_text_atlas_set_size(ig_text_atlas_t *a, uint16_t font_id, uint16_t px_size);
 const ig_atlas_glyph_t *ig_text_atlas_get_ex(ig_text_atlas_t *a, uint16_t font_id,
                                               uint16_t px_size, uint32_t glyph_idx,
-                                              uint8_t phase, bool grid_fit_stems);
+                                              uint8_t phase, bool lcd_subpixel);
 const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
                                             uint16_t px_size, uint32_t glyph_idx,
                                             uint8_t phase);

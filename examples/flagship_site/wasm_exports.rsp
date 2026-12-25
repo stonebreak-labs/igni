@@ -154,8 +154,8 @@
 --export-if-defined=ig_ctx_tokens
 --export-if-defined=ig_theme_toggle
 --export-if-defined=ig_theme_signal
---export-if-defined=ig_theme_set_text_clarity
---export-if-defined=ig_theme_text_clarity
+--export-if-defined=ig_theme_set_subpixel_policy
+--export-if-defined=ig_theme_subpixel_policy
 --export-if-defined=ig_rgba_over
 --export-if-defined=ig_wcag_contrast
 --export-if-defined=ig_toast_push

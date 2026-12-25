@@ -480,7 +480,8 @@ static void vk_flatten_image_cmd(ig_vk_t *v, const ig_render_cmd_t *c, float sca
 }
 
 static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
-                                   uint32_t phys_w, uint32_t phys_h, float scale, bool is_dark) {
+                                   uint32_t phys_w, uint32_t phys_h, float scale,
+                                   bool is_dark, uint8_t eff_subpixel) {
     v->quad_count        = 0u;
     v->vec_vtx_count     = 0u;
     v->vec_idx_count     = 0u;
@@ -592,7 +593,7 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                 break;
 
             case IG_CMD_TEXT:
-                vk_emit_text_cmd(v, plan, c, scale, is_dark, clip, mat, op);
+                vk_emit_text_cmd(v, plan, c, scale, is_dark, eff_subpixel, clip, mat, op);
                 if (bs.have_blur) {
                     float tx0, ty0, tx1, ty1;
                     vk_xform_aabb(mat, c->rect.x * scale, c->rect.y * scale,

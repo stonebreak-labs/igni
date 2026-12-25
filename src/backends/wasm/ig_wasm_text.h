@@ -318,22 +318,13 @@ static inline float wasm_clamp01(float x) {
     return x < 0.0f ? 0.0f : (x > 1.0f ? 1.0f : x);
 }
 
-static float wasm_text_clarity_sharp(uint8_t text_clarity, float scale, float logical_px) {
-    if (text_clarity == (uint8_t)IG_TEXT_CLARITY_SOFT_EDITORIAL) {
-        return 0.0f;
-    }
+static float wasm_default_text_sharp(float scale, float logical_px) {
     float ppx = floorf(logical_px * scale + 0.5f);
     if (ppx < 8.0f)   ppx = 8.0f;
     if (ppx > 128.0f) ppx = 128.0f;
-    if (text_clarity == (uint8_t)IG_TEXT_CLARITY_CRISP_STEMS) {
-        float sz_t = wasm_clamp01((28.0f - ppx) / 8.0f);
-        if (sz_t < 0.25f) sz_t = 0.25f;
-        float dpi_t = wasm_clamp01((1.85f - scale) / 0.60f);
-        return sz_t * dpi_t;
-    }
-    float dpi_t = wasm_clamp01((1.60f - scale) / 0.60f);
-    float sz_t  = wasm_clamp01((24.0f - ppx) / 8.0f);
-    return dpi_t * sz_t * 0.60f;
+    float dpi_t = wasm_clamp01((1.75f - scale) / 0.75f);
+    float sz_t  = wasm_clamp01((26.0f - ppx) / 10.0f);
+    return dpi_t * sz_t * 0.45f;
 }
 
 static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *cmd,
@@ -436,7 +427,7 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
             }
             float pen_x = base_x_phys + dx_phys;
             if (span_count == 0u) {
-                g_cur_text_sharp = wasm_text_clarity_sharp(plan->text_clarity, scale, fpx);
+                g_cur_text_sharp = wasm_default_text_sharp(scale, fpx);
                 if (ls_em != 0.0f) {
                     ig_wasm_js_emit_run(base_slot, fpx, scale, ls_em, pen_x, pen_y,
                                         cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
@@ -465,7 +456,7 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                     }
                     if (prev_run && ls_phys != 0.0f) pen_x += ls_phys;
                     float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
-                    g_cur_text_sharp = wasm_text_clarity_sharp(plan->text_clarity, scale, rfpx);
+                    g_cur_text_sharp = wasm_default_text_sharp(scale, rfpx);
                     ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
                     float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
                     bool has_pill = (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);

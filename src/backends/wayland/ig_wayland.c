@@ -1238,6 +1238,8 @@ static const struct wl_data_source_listener k_dsrc_l = {
 
 /* ==================== wl_output v4 Monitor Tracking & Hotplug ==================== */
 
+#include "ig_wayland_subpixel.h"
+
 static void wl_output_recompute_logical(ig_wl_output_info_t *o) {
     if (!o) return;
     int32_t sc = o->scale > 0 ? o->scale : 1;
@@ -1280,6 +1282,7 @@ static void wl_output_commit_done(ig_wl_output_info_t *o) {
                 w->fit_dirty   = true;
             }
         }
+        wl_sync_all_win_subpixel(be);
     }
 }
 
@@ -1288,13 +1291,14 @@ static void output_geometry(void *data, struct wl_output *wo,
                             int32_t phys_w, int32_t phys_h,
                             int32_t subpixel, const char *make, const char *model,
                             int32_t transform) {
-    (void)wo; (void)subpixel; (void)make; (void)model;
+    (void)wo; (void)make; (void)model;
     ig_wl_output_info_t *o = (ig_wl_output_info_t *)data;
     if (!o || !o->active) return;
     o->x = x;
     o->y = y;
     o->phys_width_mm  = phys_w;
     o->phys_height_mm = phys_h;
+    o->subpixel       = subpixel;
     o->transform      = transform;
 }
 
@@ -1432,6 +1436,7 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
                 o->global_name = name;
                 o->version     = bind_ver;
                 o->scale       = 1;
+                o->subpixel    = WL_OUTPUT_SUBPIXEL_UNKNOWN;
                 o->be          = be;
                 o->wl_out      = (struct wl_output *)wl_registry_bind(reg, name, &wl_output_interface, bind_ver);
                 if (o->wl_out) {
@@ -1464,6 +1469,12 @@ static void reg_remove(void *data, struct wl_registry *r, uint32_t name) {
                 snap.wl_out = NULL;
                 memset(&be->outputs[i], 0, sizeof(be->outputs[i]));
                 if (be->output_count > 0u) be->output_count--;
+                for (uint32_t wi = 0u; wi < IG_WL_MAX_WINDOWS; wi++) {
+                    if (be->wins[wi].active) {
+                        be->wins[wi].entered_output_mask &= ~(1u << i);
+                    }
+                }
+                wl_sync_all_win_subpixel(be);
                 if (be->on_output_removed) {
                     be->on_output_removed(be, &snap, be->on_output_ud);
                 }
@@ -1868,6 +1879,7 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
         }
         slot->wl_surf = wl_compositor_create_surface(be->comp);
         if (!slot->wl_surf) { wl_vtable_win_destroy(be, win); return false; }
+        wl_surface_add_listener(slot->wl_surf, &k_wl_surf_l, slot);
         if (slot->transparent) {
             wl_surface_set_opaque_region(slot->wl_surf, NULL);
         }
@@ -1922,6 +1934,7 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
             wl_vtable_win_destroy(be, win);
             return false;
         }
+        wl_win_sync_output_subpixel(be, slot);
         be->pending_win_create_ok = true;
         return true;
     }
@@ -1932,6 +1945,7 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
     }
     slot->wl_surf = wl_compositor_create_surface(be->comp);
     if (!slot->wl_surf) { wl_vtable_win_destroy(be, win); return false; }
+    wl_surface_add_listener(slot->wl_surf, &k_wl_surf_l, slot);
     if (slot->transparent) {
         wl_surface_set_opaque_region(slot->wl_surf, NULL);
     }
@@ -1983,6 +1997,7 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
         wl_vtable_win_destroy(be, win);
         return false;
     }
+    wl_win_sync_output_subpixel(be, slot);
     be->pending_win_create_ok = true;
     return true;
 }
@@ -2036,6 +2051,7 @@ static bool wl_vtable_popup_create(void *ud, ig_win_t win, ig_win_t parent_win,
 
     slot->wl_surf = wl_compositor_create_surface(be->comp);
     if (!slot->wl_surf) { xdg_positioner_destroy(pos); wl_vtable_win_destroy(be, win); return false; }
+    wl_surface_add_listener(slot->wl_surf, &k_wl_surf_l, slot);
     slot->xdg_surf = xdg_wm_base_get_xdg_surface(be->xdg_base, slot->wl_surf);
     if (!slot->xdg_surf) { xdg_positioner_destroy(pos); wl_vtable_win_destroy(be, win); return false; }
     xdg_surface_add_listener(slot->xdg_surf, &k_xdg_surf_l, slot);
@@ -2072,6 +2088,7 @@ static bool wl_vtable_popup_create(void *ud, ig_win_t win, ig_win_t parent_win,
         wl_vtable_win_destroy(be, win);
         return false;
     }
+    wl_win_sync_output_subpixel(be, slot);
     return true;
 }
 
@@ -2840,6 +2857,7 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
             w->needs_resize = true;
             return false;
         }
+        wl_win_sync_output_subpixel(be, w);
         force_compile = true;
     } else if (pw != w->phys_w || ph != w->phys_h || w->needs_resize) {
         w->logical_w = lw; w->logical_h = lh; w->dpi_scale = dpi;
@@ -3042,6 +3060,7 @@ bool ig_wl_win_set_transparent(ig_wl_backend_t *be, ig_win_t win, bool transpare
     if (w->transparent == transparent && w->vk_surf.transparent == transparent) return true;
     w->transparent = transparent;
     w->vk_surf.transparent = transparent;
+    wl_win_sync_output_subpixel(be, w);
     if (w->wl_surf && transparent) {
         wl_surface_set_opaque_region(w->wl_surf, NULL);
     }
@@ -3443,6 +3462,7 @@ static bool wl_session_lock_op_win_create(ig_wl_backend_t *be, ig_wl_win_t *slot
     if (!be->comp || !be->session_lock || !lock_out->wl_out) return false;
     slot->wl_surf = wl_compositor_create_surface(be->comp);
     if (!slot->wl_surf) return false;
+    wl_surface_add_listener(slot->wl_surf, &k_wl_surf_l, slot);
     slot->lock_surf = ext_session_lock_v1_get_lock_surface(
         be->session_lock, slot->wl_surf, lock_out->wl_out);
     if (!slot->lock_surf) return false;
