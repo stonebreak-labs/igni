@@ -143,6 +143,12 @@ typedef struct {
     double            dark_light_pct;
     bool              flicker_ok;
     int               flicker_frames;
+    bool              dyn_checked;
+    bool              dyn_click_cancelled;
+    bool              dyn_resize_ok;
+    int               dyn_remounts;
+    int               dyn_tick_layout_passes;
+    int               pixel_audit_fails;
     bool              explore_mode;
     int               tab_visited;
     int               controls_tested;
@@ -159,7 +165,7 @@ typedef struct {
 
 /* ==================== JSON & Utility Helpers ==================== */
 
-static void json_str(const char *s) {
+void ig_tool_json_str(const char *s) {
     putchar('"');
     if (s) {
         for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
@@ -173,6 +179,8 @@ static void json_str(const char *s) {
     }
     putchar('"');
 }
+
+static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static void sleep_ms(int ms) {
     struct timespec ts;
@@ -426,7 +434,7 @@ static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_
 
 /* ==================== Lightweight JSON Extractors ==================== */
 
-static const char *json_skip_string(const char *p) {
+const char *ig_tool_json_skip_str(const char *p) {
     if (!p || *p != '"') return p;
     p++;
     while (*p && *p != '"') {
@@ -435,6 +443,8 @@ static const char *json_skip_string(const char *p) {
     }
     return (*p == '"') ? (p + 1) : p;
 }
+
+static const char *json_skip_string(const char *p) { return ig_tool_json_skip_str(p); }
 
 static bool json_parse_string(const char *p, char *out, size_t cap, const char **end_out) {
     if (out && cap > 0u) out[0] = '\0';
@@ -458,7 +468,11 @@ static bool json_parse_string(const char *p, char *out, size_t cap, const char *
     return true;
 }
 
-static const char *json_find_key_in_span(const char *start, const char *end, const char *key) {
+int ig_tool_json_parse_str(const char *p, char *out, unsigned long cap) {
+    return json_parse_string(p, out, (size_t)cap, NULL) ? 1 : 0;
+}
+
+const char *ig_tool_json_find_key(const char *start, const char *end, const char *key) {
     size_t klen = strlen(key);
     int depth = 0;
     const char *p = start;
@@ -466,7 +480,7 @@ static const char *json_find_key_in_span(const char *start, const char *end, con
         if (*p == '"') {
             if (depth == 0) {
                 const char *ks = p + 1;
-                const char *ke = json_skip_string(p);
+                const char *ke = ig_tool_json_skip_str(p);
                 if ((size_t)(ke - p) == klen + 2u && strncmp(ks, key, klen) == 0) {
                     const char *q = ke;
                     while (q < end && isspace((unsigned char)*q)) q++;
@@ -479,7 +493,7 @@ static const char *json_find_key_in_span(const char *start, const char *end, con
                 p = ke;
                 continue;
             }
-            p = json_skip_string(p);
+            p = ig_tool_json_skip_str(p);
             continue;
         }
         if (*p == '{' || *p == '[') depth++;
@@ -490,6 +504,10 @@ static const char *json_find_key_in_span(const char *start, const char *end, con
         p++;
     }
     return NULL;
+}
+
+static const char *json_find_key_in_span(const char *start, const char *end, const char *key) {
+    return ig_tool_json_find_key(start, end, key);
 }
 
 static bool extract_span_str(const char *start, const char *end, const char *key, char *out, size_t cap) {
@@ -952,6 +970,9 @@ static bool control_should_skip(const locator_t *loc) {
     }
     return false;
 }
+
+#include "igni_check_dynamic.h"
+#include "igni_audit_pixels.h"
 
 static bool label_hints_overlay(const char *lbl) {
     if (!lbl || !lbl[0]) return false;
@@ -1829,6 +1850,7 @@ typedef struct {
     const char *size_str;
     const char *font_str;
     bool        explore_mode;
+    bool        dynamic_gate;
     bool        capture_overlays;
     bool        reduced_motion;
     const char *extra_args[MAX_EXTRA_ARGS];
@@ -2085,6 +2107,7 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
 
     int f_t1 = ctl_open_write(sock, "theme dark");
     int f_s1 = ctl_open_write(sock, cmd_d1);
+    int f_tr = ctl_open_write(sock, "tree");
     int f_t2 = ctl_open_write(sock, "theme light");
     int f_s2 = ctl_open_write(sock, cmd_lt);
     int f_t3 = ctl_open_write(sock, "theme dark");
@@ -2092,6 +2115,7 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
 
     char *b_t1 = ctl_read_dyn_close(f_t1, NULL);
     char *b_s1 = ctl_read_dyn_close(f_s1, NULL);
+    char *b_tr = ctl_read_dyn_close(f_tr, NULL);
     char *b_t2 = ctl_read_dyn_close(f_t2, NULL);
     char *b_s2 = ctl_read_dyn_close(f_s2, NULL);
     char *b_t3 = ctl_read_dyn_close(f_t3, NULL);
@@ -2112,6 +2136,11 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
         res->roundtrip_ok = false;
         if (!res->error[0]) snprintf(res->error, sizeof(res->error), "theme roundtrip screenshot/diff failed");
     }
+
+    if (rt_cmds && b_tr) {
+        audit_pixels_run(sock, screenshots_dir, slug, p_d1, p_lt, b_tr, cfg->size_str, res);
+    }
+    free(b_tr);
 
     unlink(p_d2);
     if (screenshots_dir && screenshots_dir[0] && rt_cmds) {
@@ -2147,8 +2176,8 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
     res->flicker_frames = flicker;
     res->flicker_ok     = hash_ok && (flicker == 0);
 
-    /* 4. (--explore) Full Stateful UI Exploration */
-    if (cfg->explore_mode && !res->error[0]) {
+    /* 3.5. (--dynamic-gate) Live-Tick Remount, Dropped-Click, Layout-Thrash & Resize Recovery */
+    if ((cfg->dynamic_gate || cfg->explore_mode) && !res->error[0]) {
         bool routing_supported = app->routing_supported;
         if (!routing_supported && has_routing && init_route[0]) {
             char rcmd[320];
@@ -2158,12 +2187,19 @@ static void audit_route_on_warm(warm_app_t *app, const audit_cfg_t *cfg,
                 app->routing_supported = true;
             }
         }
-        explore_run_phases(sock, screenshots_dir, slug, idx, cfg->capture_overlays,
-                           true, routing_supported, init_route, res);
+        if (cfg->dynamic_gate) {
+            dyn_run_streaming_gate(sock, screenshots_dir, slug, cfg->size_str,
+                                   routing_supported, init_route, res);
+        }
+        /* 4. (--explore) Full Stateful UI Exploration */
+        if (cfg->explore_mode) {
+            explore_run_phases(sock, screenshots_dir, slug, idx, cfg->capture_overlays,
+                               true, routing_supported, init_route, res);
+        }
     }
 
     res->ok = res->audit_ok && res->roundtrip_ok && res->flicker_ok &&
-              (!cfg->explore_mode || res->defect_count == 0) && !res->error[0];
+              (res->defect_count == 0) && !res->error[0];
     ctl_hold_end();
 }
 
@@ -2472,9 +2508,9 @@ static void cs_blend_px(uint8_t *dst, uint32_t w, uint32_t h, int x, int y,
     }
 }
 
-static void cs_fill_rect(uint8_t *dst, uint32_t w, uint32_t h,
-                         int rx, int ry, int rw, int rh,
-                         uint8_t r, uint8_t g, uint8_t b) {
+void ig_cs_fill_rect(uint8_t *dst, uint32_t w, uint32_t h,
+                     int rx, int ry, int rw, int rh,
+                     uint8_t r, uint8_t g, uint8_t b) {
     if (rw <= 0 || rh <= 0) return;
     int x0 = rx < 0 ? 0 : rx;
     int y0 = ry < 0 ? 0 : ry;
@@ -2489,9 +2525,9 @@ static void cs_fill_rect(uint8_t *dst, uint32_t w, uint32_t h,
     }
 }
 
-static void cs_draw_dot(uint8_t *dst, uint32_t w, uint32_t h,
-                        int cx, int cy, int rad,
-                        uint8_t r, uint8_t g, uint8_t b) {
+void ig_cs_draw_dot(uint8_t *dst, uint32_t w, uint32_t h,
+                    int cx, int cy, int rad,
+                    uint8_t r, uint8_t g, uint8_t b) {
     float fr = (float)rad;
     for (int dy = -rad - 1; dy <= rad + 1; dy++) {
         for (int dx = -rad - 1; dx <= rad + 1; dx++) {
@@ -2511,9 +2547,9 @@ static void cs_draw_dot(uint8_t *dst, uint32_t w, uint32_t h,
     }
 }
 
-static void cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
-                         int x, int y, int scale, int max_px,
-                         const char *text, uint8_t r, uint8_t g, uint8_t b) {
+void ig_cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
+                     int x, int y, int scale, int max_px,
+                     const char *text, uint8_t r, uint8_t g, uint8_t b) {
     if (!text) return;
     int adv = 6 * scale;
     int max_chars = (max_px > 0) ? (max_px / adv) : 256;
@@ -2531,8 +2567,8 @@ static void cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
             uint8_t bits = glyph[col];
             for (int row = 0; row < 7; row++) {
                 if (bits & (1u << row)) {
-                    cs_fill_rect(dst, w, h, cx + col * scale, y + row * scale,
-                                 scale, scale, r, g, b);
+                    ig_cs_fill_rect(dst, w, h, cx + col * scale, y + row * scale,
+                                    scale, scale, r, g, b);
                 }
             }
         }
@@ -2541,9 +2577,9 @@ static void cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
 }
 
 /* Exact 2D area-box downscaler (equals 2x2 box filter at 2:1, zero aliasing at any ratio). */
-static void cs_blit_box_downscale(uint8_t *dst, uint32_t dw, uint32_t dh,
-                                  int dx0, int dy0, uint32_t tw, uint32_t th,
-                                  const uint8_t *src, uint32_t sw, uint32_t sh) {
+void ig_cs_blit_downscale(uint8_t *dst, uint32_t dw, uint32_t dh,
+                          int dx0, int dy0, uint32_t tw, uint32_t th,
+                          const uint8_t *src, uint32_t sw, uint32_t sh) {
     if (!src || sw == 0u || sh == 0u || tw == 0u || th == 0u) return;
     double sx = (double)sw / (double)tw;
     double sy = (double)sh / (double)th;
@@ -2660,18 +2696,18 @@ static bool compose_contact_sheet(const char *out_path, const cs_tile_t *tiles, 
     }
 
     /* Deep slate canvas background (#0d1117) */
-    cs_fill_rect(canvas, out_w, out_h, 0, 0, (int)out_w, (int)out_h, 13, 17, 23);
+    ig_cs_fill_rect(canvas, out_w, out_h, 0, 0, (int)out_w, (int)out_h, 13, 17, 23);
 
     /* Top summary banner (#161b22 + 1px bottom hairline #30363d) */
-    cs_fill_rect(canvas, out_w, out_h, 0, 0, (int)out_w, (int)banner_h - 1, 22, 27, 34);
-    cs_fill_rect(canvas, out_w, out_h, 0, (int)banner_h - 1, (int)out_w, 1, 48, 54, 61);
-    if (overall_ok) cs_draw_dot(canvas, out_w, out_h, 22, (int)banner_h / 2, 6, 63, 185, 80);
-    else            cs_draw_dot(canvas, out_w, out_h, 22, (int)banner_h / 2, 6, 248, 81, 73);
-    cs_draw_text(canvas, out_w, out_h, 38, 12, 2, (int)out_w - 120,
-                 banner ? banner : "IGNI CONTACT SHEET", 230, 237, 243);
-    cs_draw_text(canvas, out_w, out_h, (int)out_w - 64, 12, 2, 56,
-                 overall_ok ? "PASS" : "FAIL",
-                 overall_ok ? 63 : 248, overall_ok ? 185 : 81, overall_ok ? 80 : 73);
+    ig_cs_fill_rect(canvas, out_w, out_h, 0, 0, (int)out_w, (int)banner_h - 1, 22, 27, 34);
+    ig_cs_fill_rect(canvas, out_w, out_h, 0, (int)banner_h - 1, (int)out_w, 1, 48, 54, 61);
+    if (overall_ok) ig_cs_draw_dot(canvas, out_w, out_h, 22, (int)banner_h / 2, 6, 63, 185, 80);
+    else            ig_cs_draw_dot(canvas, out_w, out_h, 22, (int)banner_h / 2, 6, 248, 81, 73);
+    ig_cs_draw_text(canvas, out_w, out_h, 38, 12, 2, (int)out_w - 120,
+                    banner ? banner : "IGNI CONTACT SHEET", 230, 237, 243);
+    ig_cs_draw_text(canvas, out_w, out_h, (int)out_w - 64, 12, 2, 56,
+                    overall_ok ? "PASS" : "FAIL",
+                    overall_ok ? 63 : 248, overall_ok ? 185 : 81, overall_ok ? 80 : 73);
 
     for (int k = 0; k < nvalid; k++) {
         const cs_tile_t *t = &tiles[valid_idx[k]];
@@ -2681,29 +2717,29 @@ static bool compose_contact_sheet(const char *out_path, const cs_tile_t *tiles, 
         int cy = (int)(banner_h + pad + (uint32_t)row * (card_h + gap));
 
         /* Subtle 1px outer card border (#30363d for PASS, #f85149 for FAIL) */
-        if (t->ok) cs_fill_rect(canvas, out_w, out_h, cx, cy, (int)card_w, (int)card_h, 48, 54, 61);
-        else       cs_fill_rect(canvas, out_w, out_h, cx, cy, (int)card_w, (int)card_h, 248, 81, 73);
+        if (t->ok) ig_cs_fill_rect(canvas, out_w, out_h, cx, cy, (int)card_w, (int)card_h, 48, 54, 61);
+        else       ig_cs_fill_rect(canvas, out_w, out_h, cx, cy, (int)card_w, (int)card_h, 248, 81, 73);
 
         /* Inner tile dark background + header bar (#161b22) + 1px divider (#21262d) */
-        cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 1, (int)tile_w, (int)hdr_h, 22, 27, 34);
-        cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 1 + (int)hdr_h, (int)tile_w, 1, 33, 38, 45);
-        cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 2 + (int)hdr_h, (int)tile_w, (int)max_tile_h, 13, 17, 23);
+        ig_cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 1, (int)tile_w, (int)hdr_h, 22, 27, 34);
+        ig_cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 1 + (int)hdr_h, (int)tile_w, 1, 33, 38, 45);
+        ig_cs_fill_rect(canvas, out_w, out_h, cx + 1, cy + 2 + (int)hdr_h, (int)tile_w, (int)max_tile_h, 13, 17, 23);
 
         /* Header status dot (green PASS / red FAIL) + crisp 2x 5x7 bitmap label */
-        if (t->ok) cs_draw_dot(canvas, out_w, out_h, cx + 14, cy + 1 + (int)hdr_h / 2, 5, 63, 185, 80);
-        else       cs_draw_dot(canvas, out_w, out_h, cx + 14, cy + 1 + (int)hdr_h / 2, 5, 248, 81, 73);
+        if (t->ok) ig_cs_draw_dot(canvas, out_w, out_h, cx + 14, cy + 1 + (int)hdr_h / 2, 5, 63, 185, 80);
+        else       ig_cs_draw_dot(canvas, out_w, out_h, cx + 14, cy + 1 + (int)hdr_h / 2, 5, 248, 81, 73);
 
-        cs_draw_text(canvas, out_w, out_h, cx + 26, cy + 8, 2, (int)tile_w - 86,
-                     t->title, 230, 237, 243);
-        cs_draw_text(canvas, out_w, out_h, cx + (int)tile_w - 52, cy + 8, 2, 52,
-                     t->ok ? "PASS" : "FAIL",
-                     t->ok ? 63 : 248, t->ok ? 185 : 81, t->ok ? 80 : 73);
+        ig_cs_draw_text(canvas, out_w, out_h, cx + 26, cy + 8, 2, (int)tile_w - 86,
+                        t->title, 230, 237, 243);
+        ig_cs_draw_text(canvas, out_w, out_h, cx + (int)tile_w - 52, cy + 8, 2, 52,
+                        t->ok ? "PASS" : "FAIL",
+                        t->ok ? 63 : 248, t->ok ? 185 : 81, t->ok ? 80 : 73);
 
         /* Box-filtered screenshot */
         uint32_t sh_scaled = (uint32_t)(((uint64_t)imgs[k].h * tile_w + imgs[k].w / 2u) / imgs[k].w);
         if (sh_scaled > max_tile_h) sh_scaled = max_tile_h;
-        cs_blit_box_downscale(canvas, out_w, out_h, cx + 1, cy + 2 + (int)hdr_h,
-                              tile_w, sh_scaled, imgs[k].rgba, imgs[k].w, imgs[k].h);
+        ig_cs_blit_downscale(canvas, out_w, out_h, cx + 1, cy + 2 + (int)hdr_h,
+                             tile_w, sh_scaled, imgs[k].rgba, imgs[k].w, imgs[k].h);
     }
 
     ensure_parent_dir(out_path);
@@ -2770,6 +2806,10 @@ int igni_cmd_audit(int argc, char **argv) {
             want_overlays = true;
         } else if (strcmp(argv[i], "--explore") == 0) {
             cfg.explore_mode = true;
+        } else if (strcmp(argv[i], "--dynamic-gate") == 0) {
+            cfg.dynamic_gate = true;
+        } else if (strcmp(argv[i], "--no-dynamic-gate") == 0) {
+            cfg.dynamic_gate = false;
         } else if (strcmp(argv[i], "--reduced-motion") == 0) {
             cfg.reduced_motion = true;
         } else if (strcmp(argv[i], "--paused") == 0) {
@@ -2788,9 +2828,9 @@ int igni_cmd_audit(int argc, char **argv) {
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
                    "                  [--size 1280x760] [--font-size N] [--reduced-motion]\n"
-                   "                  [--paused] [--app-arg ARG] [--explore] [--capture-overlays]\n"
-                   "                  [--screenshots-dir <dir>] [--contact-sheet <path.png>]\n"
-                   "                  [--jobs N] [--json]\n");
+                   "                  [--paused] [--app-arg ARG] [--explore] [--dynamic-gate]\n"
+                   "                  [--capture-overlays] [--screenshots-dir <dir>]\n"
+                   "                  [--contact-sheet <path.png>] [--jobs N] [--json]\n");
             return 0;
         }
     }
@@ -2962,7 +3002,7 @@ int igni_cmd_audit(int argc, char **argv) {
                "\"max_roundtrip_pct\":%.4f,\"max_channel_delta\":%d,\"flicker_frames\":%d",
                explore_mode ? "true" : "false",
                nroutes, total_issues, max_rt_pct, max_rt_delta, total_flicker);
-        if (explore_mode) {
+        if (explore_mode || cfg.dynamic_gate || total_defects > 0) {
             printf(",\"controls_tested\":%d,\"overlays_tested\":%d,\"defect_count\":%d",
                    total_controls, total_overlays, total_defects);
         }
@@ -3000,6 +3040,16 @@ int igni_cmd_audit(int argc, char **argv) {
                 printf(",\"tab_visited\":%d,\"controls_tested\":%d,\"overlays_tested\":%d,\"defect_count\":%d",
                        results[i].tab_visited, results[i].controls_tested,
                        results[i].overlays_tested, results[i].defect_count);
+            }
+            if (results[i].dyn_checked) {
+                printf(",\"dynamic_gate\":{\"remounts\":%d,\"click_cancelled\":%s,\"tick_layout_passes\":%d,\"resize_ok\":%s}",
+                       results[i].dyn_remounts,
+                       results[i].dyn_click_cancelled ? "true" : "false",
+                       results[i].dyn_tick_layout_passes,
+                       results[i].dyn_resize_ok ? "true" : "false");
+            }
+            if (results[i].pixel_audit_fails > 0) {
+                printf(",\"pixel_audit_fails\":%d", results[i].pixel_audit_fails);
             }
             if (results[i].error[0]) {
                 printf(",\"error\":"); json_str(results[i].error);

@@ -58,26 +58,15 @@ typedef struct {
     char   err[512];
 } chk_exec_t;
 
+#include "igni_cmds.h"
+
 static double chk_now_ms(void) {
     struct timespec ts;
     clock_gettime(CLOCK_MONOTONIC, &ts);
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
 }
 
-static void chk_json_str(const char *s) {
-    putchar('"');
-    if (s) {
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-            if (*p == '"' || *p == '\\') { putchar('\\'); putchar((int)*p); }
-            else if (*p == '\n')         fputs("\\n", stdout);
-            else if (*p == '\r')         fputs("\\r", stdout);
-            else if (*p == '\t')         fputs("\\t", stdout);
-            else if (*p < 0x20u)         printf("\\u%04x", (unsigned)*p);
-            else                         putchar((int)*p);
-        }
-    }
-    putchar('"');
-}
+static void chk_json_str(const char *s) { ig_tool_json_str(s); }
 
 static void chk_sv_free(chk_strvec_t *v) {
     for (size_t i = 0u; i < v->count; i++) free(v->items[i]);
@@ -107,6 +96,8 @@ static bool chk_ends_with(const char *s, const char *suf) {
     size_t sl = strlen(s), fl = strlen(suf);
     return sl >= fl && strcmp(s + sl - fl, suf) == 0;
 }
+
+#include "igni_check_refdiff.h"
 
 static void chk_collect_sources(const char *dir, chk_strvec_t *out, int depth) {
     if (depth > 8 || out->count >= 512u) return;
@@ -252,67 +243,15 @@ static bool chk_run_self(const char *self_exe, char *const argv[], chk_exec_t *r
 
 /* ==================== Minimal JSON Span Extractors ==================== */
 
-static const char *cj_skip_str(const char *p) {
-    if (!p || *p != '"') return p;
-    p++;
-    while (*p && *p != '"') {
-        if (*p == '\\' && p[1]) p += 2;
-        else p++;
-    }
-    return (*p == '"') ? (p + 1) : p;
-}
+static const char *cj_skip_str(const char *p) { return p ? ig_tool_json_skip_str(p) : p; }
 
 static bool cj_parse_str(const char *p, char *out, size_t cap) {
     if (out && cap > 0u) out[0] = '\0';
-    if (!p || *p != '"') return false;
-    p++;
-    size_t pos = 0u;
-    while (*p && *p != '"') {
-        char c = *p++;
-        if (c == '\\' && *p) {
-            char e = *p++;
-            if (e == 'n') c = '\n';
-            else if (e == 'r') c = '\r';
-            else if (e == 't') c = '\t';
-            else c = e;
-        }
-        if (out && pos + 1u < cap) out[pos++] = c;
-    }
-    if (out && cap > 0u) out[pos] = '\0';
-    return true;
+    return ig_tool_json_parse_str(p, out, (unsigned long)cap) != 0;
 }
 
 static const char *cj_find_key(const char *start, const char *end, const char *key) {
-    size_t klen = strlen(key);
-    int depth = 0;
-    const char *p = start;
-    while (p < end && *p) {
-        if (*p == '"') {
-            if (depth == 0) {
-                const char *ke = cj_skip_str(p);
-                if ((size_t)(ke - p) == klen + 2u && strncmp(p + 1, key, klen) == 0) {
-                    const char *q = ke;
-                    while (q < end && isspace((unsigned char)*q)) q++;
-                    if (q < end && *q == ':') {
-                        q++;
-                        while (q < end && isspace((unsigned char)*q)) q++;
-                        return q;
-                    }
-                }
-                p = ke;
-                continue;
-            }
-            p = cj_skip_str(p);
-            continue;
-        }
-        if (*p == '{' || *p == '[') depth++;
-        else if (*p == '}' || *p == ']') {
-            if (depth == 0) break;
-            depth--;
-        }
-        p++;
-    }
-    return NULL;
+    return ig_tool_json_find_key(start, end, key);
 }
 
 static bool cj_get_bool(const char *js, const char *key, bool fallback) {
@@ -467,11 +406,14 @@ static int chk_split_routes(const char *csv, char out[][128], int max_n) {
 
 static void chk_usage(void) {
     printf("Usage: igni check <app-dir-or-bin> [options]\n\n"
-           "Chains build + lint + verify + audit --explore (+ optional --wasm) in ONE command.\n\n"
+           "Chains build + lint + verify + audit --explore --dynamic-gate (+ --ref / --wasm) in ONE command.\n\n"
            "Options:\n"
            "  --routes <list>           Comma-separated routes to verify & explore\n"
            "  --wasm <site-dir>         Also run native-vs-browser WASM parity gate\n"
            "  --stress-text             Forward --stress-text to igni verify\n"
+           "  --no-dynamic-gate         Skip live-tick remount, click-cancel & resize gate\n"
+           "  --ref <png-or-dir>        Side-by-side visual reference diff + 3-col heatmap sheet\n"
+           "  --max-diff-mae <f>        Max perceptual RGB MAE [0..255] for --ref (default 0.25)\n"
            "  --screenshots-dir <dir>   Save route/overlay PNGs + auto-generate contact_sheet.png\n"
            "  --contact-sheet <path>    Explicit output path for the composited Contact-Sheet PNG\n"
            "  --release                 Build with --release (when target is a dir/.c)\n"
@@ -479,394 +421,434 @@ static void chk_usage(void) {
            "  --json                    Emit unified RFC 8259 JSON verdict\n");
 }
 
-int igni_cmd_check(int argc, char **argv) {
-    const char *target          = NULL;
-    const char *routes_csv      = NULL;
-    const char *wasm_dir        = NULL;
-    const char *screenshots_dir = NULL;
-    const char *contact_sheet   = NULL;
-    const char *sdk_dir         = NULL;
-    bool        stress_text     = false;
-    bool        release_mode    = false;
-    bool        json_mode       = false;
+static void chk_cleanup_temp_dir(const char *dir) {
+    if (!dir || !dir[0]) return;
+    DIR *dp = opendir(dir);
+    if (!dp) return;
+    struct dirent *de;
+    while ((de = readdir(dp)) != NULL) {
+        if (de->d_name[0] == '.') continue;
+        char fp[512];
+        snprintf(fp, sizeof(fp), "%.360s/%.140s", dir, de->d_name);
+        (void)unlink(fp);
+    }
+    closedir(dp);
+    (void)rmdir(dir);
+}
 
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            chk_usage();
-            return 0;
-        } else if (strcmp(argv[i], "--routes") == 0 && i + 1 < argc) {
-            routes_csv = argv[++i];
-        } else if (strcmp(argv[i], "--wasm") == 0 && i + 1 < argc) {
-            wasm_dir = argv[++i];
-        } else if (strcmp(argv[i], "--screenshots-dir") == 0 && i + 1 < argc) {
-            screenshots_dir = argv[++i];
-        } else if (strcmp(argv[i], "--contact-sheet") == 0 && i + 1 < argc) {
-            contact_sheet = argv[++i];
-        } else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc) {
-            sdk_dir = argv[++i];
-        } else if (strcmp(argv[i], "--stress-text") == 0) {
-            stress_text = true;
-        } else if (strcmp(argv[i], "--release") == 0) {
-            release_mode = true;
-        } else if (strcmp(argv[i], "--json") == 0) {
-            json_mode = true;
-        } else if (argv[i][0] == '-') {
-            fprintf(stderr, "igni check: unknown option '%s' (run `igni check --help`)\n", argv[i]);
-            return 2;
-        } else if (!target) {
-            target = argv[i];
-        } else {
-            fprintf(stderr, "igni check: unexpected extra argument '%s'\n", argv[i]);
-            return 2;
+typedef struct {
+    const char *target, *routes_csv, *wasm_dir, *screenshots_dir, *contact_sheet, *sdk_dir, *ref_path;
+    double      max_diff_mae;
+    bool        stress_text, dynamic_gate, release_mode, json_mode;
+    bool        is_dir, is_csrc, is_bin;
+    char        self_exe[512], bin_path[512], eff_sheet[512], build_out[512], reported_sheet[512];
+    bool        build_ok, build_skip, lint_ok, lint_skip, verify_ok, verify_skip;
+    bool        audit_ok, audit_skip, ref_ok, wasm_ok, wasm_skip;
+    double      build_ms, lint_ms, verify_ms, audit_ms, wasm_ms, total_ms;
+    int         lint_files, lint_findings, verify_passed, verify_total, verify_failed;
+    int         audit_routes, audit_controls, audit_overlays, audit_ov_cap, audit_defects;
+    int         wasm_passed, wasm_total, wasm_failed;
+    refdiff_report_t ref_rep;
+    chk_finding_t    findings[CHK_MAX_FINDINGS];
+    int              finding_count;
+} chk_state_t;
+
+static void chk_step_build_and_lint(chk_state_t *st) {
+    if (st->is_bin) {
+        st->build_skip = true;
+        st->lint_skip  = true;
+        snprintf(st->bin_path, sizeof(st->bin_path), "%.511s", st->target);
+        snprintf(st->build_out, sizeof(st->build_out), "%.511s", st->target);
+        return;
+    }
+
+    char *bav[16];
+    int ba = 0;
+    bav[ba++] = st->self_exe;
+    bav[ba++] = "build";
+    bav[ba++] = (char *)st->target;
+    if (st->release_mode) bav[ba++] = "--release";
+    if (st->sdk_dir && st->sdk_dir[0]) { bav[ba++] = "--sdk"; bav[ba++] = (char *)st->sdk_dir; }
+    bav[ba++] = "--json";
+    bav[ba]   = NULL;
+
+    chk_exec_t bx;
+    (void)chk_run_self(st->self_exe, bav, &bx);
+    st->build_ms = bx.elapsed_ms;
+    st->build_ok = (bx.rc == 0) && cj_get_bool(bx.out, "ok", false);
+    (void)cj_get_str(bx.out, "out", st->build_out, sizeof(st->build_out));
+    if (st->build_ok && st->build_out[0]) {
+        snprintf(st->bin_path, sizeof(st->bin_path), "%.511s", st->build_out);
+    }
+    if (!st->build_ok) {
+        char berr[256] = "";
+        if (!cj_get_str(bx.out, "error", berr, sizeof(berr)) || !berr[0]) {
+            snprintf(berr, sizeof(berr), "%.255s", bx.err[0] ? bx.err : "igni build failed");
         }
+        cj_push_finding(st->findings, &st->finding_count, "build", "BUILD_FAILED", st->target, berr, "");
     }
+    free(bx.out);
 
-    if (!target || !target[0]) {
-        fprintf(stderr, "igni check: <app-dir-or-bin> is required (run `igni check --help`)\n");
-        return 2;
-    }
-
-    struct stat tst;
-    if (stat(target, &tst) != 0) {
-        fprintf(stderr, "igni check: cannot access '%s': %s\n", target, strerror(errno));
-        return 2;
-    }
-    bool is_dir  = S_ISDIR(tst.st_mode);
-    bool is_csrc = S_ISREG(tst.st_mode) && chk_ends_with(target, ".c");
-    bool is_bin  = S_ISREG(tst.st_mode) && !is_csrc && (access(target, X_OK) == 0);
-    if (!is_dir && !is_csrc && !is_bin) {
-        fprintf(stderr, "igni check: '%s' must be a project directory, .c source, or executable binary\n", target);
-        return 2;
-    }
-
-    char self_exe[512];
-    ssize_t slen = readlink("/proc/self/exe", self_exe, sizeof(self_exe) - 1u);
-    if (slen > 0) self_exe[slen] = '\0';
-    else          snprintf(self_exe, sizeof(self_exe), "%s", argv[0]);
-
-    double t_all0 = chk_now_ms();
-
-    chk_finding_t findings[CHK_MAX_FINDINGS];
-    int finding_count = 0;
-
-    char bin_path[512] = "";
-    char eff_sheet[512] = "";
-    if (contact_sheet && contact_sheet[0]) {
-        snprintf(eff_sheet, sizeof(eff_sheet), "%.511s", contact_sheet);
-    } else if (screenshots_dir && screenshots_dir[0]) {
-        snprintf(eff_sheet, sizeof(eff_sheet), "%.480s/contact_sheet.png", screenshots_dir);
-    }
-
-    /* Step states */
-    bool build_ok = true, build_skip = false;
-    double build_ms = 0.0;
-    char build_out[512] = "";
-
-    bool lint_ok = true, lint_skip = false;
-    double lint_ms = 0.0;
-    int lint_files = 0, lint_findings = 0;
-
-    bool verify_ok = true, verify_skip = false;
-    double verify_ms = 0.0;
-    int verify_passed = 0, verify_total = 0, verify_failed = 0;
-
-    bool audit_ok = true, audit_skip = false;
-    double audit_ms = 0.0;
-    int audit_routes = 0, audit_controls = 0, audit_overlays = 0, audit_ov_cap = 0, audit_defects = 0;
-    char reported_sheet[512] = "";
-
-    bool wasm_ok = true, wasm_skip = true;
-    double wasm_ms = 0.0;
-    int wasm_passed = 0, wasm_total = 0, wasm_failed = 0;
-
-    /* ── Step 1: build (if directory or .c source) ──────────────────────── */
-    if (is_bin) {
-        build_skip = true;
-        snprintf(bin_path, sizeof(bin_path), "%.511s", target);
-        snprintf(build_out, sizeof(build_out), "%.511s", target);
+    chk_strvec_t srcs = { NULL, 0u, 0u };
+    if (st->is_csrc) (void)chk_sv_push(&srcs, st->target);
+    else             chk_collect_sources(st->target, &srcs, 0);
+    if (srcs.count == 0u) {
+        st->lint_skip = true;
     } else {
-        char *bav[16];
-        int ba = 0;
-        bav[ba++] = self_exe;
-        bav[ba++] = "build";
-        bav[ba++] = (char *)target;
-        if (release_mode) bav[ba++] = "--release";
-        if (sdk_dir && sdk_dir[0]) { bav[ba++] = "--sdk"; bav[ba++] = (char *)sdk_dir; }
-        bav[ba++] = "--json";
-        bav[ba]   = NULL;
+        char **lav = (char **)malloc((srcs.count + 4u) * sizeof(char *));
+        if (lav) {
+            size_t la = 0u;
+            lav[la++] = st->self_exe;
+            lav[la++] = "lint";
+            lav[la++] = "--json";
+            for (size_t i = 0u; i < srcs.count; i++) lav[la++] = srcs.items[i];
+            lav[la] = NULL;
 
-        chk_exec_t bx;
-        (void)chk_run_self(self_exe, bav, &bx);
-        build_ms = bx.elapsed_ms;
-        build_ok = (bx.rc == 0) && cj_get_bool(bx.out, "ok", false);
-        (void)cj_get_str(bx.out, "out", build_out, sizeof(build_out));
-        if (build_ok && build_out[0]) {
-            snprintf(bin_path, sizeof(bin_path), "%.511s", build_out);
-        }
-        if (!build_ok) {
-            char berr[256] = "";
-            if (!cj_get_str(bx.out, "error", berr, sizeof(berr)) || !berr[0]) {
-                snprintf(berr, sizeof(berr), "%.255s", bx.err[0] ? bx.err : "igni build failed");
-            }
-            cj_push_finding(findings, &finding_count, "build", "BUILD_FAILED", target, berr, "");
-        }
-        free(bx.out);
-    }
-
-    /* ── Step 2: lint (if directory or .c source) ───────────────────────── */
-    if (is_bin) {
-        lint_skip = true;
-    } else {
-        chk_strvec_t srcs = { NULL, 0u, 0u };
-        if (is_csrc) (void)chk_sv_push(&srcs, target);
-        else         chk_collect_sources(target, &srcs, 0);
-
-        if (srcs.count == 0u) {
-            lint_skip = true;
-        } else {
-            char **lav = (char **)malloc((srcs.count + 4u) * sizeof(char *));
-            if (lav) {
-                size_t la = 0u;
-                lav[la++] = self_exe;
-                lav[la++] = "lint";
-                lav[la++] = "--json";
-                for (size_t i = 0u; i < srcs.count; i++) lav[la++] = srcs.items[i];
-                lav[la] = NULL;
-
-                chk_exec_t lx;
-                (void)chk_run_self(self_exe, lav, &lx);
-                lint_ms = lx.elapsed_ms;
-                lint_files = cj_get_int(lx.out, "files", (int)srcs.count);
-                lint_findings = cj_count_array_objs(lx.out, "findings");
-                lint_ok = (lx.rc == 0) && cj_get_bool(lx.out, "ok", false);
-                if (!lint_ok) {
-                    cj_extract_array_findings(lx.out, "findings", "lint", 5, findings, &finding_count);
-                    if (lint_findings == 0) {
-                        cj_push_finding(findings, &finding_count, "lint", "LINT_ERROR", target,
-                                        lx.err[0] ? lx.err : "igni lint failed", "");
-                    }
-                }
-                free(lx.out);
-                free(lav);
-            }
-        }
-        chk_sv_free(&srcs);
-    }
-
-    /* ── Step 3: verify (responsive viewports x DPI x fonts x Dark/Light) ─ */
-    if (!build_ok || !bin_path[0]) {
-        verify_skip = true;
-        verify_ok   = false;
-    } else {
-        char routes[CHK_MAX_ROUTES][128];
-        int nroutes = routes_csv ? chk_split_routes(routes_csv, routes, CHK_MAX_ROUTES) : 0;
-        char view_specs[CHK_MAX_ROUTES][192];
-        int nviews = 0;
-        if (nroutes > 0) {
-            for (int i = 0; i < nroutes; i++) {
-                if (strcmp(routes[i], "/") == 0) {
-                    snprintf(view_specs[nviews++], 192u, "home:");
-                } else {
-                    char sl[48];
-                    chk_slug(routes[i], sl, sizeof(sl));
-                    snprintf(view_specs[nviews++], 192u, "%.40s:--route %.127s", sl, routes[i]);
+            chk_exec_t lx;
+            (void)chk_run_self(st->self_exe, lav, &lx);
+            st->lint_ms       = lx.elapsed_ms;
+            st->lint_files    = cj_get_int(lx.out, "files", (int)srcs.count);
+            st->lint_findings = cj_count_array_objs(lx.out, "findings");
+            st->lint_ok       = (lx.rc == 0) && cj_get_bool(lx.out, "ok", false);
+            if (!st->lint_ok) {
+                cj_extract_array_findings(lx.out, "findings", "lint", 5, st->findings, &st->finding_count);
+                if (st->lint_findings == 0) {
+                    cj_push_finding(st->findings, &st->finding_count, "lint", "LINT_ERROR", st->target,
+                                    lx.err[0] ? lx.err : "igni lint failed", "");
                 }
             }
-        } else {
-            snprintf(view_specs[nviews++], 192u, "default:");
+            free(lx.out);
+            free(lav);
         }
+    }
+    chk_sv_free(&srcs);
+}
 
-        char *vav[CHK_MAX_ROUTES * 2 + 24];
-        int va = 0;
-        vav[va++] = self_exe;
-        vav[va++] = "verify";
-        vav[va++] = "--json";
-        vav[va++] = "--bin";
-        vav[va++] = bin_path;
-        for (int i = 0; i < nviews; i++) {
-            vav[va++] = "--view";
-            vav[va++] = view_specs[i];
-        }
-        vav[va++] = "--viewports";
-        vav[va++] = "310x620,760x620,1280x760";
-        vav[va++] = "--dpi";
-        vav[va++] = "1.0,1.25";
-        vav[va++] = "--fonts";
-        vav[va++] = "12,18";
-        vav[va++] = "--themes";
-        vav[va++] = "dark,light";
-        if (stress_text) vav[va++] = "--stress-text";
-        vav[va] = NULL;
-
-        chk_exec_t vx;
-        (void)chk_run_self(self_exe, vav, &vx);
-        verify_ms     = vx.elapsed_ms;
-        verify_passed = cj_get_int(vx.out, "passed", 0);
-        verify_total  = cj_get_int(vx.out, "total", 0);
-        verify_failed = cj_get_int(vx.out, "failed", 0);
-        verify_ok     = (vx.rc == 0) && cj_get_bool(vx.out, "ok", false);
-        if (!verify_ok) {
-            int before = finding_count;
-            cj_extract_array_findings(vx.out, "failures", "verify", 5, findings, &finding_count);
-            if (finding_count == before) {
-                cj_push_finding(findings, &finding_count, "verify", "VERIFY_FAILED", bin_path,
-                                vx.err[0] ? vx.err : "igni verify failed", "");
+static void chk_step_verify(chk_state_t *st) {
+    if (!st->build_ok || !st->bin_path[0]) {
+        st->verify_skip = true;
+        st->verify_ok   = false;
+        return;
+    }
+    char routes[CHK_MAX_ROUTES][128];
+    int nroutes = st->routes_csv ? chk_split_routes(st->routes_csv, routes, CHK_MAX_ROUTES) : 0;
+    char view_specs[CHK_MAX_ROUTES][192];
+    int nviews = 0;
+    if (nroutes > 0) {
+        for (int i = 0; i < nroutes; i++) {
+            if (strcmp(routes[i], "/") == 0) {
+                snprintf(view_specs[nviews++], 192u, "home:");
+            } else {
+                char sl[48];
+                chk_slug(routes[i], sl, sizeof(sl));
+                snprintf(view_specs[nviews++], 192u, "%.40s:--route %.127s", sl, routes[i]);
             }
         }
-        free(vx.out);
+    } else {
+        snprintf(view_specs[nviews++], 192u, "default:");
     }
 
-    /* ── Step 4: audit --explore (+ automatic Contact-Sheet PNG) ────────── */
-    if (!build_ok || !bin_path[0]) {
-        audit_skip = true;
-        audit_ok   = false;
+    char *vav[CHK_MAX_ROUTES * 2 + 24];
+    int va = 0;
+    vav[va++] = st->self_exe;
+    vav[va++] = "verify";
+    vav[va++] = "--json";
+    vav[va++] = "--bin";
+    vav[va++] = st->bin_path;
+    for (int i = 0; i < nviews; i++) { vav[va++] = "--view"; vav[va++] = view_specs[i]; }
+    vav[va++] = "--viewports"; vav[va++] = "310x620,760x620,1280x760";
+    vav[va++] = "--dpi";       vav[va++] = "1.0,1.25";
+    vav[va++] = "--fonts";     vav[va++] = "12,18";
+    vav[va++] = "--themes";    vav[va++] = "dark,light";
+    if (st->stress_text) vav[va++] = "--stress-text";
+    vav[va] = NULL;
+
+    chk_exec_t vx;
+    (void)chk_run_self(st->self_exe, vav, &vx);
+    st->verify_ms     = vx.elapsed_ms;
+    st->verify_passed = cj_get_int(vx.out, "passed", 0);
+    st->verify_total  = cj_get_int(vx.out, "total", 0);
+    st->verify_failed = cj_get_int(vx.out, "failed", 0);
+    st->verify_ok     = (vx.rc == 0) && cj_get_bool(vx.out, "ok", false);
+    if (!st->verify_ok) {
+        int before = st->finding_count;
+        cj_extract_array_findings(vx.out, "failures", "verify", 5, st->findings, &st->finding_count);
+        if (st->finding_count == before) {
+            cj_push_finding(st->findings, &st->finding_count, "verify", "VERIFY_FAILED", st->bin_path,
+                            vx.err[0] ? vx.err : "igni verify failed", "");
+        }
+    }
+    free(vx.out);
+}
+
+static void chk_step_audit_ref_wasm(chk_state_t *st) {
+    char ref_temp_dir[256] = "";
+    const char *audit_sdir = st->screenshots_dir;
+    if ((!audit_sdir || !audit_sdir[0]) && st->ref_path && st->ref_path[0]) {
+        snprintf(ref_temp_dir, sizeof(ref_temp_dir), "/tmp/ig_chk_ref_%d", (int)getpid());
+        (void)mkdir(ref_temp_dir, 0755);
+        audit_sdir = ref_temp_dir;
+    }
+
+    if (!st->build_ok || !st->bin_path[0]) {
+        st->audit_skip = true;
+        st->audit_ok   = false;
     } else {
-        char *aav[24];
+        char *aav[28];
         int aa = 0;
-        aav[aa++] = self_exe;
-        aav[aa++] = "audit";
-        aav[aa++] = "--bin";
-        aav[aa++] = bin_path;
-        aav[aa++] = "--size";
-        aav[aa++] = "1280x760";
+        aav[aa++] = st->self_exe; aav[aa++] = "audit";
+        aav[aa++] = "--bin";      aav[aa++] = st->bin_path;
+        aav[aa++] = "--size";     aav[aa++] = "1280x760";
         aav[aa++] = "--explore";
+        if (st->dynamic_gate) aav[aa++] = "--dynamic-gate";
         aav[aa++] = "--json";
-        if (routes_csv && routes_csv[0]) { aav[aa++] = "--routes"; aav[aa++] = (char *)routes_csv; }
-        if (screenshots_dir && screenshots_dir[0]) {
-            aav[aa++] = "--screenshots-dir";
-            aav[aa++] = (char *)screenshots_dir;
-        }
-        if (eff_sheet[0]) {
-            aav[aa++] = "--contact-sheet";
-            aav[aa++] = eff_sheet;
-        }
+        if (st->routes_csv && st->routes_csv[0]) { aav[aa++] = "--routes"; aav[aa++] = (char *)st->routes_csv; }
+        if (audit_sdir && audit_sdir[0]) { aav[aa++] = "--screenshots-dir"; aav[aa++] = (char *)audit_sdir; }
+        if (st->eff_sheet[0]) { aav[aa++] = "--contact-sheet"; aav[aa++] = st->eff_sheet; }
         aav[aa] = NULL;
 
         chk_exec_t ax;
-        (void)chk_run_self(self_exe, aav, &ax);
-        audit_ms       = ax.elapsed_ms;
-        audit_routes   = cj_get_int(ax.out, "routes_checked", 0);
-        audit_controls = cj_get_int(ax.out, "controls_tested", 0);
-        audit_overlays = cj_get_int(ax.out, "overlays_tested", 0);
-        audit_ov_cap   = cj_count_array_objs(ax.out, "overlays_captured");
-        audit_defects  = cj_get_int(ax.out, "defect_count", 0);
-        (void)cj_get_str(ax.out, "contact_sheet", reported_sheet, sizeof(reported_sheet));
-        audit_ok       = (ax.rc == 0) && cj_get_bool(ax.out, "ok", false);
-        if (!audit_ok) {
-            int before = finding_count;
-            cj_extract_array_findings(ax.out, "defects", "audit", 5, findings, &finding_count);
-            if (finding_count == before) {
-                cj_push_finding(findings, &finding_count, "audit", "AUDIT_FAILED", bin_path,
+        (void)chk_run_self(st->self_exe, aav, &ax);
+        st->audit_ms       = ax.elapsed_ms;
+        st->audit_routes   = cj_get_int(ax.out, "routes_checked", 0);
+        st->audit_controls = cj_get_int(ax.out, "controls_tested", 0);
+        st->audit_overlays = cj_get_int(ax.out, "overlays_tested", 0);
+        st->audit_ov_cap   = cj_count_array_objs(ax.out, "overlays_captured");
+        st->audit_defects  = cj_get_int(ax.out, "defect_count", 0);
+        (void)cj_get_str(ax.out, "contact_sheet", st->reported_sheet, sizeof(st->reported_sheet));
+        st->audit_ok       = (ax.rc == 0) && cj_get_bool(ax.out, "ok", false);
+        if (!st->audit_ok) {
+            int before = st->finding_count;
+            cj_extract_array_findings(ax.out, "defects", "audit", 5, st->findings, &st->finding_count);
+            if (st->finding_count == before) {
+                cj_push_finding(st->findings, &st->finding_count, "audit", "AUDIT_FAILED", st->bin_path,
                                 ax.err[0] ? ax.err : "igni audit --explore failed", "");
             }
         }
         free(ax.out);
     }
 
-    /* ── Step 5: wasm (optional when --wasm <dir> is passed) ────────────── */
-    if (wasm_dir && wasm_dir[0]) {
-        if (!build_ok || !bin_path[0]) {
-            wasm_skip = true;
-            wasm_ok   = false;
+    if (st->ref_path && st->ref_path[0]) {
+        if (!st->build_ok || !audit_sdir || !audit_sdir[0]) {
+            st->ref_ok = false;
         } else {
-            wasm_skip = false;
+            char primary_slug[64] = "default";
+            if (st->routes_csv && st->routes_csv[0]) {
+                char r0[1][128];
+                if (chk_split_routes(st->routes_csv, r0, 1) > 0 && strcmp(r0[0], "/") != 0) {
+                    chk_slug(r0[0], primary_slug, sizeof(primary_slug));
+                }
+            }
+            char ref_sheet[512] = "";
+            if (st->screenshots_dir && st->screenshots_dir[0]) {
+                snprintf(ref_sheet, sizeof(ref_sheet), "%.460s/ref_diff_sheet.png", st->screenshots_dir);
+            } else if (st->contact_sheet && st->contact_sheet[0]) {
+                snprintf(ref_sheet, sizeof(ref_sheet), "%.511s", st->contact_sheet);
+            }
+            refdiff_run(st->ref_path, audit_sdir, primary_slug, st->max_diff_mae, ref_sheet, &st->ref_rep);
+            st->ref_ok = st->ref_rep.ok;
+            if (!st->ref_ok) {
+                if (st->ref_rep.error[0]) {
+                    cj_push_finding(st->findings, &st->finding_count, "ref_diff", "REF_DIFF_ERROR",
+                                    st->ref_path, st->ref_rep.error, st->ref_rep.sheet_path);
+                } else {
+                    for (int pi = 0; pi < st->ref_rep.pair_count; pi++) {
+                        if (!st->ref_rep.pairs[pi].ok) {
+                            char rmsg[256];
+                            snprintf(rmsg, sizeof(rmsg),
+                                     "MAE=%.3f > %.3f (RMSE=%.3f, changed=%.2f%%, block_shift=%.1f%%, max_delta=%d)",
+                                     st->ref_rep.pairs[pi].mae, st->max_diff_mae,
+                                     st->ref_rep.pairs[pi].rmse, st->ref_rep.pairs[pi].changed_px_pct,
+                                     st->ref_rep.pairs[pi].block_shift_pct, st->ref_rep.pairs[pi].max_delta);
+                            cj_push_finding(st->findings, &st->finding_count, "ref_diff", "REF_DIFF_EXCEEDED",
+                                            st->ref_rep.pairs[pi].name, rmsg, st->ref_rep.sheet_path);
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if (ref_temp_dir[0]) chk_cleanup_temp_dir(ref_temp_dir);
+
+    if (st->wasm_dir && st->wasm_dir[0]) {
+        if (!st->build_ok || !st->bin_path[0]) {
+            st->wasm_skip = true;
+            st->wasm_ok   = false;
+        } else {
+            st->wasm_skip = false;
             char *wav[16];
             int wa = 0;
-            wav[wa++] = self_exe;
-            wav[wa++] = "verify";
-            wav[wa++] = "--bin";
-            wav[wa++] = bin_path;
-            wav[wa++] = "--wasm";
-            wav[wa++] = (char *)wasm_dir;
-            if (routes_csv && routes_csv[0]) { wav[wa++] = "--routes"; wav[wa++] = (char *)routes_csv; }
+            wav[wa++] = st->self_exe; wav[wa++] = "verify";
+            wav[wa++] = "--bin";      wav[wa++] = st->bin_path;
+            wav[wa++] = "--wasm";     wav[wa++] = (char *)st->wasm_dir;
+            if (st->routes_csv && st->routes_csv[0]) { wav[wa++] = "--routes"; wav[wa++] = (char *)st->routes_csv; }
             wav[wa++] = "--json";
             wav[wa]   = NULL;
 
             chk_exec_t wx;
-            (void)chk_run_self(self_exe, wav, &wx);
-            wasm_ms     = wx.elapsed_ms;
-            wasm_passed = cj_get_int(wx.out, "passed", 0);
-            wasm_total  = cj_get_int(wx.out, "total", 0);
-            wasm_failed = cj_get_int(wx.out, "failed", 0);
-            wasm_ok     = (wx.rc == 0) && cj_get_bool(wx.out, "ok", false);
-            if (!wasm_ok) {
-                int before = finding_count;
-                cj_extract_array_findings(wx.out, "failures", "wasm", 5, findings, &finding_count);
-                if (finding_count == before) {
-                    cj_push_finding(findings, &finding_count, "wasm", "WASM_VERIFY_FAILED", wasm_dir,
+            (void)chk_run_self(st->self_exe, wav, &wx);
+            st->wasm_ms     = wx.elapsed_ms;
+            st->wasm_passed = cj_get_int(wx.out, "passed", 0);
+            st->wasm_total  = cj_get_int(wx.out, "total", 0);
+            st->wasm_failed = cj_get_int(wx.out, "failed", 0);
+            st->wasm_ok     = (wx.rc == 0) && cj_get_bool(wx.out, "ok", false);
+            if (!st->wasm_ok) {
+                int before = st->finding_count;
+                cj_extract_array_findings(wx.out, "failures", "wasm", 5, st->findings, &st->finding_count);
+                if (st->finding_count == before) {
+                    cj_push_finding(st->findings, &st->finding_count, "wasm", "WASM_VERIFY_FAILED", st->wasm_dir,
                                     wx.err[0] ? wx.err : "igni verify --wasm failed", "");
                 }
             }
             free(wx.out);
         }
     }
+}
 
-    double total_ms = chk_now_ms() - t_all0;
-    bool all_ok = build_ok && lint_ok && verify_ok && audit_ok && wasm_ok;
-
-    if (json_mode) {
+static void chk_emit_verdict(const chk_state_t *st, bool all_ok) {
+    if (st->json_mode) {
         printf("{\"ok\":%s,\"target\":", all_ok ? "true" : "false");
-        chk_json_str(target);
-        printf(",\"bin\":"); chk_json_str(bin_path);
-        printf(",\"total_ms\":%.1f", total_ms);
+        chk_json_str(st->target);
+        printf(",\"bin\":"); chk_json_str(st->bin_path);
+        printf(",\"total_ms\":%.1f", st->total_ms);
         printf(",\"contact_sheet\":");
-        if (reported_sheet[0]) chk_json_str(reported_sheet);
-        else                   fputs("null", stdout);
+        if (st->reported_sheet[0]) chk_json_str(st->reported_sheet);
+        else                       fputs("null", stdout);
+        if (st->ref_rep.enabled) refdiff_emit_json(&st->ref_rep);
         printf(",\"steps\":{");
         printf("\"build\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"out\":",
-               build_ok ? "true" : "false", build_skip ? "true" : "false", build_ms);
-        chk_json_str(build_out);
+               st->build_ok ? "true" : "false", st->build_skip ? "true" : "false", st->build_ms);
+        chk_json_str(st->build_out);
         printf("},\"lint\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"files\":%d,\"findings\":%d}",
-               lint_ok ? "true" : "false", lint_skip ? "true" : "false", lint_ms, lint_files, lint_findings);
+               st->lint_ok ? "true" : "false", st->lint_skip ? "true" : "false", st->lint_ms,
+               st->lint_files, st->lint_findings);
         printf(",\"verify\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"passed\":%d,\"total\":%d,\"failed\":%d}",
-               verify_ok ? "true" : "false", verify_skip ? "true" : "false", verify_ms,
-               verify_passed, verify_total, verify_failed);
+               st->verify_ok ? "true" : "false", st->verify_skip ? "true" : "false", st->verify_ms,
+               st->verify_passed, st->verify_total, st->verify_failed);
         printf(",\"audit\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"routes\":%d,"
                "\"controls\":%d,\"overlays\":%d,\"overlays_captured\":%d,\"defects\":%d}",
-               audit_ok ? "true" : "false", audit_skip ? "true" : "false", audit_ms,
-               audit_routes, audit_controls, audit_overlays, audit_ov_cap, audit_defects);
+               st->audit_ok ? "true" : "false", st->audit_skip ? "true" : "false", st->audit_ms,
+               st->audit_routes, st->audit_controls, st->audit_overlays, st->audit_ov_cap, st->audit_defects);
         printf(",\"wasm\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"passed\":%d,\"total\":%d,\"failed\":%d}",
-               wasm_ok ? "true" : "false", wasm_skip ? "true" : "false", wasm_ms,
-               wasm_passed, wasm_total, wasm_failed);
+               st->wasm_ok ? "true" : "false", st->wasm_skip ? "true" : "false", st->wasm_ms,
+               st->wasm_passed, st->wasm_total, st->wasm_failed);
         printf("},\"findings\":[");
-        for (int i = 0; i < finding_count; i++) {
+        for (int i = 0; i < st->finding_count; i++) {
             if (i > 0) putchar(',');
-            printf("{\"step\":"); chk_json_str(findings[i].step);
-            printf(",\"rule\":"); chk_json_str(findings[i].rule);
-            printf(",\"path\":"); chk_json_str(findings[i].path);
-            printf(",\"message\":"); chk_json_str(findings[i].message);
-            printf(",\"screenshot\":"); chk_json_str(findings[i].screenshot);
+            printf("{\"step\":"); chk_json_str(st->findings[i].step);
+            printf(",\"rule\":"); chk_json_str(st->findings[i].rule);
+            printf(",\"path\":"); chk_json_str(st->findings[i].path);
+            printf(",\"message\":"); chk_json_str(st->findings[i].message);
+            printf(",\"screenshot\":"); chk_json_str(st->findings[i].screenshot);
             putchar('}');
         }
         printf("]}\n");
-    } else {
-        printf("igni check %s\n", target);
-        printf("  [%s] build   %s (%.0f ms)\n",
-               build_skip ? "SKIP" : (build_ok ? "PASS" : "FAIL"),
-               build_out[0] ? build_out : target, build_ms);
-        printf("  [%s] lint    %d files, %d findings (%.0f ms)\n",
-               lint_skip ? "SKIP" : (lint_ok ? "PASS" : "FAIL"),
-               lint_files, lint_findings, lint_ms);
-        printf("  [%s] verify  %d/%d matrix cases (%.0f ms)\n",
-               verify_skip ? "SKIP" : (verify_ok ? "PASS" : "FAIL"),
-               verify_passed, verify_total, verify_ms);
-        printf("  [%s] audit   %d routes, %d controls, %d overlays (%d captured), %d defects (%.0f ms)\n",
-               audit_skip ? "SKIP" : (audit_ok ? "PASS" : "FAIL"),
-               audit_routes, audit_controls, audit_overlays, audit_ov_cap, audit_defects, audit_ms);
-        if (!wasm_skip) {
-            printf("  [%s] wasm    %d/%d parity checks (%.0f ms)\n",
-                   wasm_ok ? "PASS" : "FAIL", wasm_passed, wasm_total, wasm_ms);
-        }
-        if (reported_sheet[0]) {
-            printf("  sheet: %s\n", reported_sheet);
-        }
-        for (int i = 0; i < finding_count; i++) {
-            printf("    * [%s | %s] %s: %s%s%s\n",
-                   findings[i].step, findings[i].rule, findings[i].path, findings[i].message,
-                   findings[i].screenshot[0] ? " -> " : "", findings[i].screenshot);
-        }
-        printf("igni check: %s (%.0f ms)\n", all_ok ? "PASS" : "FAIL", total_ms);
+        return;
     }
 
+    printf("igni check %s\n", st->target);
+    printf("  [%s] build   %s (%.0f ms)\n",
+           st->build_skip ? "SKIP" : (st->build_ok ? "PASS" : "FAIL"),
+           st->build_out[0] ? st->build_out : st->target, st->build_ms);
+    printf("  [%s] lint    %d files, %d findings (%.0f ms)\n",
+           st->lint_skip ? "SKIP" : (st->lint_ok ? "PASS" : "FAIL"),
+           st->lint_files, st->lint_findings, st->lint_ms);
+    printf("  [%s] verify  %d/%d matrix cases (%.0f ms)\n",
+           st->verify_skip ? "SKIP" : (st->verify_ok ? "PASS" : "FAIL"),
+           st->verify_passed, st->verify_total, st->verify_ms);
+    printf("  [%s] audit   %d routes, %d controls, %d overlays (%d captured), %d defects (%.0f ms)\n",
+           st->audit_skip ? "SKIP" : (st->audit_ok ? "PASS" : "FAIL"),
+           st->audit_routes, st->audit_controls, st->audit_overlays, st->audit_ov_cap, st->audit_defects, st->audit_ms);
+    if (!st->wasm_skip) {
+        printf("  [%s] wasm    %d/%d parity checks (%.0f ms)\n",
+               st->wasm_ok ? "PASS" : "FAIL", st->wasm_passed, st->wasm_total, st->wasm_ms);
+    }
+    if (st->ref_rep.enabled) {
+        printf("  [%s] refdiff %d pair%s, max_mae=%.3f (limit %.3f)%s%s\n",
+               st->ref_rep.ok ? "PASS" : "FAIL", st->ref_rep.pair_count,
+               st->ref_rep.pair_count == 1 ? "" : "s",
+               st->ref_rep.worst_mae, st->ref_rep.max_diff_mae,
+               st->ref_rep.sheet_path[0] ? " -> " : "", st->ref_rep.sheet_path);
+    }
+    if (st->reported_sheet[0]) printf("  sheet: %s\n", st->reported_sheet);
+    for (int i = 0; i < st->finding_count; i++) {
+        printf("    * [%s | %s] %s: %s%s%s\n",
+               st->findings[i].step, st->findings[i].rule, st->findings[i].path, st->findings[i].message,
+               st->findings[i].screenshot[0] ? " -> " : "", st->findings[i].screenshot);
+    }
+    printf("igni check: %s (%.0f ms)\n", all_ok ? "PASS" : "FAIL", st->total_ms);
+}
+
+int igni_cmd_check(int argc, char **argv) {
+    chk_state_t st;
+    memset(&st, 0, sizeof(st));
+    st.max_diff_mae = 0.25;
+    st.dynamic_gate = true;
+    st.build_ok = st.lint_ok = st.verify_ok = st.audit_ok = st.ref_ok = st.wasm_ok = true;
+    st.wasm_skip = true;
+
+    for (int i = 1; i < argc; i++) {
+        if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
+            chk_usage();
+            return 0;
+        } else if (strcmp(argv[i], "--routes") == 0 && i + 1 < argc)          st.routes_csv = argv[++i];
+        else if (strcmp(argv[i], "--wasm") == 0 && i + 1 < argc)              st.wasm_dir = argv[++i];
+        else if (strcmp(argv[i], "--screenshots-dir") == 0 && i + 1 < argc)   st.screenshots_dir = argv[++i];
+        else if (strcmp(argv[i], "--contact-sheet") == 0 && i + 1 < argc)     st.contact_sheet = argv[++i];
+        else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc)               st.sdk_dir = argv[++i];
+        else if (strcmp(argv[i], "--ref") == 0 && i + 1 < argc)               st.ref_path = argv[++i];
+        else if (strcmp(argv[i], "--max-diff-mae") == 0 && i + 1 < argc) {
+            st.max_diff_mae = atof(argv[++i]);
+            if (st.max_diff_mae < 0.0) st.max_diff_mae = 0.0;
+        } else if (strcmp(argv[i], "--no-dynamic-gate") == 0) st.dynamic_gate = false;
+        else if (strcmp(argv[i], "--stress-text") == 0)       st.stress_text = true;
+        else if (strcmp(argv[i], "--release") == 0)           st.release_mode = true;
+        else if (strcmp(argv[i], "--json") == 0)              st.json_mode = true;
+        else if (argv[i][0] == '-') {
+            fprintf(stderr, "igni check: unknown option '%s' (run `igni check --help`)\n", argv[i]);
+            return 2;
+        } else if (!st.target) {
+            st.target = argv[i];
+        } else {
+            fprintf(stderr, "igni check: unexpected extra argument '%s'\n", argv[i]);
+            return 2;
+        }
+    }
+
+    if (!st.target || !st.target[0]) {
+        fprintf(stderr, "igni check: <app-dir-or-bin> is required (run `igni check --help`)\n");
+        return 2;
+    }
+    struct stat tst;
+    if (stat(st.target, &tst) != 0) {
+        fprintf(stderr, "igni check: cannot access '%s': %s\n", st.target, strerror(errno));
+        return 2;
+    }
+    st.is_dir  = S_ISDIR(tst.st_mode);
+    st.is_csrc = S_ISREG(tst.st_mode) && chk_ends_with(st.target, ".c");
+    st.is_bin  = S_ISREG(tst.st_mode) && !st.is_csrc && (access(st.target, X_OK) == 0);
+    if (!st.is_dir && !st.is_csrc && !st.is_bin) {
+        fprintf(stderr, "igni check: '%s' must be a project directory, .c source, or executable binary\n", st.target);
+        return 2;
+    }
+
+    ssize_t slen = readlink("/proc/self/exe", st.self_exe, sizeof(st.self_exe) - 1u);
+    if (slen > 0) st.self_exe[slen] = '\0';
+    else          snprintf(st.self_exe, sizeof(st.self_exe), "%s", argv[0]);
+
+    if (st.contact_sheet && st.contact_sheet[0]) {
+        snprintf(st.eff_sheet, sizeof(st.eff_sheet), "%.511s", st.contact_sheet);
+    } else if (st.screenshots_dir && st.screenshots_dir[0]) {
+        snprintf(st.eff_sheet, sizeof(st.eff_sheet), "%.480s/contact_sheet.png", st.screenshots_dir);
+    }
+
+    double t_all0 = chk_now_ms();
+    chk_step_build_and_lint(&st);
+    chk_step_verify(&st);
+    chk_step_audit_ref_wasm(&st);
+    st.total_ms = chk_now_ms() - t_all0;
+
+    bool all_ok = st.build_ok && st.lint_ok && st.verify_ok && st.audit_ok && st.ref_ok && st.wasm_ok;
+    chk_emit_verdict(&st, all_ok);
     return all_ok ? 0 : 1;
 }

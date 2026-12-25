@@ -3743,11 +3743,11 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         ig_cursor_t cur = ig_effective_cursor(ctx);
         ig_str_fmt(&resp,
                     "{\"ok\":true,\"w\":%.1f,\"h\":%.1f,\"dpi\":%.3f,\"dark\":%s,\"preset\":%u,\"font_px\":%.1f,"
-                    "\"nodes\":%u,\"focused\":%u,\"cursor\":%u,\"cursor_name\":\"%s\",\"route\":",
+                    "\"nodes\":%u,\"focused\":%u,\"pressed\":%u,\"cursor\":%u,\"cursor_name\":\"%s\",\"route\":",
                     (double)w, (double)h, (double)ig_win_dpi_scale(ctx, win),
                     tok->is_dark ? "true" : "false",
                     (unsigned)ig_theme_get_preset(ctx), (double)tok->rem_px,
-                    ig_node_alive_count(ctx), ig_focus_get(ctx).raw,
+                    ig_node_alive_count(ctx), ig_focus_get(ctx).raw, ig_pressed_node(ctx).raw,
                     (unsigned)cur, ig_cursor_name(cur));
         ctl_json_append_escaped(&resp, be->current_route);
         {
@@ -4011,21 +4011,33 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         } else {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad move-sweep args\"}\n");
         }
-    } else if (strncmp(line, "mouse-down ", 11) == 0 || strncmp(line, "mouse-up ", 9) == 0) {
-        bool down = (strncmp(line, "mouse-down ", 11) == 0);
-        const char *args = down ? (line + 11) : (line + 9);
+    } else if (strncmp(line, "mouse-down ", 11) == 0 || strncmp(line, "mouse-up ", 9) == 0 ||
+               strncmp(line, "pointer-down ", 13) == 0 || strncmp(line, "pointer-up ", 11) == 0) {
+        bool down = (strncmp(line, "mouse-down ", 11) == 0 || strncmp(line, "pointer-down ", 13) == 0);
+        const char *args = (strncmp(line, "pointer-down ", 13) == 0) ? (line + 13)
+                         : (strncmp(line, "pointer-up ", 11) == 0)   ? (line + 11)
+                         : (down ? (line + 11) : (line + 9));
         float x = 0.0f, y = 0.0f;
         int btn = 0;
         if (sscanf(args, "%f %f %d", &x, &y, &btn) >= 2) {
             if (btn < 0 || btn > 2) btn = 0;
             be->sim_time_ms += 20u;
             ig_input_pointer_move(ctx, win, x, y, be->sim_time_ms);
-            if (down) ig_input_pointer_down(ctx, win, x, y, (uint8_t)btn, be->sim_time_ms);
-            else      ig_input_pointer_up(ctx, win, x, y, (uint8_t)btn, be->sim_time_ms);
-            ctl_settle_frame(be);
-            ig_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", ig_focus_get(ctx).raw);
+            if (down) {
+                ig_input_pointer_down(ctx, win, x, y, (uint8_t)btn, be->sim_time_ms);
+                ctl_settle_frame(be);
+                ig_str_fmt(&resp, "{\"ok\":true,\"focused\":%u,\"pressed\":%u}\n",
+                            ig_focus_get(ctx).raw, ig_pressed_node(ctx).raw);
+            } else {
+                ig_node_t pre = ig_pressed_node(ctx);
+                bool pre_alive = !ig_node_is_null(pre) && ig_node_is_alive(ctx, pre);
+                ig_input_pointer_up(ctx, win, x, y, (uint8_t)btn, be->sim_time_ms);
+                ctl_settle_frame(be);
+                ig_str_fmt(&resp, "{\"ok\":true,\"focused\":%u,\"pressed_before_up\":%u,\"pressed_alive\":%s}\n",
+                            ig_focus_get(ctx).raw, pre.raw, pre_alive ? "true" : "false");
+            }
         } else {
-            ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad mouse-down/up args\"}\n");
+            ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad pointer-down/up args\"}\n");
         }
     } else if (strncmp(line, "touch-down ", 11) == 0) {
         int tid = 0;
@@ -4483,11 +4495,17 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         if (sscanf(line + 5, "%llu %llu", &ms, &step_ms) >= 1) {
             if (ms > 60000u) ms = 60000u;
             if (step_ms < 1u) step_ms = 16u;
+            uint64_t lp0 = ig_layout_stats(ctx).layout_pass_count;
             uint32_t steps = ctl_advance_sim(be, (uint64_t)ms, (uint64_t)step_ms);
+            uint64_t lp1 = ig_layout_stats(ctx).layout_pass_count;
+            uint64_t lp_delta = (lp1 >= lp0) ? (lp1 - lp0) : 0u;
             bool tvis = ctl_tooltip_snapshot(be, NULL, NULL, NULL, NULL);
             ig_str_fmt(&resp,
-                        "{\"ok\":true,\"elapsed_ms\":%llu,\"steps\":%u,\"sim_time_ms\":%llu,\"tooltip_visible\":%s}\n",
-                        ms, steps, (unsigned long long)wl_now_ms(be), tvis ? "true" : "false");
+                        "{\"ok\":true,\"elapsed_ms\":%llu,\"steps\":%u,\"sim_time_ms\":%llu,"
+                        "\"layout_passes\":%llu,\"layout_passes_delta\":%llu,\"pressed\":%u,\"tooltip_visible\":%s}\n",
+                        ms, steps, (unsigned long long)wl_now_ms(be),
+                        (unsigned long long)lp1, (unsigned long long)lp_delta,
+                        ig_pressed_node(ctx).raw, tvis ? "true" : "false");
         } else {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad wait args\"}\n");
         }

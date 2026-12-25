@@ -2538,6 +2538,10 @@ ig_node_t ig_hovered_node(const ig_ctx_t *ctx) {
     return ctx->hover_chain[ctx->hover_chain_len - 1u];
 }
 
+ig_node_t ig_pressed_node(const ig_ctx_t *ctx) {
+    return ctx ? ctx->press_target : IG_NODE_NULL;
+}
+
 ig_cursor_t ig_node_effective_cursor(const ig_ctx_t *ctx, ig_node_t node) {
     if (!ctx) return IG_CURSOR_DEFAULT;
     bool first = true;

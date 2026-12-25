@@ -1779,10 +1779,15 @@ const char *ig_audit_code_name(ig_audit_code_t code) {
         case IG_AUDIT_SURFACE_UNSEPARATED: return "SURFACE_UNSEPARATED";
         case IG_AUDIT_CARD_CRAFT:          return "CARD_CRAFT";
         case IG_AUDIT_THEME_LADDER:        return "THEME_LADDER";
-        case IG_AUDIT_FORM_LABEL_UNBOUND:  return "FORM_LABEL_UNBOUND";
-        case IG_AUDIT_IMAGE_ALT_MISSING:   return "IMAGE_ALT_MISSING";
-        case IG_AUDIT_OVERLAY_UNBOUNDED:   return "OVERLAY_UNBOUNDED";
-        default:                            return "UNKNOWN";
+        case IG_AUDIT_FORM_LABEL_UNBOUND:       return "FORM_LABEL_UNBOUND";
+        case IG_AUDIT_IMAGE_ALT_MISSING:        return "IMAGE_ALT_MISSING";
+        case IG_AUDIT_OVERLAY_UNBOUNDED:        return "OVERLAY_UNBOUNDED";
+        case IG_AUDIT_TICK_REMOUNT:             return "TICK_REMOUNT";
+        case IG_AUDIT_CLICK_CANCELLED:          return "CLICK_CANCELLED";
+        case IG_AUDIT_TICK_LAYOUT_THRASH:       return "TICK_LAYOUT_THRASH";
+        case IG_AUDIT_SHADER_BACKDROP_CONTRAST: return "SHADER_BACKDROP_CONTRAST";
+        case IG_AUDIT_BLANK_VECTOR_CANVAS:      return "BLANK_VECTOR_CANVAS";
+        default:                                return "UNKNOWN";
     }
 }
 
@@ -1833,25 +1838,59 @@ bool ig_audit_write_json(const ig_audit_report_t *rep, ig_str_buf_t *out) {
     return true;
 }
 
-static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w, float win_h, ig_str_buf_t *out) {
+static const char *ig_a11y_kind_name(const ig_ctx_t *ctx, uint32_t idx) {
+    switch (ctx->nodes.kind[idx]) {
+        case IG_NODE_TEXT:   return "text";
+        case IG_NODE_ICON:   return "icon";
+        case IG_NODE_IMAGE:  return "image";
+        case IG_NODE_VECTOR: return "vector";
+        case IG_NODE_CUSTOM: return ctx->canvas_head ? "canvas" : "custom";
+        case IG_NODE_SHADER: return "shader";
+        default:             return "box";
+    }
+}
+
+static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w, float win_h,
+                                  float parent_op, bool parent_dis, ig_str_buf_t *out) {
     const ig_nodes_soa_t *n = &ctx->nodes;
     const ig_layout_out_t *lo = &n->layout_out[idx];
+    const ig_style_hot_t *st = &n->style_hot[idx];
     const ig_rect_t r = lo->rect;
     ig_rect_t vp = { 0.0f, 0.0f, win_w, win_h };
     ig_rect_t vis = ig_rect_intersect(ig_rect_intersect(r, lo->clip_rect), vp);
     bool in_vp = (vis.w > 0.5f && vis.h > 0.5f);
+    float eff_op = parent_op * st->opacity;
+    uint32_t states = ig_node_a11y_states(ctx, idx);
+    bool hidden = ((states & IG_A11Y_STATE_HIDDEN) != 0u) || (eff_op < 0.10f);
+    bool disabled = parent_dis || ((states & IG_A11Y_STATE_DISABLED) != 0u);
+    bool bg_opaque = false;
+    if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
+        ig_rgba_t bgc = (st->bg_tok != (uint8_t)IG_TOK_NONE)
+                      ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok) : st->bg_color;
+        if (bgc.a * eff_op >= 0.92f) bg_opaque = true;
+    }
     const char *lbl = ig_node_a11y_label_ro(ctx, idx);
     const char *txt = ig_node_text_ro(ctx, idx);
     const char *label = lbl ? lbl : (txt ? txt : "");
 
-    char buf[192];
+    char buf[256];
     snprintf(buf, sizeof(buf),
-             "{\"id\":%u,\"role\":\"%s\",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"in_viewport\":%s,\"label\":",
-             ig_node_from_idx(ctx, idx).raw, ig_a11y_role_name(ig_node_a11y_role(ctx, idx)),
+             "{\"id\":%u,\"kind\":\"%s\",\"role\":\"%s\",\"rect\":[%.1f,%.1f,%.1f,%.1f],\"in_viewport\":%s,\"label\":",
+             ig_node_from_idx(ctx, idx).raw, ig_a11y_kind_name(ctx, idx),
+             ig_a11y_role_name(ig_node_a11y_role(ctx, idx)),
              (double)r.x, (double)r.y, (double)r.w, (double)r.h,
              in_vp ? "true" : "false");
     ig_str_buf_append_cstr(out, buf);
     ig_json_append_escaped(out, label);
+    if (in_vp) {
+        char vbuf[80];
+        snprintf(vbuf, sizeof(vbuf), ",\"vis\":[%.1f,%.1f,%.1f,%.1f]",
+                 (double)vis.x, (double)vis.y, (double)vis.w, (double)vis.h);
+        ig_str_buf_append_cstr(out, vbuf);
+    }
+    if (hidden)    ig_str_buf_append_cstr(out, ",\"hidden\":true");
+    if (disabled)  ig_str_buf_append_cstr(out, ",\"disabled\":true");
+    if (bg_opaque) ig_str_buf_append_cstr(out, ",\"opaque\":true");
     {
         const ig_node_a11y_t *a = ig_node_a11y_ro(ctx, idx);
         if (a && a->href && a->href[0]) {
@@ -1866,7 +1905,7 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w
         if (!n->alive[c] || ig_node_is_display_hidden(ctx, c)) continue;
         if (!first) ig_str_buf_append_cstr(out, ",");
         first = false;
-        ig_a11y_dump_node_rec(ctx, c, win_w, win_h, out);
+        ig_a11y_dump_node_rec(ctx, c, win_w, win_h, eff_op, disabled, out);
     }
     ig_str_buf_append_cstr(out, "]}");
 }
@@ -1877,7 +1916,7 @@ bool ig_a11y_dump_json(const ig_ctx_t *ctx, ig_win_t win, ig_str_buf_t *out) {
     if (!ig_win_resolve(ctx, win, &widx)) return false;
     if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return false;
     ig_str_buf_clear(out);
-    ig_a11y_dump_node_rec(ctx, ridx, ctx->wins.w[widx], ctx->wins.h[widx], out);
+    ig_a11y_dump_node_rec(ctx, ridx, ctx->wins.w[widx], ctx->wins.h[widx], 1.0f, false, out);
     return true;
 }
 
