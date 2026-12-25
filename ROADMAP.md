@@ -4,23 +4,168 @@
 
 ---
 
-## Active Release: `v0.4.1` — Core/WASM Performance Hardening, Lazy Host JS Split, Vulkan Safety & Wayland `ext-session-lock-v1` ([igni.stonebreak.dev](https://igni.stonebreak.dev/))
+## Active Focus: `v0.5.0` — Zero-Boilerplate Craft, Motion, 2D Canvas & First-Shot Agent Intuition
 
 > **Architecture Specification:** See [docs/architecture-v1.md](docs/architecture-v1.md) for the locked DOD Retained Scene Graph, Solid-style Signals, Post-FX & Vector GPU pipeline, and verification gates.
-> **Release & Stability Snapshot:** **`v0.4.1`** ready ([`v0.4.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.4.0) · [`v0.3.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.3.1) · [`v0.3.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.3.0) · [`v0.2.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.2.0) · [`v0.1.2`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.2) · [`v0.1.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.1) · [`v0.1.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.0) · [Live Site](https://igni.stonebreak.dev/)) under the MIT License with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`** for existing Ogreland consumers (`Multicast`, `Sentry Ward`, `Swampbox`, `ogre-bar`). *(Never `git push` without explicit user approval.)*
+> **Latest Shipped Release:** **`v0.4.1`** ([`v0.4.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.4.1) · [`v0.4.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.4.0) · [`v0.3.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.3.1) · [`v0.3.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.3.0) · [`v0.2.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.2.0) · [`v0.1.2`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.2) · [`v0.1.1`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.1) · [`v0.1.0`](https://github.com/stonebreak-labs/igni/releases/tag/v0.1.0) · [Live Site](https://igni.stonebreak.dev/)) under the MIT License with native `linux-x86_64` and `linux-arm64` artifacts. Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`**. *(Never `git push` without explicit user approval.)*
 
-### `v0.4.1` Patch Release *(Ready — Independently Verified)*
+### Non-Negotiable `v0.5.0` Architectural Guardrails (Applied to All 30 Deliverables)
+1. **Pure ISO C11 Core Isolation (`0` DSLs, `0` OS/GPU Headers):** `libigni_core.a` remains 100% freestanding ISO C11 (`-std=c11`, zero templating syntax, zero external codegen).
+2. **Cache-Line Hot/Cold SoA Discipline (`0 B` `hot_slab` Bloat):** `ig_layout_hot_t` (`64 B`) and `ig_style_hot_t` (`40 B`) stay untouched so `100k`-node mounts remain `< 15 ms`. Optional properties live in sparse cold SoA pools (`layout_ext_pool`, `style_ext_pool`, `a11y_pool`, `meta_pool`).
+3. **Zero Cost When Unused (`0 B` Dead-Code Strip):** Optional widgets, 2D canvas, arched text, emoji/SVG helpers, and keymaps compile in isolated units that `--gc-sections` and `wasm-opt` strip to **`0 B`** in `igni_hello.wasm` (enforced by CI leak tripwires).
+4. **Thin-Host / Core-First Parity:** All layout, gesture physics, spring motion, and painting compile into the shared `ig_render_plan_t` command stream across Native Wayland+Vulkan, Freestanding WebGPU WGSL, and WebGL2 GLSL ES 3.00.
+5. **Mount-Once Retained + `0`-Layout Hot Updates:** Visual transitions, scrubbing, hover reveals, and telemetry ticks mutate only `IG_DIRTY_PAINT` (`layout_passes_delta == 0`, `0%` idle CPU).
+
+### Track 1 — Declarative Layout, Pseudo-States, Shortcuts & Motion (`v0.5.0-M1`)
+1. **Complete Declarative Positioning, Layering & Sticky Scroll Headers:**
+   - *Feature:* Expose `.pos` (`RELATIVE | ABSOLUTE | STICKY`), `.inset` (`top/right/bottom/left`), `.aspect_ratio`, `.pointer_events`, `.role`, and `.heading_level` directly on all container/media builder specs, plus native `IG_POS_STICKY` support inside `IG_SCROLL`.
+   - *Problem Solved:* Eliminates 8-line imperative post-mount `ig_node_get_layout()`/`ig_node_set_layout()` ceremony for full-bleed backdrops and enables pinned scroll section headers in lists, tables, and chat streams without splitting scroll containers.
+   - *Architecture Fit:* Stores inset/sticky fields in cold `layout_ext_pool` (`0 B` `hot_slab` growth) and resolves sticky offsets during render-plan compilation (`0` extra scroll layout passes).
+2. **Declarative Interactive States, GPU Tonal Transitions & Group-Hover Reveal:**
+   - *Feature:* Add `.interactive = true`, `.on_click`, `.ud`, `.tooltip`, `.active_sig`, `.hover_bg_tok`, `.press_bg_tok`, smooth `120 ms` paint-only hover/press transitions, and `.show_on_parent_hover = true` for trailing child action buttons on `BOX`, `ROW`, `COL`, and `CARD`.
+   - *Problem Solved:* Replaces ~50 lines of manual `enter`/`leave`/`down`/`up`/`key_down` callbacks and runtime structs per custom row/card/pill, and reveals trailing row actions on hover without `DISPLAY_NONE` layout shifts.
+   - *Architecture Fit:* Automatically wires WCAG `FOCUSABLE`, `Enter`/`Space` activation, and pointer cursors while modulating hover/reveal purely via `IG_DIRTY_PAINT` (`0` layout passes).
+3. **Unified Scoped Keymap Registry, Context Menus & Double-Click Props:**
+   - *Feature:* Add declarative `.on_double_click` and `.menu_items` / `.on_context_menu` on containers, backed by a scope-owned pure-C11 `ig_keymap_t` command registry where chords (`"Ctrl+S"`, `"Alt+Up"`, `"W"`) are declared once and auto-populate hotkeys, tooltips, `MenuBar`, right-click `ig_win_menu`, and the `Ctrl+K` Command Palette.
+   - *Problem Solved:* Eliminates scattered `KEY_DOWN` switches, drifted tooltip shortcut labels, and forgotten context menus or palette actions.
+   - *Architecture Fit:* Scope-owned (`0` globals, auto-disposed on unmount) and dead-code-stripped to `0 B` when unused.
+4. **Built-In Enter/Exit Motion & FLIP Layout Transitions:**
+   - *Feature:* Wire `ig_anim.h` 144 Hz springs/easings into `MODAL`, `DRAWER`, `POPOVER`, `TOAST`, and `SHOW` enter/exit, gliding active indicators on `TABS` / `SEGMENTED`, smooth `ACCORDION` expansion, and FLIP transform animations on keyed list reorder/insert.
+   - *Problem Solved:* Makes interfaces feel alive out of the box without manual `ig_anim_t` handle management per widget.
+   - *Architecture Fit:* Uses GPU 2D affine subtree transforms and paint-only opacity (`0` per-frame layout solves during FLIP glide) and snaps in `0 ms` under `prefers-reduced-motion` or headless verification snapshots.
+
+### Track 2 — Complete Component, Vector & 2D Canvas Ergonomics (`v0.5.0-M2`)
+5. **Media- & Inline-Ready `SLIDER` / `SLIDER_V`:**
+   - *Feature:* Add `.a11y_label` decoupled from visible `.label`, `.w` (`ig_grow` / `ig_rem`), `.variant = IG_SLIDER_SLIM` (sleek media line-slider with centered hover-expanding thumb + optional `.buffered_sig` secondary fill), and user-only `.on_input` (live scrub) + `.on_commit` (release/key step) callbacks.
+   - *Problem Solved:* Prevents forced form headers or `DUPLICATE_LABEL` WCAG failures on label-less seek/volume bars, eliminates 60 Hz seek feedback loops / `syncing_sliders` flags, and stops agents from hand-rolling broken raw-box sliders.
+   - *Architecture Fit:* Reuses zero-layout `use_paint_frac` + `paint_slide_x` while separating model-to-view `.value` projection from user-to-model `.on_input`/`.on_commit` intent.
+6. **Circular & Custom-Vector `ICON_BUTTON`, Expanded ~64-Icon Set & `IG_STROKE_VIEWBOX`:**
+   - *Feature:* Expand built-in 24×24 vector icons (`33 -> ~64`: media transport, volume, radio, queue, lyrics, EQ, heart, globe, calendar, clock, sun/moon/cloud, wifi/bluetooth/battery/cpu, pin, external-link, `⋯`); add `.shape = IG_BTN_CIRCLE`, `.size_rem`, `.icon_rem`, and custom vector draw callbacks (`.on_paint_vec`) to `ICON_BUTTON` / `BUTTON`; and default viewbox `IG_NODE_VECTOR` strokes to `IG_STROKE_VIEWBOX` (`~1.05 px` optical floor).
+   - *Problem Solved:* Eliminates hand-rolled circular icon buttons and fixes thick/muddy raw-pixel custom vector strokes at `12–16 px` font sizes.
+   - *Architecture Fit:* Pure-math vector paths in `ig_vector.c` cached into GPU triangle batches (`0` texture bloat).
+7. **Rich Multi-Slot `LIST_ITEM` & `INLINE_EDIT` (Click-to-Rename):**
+   - *Feature:* Add `LIST_ITEM` (`leading` icon/avatar/art + auto-ellipsized `title`/`subtitle`/`meta` + hover-reveal `trailing` actions + `.selected_sig` + context menu) and `INLINE_EDIT` (double-click or `Enter`/`F2` to edit in place, `Enter`/blur commits, `Esc` reverts and restores focus).
+   - *Problem Solved:* Eliminates 80-line repetitive flex-truncation, hover-action, and rename boilerplate across queues, sidebars, file trees, and settings lists.
+   - *Architecture Fit:* Composes existing SoA primitives (`ROW`, `TEXT`, `TEXTFIELD`) with zero new node kinds.
+8. **Custom-Row Reorderable Lists (`DND_LIST` / `FOR`) & Bounded Drag Preview:**
+   - *Feature:* Upgrade `IG_DND_LIST` beyond `const char **` strings to accept 64-bit keyed custom row mount callbacks with zero-layout transform neighbor shifting (`130 ms` `IG_EASE_OUT_CUBIC`), a first-party portal-contained bounded drag-preview pill (`max_w` + `IG_TEXT_ELLIPSIS`), and WCAG 2.5.7 keyboard reorder (`Alt+Up`/`Alt+Down`).
+   - *Problem Solved:* Enables drag-to-reorder on rich cards/rows (city clocks, queue tracks, Kanban items) without overflowing portal stages.
+   - *Architecture Fit:* Drives mid-drag neighbor displacement purely via GPU affine transforms (`0` drag layout thrash).
+9. **Immediate-Inside-Retained `CANVAS_2D` Painter & Infinite Pan/Zoom Viewport:**
+   - *Feature:* Add `IG_CANVAS_2D` with a frame-arena-backed `on_paint(ctx, ig_painter_t *p, ig_rect_t rect, void *ud)` callback (lines, Beziers, arcs, rounded rects, dashed strokes, gradients, clips, shaped text, `IG_IMAGE`, hit regions) plus an optional `ig_viewport_2d_t` pan/wheel-zoom/pinch camera controller.
+   - *Problem Solved:* Replaces juggling dozens of separate `IG_NODE_VECTOR` scene nodes when building topology routing graphs, node editors, DAW timelines/waveforms, globes, or custom plots.
+   - *Architecture Fit:* `0` per-frame heap allocations—streams commands straight into `ig_render_plan_t` vector/quad batches across Vulkan, WebGPU, and WebGL2, and dead-code-strips to `0 B` when unused.
+10. **Multi-Texture Custom Shaders (`u_image` + `u_image_b`):**
+    - *Feature:* Support an optional secondary `ig_image_t` sampler (`u_image_b`, `1×1` fallback when unset) alongside `u_image` in `IG_SHADER_CANVAS` and `igni shader`.
+    - *Problem Solved:* Enables GPU artwork/wallpaper crossfades, displacement maps, and LUT color grading without CPU readbacks or stacked canvases.
+    - *Architecture Fit:* Preserves the locked 512-byte `IgShaderUbo` block across SPIR-V, WGSL, and GLSL ES 3.00.
+
+### Track 3 — Streaming-Safe Reactivity, Collections, 2D Virtual Grids & Persistence (`v0.5.0-M1`)
+11. **Zero-Ceremony Formatted Signals (`ig_sig_fmt` / `ig_tsig_fmt`):**
+    - *Feature:* Stack-first (`<= 256 B`) `printf`-style formatting straight into string signals with equality short-circuiting.
+    - *Problem Solved:* Eliminates 4-line `char buf[]; snprintf(); ig_set()` and 8-line memo boilerplate on live numeric readouts.
+    - *Architecture Fit:* Thin zero-allocation wrapper over `ig_sig_set_str` (`0` dirty propagation when output string matches).
+12. **Ergonomic Keyed List Helpers & Multi-Selection Controller:**
+    - *Feature:* Concise `<igni/short.h>` `FOR(...)` struct-slice helpers plus an opt-in `ig_selection_t` controller (single, `Ctrl+Click` toggle, `Shift+Click` range, `Ctrl+A`, keyboard focus-follow) across `FOR`, `VLIST`, `VGRID`, and `DATA_GRID`.
+    - *Problem Solved:* Retires coarse `list_ver` / `table_ver` counters and `char cell_buf[][]` string-copy matrices (even in `notes` and `sysmon`).
+    - *Architecture Fit:* Makes true SolidJS $O(\Delta)$ keyed reconciliation effortless—preserving sibling scopes, scroll position, and active pointer presses.
+13. **Virtualized 2D Responsive Grid (`VGRID`):**
+    - *Feature:* `IG_VGRID` (`VGRID(...)`) mounting only $O(\text{visible})$ row×column cell scopes with responsive `minmax(min_rem, 1fr)` auto-fit columns, 144 Hz scrolling, and 2D arrow-key navigation.
+    - *Problem Solved:* Scales media libraries, photo/wallpaper pickers, icon catalogs, and asset browsers to 100k+ cards without pagination or mounting offscreen nodes.
+    - *Architecture Fit:* Shares `ig_virtual_list`'s pooled-scope recycling (`< 25 µs/frame` scroll budget) and strips to `0 B` when unused.
+14. **1-Line Persistent Preference Signals (`ig_psig_*`):**
+    - *Feature:* Bidirectional `ig_psig_bool/i32/f32/str(ctx, prefs, "key", default_val)` signals backed by `ig_prefs_t` (`$XDG_CONFIG_HOME` on native, `localStorage` on WASM).
+    - *Problem Solved:* Eliminates manual load/save glue for user toggles, split ratios, sidebar widths, and format preferences.
+    - *Architecture Fit:* Composes `ig_signal.h` + `ig_os.h` with `0` OS headers in core.
+
+### Track 4 — Editorial Typography, OLED Clarity, Multi-Script & Color Emoji (`v0.5.0-M3`)
+15. **Unparalleled Native & OLED Text Clarity Pass:**
+    - *Feature:* DPI/PPI-aware horizontal stem alignment and 4-phase fractional-X tuning for `1.0×` and `1.25×` desktop displays (~110 PPI 1440p OLED/LCD) while keeping `2×+` HiDPI crisp, paired with live Workbench A/B recalibration of the Dark/Light CIE $L^*$ coverage curve.
+    - *Problem Solved:* Eliminates soft horizontal stem shoulders on standard `1.0×`/`1.25×` desktop monitors.
+    - *Architecture Fit:* Preserves `<= 2 LSB` zero QD-OLED/WOLED RGB subpixel fringing and exact Vulkan/WASM physical-pixel layout parity.
+16. **Cross-Axis Typographic Baseline Alignment (`IG_ALIGN_BASELINE`):**
+    - *Feature:* `IG_ALIGN_BASELINE` on `IG_ROW` and flex containers aligning mixed-size text runs, badges, and baseline icons along their typographic ascent baseline.
+    - *Problem Solved:* Prevents mixed-scale headers (`"9:55"` + `"PM"`, `52 px` hero date + icon, title + metadata) from floating awkwardly under `IG_CENTER`.
+    - *Architecture Fit:* Uses cached font ascent metrics in core layout (`0` extra shaping passes).
+17. **Proportional Tabular Numerals, Letter-Spacing & Weight Overrides:**
+    - *Feature:* `.tabular_nums = true` (HarfBuzz OpenType `tnum` + WASM `tabular-nums`), `.letter_spacing_em`, and `.weight` (`REGULAR | MEDIUM | SEMIBOLD | BOLD`) on `ig_text_t`.
+    - *Problem Solved:* Stops live proportional clocks, timers, and percentages from jittering horizontally without forcing terminal-style monospace fonts, and unlocks tracked small-caps headers and bold emphasis cells.
+    - *Architecture Fit:* Leverages existing 8-slot variable-font weight and HarfBuzz/Canvas shaping caches.
+18. **Multi-Font Script Fallback, Color Emoji Atlas & Wayland `zwp_text_input_v3` IME:**
+    - *Feature:* System font-fallback chains for non-Latin scripts (CJK, Cyrillic, Arabic, Devanagari), dedicated RGBA8 Color Emoji atlas (`COLRv1`/`CBDT`) composited alongside 4-phase grayscale glyphs, and native Wayland `zwp_text_input_v3` with live caret-rect popup anchoring.
+    - *Problem Solved:* Fixes missing CJK/international glyphs, monochrome/tofu emoji, and unanchored Linux IME candidate windows relative to browser WASM.
+    - *Architecture Fit:* Lives behind `ig_backend_vtable_t` (`0` font/OS headers in `libigni_core`).
+19. **Opt-In Curved / Arched Text Primitive (`ARC_TEXT`):**
+    - *Feature:* Pure-C11 `IG_ARC_TEXT` placing shaped glyphs along a circular/parabolic arc (`rise_rem`) with exact bounds, hit-testing, and WCAG contrast auditing.
+    - *Problem Solved:* Enables editorial arched headers and radial gauge labels without pre-baked images.
+    - *Architecture Fit:* Emits standard rotated glyph quads into `ig_render_plan_t` and strips to `0 B` when unused.
+
+### Track 5 — Native Desktop Pacing, Auto-Fit Windows & Cross-Backend Input Parity (`v0.5.0-M3`)
+20. **Vblank-Locked Display-Rate Animation & Shader Pacing:**
+    - *Feature:* Coalesce arbitrary external `watch_fd` / IPC socket wakeups into signal mutations in `libigni_native` while stepping `on_frame` (`u_time_dpi.x`) and `ig_anim_tick` strictly once per compositor `wl_surface.frame` vblank timestamp.
+    - *Problem Solved:* Eliminates irregular `0.2 ms` / `14 ms` `dt_sec` deltas and shader phase jitter when external audio/telemetry sockets burst between vblanks.
+    - *Architecture Fit:* Delivers display-locked 60/120/144/240 Hz motion with `0%` wasted mid-vblank GPU submissions and `0%` idle CPU at rest.
+21. **Native Content-Fit Layer-Shell & Popup Auto-Sizing (`fit_content_h` / `fit_content_w`):**
+    - *Feature:* Derive and commit snug Wayland `zwlr_layer_shell_v1` and `xdg_popup` dimensions straight from `ig_layout_solve()`'s unconstrained root content size (clamped to output workarea minus margins, suppressing `auto_gutter` oscillation when clamped) before presenting the frame.
+    - *Problem Solved:* Retires manual `preferred_size()` pixel-estimation formulas, clipped popout rows, and synchronous `wl_display_roundtrip()` resize jank.
+    - *Architecture Fit:* Encapsulated cleanly inside `src/backends/wayland/`.
+22. **Discrete Mouse-Notch (`axis_v120`) vs. Smooth Touchpad Wheel & Core Gesture Recognizers:**
+    - *Feature:* Expose Wayland `wl_pointer.axis_value120` discrete steps alongside smooth pixel deltas (`ev->wheel_steps` + direction-reversing `ig_wheel_stepper_t`), paired with unified pure-C11 core pointer+touch gesture helpers (drag slop, axis lock, fling, long-press, pinch-zoom).
+    - *Problem Solved:* Prevents hyper-scrolling on 120 Hz laptop touchpads in custom steppers without per-app accumulator hacks.
+    - *Architecture Fit:* Implements gesture math once in `libigni_core` (Thin-Host Law).
+23. **Unified Key Character, Multi-Click & `POINTER_CANCEL` Parity (`Wayland` = `WASM` = `igni ctl`):**
+    - *Feature:* Normalize single-character `IG_KEY_CHAR` + `ev->text`, universal `ev->click_count` (`1`/`2`/`3` on any node + `igni ctl double-click`), and first-class `IG_EV_POINTER_CANCEL` dispatch to captured nodes on window/popup focus loss or seat grabs.
+    - *Problem Solved:* Guarantees single-key shortcuts, double-clicks, and interrupted drags behave identically across `igni ctl`, live Wayland, and browser WASM.
+    - *Architecture Fit:* Unified inside `src/core/ig_event.c` + thin backend event forwarders.
+24. **Opt-In Native Theme-Aware SVG & Fontconfig PUA Fallback Loader:**
+    - *Feature:* Opt-in `libigni_native` helper (`include/igni/backends/ig_asset_load.h`, `0 B` in `libigni_core`) for luminance-adapted monochrome/tinted SVG rasterization onto `IG_IMAGE` and Fontconfig PUA glyph-coverage fallback probing.
+    - *Problem Solved:* Eliminates per-app SVG rasterizer and Nerd-Font PUA probing boilerplate on Linux desktops.
+    - *Architecture Fit:* Strictly opt-in native backend utility (`0` core coupling).
+
+### Track 6 — First-Shot Agent Intuition, Dynamic Motion Gates & Co-Design (`v0.5.0-M4`)
+25. **Live-Tick Remount, Dropped-Click & Frame-Budget Stress Gate in `igni check`:**
+    - *Feature:* Add a dynamic streaming phase to `igni check` pumping `on_tick`, active timers, `on_frame`, and viewport resizes across N frames while holding simulated hover and an in-flight `POINTER_DOWN` → `POINTER_UP` click—hard-failing on `IG_AUDIT_TICK_REMOUNT`, `IG_AUDIT_CLICK_CANCELLED`, or layout-pass thrash.
+    - *Problem Solved:* Catches coarse `IG_REACTIVE_SLOT` page rebuilds that pass frame-0 snapshots while flickering and eating button clicks during live updates.
+    - *Architecture Fit:* Enforces mount-once retained reactivity mechanically in `< 1 s` inside `bin/igni`.
+26. **Anti-Off-Road Lint Rules & Feature-Preserving Modular Split Guidance (`igni lint`):**
+    - *Feature:* Flag hand-rolled raw-box sliders (`RAW_BOX_SLIDER`), unscaled raw-pixel `IG_NODE_VECTOR` strokes, manual 4-callback hover boilerplate (`MANUAL_HOVER_BOILERPLATE`), and page-scale `IG_REACTIVE_SLOT` wrappers (`COARSE_REACTIVE_SLOT`) with 1-line idiomatic fix hints, plus modular `<app>_*.h` / `chunks/*.c` split guidance on `FILE_TOO_LARGE`.
+    - *Problem Solved:* Stops agents from hand-rolling broken raw-box controls or deleting features to fit one 1,000-line file.
+    - *Architecture Fit:* Pure-C11 token scanner rules running in `< 15 ms`.
+27. **Side-by-Side Visual Reference Diff (`igni check --ref`) & Rendered-Pixel Shader/Vector Audit:**
+    - *Feature:* Add `--ref <png-or-dir>` stitching a single **`[Reference | Current | Diff Heatmap]`** contact sheet with perceptual layout/color diff metrics, plus rendered-pixel framebuffer contrast sampling over live `IG_SHADER_CANVAS` / `IG_IMAGE` backdrops and blank/clipped `IG_NODE_VECTOR` detection across Dark & Light presets.
+    - *Problem Solved:* Eliminates the layout-tree blind spot over bright/broken custom shaders and stops reviewers from approving isolated screenshots that drift from target designs.
+    - *Architecture Fit:* Pure-C11 in-RAM PNG diffing (`ig_minipng`) producing **1 image read** (`0` Python/Node).
+28. **`<igni/short.h>` by Default & 5 High-Craft App Blueprints (`igni init` & `igni doc`):**
+    - *Feature:* Switch `igni init`, `igni doc`, and skills to `<igni/short.h>` by default and ship 5 production blueprints (`ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, `ai-workstation`) packed in `bin/musl/igni` (`igni doc show blueprint/<name>`).
+    - *Problem Solved:* Replaces verbose `&(ig_*_t){}` toy templates so agents compose compelling Stonebreak Core UIs intuitively on shot #1.
+    - *Architecture Fit:* 100% pure ISO C11 compound-literal macros (`0` DSL) + RFC 1951 DEFLATE doc blob packing.
+29. **Detached Live Co-Design Workbench (`igni workbench --detach`) & Drift Guards:**
+    - *Feature:* Non-blocking `igni workbench <app> --detach` (spawning a live visible Workbench window on the user's display with deterministic `--ctl-sock`, `< 2 ms` auto-reload, A/B tabs, and review pins) plus `IgShaderUbo` field-comment drift checks in `igni doctor --check-drift`.
+    - *Problem Solved:* Removes terminal-blocking friction so agents open live Workbench windows for early user steering every time, and prevents shader skill docs from drifting from `ig_shader.h`.
+    - *Architecture Fit:* Built directly into native `bin/igni`.
+30. **Internal `igni` Codebase Modularization & First-Party Dogfood Upgrade:**
+    - *Feature:* Split Igni's oversized internal `.c` files (`ig_vk.c`, `ig_wasm.c`, `igni_audit.c`, `igni_build.c`, `igni_doctor.c`) into `< 1,000`-line sub-modules, upgrade `examples/notes` and `examples/sysmon` onto `v0.5.0` keyed/reactive idioms (zero `list_ver`/`cell_buf`), and mount the plug-in Multicast showcase module in `#/examples`.
+    - *Problem Solved:* Ensures every file in `igni` teaches clean `v0.5.0` idioms and fits fast agent context windows.
+    - *Architecture Fit:* Gated by full `make check`, `igni verify --wasm --browser all`, and TigerStyle footprint/latency budgets.
+
+### `v0.5.0` Milestone Execution Table
+
+| Milestone | Deliverables | Hard Exit Proof |
+| :--- | :--- | :--- |
+| **`v0.5.0-M1` — Declarative Core, Reactivity & Collections** | Items `1–4`, `11–14` | `0 B` `hot_slab` growth, `100k`-node mount `< 15 ms`, sticky + interactive states + keymap + FLIP + `FOR`/`VGRID`/`psig` suites green under `gcc`/`clang`/`musl`/`wasm32`/ASan+LSan. |
+| **`v0.5.0-M2` — Component, Vector & `CANVAS_2D` Craft** | Items `5–10` | Slim sliders, ~64 icons + `STROKE_VIEWBOX`, `LIST_ITEM`, `INLINE_EDIT`, custom-row `DND_LIST`, `CANVAS_2D` + pan/zoom, and dual-image shaders verified across Vulkan, WebGPU & WebGL2 (`0 B` leak in `igni_hello.wasm`). |
+| **`v0.5.0-M3` — Typography, OLED Clarity, Emoji & Desktop Pacing** | Items `15–24` | Live Workbench A/B sign-off on `1.0×`/`1.25×` text clarity, `ALIGN_BASELINE` + `tabular_nums` + `ARC_TEXT` + Color Emoji + `zwp_text_input_v3`, vblank-locked shader pacing, and `fit_content_h` auto-sizing popouts verified. |
+| **`v0.5.0-M4` — First-Shot Agent CLI, Motion Gates & Dogfooding** | Items `25–30` | `igni check` live-tick remount gate + `--ref` visual diff + rendered-pixel shader audit, `igni lint` anti-off-road rules, 5 `<igni/short.h>` blueprints, `--detach` Workbench, modularized `src/`/`tools/`, and upgraded `notes`/`sysmon`/`flagship_site` passing full native + browser parity. |
+
+---
+
+## Shipped Releases
+
+### `v0.4.1` Patch Release *(Shipped — Independently Verified)*
 - **Core Engine Performance Hardening:** Added layout-time wrapped-text prewrap caching (`needs_prewrap` + resolved width/rem invalidation) so scroll frames skip `ig_text_next_line()` on standard wrapped paragraphs while preserving `break-word` and `.max_lines` fidelity, replaced linear hover URL truncation with `O(log N)` UTF-8 binary search (`ig_text_fit_utf8_prefix()`), latched touch scrolling & inertial momentum onto the active scroll container without per-step hit testing, and exposed `ig_router_chunk_at()` for dead-code-strip-safe unique chunk enumeration.
 - **Browser Runtime & WASM Hardening:** Added C-side WASM text-width caching, active-touch & scroll-settled ARIA bridge synchronization, word-level browser `GlyphAtlas` rasterization with tight dirty-box GPU uploads, queued raw touch-move samples & rolling leaky GPU watchdog, non-blocking custom shader compilation (`KHR_parallel_shader_compile` on WebGL2 + `createRenderPipelineAsync` on WebGPU), partial-region WebGL2 MSAA resolve & tile invalidation, spaced hybrid mobile route preloading (nav-drawer prefetch + idle preloader), and synchronous zero-flash WASM chunk instantiation.
 - **Structural Lazy Browser Host JS Split:** Split the monolithic browser shell into lean `site/igni_host.js` plus lazy-loaded `site/igni_webgpu.js`, `site/igni_webgl2.js`, and `site/igni_web_os.js` modules (loading only the active GPU backend and deferring opt-in OS/media shims), paired with `igni doctor` leak-tripwire enforcement on `site/igni_hello.wasm`.
 - **Vulkan Safety & Wayland `ext-session-lock-v1` Multi-Output Support:** Guarded mid-frame Vulkan glyph atlas wipes against invalidating active draw commands, collapsed Linux startup `gsettings` font/theme detection into a single fork, and shipped vendored `protocols/ext-session-lock-v1.xml` multi-output session lock surfaces with live `wl_output` hotplug and full mock-compositor regression coverage.
-
-### Deferred to `v0.4.2+` & Unscheduled Backlog
-- **Unparalleled Native & OLED Text Clarity Pass (`v0.4.2+`):** Eliminate soft horizontal stem shoulders on standard and `1.25×` desktop displays (e.g., 27" 1440p OLED/LCD at ~110 PPI) while keeping 2×+ HiDPI crisp — A/B-tune DPI/PPI-aware horizontal stem snapping/hinting (`FT_LOAD_TARGET_LIGHT` vs. crisp stem alignment and 4-phase fractional-X thresholds) and recalibrate the dark/light CIE $L^*$ coverage curve against native desktop renderers in live Workbench A/B reviews, preserving zero QD-OLED/WOLED RGB subpixel fringing (`<= 2 LSB`) and Vulkan/WASM physical-pixel parity.
-- **Built-In Bounded Drag-Preview Helper (`v0.4.2+`):** First-party bounded drag-preview pill helper in core (default `max_w` + `IG_TEXT_ELLIPSIS` + portal-root containment) so apps never hand-roll custom drag pills and accidentally omit width caps or ellipsis.
-- **Plug-In Real Multicast Demo Module (`v0.4.2+`):** Mount the rewritten Ogreland Multicast app (with default demo state) directly inside `#/examples` as a shared-memory side `.wasm` chunk (plus matching `.so` for native/Workbench) so real Stonebreak apps plug into the flagship site with zero duplicated UI code or runtime bloat.
-- **Rendered-Pixel Contrast Audit Over Custom Shaders (`v0.4.2+`):** Close the layout-tree auditor's GPU-shader blind spot by flagging transparent text/pill containers over live `IG_SHADER_CANVAS` backdrops and sampling real rendered framebuffer pixels around inline chips and text during `igni check` / `igni audit`.
-- **Optional Unscheduled Nice-to-Have:** Real `igni` CLI in WebAssembly + opt-in Local AI Studio prompt loop (removed from `v0.4.0` scope; parked as low-priority future exploration).
 
 ### `v0.4.0` Release *(Shipped — `https://github.com/stonebreak-labs/igni/releases/tag/v0.4.0`)*
 - **GPU Image Pipeline & External Surfaces:** `IG_CMD_IMAGE` texture create/update/destroy, mipmaps, `contain`/`cover`/`fill` fit, SDF rounded-rect clipping, hardware blurred/tinted image backdrops + custom shader texture sampling, zero-copy external GPU surfaces (`DMA-BUF`/`VkImage`/`GPUExternalTexture`), thin opt-in loader (native decoder outside `libigni_core` on Linux; native browser `createImageBitmap` on WebAssembly), `0 B` dead-code-strip verified.
@@ -132,7 +277,7 @@
 
 ---
 
-## Upcoming `v0.4.2+` Roadmap (Grounded in Stonebreak Labs Philosophy)
+## Post-`v0.5.0` Roadmap (`v0.6.0+` Toward `1.0` — Grounded in Stonebreak Labs Philosophy)
 
 > **Guiding Principle ([Stonebreak Labs](https://github.com/stonebreak-labs)):** *"Handmade shouldn't take years, modern shouldn't be bloated, strict shouldn't be slow, and AI shouldn't be slop."* Zero third-party windowing middleware, hard performance/footprint budgets enforced in CI, and pure ISO C11 core isolation.
 >

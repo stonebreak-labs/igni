@@ -1,6 +1,6 @@
-# Igni — Open Issues & Polish Backlog
+# Igni — Historical Live-Review Issue Ledger
 
-Tracked issues and product gaps logged during live review before moving into fixes. Every item stays open until root-caused, fixed cleanly, and verified end-to-end.
+> **Active `v0.5.0` Plan:** All foundation `v0.1`–`v0.4` issues below (`ISS-001`–`ISS-003`) are **resolved and regression-gated** in `make check`. Active **`v0.5.0`** framework ergonomics, motion, 2D canvas, typography, pacing, and agent-tooling deliverables are tracked directly in [ROADMAP.md](ROADMAP.md).
 
 ---
 
