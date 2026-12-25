@@ -536,7 +536,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, route, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, ab, ab-select, ab-pick, ab-clear, assertions, trace, PNG diff/filmstrip)\"},\n"
     "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, 5 app blueprints (blueprint/<name>), all 64 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
     "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 64-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
-    "    {\"name\": \"igni doctor\", \"summary\": \"Local toolchain diagnostics, --check-drift zero-Clay/zero-drift auditor (component catalog, API docs, IgShaderUbo comments, handbook links, CLI doc blobs), --check-wasm-chunks binary chunk contract checker & Web-Shell structural hygiene checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law)\"},\n"
+    "    {\"name\": \"igni doctor\", \"summary\": \"Local C11/Wayland/Vulkan/WASM toolchain diagnostics and generic --wasm <site_dir> web-shell & shared-memory chunk health checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law, chunk import/export ABI)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
     "}\n",

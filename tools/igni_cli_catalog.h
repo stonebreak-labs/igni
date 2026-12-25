@@ -72,9 +72,9 @@
       IG_CLI_DOC_SUMMARY_, \
       "Read offline API docs, widgets, and skills in <2 ms") \
     X(doctor, \
-      "doctor [--check-drift] [--json] [--root <dir>]", \
-      "Local toolchain diagnostics & zero-drift header/doc/skill/schema/WASM check", \
-      "Verify your toolchain and catch doc or WASM chunk drift") \
+      "doctor [--wasm <site_dir>] [--skip-native-deps] [--json]", \
+      "Local C11/Wayland/Vulkan/WASM toolchain diagnostics & app web-shell/chunk health check", \
+      "Verify your local toolchain and WASM web-shell health") \
     X(schema, \
       "schema [--compact|--json] [--component|--tokens|--cli]", \
       "Queryable RFC 8259 JSON catalog of widgets, tokens, flags & audit rules", \

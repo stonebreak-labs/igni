@@ -116,12 +116,12 @@ static const site_doc_page_t k_extra_docs[3] = {
         .slug         = "testing",
         .section      = "Quality & Tooling",
         .title        = "Zero-Browser Pure-C11 Verification & Testing",
-        .subtitle     = "One-command igni check (live-tick click stability, --ref visual diffs, shader contrast), strict igni lint, multi-DPI/WASM igni verify, igni ctl, and igni doctor --check-drift.",
+        .subtitle     = "One-command igni check (live-tick click stability, --ref visual diffs, shader contrast), strict igni lint, multi-DPI/WASM igni verify, igni ctl, and igni doctor.",
         .badge        = "Testing",
         .lead         = "Every test, layout and WCAG matrix, live-tick motion check, visual reference diff, touch gesture, and Native-vs-Browser WASM parity check runs inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero Node and zero Python.",
         .body_a       = "`igni check <app> --stress-text --screenshots-dir /tmp/chk --json` chains fast `-O0` builds, `igni lint --strict-hygiene` (enforcing file/function limits, bounded dynamic text, and first-party sliders, vector strokes, hover states, and reactive slots), hostile text wrapping (`--stress-text`), a live-tick phase that pumps timers and resizes during hover and clicks so background updates never drop clicks mid-flight, rendered-pixel shader and vector contrast sampling, full route and opened-overlay exploration, and optional `--ref <png-or-dir>` three-column `[Reference | Current | Diff Heatmap]` contact-sheet stitching. Add `--wasm <site_dir>` to `igni verify` to prove Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG MAE, and zero-error WebGL2, WebGPU, and Zen Browser parity.",
-        .heading_b    = "One-Shot Mechanical Safety Net & Zero-Drift Gates",
-        .body_b       = "Run `igni check` around your detached `igni workbench` session and gate releases with `igni doctor --check-drift` to keep the component catalog, API docs, shader uniform layouts, handbook links, compiled CLI doc blobs, and WASM chunk contracts in sync.",
+        .heading_b    = "One-Shot Mechanical Safety Net & Toolchain Health",
+        .body_b       = "Run `igni check` around your detached `igni workbench` session and run `igni doctor --wasm ./site --json` to verify your local C11, Vulkan, Wayland, and WebAssembly toolchains alongside your app's mobile web shell and lazy WASM chunk contracts.",
         .code_title   = "verify_loop.sh",
         .code_snippet =
             "# 1. One-shot check: build + strict lint + stress-text + live-tick stability + contact sheet\n"
@@ -133,8 +133,8 @@ static const site_doc_page_t k_extra_docs[3] = {
             "# 3. Multi-DPI & Native-vs-Browser WASM parity\n"
             "./bin/igni verify --bin ./bin/igni-site --wasm ./site --browser all --require-webgpu --json\n"
             "\n"
-            "# 4. Zero-drift gate (catalog, API docs, UBO comments, handbook, CLI blobs, WASM chunks)\n"
-            "./bin/igni doctor --check-drift --json",
+            "# 4. Local toolchain & consumer web-shell / WASM chunk health check\n"
+            "./bin/igni doctor --wasm ./site --json",
         .demo_title   = "Pure-C11 Verification",
         .demo_caption = "Zero-browser automated mechanical gates.",
     },
@@ -162,7 +162,7 @@ static const site_doc_page_t k_extra_docs[3] = {
             "./bin/igni verify --bin ./bin/igni-site --wasm ./site\n"
             "./bin/igni ctl run --bin ./bin/igni-site --size 390x844 \\\n"
             "  --cmd 'touch-swipe 195 620 195 220 10 16; assert-audit'\n"
-            "./bin/igni doctor --check-drift --json   # includes zero-browser WASM chunk contract check",
+            "./bin/igni doctor --wasm ./site --json   # verifies web-shell hygiene & WASM chunk contracts",
         .demo_title   = "Targets & Thin-Host Contract",
         .demo_caption = "Pure-C11 core isolation across Linux Wayland+Vulkan and freestanding WASM.",
     },

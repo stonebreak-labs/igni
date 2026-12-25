@@ -1,6 +1,6 @@
 /*
- * tools/igni_doctor_wasm.h — WASM/Binary footprint caps, leak tripwires & lazy chunk contract
- * Included only by tools/igni_doctor.c (single-TU unity compilation).
+ * tools/igni_doctor_wasm.h — Generic WebAssembly binary section parser & chunk verifier
+ * Included by tools/igni_doctor.c (consumer CLI) and tools/check_sdk_drift.c (internal SDK gate).
  */
 #ifndef IGNI_DOCTOR_WASM_H
 #define IGNI_DOCTOR_WASM_H
@@ -180,269 +180,98 @@ static bool wasm_host_env_has_func(const char *name) {
     return false;
 }
 
-static void check_file_size_cap(const char *root, const char *rel, size_t max_bytes, const char *code) {
-    char p[512];
-    snprintf(p, sizeof(p), "%s/%s", root, rel);
-    struct stat st;
-    if (stat(p, &st) == 0 && S_ISREG(st.st_mode)) {
-        if ((size_t)st.st_size > max_bytes) {
-            char msg[512];
-            snprintf(msg, sizeof(msg), "%s is %zu B (exceeds hard cap %zu B)",
-                     rel, (size_t)st.st_size, max_bytes);
-            add_drift(rel, 0, code, msg);
-        }
-    }
-}
-
-static void check_hello_wasm_leak_tripwire(const char *root) {
-    char p[512];
-    snprintf(p, sizeof(p), "%s/site/igni_hello.wasm", root);
-    size_t len = 0u;
-    uint8_t *bytes = read_file_bytes(p, &len);
-    if (!bytes) return;
-
-    wasm_sym_list_t imports = {0};
-    wasm_sym_list_t exports = {0};
-    if (wasm_parse_sections(bytes, len, &imports, &exports)) {
-        /* Minimal apps like hello_app must strip opt-in libigni_wasm_os.a plumbing cleanly (0 B overhead). */
-        static const char *const k_banned_hello_imports[] = {
-            "ig_wasm_js_file_open",
-            "ig_wasm_js_file_save",
-            "ig_wasm_js_notify",
-            "ig_wasm_js_prefs_load",
-            "ig_wasm_js_prefs_save",
-            "ig_wasm_js_wall_clock_ms",
-            "ig_wasm_js_image_load_url",
-            "ig_wasm_js_image_load_mem"
-        };
-        static const char *const k_banned_hello_exports[] = {
-            "ig_wasm_os_alloc",
-            "ig_wasm_on_file_dialog",
-            "ig_wasm_file_drop"
-        };
-        for (size_t i = 0u; i < imports.count; i++) {
-            for (size_t b = 0u; b < sizeof(k_banned_hello_imports) / sizeof(k_banned_hello_imports[0]); b++) {
-                if (strcmp(imports.items[i].name, k_banned_hello_imports[b]) == 0) {
-                    char msg[256];
-                    snprintf(msg, sizeof(msg),
-                             "site/igni_hello.wasm unexpectedly imports opt-in OS/media symbol '%s' "
-                             "(check libigni_wasm_os.a stripping)",
-                             imports.items[i].name);
-                    add_drift("site/igni_hello.wasm", 0, "WASM_HELLO_OPT_IN_LEAK", msg);
-                }
-            }
-        }
-        for (size_t i = 0u; i < exports.count; i++) {
-            for (size_t b = 0u; b < sizeof(k_banned_hello_exports) / sizeof(k_banned_hello_exports[0]); b++) {
-                if (strcmp(exports.items[i].name, k_banned_hello_exports[b]) == 0) {
-                    char msg[256];
-                    snprintf(msg, sizeof(msg),
-                             "site/igni_hello.wasm unexpectedly exports opt-in OS symbol '%s' "
-                             "(check libigni_wasm_os.a stripping)",
-                             exports.items[i].name);
-                    add_drift("site/igni_hello.wasm", 0, "WASM_HELLO_OPT_IN_LEAK", msg);
-                }
-            }
-        }
-    }
-    wasm_sym_list_free(&imports);
-    wasm_sym_list_free(&exports);
-    free(bytes);
-}
-
-static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
-    /* 1. Enforce WASM & native release footprint budgets when artifacts are built */
-    check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
-    check_file_size_cap(root, "site/igni_hello.wasm", 242u * 1024u, "WASM_SIZE_CAP");
-    check_hello_wasm_leak_tripwire(root);
-    if (!explicit_mode) {
-#if defined(__aarch64__) || defined(__arm64__)
-        const size_t k_elf_page_pad = 196608u; /* 64 KB arm64 ELF segment alignment */
-#else
-        const size_t k_elf_page_pad = 0u;
-#endif
-        /* Native release caps (includes v0.5.0 M3 Wayland zwp_text_input_v3 IME, multi-font fallback, Color Emoji, vblank pacing, fit_content_w/h & per-monitor 3x LCD subpixel dualSrcBlend/nodual SPIR-V) */
-        check_file_size_cap(root, "bin/release/igni-hello",  424u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-sysmon", 452u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-notes",  484u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1624u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/musl/igni",           672u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-    }
-
-    char site_wasm_p[512];
-    snprintf(site_wasm_p, sizeof(site_wasm_p), "%s/site/igni_site.wasm", root);
-    char chunks_dir_p[512];
-    snprintf(chunks_dir_p, sizeof(chunks_dir_p), "%s/site/chunks", root);
-
-    size_t site_len = 0u;
-    uint8_t *site_bytes = read_file_bytes(site_wasm_p, &site_len);
-    if (!site_bytes) {
-        if (explicit_mode) {
-            add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                      "Missing site/igni_site.wasm (run `./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm`)");
-        }
+static void wasm_verify_chunk_against_main(const char *chunk_label,
+                                           const char *chunk_path,
+                                           const char *main_label,
+                                           const wasm_sym_list_t *main_exports,
+                                           size_t max_chunk_bytes) {
+    size_t clen = 0u;
+    uint8_t *cbytes = read_file_bytes(chunk_path, &clen);
+    if (!cbytes) {
+        add_drift(chunk_label, 0, "WASM_CHUNK_IMPORT_DRIFT", "Unable to read WASM chunk file");
         return;
     }
 
-    /* 2. Initial Home shell raw byte cap (<= 604 KB = 618,496 B; includes Black Hole + Browser Compat + Ctrl+F Find + v0.5.0 M1-M4 core icons/sliders/buttons/dual-image/sticky/FLIP/baseline/tabular_nums/emoji/IME/wheel_v120) */
-    const size_t k_site_cap = 604u * 1024u;
-    if (site_len > k_site_cap) {
+    if (max_chunk_bytes > 0u && clen > max_chunk_bytes) {
         char msg[512];
         snprintf(msg, sizeof(msg),
-                 "site/igni_site.wasm initial Home shell is %zu B (exceeds cap %zu B)",
-                 site_len, k_site_cap);
-        add_drift("site/igni_site.wasm", 0, "WASM_SIZE_CAP", msg);
+                 "%.140s is %zu B (exceeds per-chunk cap %zu B)",
+                 chunk_label, clen, max_chunk_bytes);
+        add_drift(chunk_label, 0, "WASM_SIZE_CAP", msg);
     }
 
-    wasm_sym_list_t main_exports = {0};
-    if (!wasm_parse_sections(site_bytes, site_len, NULL, &main_exports)) {
-        add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                  "Failed to parse WebAssembly binary header/sections in site/igni_site.wasm");
-        free(site_bytes);
-        wasm_sym_list_free(&main_exports);
-        return;
-    }
-    free(site_bytes);
-
-    /* Main module must export shared-memory chunk ABI anchors */
-    if (!wasm_exports_has(&main_exports, "memory", 2)) {
-        add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                  "site/igni_site.wasm missing required memory export 'memory'");
-    }
-    if (!wasm_exports_has(&main_exports, "__indirect_function_table", 1)) {
-        add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                  "site/igni_site.wasm missing required table export '__indirect_function_table'");
-    }
-    if (!wasm_exports_has(&main_exports, "__stack_pointer", 3)) {
-        add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                  "site/igni_site.wasm missing required global export '__stack_pointer'");
-    }
-    if (!wasm_exports_has(&main_exports, "malloc", 0)) {
-        add_drift("site/igni_site.wasm", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                  "site/igni_site.wasm missing required function export 'malloc'");
-    }
-
-    /* 3. Inspect every site/chunks/igni_site_*.wasm side module */
-    DIR *cd = opendir(chunks_dir_p);
-    if (!cd) {
-        if (explicit_mode) {
-            add_drift("site/chunks", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                      "Missing site/chunks directory (run `./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm`)");
-        }
-        wasm_sym_list_free(&main_exports);
-        return;
-    }
-
-    int chunk_count = 0;
-    const size_t k_chunk_cap = 240u * 1024u; /* 240 KB raw ceiling per lazy route chunk (plain text tables for optimal Brotli wire size) */
-    struct dirent *ent;
-    while ((ent = readdir(cd)) != NULL) {
-        size_t nl = strlen(ent->d_name);
-        if (nl < 16u || strncmp(ent->d_name, "igni_site_", 10u) != 0 ||
-            strcmp(ent->d_name + nl - 5u, ".wasm") != 0) {
-            continue;
-        }
-        chunk_count++;
-        char rel[256];
-        snprintf(rel, sizeof(rel), "site/chunks/%.200s", ent->d_name);
-        char full[768];
-        snprintf(full, sizeof(full), "%.450s/%.200s", chunks_dir_p, ent->d_name);
-
-        size_t clen = 0u;
-        uint8_t *cbytes = read_file_bytes(full, &clen);
-        if (!cbytes) {
-            add_drift(rel, 0, "WASM_CHUNK_IMPORT_DRIFT", "Unable to read WASM chunk file");
-            continue;
-        }
-
-        if (clen > k_chunk_cap) {
-            char msg[512];
-            snprintf(msg, sizeof(msg),
-                     "%.140s is %zu B (exceeds per-chunk cap %zu B)", rel, clen, k_chunk_cap);
-            add_drift(rel, 0, "WASM_SIZE_CAP", msg);
-        }
-
-        wasm_sym_list_t c_imports = {0};
-        wasm_sym_list_t c_exports = {0};
-        if (!wasm_parse_sections(cbytes, clen, &c_imports, &c_exports)) {
-            add_drift(rel, 0, "WASM_CHUNK_IMPORT_DRIFT",
-                      "Failed to parse WebAssembly binary header/sections in route chunk");
-            free(cbytes);
-            wasm_sym_list_free(&c_imports);
-            wasm_sym_list_free(&c_exports);
-            continue;
-        }
+    wasm_sym_list_t c_imports = {0};
+    wasm_sym_list_t c_exports = {0};
+    if (!wasm_parse_sections(cbytes, clen, &c_imports, &c_exports)) {
+        add_drift(chunk_label, 0, "WASM_CHUNK_IMPORT_DRIFT",
+                  "Failed to parse WebAssembly binary header/sections in route chunk");
         free(cbytes);
-
-        /* Verify 0 unresolved imports against site/igni_site.wasm exports + site/igni_host.js env */
-        for (size_t i = 0u; i < c_imports.count; i++) {
-            const wasm_sym_t *imp = &c_imports.items[i];
-            bool ok = false;
-            if (strcmp(imp->mod, "env") == 0) {
-                if (imp->kind == 2u && strcmp(imp->name, "memory") == 0) {
-                    ok = wasm_exports_has(&main_exports, "memory", 2);
-                } else if (imp->kind == 1u && strcmp(imp->name, "__indirect_function_table") == 0) {
-                    ok = wasm_exports_has(&main_exports, "__indirect_function_table", 1);
-                } else if (imp->kind == 3u &&
-                           (strcmp(imp->name, "__memory_base") == 0 ||
-                            strcmp(imp->name, "__table_base") == 0)) {
-                    ok = true;
-                } else if (imp->kind == 3u && strcmp(imp->name, "__stack_pointer") == 0) {
-                    ok = wasm_exports_has(&main_exports, "__stack_pointer", 3);
-                } else if (imp->kind == 0u) {
-                    ok = wasm_exports_has(&main_exports, imp->name, 0) ||
-                         wasm_host_env_has_func(imp->name);
-                }
-            } else if (strcmp(imp->mod, "GOT.func") == 0) {
-                ok = wasm_exports_has(&main_exports, imp->name, 0) ||
-                     wasm_host_env_has_func(imp->name);
-            } else if (strcmp(imp->mod, "GOT.mem") == 0) {
-                ok = wasm_exports_has(&main_exports, imp->name, 3);
-            }
-            if (!ok) {
-                char msg[512];
-                snprintf(msg, sizeof(msg),
-                         "Unresolved chunk import '%s.%s' (kind=%u) not provided by site/igni_site.wasm or igni_host.js",
-                         imp->mod, imp->name, (unsigned)imp->kind);
-                add_drift(rel, 0, "WASM_CHUNK_IMPORT_DRIFT", msg);
-            }
-        }
-
-        /* Verify 0 core library duplication inside side chunks */
-        static const char *const k_banned_core_exports[] = {
-            "ig_ctx_create", "ig_ctx_destroy", "ig_layout_solve", "ig_render_plan_compile",
-            "ig_node_create", "ig_sig_i32", "ig_scope_create", "ig_audit_window",
-            "ig_router", "malloc", "free", "calloc", "realloc", "snprintf"
-        };
-        for (size_t i = 0u; i < c_exports.count; i++) {
-            const char *en = c_exports.items[i].name;
-            bool dup = false;
-            if (strncmp(en, "ig_", 3u) == 0 && strncmp(en, "ig_chunk_", 9u) != 0) {
-                dup = true;
-            }
-            for (size_t b = 0u; !dup && b < sizeof(k_banned_core_exports) / sizeof(k_banned_core_exports[0]); b++) {
-                if (strcmp(en, k_banned_core_exports[b]) == 0) dup = true;
-            }
-            if (dup) {
-                char msg[512];
-                snprintf(msg, sizeof(msg),
-                         "Chunk exports duplicated core/libc symbol '%s' (must import from main site/igni_site.wasm)",
-                         en);
-                add_drift(rel, 0, "WASM_CHUNK_CORE_DUP", msg);
-            }
-        }
-
         wasm_sym_list_free(&c_imports);
         wasm_sym_list_free(&c_exports);
+        return;
     }
-    closedir(cd);
+    free(cbytes);
 
-    if (explicit_mode && chunk_count == 0) {
-        add_drift("site/chunks", 0, "WASM_CHUNK_IMPORT_DRIFT",
-                  "No site/chunks/igni_site_*.wasm modules found");
+    /* Verify 0 unresolved imports against main .wasm exports + igni_host.js env */
+    for (size_t i = 0u; i < c_imports.count; i++) {
+        const wasm_sym_t *imp = &c_imports.items[i];
+        bool ok = false;
+        if (strcmp(imp->mod, "env") == 0) {
+            if (imp->kind == 2u && strcmp(imp->name, "memory") == 0) {
+                ok = wasm_exports_has(main_exports, "memory", 2);
+            } else if (imp->kind == 1u && strcmp(imp->name, "__indirect_function_table") == 0) {
+                ok = wasm_exports_has(main_exports, "__indirect_function_table", 1);
+            } else if (imp->kind == 3u &&
+                       (strcmp(imp->name, "__memory_base") == 0 ||
+                        strcmp(imp->name, "__table_base") == 0)) {
+                ok = true;
+            } else if (imp->kind == 3u && strcmp(imp->name, "__stack_pointer") == 0) {
+                ok = wasm_exports_has(main_exports, "__stack_pointer", 3);
+            } else if (imp->kind == 0u) {
+                ok = wasm_exports_has(main_exports, imp->name, 0) ||
+                     wasm_host_env_has_func(imp->name);
+            }
+        } else if (strcmp(imp->mod, "GOT.func") == 0) {
+            ok = wasm_exports_has(main_exports, imp->name, 0) ||
+                 wasm_host_env_has_func(imp->name);
+        } else if (strcmp(imp->mod, "GOT.mem") == 0) {
+            ok = wasm_exports_has(main_exports, imp->name, 3);
+        }
+        if (!ok) {
+            char msg[512];
+            snprintf(msg, sizeof(msg),
+                     "Unresolved chunk import '%s.%s' (kind=%u) not provided by %.120s or igni_host.js",
+                     imp->mod, imp->name, (unsigned)imp->kind, main_label);
+            add_drift(chunk_label, 0, "WASM_CHUNK_IMPORT_DRIFT", msg);
+        }
     }
 
-    wasm_sym_list_free(&main_exports);
+    /* Verify 0 core library duplication inside side chunks */
+    static const char *const k_banned_core_exports[] = {
+        "ig_ctx_create", "ig_ctx_destroy", "ig_layout_solve", "ig_render_plan_compile",
+        "ig_node_create", "ig_sig_i32", "ig_scope_create", "ig_audit_window",
+        "ig_router", "malloc", "free", "calloc", "realloc", "snprintf"
+    };
+    for (size_t i = 0u; i < c_exports.count; i++) {
+        const char *en = c_exports.items[i].name;
+        bool dup = false;
+        if (strncmp(en, "ig_", 3u) == 0 && strncmp(en, "ig_chunk_", 9u) != 0) {
+            dup = true;
+        }
+        for (size_t b = 0u; !dup && b < sizeof(k_banned_core_exports) / sizeof(k_banned_core_exports[0]); b++) {
+            if (strcmp(en, k_banned_core_exports[b]) == 0) dup = true;
+        }
+        if (dup) {
+            char msg[512];
+            snprintf(msg, sizeof(msg),
+                     "Chunk exports duplicated core/libc symbol '%s' (must import from main %.120s)",
+                     en, main_label);
+            add_drift(chunk_label, 0, "WASM_CHUNK_CORE_DUP", msg);
+        }
+    }
+
+    wasm_sym_list_free(&c_imports);
+    wasm_sym_list_free(&c_exports);
 }
 
 #endif /* IGNI_DOCTOR_WASM_H */

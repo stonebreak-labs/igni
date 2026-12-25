@@ -1622,9 +1622,9 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "06",
-                .title     = "Clean-Code Hygiene, Anti-Off-Road Lint & Zero-Drift Doctor (`igni lint`, `igni doctor`)",
-                .body      = "`igni lint --strict-hygiene` keeps source files under 1,000 lines and `mount_*` functions under 220 lines by encouraging modular sub-headers instead of deleting features, requires explicit wrap or ellipsis bounds on dynamic text, and catches hand-rolled raw-box sliders, unscaled vector strokes, manual four-callback hover boilerplate, or whole-page reactive slots with concise fix hints. Pair it with `igni doctor --check-drift` to keep headers, docs, skills, shader uniform layouts, and WASM chunk contracts in sync.",
-                .shell_cmd = "igni lint --strict-hygiene --json my-app/*.c && igni doctor --check-drift --json",
+                .title     = "Clean-Code Hygiene, Anti-Off-Road Lint & Toolchain Doctor (`igni lint`, `igni doctor`)",
+                .body      = "`igni lint --strict-hygiene` keeps source files under 1,000 lines and `mount_*` functions under 220 lines by encouraging modular sub-headers instead of deleting features, requires explicit wrap or ellipsis bounds on dynamic text, and catches hand-rolled raw-box sliders, unscaled vector strokes, manual four-callback hover boilerplate, or whole-page reactive slots with concise fix hints. Run `igni doctor` to verify your local C11, Wayland, Vulkan, and WebAssembly toolchains, and add `--wasm site` to inspect your app's mobile web shell (`100dvh`, `visualViewport`, `overscroll-behavior: none`) and lazy WASM chunk contracts.",
+                .shell_cmd = "igni lint --strict-hygiene --json my-app/*.c && igni doctor --wasm site --json",
             },
             {
                 .num        = "07",

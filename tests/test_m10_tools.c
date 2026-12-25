@@ -462,18 +462,84 @@ static void test_doc_cli(void) {
     }
 }
 
-/* ==================== 3. igni doctor ==================== */
+/* ==================== 3. igni doctor & check_sdk_drift ==================== */
 
 static void test_doctor_cli(void) {
-    char *argv[] = { "./bin/igni", "doctor", "--check-drift", "--json", NULL };
-    proc_res_t r = run_exec(argv);
-    CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-          strstr(r.out, "\"ok\":true") != NULL &&
-          strstr(r.out, "\"drift_count\":0") != NULL &&
-          strstr(r.out, "\"version\":\"" IGNI_VERSION_STRING "\"") != NULL,
-          "igni doctor --check-drift --json PASS (0 drift, 0 stale Clay/CLI refs)");
-    if (r.rc != 0 && r.out) fprintf(stderr, "doctor output:\n%s\n", r.out);
-    proc_free(&r);
+    /* 1. Consumer `igni doctor`: toolchain readiness & generic `--wasm` web-shell health */
+    {
+        char *argv[] = { "./bin/igni", "doctor", "--skip-native-deps", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"toolchain_ok\":true") != NULL &&
+              strstr(r.out, "\"version\":\"" IGNI_VERSION_STRING "\"") != NULL,
+              "consumer igni doctor --skip-native-deps --json PASS");
+        if (r.rc != 0 && r.out) fprintf(stderr, "consumer doctor output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    if (file_exists("site/igni_site.wasm")) {
+        char *argv[] = { "./bin/igni", "doctor", "--wasm", "site", "--skip-native-deps", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"wasm_checked\":true") != NULL &&
+              strstr(r.out, "\"issue_count\":0") != NULL,
+              "consumer igni doctor --wasm site --skip-native-deps --json PASS");
+        if (r.rc != 0 && r.out) fprintf(stderr, "doctor --wasm site output:\n%s\n", r.out);
+        proc_free(&r);
+    }
+
+    /* 2. Consumer `igni doctor` cleanly rejects internal SDK-only `--check-drift` flag */
+    {
+        char *argv[] = { "./bin/igni", "doctor", "--check-drift", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc != 0 && r.out &&
+              strstr(r.out, "make check-drift") != NULL,
+              "consumer igni doctor --check-drift rejects cleanly with make check-drift guidance");
+        proc_free(&r);
+    }
+
+    /* 3. Consumer `igni doctor --wasm <dir>` catches broken web-shell (100vh, missing overscroll/visualViewport/wasm) */
+    {
+        char bad_web[] = "/tmp/ig_m10_bad_web_XXXXXX";
+        if (mkdtemp(bad_web)) {
+            char html_p[320], js_p[320];
+            snprintf(html_p, sizeof(html_p), "%s/index.html", bad_web);
+            snprintf(js_p,   sizeof(js_p),   "%s/igni_host.js", bad_web);
+            FILE *fp = fopen(html_p, "wb");
+            if (fp) { fputs("<style>body{height:100vh;}</style>\n", fp); fclose(fp); }
+            fp = fopen(js_p, "wb");
+            if (fp) { fputs("function startTouchMomentum(){}\n", fp); fclose(fp); }
+
+            char *argv[] = { "./bin/igni", "doctor", "--wasm", bad_web, "--skip-native-deps", "--json", NULL };
+            proc_res_t r = run_exec(argv);
+            CHECK(r.rc != 0 && r.out && is_valid_json(r.out) &&
+                  strstr(r.out, "\"WEB_STATIC_100VH\"") != NULL &&
+                  strstr(r.out, "\"WEB_NO_OVERSCROLL_LOCK\"") != NULL &&
+                  strstr(r.out, "\"WEB_NO_VISUAL_VIEWPORT\"") != NULL &&
+                  strstr(r.out, "\"WEB_JS_TOUCH_PHYSICS\"") != NULL &&
+                  strstr(r.out, "\"WASM_MISSING\"") != NULL,
+                  "consumer igni doctor --wasm catches generic web-shell & missing-wasm defects");
+            proc_free(&r);
+            unlink(html_p);
+            unlink(js_p);
+            rmdir(bad_web);
+        }
+    }
+
+    /* 4. Internal SDK maintainer `bin/check_sdk_drift --json` PASS on real repo */
+    {
+        char *argv[] = { "./bin/check_sdk_drift", "--json", NULL };
+        proc_res_t r = run_exec(argv);
+        CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
+              strstr(r.out, "\"ok\":true") != NULL &&
+              strstr(r.out, "\"drift_count\":0") != NULL &&
+              strstr(r.out, "\"version\":\"" IGNI_VERSION_STRING "\"") != NULL,
+              "bin/check_sdk_drift --json PASS (0 drift, 0 stale Clay/CLI/roadmap/skill refs)");
+        if (r.rc != 0 && r.out) fprintf(stderr, "check_sdk_drift output:\n%s\n", r.out);
+        proc_free(&r);
+    }
 
     /* Negative check: WEB_HOST_APP_LEAK catches app-specific/Studio symbols across all 4 generic host JS modules */
     char tmp_root[] = "/tmp/ig_m10_host_leak_XXXXXX";
@@ -497,7 +563,7 @@ static void test_doctor_cli(void) {
         fp = fopen(wos_js, "wb");
         if (fp) { fputs("const ollama = 1;\n", fp); fclose(fp); }
 
-        char *neg_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", tmp_root, "--json", NULL };
+        char *neg_argv[] = { "./bin/check_sdk_drift", "--root", tmp_root, "--json", NULL };
         proc_res_t nr = run_exec(neg_argv);
         CHECK(nr.rc != 0 && nr.out &&
               strstr(nr.out, "\"kind\":\"WEB_HOST_APP_LEAK\"") != NULL &&
@@ -508,7 +574,7 @@ static void test_doctor_cli(void) {
               strstr(nr.out, "site/igni_webgpu.js") != NULL &&
               strstr(nr.out, "site/igni_webgl2.js") != NULL &&
               strstr(nr.out, "site/igni_web_os.js") != NULL,
-              "igni doctor --check-drift flags WEB_HOST_APP_LEAK across all 4 generic host JS modules");
+              "check_sdk_drift flags WEB_HOST_APP_LEAK across all 4 generic host JS modules");
         proc_free(&nr);
         unlink(host_js);
         unlink(wgpu_js);
@@ -518,23 +584,28 @@ static void test_doctor_cli(void) {
         rmdir(tmp_root);
     }
 
-    /* Negative check: API_DOCS_COVERAGE_DRIFT & HANDBOOK_LINK_DRIFT catch missing macro/header & broken chapter_slug */
+    /* Negative check: API_DOCS_COVERAGE_DRIFT, HANDBOOK_LINK_DRIFT, ROADMAP_MODULARITY_AND_STATUS & CONSUMER_SKILL_NO_SDK_DRIFT */
     char api_root[] = "/tmp/ig_m10_api_drift_XXXXXX";
     if (mkdtemp(api_root)) {
-        char inc_dir[320], igni_dir[340], core_dir[360], ex_dir[320], site_dir[360];
-        char fake_hdr[400], short_hdr[400], nav_hdr[400], docs_hdr[400], api_hdr[400];
+        char inc_dir[320], igni_dir[340], core_dir[360], ex_dir[320], site_dir[360], sk_dir[320], sk_c[360];
+        char fake_hdr[400], short_hdr[400], nav_hdr[400], docs_hdr[400], api_hdr[400], sk_md[400], ag_md[400];
         snprintf(inc_dir,  sizeof(inc_dir),  "%s/include", api_root);
         snprintf(igni_dir, sizeof(igni_dir), "%s/include/igni", api_root);
         snprintf(core_dir, sizeof(core_dir), "%s/include/igni/core", api_root);
         snprintf(ex_dir,   sizeof(ex_dir),   "%s/examples", api_root);
         snprintf(site_dir, sizeof(site_dir), "%s/examples/flagship_site", api_root);
+        snprintf(sk_dir,   sizeof(sk_dir),   "%s/skills", api_root);
+        snprintf(sk_c,     sizeof(sk_c),     "%s/skills/igni-craft", api_root);
         snprintf(fake_hdr,  sizeof(fake_hdr),  "%s/ig_fake_widget.h", core_dir);
         snprintf(short_hdr, sizeof(short_hdr), "%s/short.h", igni_dir);
         snprintf(nav_hdr,   sizeof(nav_hdr),   "%s/site_nav_meta.h", site_dir);
         snprintf(docs_hdr,  sizeof(docs_hdr),  "%s/site_docs_data.h", site_dir);
         snprintf(api_hdr,   sizeof(api_hdr),   "%s/site_api_data.h", site_dir);
+        snprintf(sk_md,     sizeof(sk_md),     "%s/SKILL.md", sk_c);
+        snprintf(ag_md,     sizeof(ag_md),     "%s/AGENTS.md", api_root);
         mkdir(inc_dir, 0755); mkdir(igni_dir, 0755); mkdir(core_dir, 0755);
         mkdir(ex_dir, 0755);  mkdir(site_dir, 0755);
+        mkdir(sk_dir, 0755);  mkdir(sk_c, 0755);
 
         FILE *fp = fopen(fake_hdr, "wb");
         if (fp) {
@@ -568,8 +639,18 @@ static void test_doctor_cli(void) {
                   "/* .name = \"ig_ctx_create\", .header = \"<igni/core/ig_scene.h>\", .chapter_slug = \"broken-slug\" */\n", fp);
             fclose(fp);
         }
+        fp = fopen(sk_md, "wb");
+        if (fp) {
+            fputs("Run igni doctor --check-drift before commit.\n", fp);
+            fclose(fp);
+        }
+        fp = fopen(ag_md, "wb");
+        if (fp) {
+            fputs("# Incomplete AGENTS\n", fp);
+            fclose(fp);
+        }
 
-        char *neg_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", api_root, "--json", NULL };
+        char *neg_argv[] = { "./bin/check_sdk_drift", "--root", api_root, "--json", NULL };
         proc_res_t nr = run_exec(neg_argv);
         CHECK(nr.rc != 0 && nr.out &&
               strstr(nr.out, "\"kind\":\"API_DOCS_COVERAGE_DRIFT\"") != NULL &&
@@ -577,13 +658,17 @@ static void test_doctor_cli(void) {
               strstr(nr.out, "IG_FAKE_WIDGET") != NULL &&
               strstr(nr.out, "FAKE_WIDGET") != NULL &&
               strstr(nr.out, "\"kind\":\"HANDBOOK_LINK_DRIFT\"") != NULL &&
-              strstr(nr.out, "broken-slug") != NULL,
-              "igni doctor --check-drift flags API_DOCS_COVERAGE_DRIFT (header + IG_* + short.h) and HANDBOOK_LINK_DRIFT");
+              strstr(nr.out, "broken-slug") != NULL &&
+              strstr(nr.out, "\"kind\":\"ROADMAP_MODULARITY_AND_STATUS\"") != NULL &&
+              strstr(nr.out, "\"kind\":\"CONSUMER_SKILL_NO_SDK_DRIFT\"") != NULL,
+              "check_sdk_drift flags API_DOCS_COVERAGE_DRIFT, HANDBOOK_LINK_DRIFT, ROADMAP_MODULARITY_AND_STATUS, and CONSUMER_SKILL_NO_SDK_DRIFT");
         if (nr.rc == 0 || !nr.out || strstr(nr.out, "API_DOCS_COVERAGE_DRIFT") == NULL) {
             fprintf(stderr, "api drift neg output:\n%s\n", nr.out ? nr.out : "");
         }
         proc_free(&nr);
-        unlink(fake_hdr); unlink(short_hdr); unlink(nav_hdr); unlink(docs_hdr); unlink(api_hdr);
+        unlink(fake_hdr); unlink(short_hdr); unlink(nav_hdr); unlink(docs_hdr);
+        unlink(api_hdr); unlink(sk_md); unlink(ag_md);
+        rmdir(sk_c); rmdir(sk_dir);
         rmdir(core_dir); rmdir(igni_dir); rmdir(inc_dir); rmdir(site_dir); rmdir(ex_dir); rmdir(api_root);
     }
 }
@@ -3164,12 +3249,12 @@ static void test_workbench_shader_and_wasm_chunks(void) {
         proc_free(&rm2);
     }
 
-    /* 4. WASM chunk contract check when site/igni_site.wasm is built */
+    /* 4. WASM chunk contract check when site/igni_site.wasm is built (consumer & SDK gate) */
     if (file_exists("site/igni_site.wasm")) {
-        char *av[] = { "./bin/igni", "doctor", "--check-wasm-chunks", "--json", NULL };
+        char *av[] = { "./bin/check_sdk_drift", "--check-wasm-chunks", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
-              "igni doctor --check-wasm-chunks --json PASSES with chunk-local shader playground");
+              "bin/check_sdk_drift --check-wasm-chunks --json PASSES with chunk-local shader playground");
         if (r.rc != 0 && r.out) fprintf(stderr, "check-wasm-chunks output:\n%s\n", r.out);
         proc_free(&r);
     }

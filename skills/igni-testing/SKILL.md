@@ -8,7 +8,7 @@ description: >-
   opened-overlay capture, semantic defect paths & single Contact-Sheet PNG), backed by
   igni index, sub-second -O0 igni build, zero-config igni workbench <app> --live/--detach,
   igni lint --strict-hygiene, multi-DPI igni verify (--dpi, --stress-text, --wasm),
-  igni audit --explore, Playwright-grade igni ctl, igni learn, and igni doctor --check-drift.
+  igni audit --explore, Playwright-grade igni ctl, igni learn, and igni doctor --wasm.
 ---
 
 # Igni Testing Playbook
@@ -173,19 +173,16 @@ Key `igni ctl` commands:
 
 ---
 
-## 6. Failure-to-Guardrail Ledger & Zero-Drift Gates (`igni learn` / `igni doctor`)
+## 6. Failure-to-Guardrail Ledger & Toolchain / Web-Shell Diagnostics (`igni learn` / `igni doctor`)
 
 ```bash
 # Ingest JSON failures into reusable guardrail & regression test proposals
 ./bin/igni lint --strict-hygiene --json bad_view.c | ./bin/igni learn ingest - --ledger /tmp/ig_learn.jsonl
 ./bin/igni learn propose --ledger /tmp/ig_learn.jsonl --json
 
-# Toolchain, header/doc/skill/schema sync, Web-Shell hygiene & binary WASM chunk contract
-./bin/igni doctor --check-drift --json
-./bin/igni doctor --check-wasm-chunks --json
-
-# Igni SDK repository CI (gcc, clang, musl-gcc -static, wasm32, ASan+UBSan+LSan)
-make check
+# Local C11/Wayland/Vulkan/WASM toolchain readiness + app web-shell & lazy chunk checks
+./bin/igni doctor --json
+./bin/igni doctor --wasm ./site --json
 ```
 
 ---

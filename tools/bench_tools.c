@@ -213,7 +213,7 @@ int main(int argc, char **argv) {
     };
     char *schema_argv[] = { "./bin/igni", "schema", "--compact", NULL };
     char *doc_argv[]    = { "./bin/igni", "doc", "list", "--json", NULL };
-    char *doctor_argv[] = { "./bin/igni", "doctor", "--check-drift", NULL };
+    char *doctor_argv[] = { "./bin/igni", "doctor", "--wasm", "site", NULL };
     char *v20_argv[] = {
         "./bin/igni", "verify", "--bin", "./bin/igni-site",
         "--view", "home:", "--view", "components:--route #/components",
@@ -256,7 +256,7 @@ int main(int argc, char **argv) {
     rows[n++] = measure_cmd("igni lint (41 files)",              lint_argv,      50.0);
     rows[n++] = measure_cmd("igni schema --compact",             schema_argv,    50.0);
     rows[n++] = measure_cmd("igni doc list --json",              doc_argv,       50.0);
-    rows[n++] = measure_cmd("igni doctor --check-drift",         doctor_argv,   200.0);
+    rows[n++] = measure_cmd("igni doctor --wasm site",           doctor_argv,   200.0);
     rows[n++] = measure_ctl_roundtrip(50.0);
     rows[n++] = measure_cmd("igni verify (20-case site)",        v20_argv,     3000.0);
     rows[n++] = measure_cmd("igni verify (30-case hello)",       v30_argv,     3000.0);

@@ -238,7 +238,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site _wasm-hello-internal _wasm-site-internal \
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
-        test-m1 bench-m1 check-m1 check-fast check-explore \
+        test-m1 bench-m1 check-m1 check-drift check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-wb test-workbench-shared \
         test-m4 test-m10 test-v5-m4-blueprints test-build-transforms test-igni-check test-v5-m4-check test-igni-index test-text-stress test-v5-m4-lint pkgconfig install check clean clean-core
@@ -846,10 +846,19 @@ $(IGNI_OBJ_DIR)/igni_doc.o: tools/igni_doc.c tools/igni_doc_bp.h $(IGNI_HDR) too
 $(IGNI_OBJ_DIR)/igni_schema.o: tools/igni_schema.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-IGNI_DOCTOR_HDRS := tools/igni_doctor_common.h tools/igni_doctor_web.h tools/igni_doctor_drift.h tools/igni_doctor_wasm.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h
+IGNI_DOCTOR_HDRS := tools/igni_doctor_common.h tools/igni_doctor_web.h tools/igni_doctor_wasm.h
 
 $(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
+CHECK_SDK_DRIFT_BIN := $(BIN_DIR)/check_sdk_drift
+SDK_DRIFT_HDRS      := $(IGNI_DOCTOR_HDRS) tools/igni_doctor_drift.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h
+
+$(CHECK_SDK_DRIFT_BIN): tools/check_sdk_drift.c $(SDK_DRIFT_HDRS) $(IGNI_HDR) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) tools/check_sdk_drift.c -o $@
+
+check-drift: $(CHECK_SDK_DRIFT_BIN)
+	./$(CHECK_SDK_DRIFT_BIN)
 
 $(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
@@ -1599,12 +1608,11 @@ WASM_PIC_OBJS      := \
 wasm-site:
 	@echo "ERROR: Use \`./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\` (make is SDK & tests only)." >&2; exit 2
 
-_wasm-site-internal: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON)
+_wasm-site-internal: $(WASM_SITE_OUT) $(STUDIO_SDK_JSON) $(CHECK_SDK_DRIFT_BIN)
 	@mkdir -p site/shaders/webgpu site/shaders/webgl2
 	@cp -f shaders/webgpu/*.wgsl site/shaders/webgpu/
 	@cp -f shaders/webgl2/*.vert shaders/webgl2/*.frag site/shaders/webgl2/
-	@if [ -x ./$(IGNI_BIN) ]; then ./$(IGNI_BIN) doctor --check-wasm-chunks; \
-	elif [ -x ./$(MUSL_IGNI_BIN) ]; then ./$(MUSL_IGNI_BIN) doctor --check-wasm-chunks; fi
+	./$(CHECK_SDK_DRIFT_BIN) --check-wasm-chunks
 	@ls -lh $(WASM_SITE_OUT) site/chunks/igni_site_*.wasm $(STUDIO_SDK_JSON) site/studio/cc.wasm
 
 wasm: core-wasm _wasm-hello-internal wasm-m2 wasm-m3 _wasm-site-internal
@@ -1753,7 +1761,7 @@ TEST_M10_BIN := $(BIN_DIR)/test_m10_tools
 $(TEST_M10_BIN): tests/test_m10_tools.c tools/ig_minipng.c tools/ig_minipng.h tools/ig_cdp_bridge.h $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -pthread -Iinclude -Iinclude/igni/core tests/test_m10_tools.c tools/ig_minipng.c $(CORE_LIB) -o $@ -lm
 
-test-m10: tools examples $(FULL_LIB) $(PC_FILE) $(PC_UNINSTALLED_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
+test-m10: tools $(CHECK_SDK_DRIFT_BIN) examples $(FULL_LIB) $(PC_FILE) $(PC_UNINSTALLED_FILE) $(GEN_API_DOCS_BIN) $(GEN_BENCH_BIN) $(TEST_M10_BIN)
 	./$(TEST_M10_BIN)
 
 # ── v0.5.0-M4 Item 28: <igni/short.h> Default & 5 App Blueprints Suite ───────
@@ -2107,7 +2115,7 @@ test-v5-m3-input: $(TEST_V5_M3_IN_BIN) $(TEST_V5_M3_IN_CLANG) $(TEST_V5_M3_IN_MU
 $(TEST_V5_M4_WB_BIN): tests/test_v5_m4_wb.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) $< -o $@
 
-test-v5-m4-wb: tools $(FULL_LIB) $(TEST_V5_M4_WB_BIN)
+test-v5-m4-wb: tools $(CHECK_SDK_DRIFT_BIN) $(FULL_LIB) $(TEST_V5_M4_WB_BIN)
 	./$(TEST_V5_M4_WB_BIN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
@@ -2116,7 +2124,7 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN)
+check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -2147,7 +2155,7 @@ check-fast: core $(NATIVE_LIB) tools $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_
 	./$(TEST_V5_M3_OLED_BIN)
 	./$(TEST_V5_M3_IN_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
-	./$(IGNI_BIN) doctor --check-drift
+	./$(CHECK_SDK_DRIFT_BIN)
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
 		--view "home:" --view "components:--route #/components" \
 		--view "examples:--route #/examples" \
@@ -2168,7 +2176,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-m4 test-m10 test-igni-index check-explore wasm
+check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-m4 test-m10 test-igni-index check-drift check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \

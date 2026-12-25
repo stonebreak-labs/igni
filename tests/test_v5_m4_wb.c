@@ -708,10 +708,10 @@ static const char *const k_valid_skill_md =
 
 static void test_shader_ubo_drift_gate(void) {
     /* 1. Positive check on the real repository root: 0 SHADER_UBO_DRIFT */
-    char *repo_argv[] = { "./bin/igni", "doctor", "--check-drift", "--json", NULL };
+    char *repo_argv[] = { "./bin/check_sdk_drift", "--json", NULL };
     proc_res_t rr = run_exec(repo_argv);
     CHECK(rr.out != NULL && strstr(rr.out, "SHADER_UBO_DRIFT") == NULL,
-          "real repo has 0 SHADER_UBO_DRIFT findings in igni doctor --check-drift");
+          "real repo has 0 SHADER_UBO_DRIFT findings in check_sdk_drift");
     if (rr.out && strstr(rr.out, "SHADER_UBO_DRIFT") != NULL) {
         fprintf(stderr, "unexpected SHADER_UBO_DRIFT on real repo:\n%s\n", rr.out);
     }
@@ -743,7 +743,7 @@ static void test_shader_ubo_drift_gate(void) {
     mkdir(d_src, 0755); mkdir(d_sc,   0755);
     mkdir(d_tools, 0755);
 
-    char *doc_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", tmp_root, "--json", NULL };
+    char *doc_argv[] = { "./bin/check_sdk_drift", "--root", tmp_root, "--json", NULL };
 
     /* 2. Synthetic clean positive fixture: 0 SHADER_UBO_DRIFT */
     write_text_file(p_hdr, k_valid_shader_h);

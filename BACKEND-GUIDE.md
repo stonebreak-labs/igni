@@ -135,7 +135,7 @@ Igni ships a pure-C11 declarative router (`IG_ROUTER` / `<igni/short.h>` `ROUTER
   - Native desktop builds leave `chunk_prefetch` and `chunk_request` `NULL`, linking every route directly with zero overhead.
 
 ### 4.3 Mobile Web Shell Contract & Zero-`glslc` WebAssembly Builds
-- **Mobile Web Shell Contract (mechanically enforced by `igni doctor --check-drift`):**
+- **Mobile Web Shell Contract (mechanically verified by `igni doctor --wasm <site_dir>`):**
   - `site/index.html` sizes the root stage with dynamic `100dvh` (never static `100vh`, which clips mobile bottoms behind OS toolbars) and locks `overscroll-behavior: none` to prevent browser pull-to-refresh bounce.
   - `site/igni_host.js` tracks `window.visualViewport` resize events for mobile address bars and virtual keyboards, sets `touch-action: none` on the canvas, forwards raw touch events directly into C11 core (`ig_input_touch_down/move/up/cancel`) with zero duplicated JS momentum physics, matches `GlyphAtlas.measureRun` to `getRun` physical-pixel rounding (`phys_px = max(8, round(logical_px * scale))`), and bridges focused text inputs to an accessible off-screen `<textarea>` virtual keyboard + IME proxy alongside the WAI-ARIA DOM mirror.
 - **Zero-`glslc` WebAssembly Builds (`make wasm-site` / `make wasm`):** Embedded SPIR-V payloads are backend-guarded so `make wasm-site` and `make wasm` require **only `clang` + `wasm-ld`/`rust-lld`** (zero `glslc`, zero Vulkan SDK, zero Wayland headers, zero Emscripten, zero Node/npm), copying pure-text `shaders/webgpu/*.wgsl` and `shaders/webgl2/*.{vert,frag}` directly into `site/shaders/`.

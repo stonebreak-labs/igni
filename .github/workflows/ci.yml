@@ -28,7 +28,7 @@ jobs:
         run: |
           make -j$(nproc) WASM_LD=wasm-ld \
             bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core bin/test_m3_components bin/test_find bin/test_agent bin/test_igni_index \
-            musl-tools core-wasm wasm-sdk-objs studio-sdk
+            bin/check_sdk_drift musl-tools core-wasm wasm-sdk-objs studio-sdk
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm
           ./bin/test_m1_core
@@ -45,7 +45,8 @@ jobs:
           for c in manifesto components examples docs benchmarks studio shader_pg ai_chat; do
             test -s "site/chunks/igni_site_${c}.wasm"
           done
-          ./bin/musl/igni doctor --check-wasm-chunks
+          ./bin/check_sdk_drift --check-wasm-chunks
+          ./bin/musl/igni doctor --wasm site --skip-native-deps --json >/dev/null
           ./bin/musl/igni shader check examples/flagship_site/shaders/*.frag
           ls -lh build/igni_core.wasm site/igni_hello.wasm site/igni_site.wasm site/chunks/igni_site_*.wasm
 
@@ -70,7 +71,7 @@ jobs:
             bin/test_find_clang bin/test_find_musl bin/test_find_asan \
             bin/test_agent_clang bin/test_agent_musl bin/test_agent_asan \
             bin/test_igni_index_clang bin/test_igni_index_asan \
-            musl-tools bin/gen_api_docs
+            musl-tools bin/gen_api_docs bin/check_sdk_drift
 
       - name: Run Clang, musl, ASan+UBSan, lint, API docs & drift checks
         run: |
@@ -91,7 +92,7 @@ jobs:
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_igni_index_asan
           ./bin/musl/igni lint src/core/*.c include/igni/core/*.h examples/flagship_site/*.h examples/flagship_site/main.c examples/flagship_site/chunks/*.c examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c
           ./bin/gen_api_docs --check
-          ./bin/musl/igni doctor --check-drift --skip-native-deps
+          ./bin/check_sdk_drift
 
   native-linux:
     name: Native Linux (${{ matrix.arch }}) & SDK

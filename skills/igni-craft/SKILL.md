@@ -111,7 +111,7 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`ig_re
   - Set `.wrap = true, .max_lines = N` on multi-line card summaries, subtitles, and list previews to clamp cleanly to `N` lines, ellipsize the final line, and **automatically attach a hover/focus tooltip** revealing the full text whenever truncated!
   - For constrained single-line labels/cells, use `.overflow = IG_TEXT_ELLIPSIS` (also auto-attaches a hover/focus tooltip when truncated).
 - **Universal Portal-Root Containment Law:** Every overlay (`IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `IG_SELECT`, `IG_NAV_MENU`, `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette`, custom portals, and drag ghosts) MUST mount inside and clamp to the nearest `ig_node_is_portal_root()` ancestor (such as `igni workbench`'s preview stage). `ig_audit_window()` mechanically flags any overlay or anchored child that escapes its enclosing portal root.
-- **Mobile Web Shell Contract:** Browser hosts (`site/index.html` + `site/igni_host.js`) MUST size with dynamic `100dvh` (never static `100vh`), track `visualViewport` resizes for mobile OS toolbars and virtual keyboards, and lock `overscroll-behavior: none` — mechanically enforced by `igni doctor --check-drift`.
+- **Mobile Web Shell Contract:** Browser hosts (`site/index.html` + `site/igni_host.js`) MUST size with dynamic `100dvh` (never static `100vh`), track `visualViewport` resizes for mobile OS toolbars and virtual keyboards, and lock `overscroll-behavior: none` — mechanically verified by `igni doctor --wasm <site_dir>`.
 
 ---
 
@@ -171,10 +171,10 @@ Then lock every approved result with **one command + one image read**:
 ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
 # -> Inspect `/tmp/chk/contact_sheet.png` directly via `read_file`!
 
-# 2. Pre-release sign-off only: optimized build, multi-DPI, browser parity & repo drift
+# 2. Pre-release sign-off only: optimized build, multi-DPI, browser parity & web-shell health
 ./bin/igni build <app> --release
 ./bin/igni verify --bin <bin> --wasm ./site --routes "/,#/docs" --json
-./bin/igni doctor --check-drift --json
+./bin/igni doctor --wasm ./site --json
 ```
 
 ---

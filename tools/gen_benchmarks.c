@@ -1141,11 +1141,12 @@ int main(int argc, char **argv) {
         char *doc_av[]    = { (char *)igni_bin, "doc", "list", "--json", NULL };
         char *schema_av[] = { (char *)igni_bin, "schema", "--compact", NULL };
         char *cli_av[]    = { (char *)igni_bin, "schema", "--cli", "--compact", NULL };
-        char *doctor_av[5];
+        char *doctor_av[6];
         int dk = 0;
         doctor_av[dk++] = (char *)igni_bin;
         doctor_av[dk++] = "doctor";
-        doctor_av[dk++] = "--check-drift";
+        doctor_av[dk++] = "--wasm";
+        doctor_av[dk++] = "site";
         if (ci_mode) doctor_av[dk++] = "--skip-native-deps";
         doctor_av[dk] = NULL;
 
@@ -1161,8 +1162,8 @@ int main(int argc, char **argv) {
         }
         if (rc_doctor != 0) {
             fprintf(stderr,
-                    "note: igni doctor --check-drift exited %d before benchmark emit "
-                    "(expected when counts/sizes changed; re-verify after rebuild)\n",
+                    "note: igni doctor --wasm site exited %d before benchmark emit "
+                    "(expected when site artifacts are not built yet; re-verify after rebuild)\n",
                     rc_doctor);
         }
 

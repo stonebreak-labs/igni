@@ -1,6 +1,6 @@
 /*
- * tools/igni_doctor_web.h — Mobile Web Shell, Thin-Host JS & Discovery Hygiene
- * Included only by tools/igni_doctor.c (single-TU unity compilation).
+ * tools/igni_doctor_web.h — Generic Mobile Web Shell & Thin-Host JS Hygiene
+ * Included by tools/igni_doctor.c (consumer CLI) and tools/check_sdk_drift.c (internal SDK gate).
  */
 #ifndef IGNI_DOCTOR_WEB_H
 #define IGNI_DOCTOR_WEB_H
@@ -366,22 +366,11 @@ static bool has_fontcss_logical_px(const char *src) {
     return false;
 }
 
-static bool has_md_http_link(const char *s) {
-    const char *p = s;
-    while ((p = strstr(p, "](http")) != NULL) {
-        const char *lb = p;
-        while (lb > s && *lb != '\n' && *lb != '[') lb--;
-        if (*lb == '[' && lb + 1 < p) return true;
-        p += 6;
-    }
-    return false;
-}
-
 static void check_web_host_js_hygiene(const char *js_path, const char *js) {
     /* 3. Missing visualViewport tracking misses mobile address bar & virtual keyboard resizes */
     if (find_code_symbol_line(js, "visualViewport") == 0) {
         add_drift(js_path, 0, "WEB_NO_VISUAL_VIEWPORT",
-                  "Missing 'visualViewport' resize tracking in site/igni_host.js (mobile toolbar & keyboard layout)");
+                  "Missing 'visualViewport' resize tracking in igni_host.js (mobile toolbar & keyboard layout)");
     }
 
     /* 4. Text measurement/rasterization scale drift: measureRun vs getRun physical-pixel rounding */
@@ -500,94 +489,9 @@ static void check_web_host_js_hygiene(const char *js_path, const char *js) {
     }
 }
 
-static void check_web_discovery_and_isolation(const char *root) {
-    /* 6b. Generic Host Isolation: all 4 generic browser host ES modules must stay 100% generic
-     *     for EVERY Igni app with zero flagship-site Studio compiler, Local AI, or app-specific symbols. */
-    static const char *const k_host_js_modules[4] = {
-        "site/igni_host.js",
-        "site/igni_webgpu.js",
-        "site/igni_webgl2.js",
-        "site/igni_web_os.js"
-    };
-    static const char *const k_banned_host_tokens[] = {
-        "ig_studio_", "cc_worker", "studio_worker", "cc.wasm",
-        "STUDIO_AI_", "ollama", "llama.cpp", "studio_guest",
-        "sdk_headers", "igni_site.wasm", "studioWorker", "studioAi"
-    };
-    for (size_t m = 0u; m < sizeof(k_host_js_modules) / sizeof(k_host_js_modules[0]); m++) {
-        char mod_path[512];
-        snprintf(mod_path, sizeof(mod_path), "%s/%s", root, k_host_js_modules[m]);
-        char *mod_js = read_file_text(mod_path);
-        if (!mod_js) continue;
-        for (size_t i = 0u; i < sizeof(k_banned_host_tokens) / sizeof(k_banned_host_tokens[0]); i++) {
-            const char *hit = find_substr_ci(mod_js, k_banned_host_tokens[i]);
-            if (hit) {
-                char msg[256];
-                snprintf(msg, sizeof(msg),
-                         "App-specific / flagship-site symbol '%s' found in generic %s "
-                         "(move behind mountIgni opts.extraImports)",
-                         k_banned_host_tokens[i], k_host_js_modules[m]);
-                add_drift(mod_path, line_number_at(mod_js, hit), "WEB_HOST_APP_LEAK", msg);
-            }
-        }
-        free(mod_js);
-    }
-
-    /* 7. Discovery hygiene: evergreen site/llms.txt + ARD v1.0 manifest matching skills/igni-* */
-    char llms_path[512];
-    snprintf(llms_path, sizeof(llms_path), "%s/site/llms.txt", root);
-    char *llms = read_file_text(llms_path);
-    if (!llms) {
-        add_drift(llms_path, 0, "WEB_LLMS_MISSING", "Missing site/llms.txt");
-    } else {
-        bool has_h1 = (strncmp(llms, "# ", 2u) == 0) || (strstr(llms, "\n# ") != NULL);
-        if (strlen(llms) <= 50u || !has_h1 || !has_md_http_link(llms)) {
-            add_drift(llms_path, 0, "WEB_LLMS_INVALID",
-                      "site/llms.txt must be >50 bytes with '# ' H1 and a Markdown [text](http...) link");
-        }
-        free(llms);
-    }
-
-    char ard_path[512];
-    snprintf(ard_path, sizeof(ard_path), "%s/site/.well-known/ard.json", root);
-    char *ard = read_file_text(ard_path);
-    if (!ard) {
-        add_drift(ard_path, 0, "WEB_ARD_MISSING", "Missing site/.well-known/ard.json");
-    } else {
-        if (!strstr(ard, "\"specVersion\"") || !strstr(ard, "\"urn:air:igni.stonebreak.dev:skill:")) {
-            add_drift(ard_path, 0, "WEB_ARD_INVALID",
-                      "site/.well-known/ard.json missing \"specVersion\" or \"urn:air:igni.stonebreak.dev:skill:\"");
-        }
-        char sk_dir[512];
-        snprintf(sk_dir, sizeof(sk_dir), "%s/skills", root);
-        DIR *sd = opendir(sk_dir);
-        if (sd) {
-            struct dirent *ent;
-            while ((ent = readdir(sd)) != NULL) {
-                if (strncmp(ent->d_name, "igni-", 5u) != 0) continue;
-                char sp[768];
-                snprintf(sp, sizeof(sp), "%.460s/%.200s", sk_dir, ent->d_name);
-                struct stat st;
-                if (stat(sp, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
-                char urn[160];
-                snprintf(urn, sizeof(urn), "\"urn:air:igni.stonebreak.dev:skill:%.100s\"", ent->d_name);
-                if (!strstr(ard, urn)) {
-                    char msg[256];
-                    snprintf(msg, sizeof(msg),
-                             "site/.well-known/ard.json missing entry for skills/%.64s",
-                             ent->d_name);
-                    add_drift(ard_path, 0, "WEB_ARD_SKILL_DRIFT", msg);
-                }
-            }
-            closedir(sd);
-        }
-        free(ard);
-    }
-}
-
-static void check_web_shell_hygiene(const char *root) {
-    char html_path[512];
-    snprintf(html_path, sizeof(html_path), "%s/site/index.html", root);
+static void check_web_dir_hygiene(const char *site_dir, bool require_files) {
+    char html_path[544];
+    snprintf(html_path, sizeof(html_path), "%.512s/index.html", site_dir);
     char *html = read_file_text(html_path);
     if (html) {
         /* 1. Static 100vh without 100dvh clips mobile browser bottoms behind OS toolbars */
@@ -599,20 +503,24 @@ static void check_web_shell_hygiene(const char *root) {
         /* 2. Missing overscroll-behavior: none allows mobile rubber-band / pull-to-refresh */
         if (!has_css_prop_val(html, "overscroll-behavior", "none")) {
             add_drift(html_path, 0, "WEB_NO_OVERSCROLL_LOCK",
-                      "Missing 'overscroll-behavior: none' in site/index.html (allows mobile pull-to-refresh/bounce)");
+                      "Missing 'overscroll-behavior: none' in index.html (allows mobile pull-to-refresh/bounce)");
         }
         free(html);
+    } else if (require_files) {
+        add_drift(html_path, 0, "WEB_INDEX_MISSING",
+                  "Missing index.html in web output directory");
     }
 
-    char js_path[512];
-    snprintf(js_path, sizeof(js_path), "%s/site/igni_host.js", root);
+    char js_path[544];
+    snprintf(js_path, sizeof(js_path), "%.512s/igni_host.js", site_dir);
     char *js = read_file_text(js_path);
     if (js) {
         check_web_host_js_hygiene(js_path, js);
         free(js);
+    } else if (require_files) {
+        add_drift(js_path, 0, "WEB_HOST_JS_MISSING",
+                  "Missing igni_host.js Thin-Host runtime in web output directory");
     }
-
-    check_web_discovery_and_isolation(root);
 }
 
 #endif /* IGNI_DOCTOR_WEB_H */
