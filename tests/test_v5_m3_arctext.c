@@ -30,6 +30,7 @@ typedef struct {
     ig_rect_t     rect;
     ig_affine2d_t tf;
     bool          has_tf;
+    uint8_t       text_align;
     ig_rgba_t     color;
     char          text[32];
     uint32_t      text_len;
@@ -62,11 +63,12 @@ static uint32_t collect_arc_draws(const ig_render_plan_t *plan,
             if (out && count < cap) {
                 arc_draw_t *d = &out[count];
                 memset(d, 0, sizeof(*d));
-                d->rect     = c->rect;
-                d->tf       = tf_stack[sp];
-                d->has_tf   = has_tf_stack[sp];
-                d->color    = c->color;
-                d->text_len = c->text_len;
+                d->rect       = c->rect;
+                d->tf         = tf_stack[sp];
+                d->has_tf     = has_tf_stack[sp];
+                d->text_align = c->text_align;
+                d->color      = c->color;
+                d->text_len   = c->text_len;
                 uint32_t cp = c->text_len < (sizeof(d->text) - 1u)
                             ? c->text_len : (uint32_t)(sizeof(d->text) - 1u);
                 if (cp > 0u && plan->text_arena) {
@@ -246,6 +248,16 @@ static void test_arc_curves_and_edge_cases(void) {
     ig_rect_t r_nan = ig_node_rect(ctx, n_nan);
     CHECK(all_rotated_corners_inside(&all_draws[46], 4u, r_nan), "NaN rise_rem produces finite non-clipped bounds");
     CHECK(!all_draws[46].has_tf && !all_draws[49].has_tf, "NaN rise_rem falls back to flat baseline");
+
+    /* Every cluster node uses IG_TEXT_CENTER for symmetric (0.5, 0.5) rotation pivot */
+    bool all_centered = true;
+    for (uint32_t i = 0u; i < tot; i++) {
+        if (all_draws[i].text_align != (uint8_t)IG_TEXT_CENTER) {
+            all_centered = false;
+            break;
+        }
+    }
+    CHECK(all_centered, "all IG_ARC_TEXT cluster draws use IG_TEXT_CENTER pivot alignment");
 
     ig_render_plan_free(&plan);
     ig_ctx_destroy(ctx);
@@ -431,7 +443,178 @@ static void test_a11y_hit_test_and_wcag_audit(void) {
     }
     CHECK(saw_low, "ig_audit_window flags IG_AUDIT_CONTRAST_LOW on low-contrast IG_ARC_TEXT");
 
+    /* Narrow explicit .w < aabb_w MUST flag IG_AUDIT_CHILD_OVERFLOW_X via un-hidden stage */
+    ig_win_t narrow_win = ig_win_create(ctx, "NarrowArc", 640.0f, 400.0f, 1.0f);
+    MOUNT_WIN(ctx, narrow_win) {
+        COL(.pad = pad_rem(1.0f)) {
+            ARC_TEXT(.text = "OVERFLOWING ARCHED HEADLINE", .rise_rem = 0.65f,
+                     .role = IG_TYPE_H2, .w = rem(4.0f));
+        }
+    }
+    ig_layout_solve(ctx, narrow_win);
+    (void)ig_audit_window(ctx, narrow_win, &rep);
+    bool saw_child_ov_x = false;
+    for (uint32_t k = 0u; k < rep.count; k++) {
+        if (rep.issues[k].code == IG_AUDIT_CHILD_OVERFLOW_X) saw_child_ov_x = true;
+    }
+    CHECK(saw_child_ov_x, "ig_audit_window flags IG_AUDIT_CHILD_OVERFLOW_X when .w < aabb_w");
+
     ig_audit_report_free(&rep);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== Test 6: Transformed Ancestor Probe Culling ==================== */
+
+static void test_transformed_ancestor_probe_culling(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "ArcXform", 800.0f, 500.0f, 1.0f);
+    ig_node_t xparent = IG_NODE_NULL;
+
+    MOUNT_WIN(ctx, win) {
+        COL(.pad = pad_rem(1.0f)) {
+            COL(.pad = pad_rem(1.0f)) {
+                xparent = ig_builder_parent(ctx);
+                ARC_TEXT(.text = "ANIM", .rise_rem = 0.75f, .role = IG_TYPE_H2);
+            }
+        }
+    }
+
+    ig_affine2d_t parent_tf = { 12.0f, 6.0f, 0.96f, 0.96f, 0.03f, 0.5f, 0.5f };
+    ig_node_set_transform(ctx, xparent, parent_tf);
+    ig_layout_solve(ctx, win);
+
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true), "render plan compiled under transformed ancestor");
+
+    uint32_t text_cmds = 0u;
+    uint32_t probe_draws = 0u;
+    uint32_t empty_clips = 0u;
+    int32_t clip_bal = 0;
+    int32_t layer_bal = 0;
+    for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+        const ig_render_cmd_t *c = &plan.cmds[i];
+        if (c->kind == IG_CMD_LAYER_PUSH) layer_bal++;
+        else if (c->kind == IG_CMD_LAYER_POP) layer_bal--;
+        else if (c->kind == IG_CMD_CLIP_PUSH) {
+            clip_bal++;
+            if (c->rect.w <= 0.01f || c->rect.h <= 0.01f) empty_clips++;
+        } else if (c->kind == IG_CMD_CLIP_POP) {
+            clip_bal--;
+        } else if (c->kind == IG_CMD_TEXT) {
+            text_cmds++;
+            if (c->text_len == 1u && plan.text_arena && plan.text_arena[c->text_offset] == ' ') {
+                probe_draws++;
+            }
+        }
+    }
+    CHECK(layer_bal == 0 && clip_bal == 0, "transformed ancestor plan has balanced layers and clips");
+    CHECK(text_cmds == 4u && probe_draws == 0u, "0 audit_probe ' ' text draws inside transformed ancestor");
+    CHECK(empty_clips == 0u, "0 empty 0x0 CLIP_PUSH commands inside transformed ancestor");
+
+    ig_render_plan_free(&plan);
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== Test 7: Negative letter_spacing_em & Subtle Arc Smoothness ==================== */
+
+static void test_negative_tracking_and_subtle_arc_smoothness(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "ArcNumeric", 1200.0f, 600.0f, 1.0f);
+    ig_layout_set_measurer_w(ctx, mock_measure_w, NULL);
+
+    ig_node_t n_neg1 = IG_NODE_NULL;
+    ig_node_t n_neg2 = IG_NODE_NULL;
+    ig_node_t n_sub  = IG_NODE_NULL;
+
+    /* 41-char wide string for subtle-arc float32 cancellation regression */
+    static const char *const k_wide = "OOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOOO";
+
+    MOUNT_WIN(ctx, win) {
+        COL(.gap = rem(0.75f), .pad = pad_rem(1.0f)) {
+            n_neg1 = ARC_TEXT(.text = "WiWiWi", .rise_rem = 0.85f, .role = IG_TYPE_H2,
+                              .letter_spacing_em = -0.8f);
+            n_neg2 = ARC_TEXT(.text = "MONOTONIC", .rise_rem = 6.0f, .role = IG_TYPE_H2,
+                              .letter_spacing_em = -2.0f);
+            n_sub  = ARC_TEXT(.text = k_wide, .rise_rem = 0.05f, .role = IG_TYPE_BODY);
+        }
+    }
+
+    ig_layout_solve(ctx, win);
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    CHECK(ig_render_plan_compile(ctx, win, &plan, true), "numeric stress render plan compiled");
+
+    arc_draw_t draws[64];
+    int32_t bal = 99;
+    uint32_t tot = collect_arc_draws(&plan, draws, 64u, &bal);
+    CHECK(bal == 0 && tot == 6u + 9u + 41u, "exact cluster count (56) for negative tracking & subtle arc");
+
+    const float half_pi = 1.5707963267948966f + 1e-5f;
+
+    /* Check letter_spacing_em = -0.8f on mixed widths "WiWiWi" (0..5) */
+    ig_rect_t r_neg1 = ig_node_rect(ctx, n_neg1);
+    CHECK(all_rotated_corners_inside(&draws[0], 6u, r_neg1), "letter_spacing -0.8em stays inside bounds");
+    bool neg1_mono = true;
+    bool neg1_bounded = true;
+    for (uint32_t i = 0u; i < 6u; i++) {
+        if (fabsf(draws[i].tf.rot_rad) > half_pi) neg1_bounded = false;
+        if (i > 0u) {
+            float prev_cx = draws[i - 1u].rect.x + 0.5f * draws[i - 1u].rect.w;
+            float cur_cx  = draws[i].rect.x + 0.5f * draws[i].rect.w;
+            if (!(cur_cx > prev_cx) || !(draws[i].tf.rot_rad > draws[i - 1u].tf.rot_rad)) {
+                neg1_mono = false;
+            }
+        }
+    }
+    CHECK(neg1_mono, "letter_spacing -0.8em preserves strictly monotonic centers and angles");
+    CHECK(neg1_bounded, "letter_spacing -0.8em keeps angles within [-pi/2, +pi/2]");
+
+    /* Check extreme negative letter_spacing_em = -2.0f on "MONOTONIC" (6..14) */
+    ig_rect_t r_neg2 = ig_node_rect(ctx, n_neg2);
+    CHECK(all_rotated_corners_inside(&draws[6], 9u, r_neg2), "letter_spacing -2.0em stays inside bounds");
+    bool neg2_mono = true;
+    bool neg2_bounded = true;
+    for (uint32_t i = 0u; i < 9u; i++) {
+        const arc_draw_t *d = &draws[6u + i];
+        if (fabsf(d->tf.rot_rad) > half_pi) neg2_bounded = false;
+        if (i > 0u) {
+            const arc_draw_t *p = &draws[6u + i - 1u];
+            float prev_cx = p->rect.x + 0.5f * p->rect.w;
+            float cur_cx  = d->rect.x + 0.5f * d->rect.w;
+            if (!(cur_cx > prev_cx) || !(d->tf.rot_rad > p->tf.rot_rad)) {
+                neg2_mono = false;
+            }
+        }
+    }
+    CHECK(neg2_mono, "letter_spacing -2.0em preserves strictly monotonic centers and angles");
+    CHECK(neg2_bounded, "letter_spacing -2.0em keeps angles within [-pi/2, +pi/2]");
+
+    /* Check subtle arc rise_rem = 0.05f on 41-char wide string (15..55):
+     * Must have zero float32 cancellation plateaus and strictly increasing outward slope */
+    ig_rect_t r_sub = ig_node_rect(ctx, n_sub);
+    CHECK(all_rotated_corners_inside(&draws[15], 41u, r_sub), "subtle 0.05rem wide arc stays inside bounds");
+    const uint32_t base = 15u;
+    const uint32_t mid  = 20u;
+    bool sub_sym = true;
+    bool sub_strict_mono = true;
+    bool sub_smooth_convex = true;
+    float prev_dy = 0.0f;
+    for (uint32_t k = 1u; k <= mid; k++) {
+        float y_l = draws[base + mid - k].rect.y;
+        float y_r = draws[base + mid + k].rect.y;
+        float y_prev = draws[base + mid + k - 1u].rect.y;
+        float dy = y_r - y_prev;
+        if (fabsf(y_l - y_r) > 1e-4f) sub_sym = false;
+        if (!(dy > 0.0f)) sub_strict_mono = false;
+        if (k > 1u && !(dy > prev_dy)) sub_smooth_convex = false;
+        prev_dy = dy;
+    }
+    CHECK(sub_sym, "subtle 0.05rem wide arc is symmetric across center");
+    CHECK(sub_strict_mono, "subtle 0.05rem wide arc has zero cancellation flat plateaus");
+    CHECK(sub_smooth_convex, "subtle 0.05rem wide arc has strictly smooth convex slope");
+
+    ig_render_plan_free(&plan);
     ig_ctx_destroy(ctx);
 }
 
@@ -488,6 +671,8 @@ int main(void) {
     test_reactive_signals_and_zero_layout_fg();
     test_a11y_hit_test_and_wcag_audit();
     test_disposal_and_zero_leaks();
+    test_transformed_ancestor_probe_culling();
+    test_negative_tracking_and_subtle_arc_smoothness();
     printf("test_v5_m3_arctext: %u passed, %u failed\n", g_pass, g_fail);
     return g_fail == 0u ? 0 : 1;
 }

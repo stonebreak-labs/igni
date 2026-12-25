@@ -410,10 +410,10 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     bool child_xform   = in_xform || has_tf;
     bool self_vis      = child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, 4.0f);
     bool push_clip     = (li->flags & (IG_LH_SCROLL_X | IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW)) != 0u;
-    if (!child_xform && push_clip) {
-        ig_rect_t pre_clipped = ig_rect_intersect(cur_clip, eff_rect);
-        if (pre_clipped.w <= 0.0f || pre_clipped.h <= 0.0f) {
-            /* Entire clipped container & its children are outside viewport/ancestor clip */
+    if (push_clip) {
+        ig_rect_t pre_clipped = child_xform ? eff_rect : ig_rect_intersect(cur_clip, eff_rect);
+        if (pre_clipped.w <= 0.01f || pre_clipped.h <= 0.01f) {
+            /* Entire clipped container & its children have zero visible area */
             bool has_sh = (stx && stx->shadow.enabled) || (st->elev != (uint8_t)IG_ELEV_0);
             if (!has_sh) return;
         }
@@ -676,8 +676,9 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         }
     }
 
-    /* 5. Leaf Content Primitives (culled cleanly when completely outside clip_rect) */
+    /* 5. Leaf Content Primitives (culled cleanly when completely outside clip_rect or zero-area) */
     if (cn && n->kind[idx] == IG_NODE_TEXT && cn->text_len > 0u &&
+        eff_rect.w > 0.01f && eff_rect.h > 0.01f &&
         (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, 8.0f))) {
         float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
         bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
@@ -1019,7 +1020,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         }
         ig_rect_t clipped = child_xform ? clip_box : ig_rect_intersect(cur_clip, clip_box);
         next_clip = clipped;
-        clip_empty = (!child_xform && (clipped.w <= 0.0f || clipped.h <= 0.0f));
+        clip_empty = (clipped.w <= 0.01f || clipped.h <= 0.01f);
         if (!clip_empty) {
             ig_render_cmd_t *cp = ig_plan_push_cmd(plan, IG_CMD_CLIP_PUSH, h);
             if (cp) {

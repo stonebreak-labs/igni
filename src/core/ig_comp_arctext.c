@@ -205,10 +205,10 @@ static void arc_solve_geometry(const ig_ctx_t *ctx, const char *text,
     for (uint32_t i = 0u; i < count; i++) {
         arc_measure_cluster(ctx, text + cl[i].byte_off, (size_t)cl[i].byte_len,
                             fpx, mono, wt, &cl[i].adv_px, &cl[i].box_w);
-        total_len += cl[i].adv_px;
-        if (i + 1u < count) total_len += track_px;
+        float step_i = fmaxf(0.5f, cl[i].adv_px + track_px);
+        total_len += step_i;
     }
-    if (!isfinite(total_len) || total_len < 1.0f) total_len = 1.0f;
+    if (!isfinite(total_len) || total_len < 0.5f) total_len = 0.5f;
 
     float safe_rise_rem = isfinite(rise_rem) ? rise_rem : 0.0f;
     float rise_px = safe_rise_rem * rem_px;
@@ -240,14 +240,19 @@ static void arc_solve_geometry(const ig_ctx_t *ctx, const char *text,
     float cum_s = 0.0f;
     float hh = 0.5f * gh;
 
+    const float max_phi = 0.5f * IG_ARC_PI;
     for (uint32_t i = 0u; i < count; i++) {
-        float s_mid = cum_s + 0.5f * cl[i].adv_px;
-        cum_s += cl[i].adv_px + track_px;
+        float step_i = fmaxf(0.5f, cl[i].adv_px + track_px);
+        float s_mid  = cum_s + 0.5f * step_i;
+        cum_s += step_i;
 
         if (curved) {
             float phi = (s_mid - 0.5f * total_len) / R;
+            if (phi < -max_phi) phi = -max_phi;
+            else if (phi > max_phi) phi = max_phi;
+            float sh = sinf(0.5f * phi);
             cl[i].cx      = R * sinf(phi);
-            cl[i].cy      = sign * R * (1.0f - cosf(phi));
+            cl[i].cy      = sign * (2.0f * R * sh * sh);
             cl[i].rot_rad = sign * phi;
         } else {
             cl[i].cx      = s_mid - 0.5f * total_len;
@@ -296,6 +301,7 @@ static ig_node_t arc_create_cluster_node(ig_ctx_t *ctx, const ig_arc_text_rt_t *
         ig_node_content_t *cn = ig_node_content_ensure(ctx, cidx);
         if (cn && rt->monospace) cn->monospace = true;
     }
+    ig_node_set_text_align(ctx, ch, IG_TEXT_CENTER);
     ig_node_set_text_selectable(ctx, ch, false);
     ig_node_set_text_fixed_box(ctx, ch, true);
     ig_node_set_pointer_events(ctx, ch, IG_PE_NONE);
@@ -563,13 +569,13 @@ ig_node_t ig_build_arc_text(ig_ctx_t *ctx, const ig_arc_text_t *spec) {
         rt->audit_probe = probe;
     }
 
-    /* Hidden cluster stage centered automatically inside root */
+    /* Cluster stage centered automatically inside root (kept un-hidden so ig_audit_walk checks
+     * overflow/portal escapes while role=NONE + hidden cluster children keep a11y single-node) */
     ig_node_t stage = ig_node_create(ctx, IG_NODE_BOX);
     if (!ig_node_is_null(stage)) {
         ig_node_append(ctx, root, stage);
         ig_node_set_pointer_events(ctx, stage, IG_PE_NONE);
         ig_a11y_set_role(ctx, stage, IG_A11Y_ROLE_NONE);
-        ig_a11y_set_states(ctx, stage, IG_A11Y_STATE_HIDDEN, true);
         rt->stage = stage;
     }
 
