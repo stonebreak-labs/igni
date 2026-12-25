@@ -9,7 +9,8 @@ extern "C" {
 #endif
 
 /* Pluggable text measurement callbacks (pure C11 fallback used if unset) */
-#define IG_TEXT_MEAS_TABULAR_NUMS (1u << 0)
+#define IG_TEXT_MEAS_TABULAR_NUMS  (1u << 0)
+#define IG_TEXT_MEAS_EXACT_ADVANCE (1u << 1)
 
 typedef struct {
     uint8_t weight;            /* 0=400, 1=500, 2=600, 3=700 */

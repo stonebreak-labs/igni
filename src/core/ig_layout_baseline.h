@@ -18,6 +18,10 @@ static inline float ig_text_first_line_baseline_px(const ig_ctx_t *ctx, float fp
     if (ctx) {
         float a = mono ? ctx->mono_ascent_em  : ctx->sans_ascent_em;
         float d = mono ? ctx->mono_descent_em : ctx->sans_descent_em;
+        if (!(a > 0.1f && d >= 0.0f) && ctx->has_backend) {
+            a = mono ? ctx->backend.mono_ascent_em  : ctx->backend.sans_ascent_em;
+            d = mono ? ctx->backend.mono_descent_em : ctx->backend.sans_descent_em;
+        }
         if (a > 0.1f && d >= 0.0f) {
             asc_em  = a;
             desc_em = d;
@@ -65,7 +69,21 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
     uint8_t eff_dir = is_flex ? ig_layout_eff_dir(li, env->cur_bp) : (uint8_t)IG_DIR_COL;
     bool is_row = is_flex && (eff_dir == (uint8_t)IG_DIR_ROW || eff_dir == (uint8_t)IG_DIR_ROW_REV);
     bool is_rev = is_flex && (eff_dir == (uint8_t)IG_DIR_ROW_REV || eff_dir == (uint8_t)IG_DIR_COL_REV);
-    bool row_bl = is_row && (li->align_items == (uint8_t)IG_ALIGN_BASELINE);
+    bool row_bl = false;
+    if (is_row) {
+        row_bl = (li->align_items == (uint8_t)IG_ALIGN_BASELINE);
+        if (!row_bl) {
+            for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
+                if (!n->alive[c] || ig_env_node_hidden(env, c) || !ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
+                if (n->layout_hot[c].align_self == (uint8_t)IG_ALIGN_BASELINE) {
+                    row_bl = true;
+                    break;
+                }
+            }
+        }
+    }
+    bool  is_wrap = is_row && ((li->flags & IG_LH_WRAP) != 0u);
+    float gap_x   = is_wrap ? ig_val_resolve(li->gap_x_val, li->gap_x_u, inner_w, env->rem_px, 0.0f) : 0.0f;
 
     float main_off = 0.0f;
     if (is_flex && !is_row && (li->justify == (uint8_t)IG_CENTER || li->justify == (uint8_t)IG_END)) {
@@ -84,8 +102,10 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
         if (free_m > 0.0f) main_off = (li->justify == (uint8_t)IG_CENTER) ? (free_m * 0.5f) : free_m;
     }
 
-    float max_asc = 0.0f, fallback_bl = box_h;
-    bool any_bl = false, any_txt = false, has_fallback = false;
+    float max_asc = 0.0f, first_txt_bl = box_h, fallback_bl = box_h;
+    float line_main = 0.0f;
+    uint32_t line_cnt = 0u;
+    bool any_bl = false, any_txt = false, has_first_txt = false, has_fallback = false;
     uint32_t iter = is_rev ? n->last_child[idx] : n->first_child[idx];
     while (iter != IG_INVALID_IDX) {
         uint32_t next = is_rev ? n->prev_sib[iter] : n->next_sib[iter];
@@ -95,6 +115,15 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
             float mt, mr, mb, ml;
             ig_resolve_margin(clx, inner_w, inner_h, env->rem_px, &mt, &mr, &mb, &ml);
             ig_vec2_t cs = ig_measure_node(env, iter, inner_w, inner_h);
+            float m_ext = cs.x + ml + mr;
+            if (is_wrap && line_cnt > 0u && inner_w > 0.0f &&
+                (line_main + gap_x + m_ext) > inner_w + 0.01f) {
+                break;
+            }
+            if (line_cnt > 0u) line_main += gap_x;
+            line_main += m_ext;
+            line_cnt++;
+
             ig_align_t al = (cli->align_self != (uint8_t)IG_ALIGN_AUTO)
                           ? (ig_align_t)cli->align_self : (ig_align_t)li->align_items;
 
@@ -118,6 +147,12 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
                     if (!any_bl || asc > max_asc) max_asc = asc;
                     any_bl = true;
                     if (ct) any_txt = true;
+                } else if (!has_first_txt && ct) {
+                    first_txt_bl = c_off + cbl;
+                    has_first_txt = true;
+                } else if (!has_fallback && n->kind[iter] == (uint8_t)IG_NODE_ICON) {
+                    fallback_bl = c_off + cbl;
+                    has_fallback = true;
                 }
             } else {
                 if (ct) {
@@ -138,6 +173,10 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
         if (out_has_text) *out_has_text = any_txt;
         float bl = pt + max_asc;
         return (box_h > 0.0f && bl > box_h) ? box_h : bl;
+    }
+    if (has_first_txt) {
+        if (out_has_text) *out_has_text = true;
+        return first_txt_bl;
     }
     return has_fallback ? fallback_bl : box_h;
 }

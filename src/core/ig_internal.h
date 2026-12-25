@@ -775,6 +775,7 @@ struct ig_ctx {
     float                 sans_descent_em;
     float                 mono_ascent_em;
     float                 mono_descent_em;
+    float                 active_dpi_scale;
     ig_layout_stats_t    layout_stats;
     uint32_t              bp_scope_count;
     uint32_t              active_scroll_anims;
@@ -1379,6 +1380,21 @@ static inline float ig_clamp_letter_spacing_em(float em) {
     if (em < -0.25f) return -0.25f;
     if (em >  1.0f)  return  1.0f;
     return em;
+}
+
+static inline float ig_text_track_step_px(const ig_ctx_t *ctx, float fpx, float ls_em) {
+    if (ls_em == 0.0f) return 0.0f;
+    if (ctx && (ctx->measure_text_ex || ctx->measure_text_w || ctx->measure_text)) {
+        float sc = (ctx->active_dpi_scale >= 0.25f)
+                 ? ctx->active_dpi_scale
+                 : ig_node_dpi_scale(ctx, IG_NODE_NULL);
+        if (sc >= 0.25f) {
+            float phys_px = floorf(fpx * sc + 0.5f);
+            if (phys_px < 8.0f) phys_px = 8.0f;
+            return (ls_em * phys_px) / sc;
+        }
+    }
+    return ls_em * fpx;
 }
 
 static inline uint8_t ig_text_effective_weight(const ig_node_content_t *c, ig_type_role_t role) {

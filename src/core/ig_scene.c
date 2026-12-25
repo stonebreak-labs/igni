@@ -604,10 +604,6 @@ void ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend) {
         ctx->measure_text_ex = NULL;
         ctx->measure_advance = NULL;
         ctx->measure_text_ud = NULL;
-        ctx->sans_ascent_em  = 0.0f;
-        ctx->sans_descent_em = 0.0f;
-        ctx->mono_ascent_em  = 0.0f;
-        ctx->mono_descent_em = 0.0f;
         return;
     }
     ctx->backend     = *backend;
@@ -619,14 +615,6 @@ void ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend) {
         ctx->measure_text_ex = backend->measure_text_ex;
         ctx->measure_advance = backend->measure_advance;
         ctx->measure_text_ud = backend->ud;
-    }
-    if (backend->sans_ascent_em > 0.1f && backend->sans_descent_em >= 0.0f) {
-        ctx->sans_ascent_em  = backend->sans_ascent_em;
-        ctx->sans_descent_em = backend->sans_descent_em;
-    }
-    if (backend->mono_ascent_em > 0.1f && backend->mono_descent_em >= 0.0f) {
-        ctx->mono_ascent_em  = backend->mono_ascent_em;
-        ctx->mono_descent_em = backend->mono_descent_em;
     }
     if (backend->wake) {
         ctx->wake_fn = backend->wake;

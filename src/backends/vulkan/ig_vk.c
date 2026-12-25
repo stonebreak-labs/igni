@@ -2481,7 +2481,7 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
         pen += (float)sg->x_advance / 64.0f;
     }
 
-    float adv = pen - pen_x_phys;
+    float adv = fmaxf(0.0f, pen - pen_x_phys);
     if (underline && adv > 1.0f) {
         ig_gpu_quad_t uq;
         memset(&uq, 0, sizeof(uq));

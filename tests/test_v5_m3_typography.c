@@ -262,14 +262,87 @@ static void test_hot_slab_and_baseline_alignment(void) {
     ig_ctx_destroy(ctx);
 }
 
+static void test_nested_wrapping_and_align_self_baseline(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "typo-nested-bl", 640.0f, 480.0f, 1.0f);
+    ig_node_t ref_small = IG_NODE_NULL, nest_l1 = IG_NODE_NULL, nest_l2_disp = IG_NODE_NULL;
+    ig_node_t ref_h1 = IG_NODE_NULL, self_small = IG_NODE_NULL, self_disp = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_COL(&(ig_col_t){ .pad = ig_pad_rem(1.0f), .gap = ig_rem(1.0f), .w = ig_pct(100.0f) }) {
+            /* Nested wrapping baseline row: line 2 Display item must NOT corrupt line 1 baseline */
+            IG_ROW(&(ig_row_t){ .align_y = IG_ALIGN_BASELINE, .gap = ig_rem(0.75f) }) {
+                ref_small = IG_TEXT("REF", &(ig_text_t){ .role = IG_TYPE_SMALL });
+                IG_ROW(&(ig_row_t){ .align_y = IG_ALIGN_BASELINE, .wrap = true, .gap = ig_rem(0.4f), .w = ig_rem(6.0f) }) {
+                    nest_l1      = IG_TEXT("LINE1", &(ig_text_t){ .role = IG_TYPE_SMALL });
+                    nest_l2_disp = IG_TEXT("999",   &(ig_text_t){ .role = IG_TYPE_DISPLAY });
+                }
+            }
+
+            /* Nested row with align_y=IG_START but children setting align_self=IG_ALIGN_BASELINE */
+            IG_ROW(&(ig_row_t){ .align_y = IG_ALIGN_BASELINE, .gap = ig_rem(0.75f) }) {
+                ref_h1 = IG_TEXT("H1", &(ig_text_t){ .role = IG_TYPE_H1 });
+                IG_ROW(&(ig_row_t){ .align_y = IG_START, .gap = ig_rem(0.4f) }) {
+                    self_small = IG_TEXT("sm",  &(ig_text_t){ .role = IG_TYPE_SMALL });
+                    self_disp  = IG_TEXT("42",  &(ig_text_t){ .role = IG_TYPE_DISPLAY });
+                    ig_layout_in_t sl = *ig_node_get_layout(_ig_ctx, self_small);
+                    sl.align_self = IG_ALIGN_BASELINE;
+                    ig_node_set_layout(_ig_ctx, self_small, &sl);
+                    ig_layout_in_t dl = *ig_node_get_layout(_ig_ctx, self_disp);
+                    dl.align_self = IG_ALIGN_BASELINE;
+                    ig_node_set_layout(_ig_ctx, self_disp, &dl);
+                }
+            }
+        }
+    }
+
+    CHECK(ig_layout_solve(ctx, win), "nested wrapping/align_self baseline layout solved");
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    float small_bl = expected_first_baseline(ig_tok_font_px(tok, IG_TYPE_SMALL));
+    float h1_bl    = expected_first_baseline(ig_tok_font_px(tok, IG_TYPE_H1));
+    float disp_bl  = expected_first_baseline(ig_tok_font_px(tok, IG_TYPE_DISPLAY));
+
+    ig_rect_t r_ref  = ig_node_rect(ctx, ref_small);
+    ig_rect_t r_l1   = ig_node_rect(ctx, nest_l1);
+    ig_rect_t r_l2   = ig_node_rect(ctx, nest_l2_disp);
+    CHECK(r_l2.y >= r_l1.y + r_l1.h - 0.5f, "nested wrapping row actually wrapped Display '999' onto line 2");
+    CHECK(fabsf((r_ref.y + small_bl) - (r_l1.y + small_bl)) < 0.5f,
+          "nested wrapping baseline row stops at line 1 (line 2 Display does not shift line 1 baseline)");
+
+    ig_rect_t r_h1   = ig_node_rect(ctx, ref_h1);
+    ig_rect_t r_ss   = ig_node_rect(ctx, self_small);
+    ig_rect_t r_sd   = ig_node_rect(ctx, self_disp);
+    CHECK(fabsf((r_ss.y + small_bl) - (r_sd.y + disp_bl)) < 0.5f,
+          "nested row children with align_self=IG_ALIGN_BASELINE align along shared baseline");
+    CHECK(fabsf((r_h1.y + h1_bl) - (r_sd.y + disp_bl)) < 0.5f,
+          "outer baseline row aligns with nested row's align_self=IG_ALIGN_BASELINE group");
+
+    ig_ctx_destroy(ctx);
+}
+
 /* ==================== 2. Weight, Letter-Spacing & Tabular Nums (Core) ==================== */
 
 typedef struct {
     uint32_t calls;
+    uint32_t adv_calls;
     uint8_t  last_weight;
     uint8_t  last_flags;
     float    last_ls_em;
 } mock_ex_state_t;
+
+static float mock_measure_adv(const char *text, size_t len, float font_px,
+                              bool monospace, void *ud) {
+    (void)monospace;
+    mock_ex_state_t *st = (mock_ex_state_t *)ud;
+    if (st) st->adv_calls++;
+    float fpx = font_px > 1.0f ? font_px : 14.0f;
+    float w = 0.0f;
+    for (size_t i = 0u; i < len; i++) {
+        if (((uint8_t)text[i] & 0xC0u) == 0x80u) continue;
+        w += fpx * 0.55f;
+    }
+    return w;
+}
 
 static ig_vec2_t mock_measure_ex(const char *text, size_t len, float font_px,
                                  const ig_text_meas_opts_t *opts, float max_w, void *ud) {
@@ -283,7 +356,8 @@ static ig_vec2_t mock_measure_ex(const char *text, size_t len, float font_px,
     }
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float lh = ceilf(fpx * 1.38f);
-    bool tnum = opts && ((opts->flags & IG_TEXT_MEAS_TABULAR_NUMS) != 0u);
+    bool tnum  = opts && ((opts->flags & IG_TEXT_MEAS_TABULAR_NUMS) != 0u);
+    bool exact = opts && ((opts->flags & IG_TEXT_MEAS_EXACT_ADVANCE) != 0u);
     float ls = opts ? opts->letter_spacing_em : 0.0f;
     float w = 0.0f;
     uint32_t cps = 0u;
@@ -296,7 +370,8 @@ static ig_vec2_t mock_measure_ex(const char *text, size_t len, float font_px,
         cps++;
     }
     if (cps > 1u && ls != 0.0f) w += (float)(cps - 1u) * ls * fpx;
-    ig_vec2_t out = { ceilf(fmaxf(0.0f, w) + 1.0f), lh };
+    float ow = exact ? fmaxf(0.0f, w) : ceilf(fmaxf(0.0f, w) + 1.0f);
+    ig_vec2_t out = { ow, lh };
     return out;
 }
 
@@ -487,6 +562,73 @@ static void test_weight_letter_spacing_and_tabular_core(void) {
     ig_ctx_destroy(ctx);
 }
 
+static void test_exact_advance_and_tracked_highlights(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "typo-hl", 640.0f, 320.0f, 1.0f);
+    mock_ex_state_t mst;
+    memset(&mst, 0, sizeof(mst));
+    ig_layout_set_measurer_ex(ctx, mock_measure_ex, &mst);
+    ctx->measure_advance = mock_measure_adv;
+
+    /* Exact advance flag returns un-ceiled float advance; plain mono stays on measure_advance */
+    uint32_t prev_ex = mst.calls, prev_adv = mst.adv_calls;
+    float mono_exact = ig_layout_measure_run_exact_ex(ctx, "abc", 3u, 15.0f, true, 0u, 0u, 0.0f);
+    CHECK(mst.adv_calls == prev_adv + 1u && mst.calls == prev_ex,
+          "plain mono (flags=0, ls=0, wt=0) stays on measure_advance without diverting to measure_text_ex");
+    CHECK(fabsf(mono_exact - (3.0f * 15.0f * 0.55f)) < 1e-4f,
+          "plain mono exact advance has zero ceilf(+1) inflation");
+
+    float bold_exact = ig_layout_measure_run_exact_ex(ctx, "abc", 3u, 15.0f, false, 3u, 0u, 0.10f);
+    float bold_expected = 3.0f * (15.0f * 0.55f) + 2.0f * 0.10f * 15.0f;
+    CHECK((mst.last_flags & IG_TEXT_MEAS_EXACT_ADVANCE) != 0u && fabsf(bold_exact - bold_expected) < 1e-4f,
+          "IG_TEXT_MEAS_EXACT_ADVANCE returns exact un-ceiled float width (zero per-word ceil inflation)");
+
+    /* Mid-line Ctrl+F & selection highlight x0..x1 on positive/negative tracked ASCII & UTF-8 */
+    float fpx = 15.0f;
+    float ch_w = fpx * 0.55f;
+    ig_node_content_t cn;
+    memset(&cn, 0, sizeof(cn));
+
+    /* Positive tracking on ASCII "HELLO", mid-line "LL" [2..4) */
+    cn.text = (char *)"HELLO"; cn.text_len = 5u; cn.letter_spacing_em = 0.12f;
+    float x0 = 0.0f, x1 = 0.0f;
+    float step_pos = 0.12f * fpx;
+    ig_text_measure_highlight_x(ctx, &cn, fpx, false, 0u, 0u, 2u, 4u, &x0, &x1);
+    CHECK(fabsf(x0 - (2.0f * ch_w + 2.0f * step_pos)) < 1e-3f &&
+          fabsf(x1 - (4.0f * ch_w + 3.0f * step_pos)) < 1e-3f &&
+          fabsf((x1 - x0) - (2.0f * ch_w + step_pos)) < 1e-3f,
+          "mid-line highlight x0..x1 on positive-tracked ASCII aligns with exact rendered glyph edges");
+
+    /* Negative tracking on ASCII "HELLO", mid-line "LL" [2..4) */
+    cn.letter_spacing_em = -0.06f;
+    float step_neg = -0.06f * fpx;
+    ig_text_measure_highlight_x(ctx, &cn, fpx, false, 0u, 0u, 2u, 4u, &x0, &x1);
+    CHECK(fabsf(x0 - (2.0f * ch_w + 2.0f * step_neg)) < 1e-3f &&
+          fabsf(x1 - (4.0f * ch_w + 3.0f * step_neg)) < 1e-3f &&
+          fabsf((x1 - x0) - (2.0f * ch_w + step_neg)) < 1e-3f,
+          "mid-line highlight x0..x1 on negative-tracked ASCII aligns with exact rendered glyph edges");
+
+    /* Multi-byte UTF-8 "caf\xC3\xA9!" ('é' = bytes [3..5), '!' = bytes [5..6)) */
+    cn.text = (char *)"caf\xC3\xA9!"; cn.text_len = 6u; cn.letter_spacing_em = 0.15f;
+    float step_u = 0.15f * fpx;
+    ig_text_measure_highlight_x(ctx, &cn, fpx, false, 0u, 0u, 3u, 5u, &x0, &x1);
+    CHECK(fabsf(x0 - (3.0f * ch_w + 3.0f * step_u)) < 1e-3f &&
+          fabsf(x1 - (4.0f * ch_w + 3.0f * step_u)) < 1e-3f &&
+          fabsf((x1 - x0) - ch_w) < 1e-3f,
+          "mid-line highlight on multi-byte UTF-8 'é' has exact glyph start and single-glyph width");
+
+    cn.letter_spacing_em = -0.05f;
+    float step_un = -0.05f * fpx;
+    ig_text_measure_highlight_x(ctx, &cn, fpx, false, 0u, 0u, 5u, 6u, &x0, &x1);
+    CHECK(fabsf(x0 - (4.0f * ch_w + 4.0f * step_un)) < 1e-3f &&
+          fabsf(x1 - (5.0f * ch_w + 4.0f * step_un)) < 1e-3f &&
+          fabsf((x1 - x0) - ch_w) < 1e-3f,
+          "mid-line highlight after multi-byte UTF-8 under negative tracking aligns with exact glyph edge");
+
+    (void)win;
+    ig_ctx_destroy(ctx);
+}
+
 #if defined(IG_TEST_TYPO_VK)
 /* ==================== 3. Real FreeType + HarfBuzz Validation ==================== */
 
@@ -591,6 +733,15 @@ static void test_real_harfbuzz_typography(void) {
     float w_a_12 = ig_text_atlas_measure_run_ex(&atlas, sans_reg, 20.0f, 1.0f, 0u, 0.12f, "A", 1u);
     CHECK(fabsf(w_a_12 - w_a_0) < 0.001f,
           "real HarfBuzz 1-char 'A' with +0.12em has 0 trailing overhang");
+    float w_ii_neg = ig_text_atlas_measure_run_ex(&atlas, sans_reg, 20.0f, 1.0f, 0u, -0.25f, "iiiii", 5u);
+    CHECK(w_ii_neg >= 0.0f, "real HarfBuzz extreme negative tracking clamps advance >= 0.0f");
+
+    /* Exact advance flag returns un-ceiled float width matching ig_text_atlas_measure_run_ex */
+    ig_text_meas_opts_t ex_opts = { .weight = 0u, .flags = IG_TEXT_MEAS_EXACT_ADVANCE, .letter_spacing_em = 0.06f };
+    float hb_exact_w = ig_text_atlas_measure_v1_ex("HELLO", 5u, 20.0f, &ex_opts, 1e6f, &atlas).x;
+    float hb_run_w   = ig_text_atlas_measure_run_ex(&atlas, sans_reg, 20.0f, 1.0f, 0u, 0.06f, "HELLO", 5u);
+    CHECK(fabsf(hb_exact_w - hb_run_w) < 1e-4f,
+          "real HarfBuzz IG_TEXT_MEAS_EXACT_ADVANCE matches un-ceiled run width to < 0.0001px");
 
     /* 4. Full Igni layout + audit integration backed by real HarfBuzz measure_text_ex + cached font metrics */
     ig_ctx_t *ctx = ig_ctx_create();
@@ -642,8 +793,20 @@ static void test_real_harfbuzz_typography(void) {
 
     for (uint32_t di = 0u; di < 3u; di++) {
         atlas.measure_dpi_scale = k_dpis[di];
+        ig_win_resize(ctx, win, 640.0f, 360.0f, k_dpis[di]);
         ig_layout_set_measurer_ex(ctx, ig_text_atlas_measure_v1_ex, &atlas);
         CHECK(ig_layout_solve(ctx, win), "real HarfBuzz layout re-solved across DPI");
+        ig_node_content_t hcn;
+        memset(&hcn, 0, sizeof(hcn));
+        hcn.text = (char *)"HELLO"; hcn.text_len = 5u; hcn.letter_spacing_em = 0.12f;
+        float hx0 = 0.0f, hx1 = 0.0f;
+        ig_text_measure_highlight_x(ctx, &hcn, 15.0f, false, 0u, 0u, 2u, 4u, &hx0, &hx1);
+        float ppx15 = floorf(15.0f * k_dpis[di] + 0.5f);
+        float step15 = (0.12f * ppx15) / k_dpis[di];
+        float w_he = ig_text_atlas_measure_run_ex(&atlas, sans_reg, 15.0f, k_dpis[di], 0u, 0.12f, "HE", 2u);
+        float w_hell = ig_text_atlas_measure_run_ex(&atlas, sans_reg, 15.0f, k_dpis[di], 0u, 0.12f, "HELL", 4u);
+        CHECK(fabsf(hx0 - (w_he + step15)) < 0.02f && fabsf(hx1 - w_hell) < 0.02f,
+              "real HarfBuzz mid-line highlight x0..x1 locks to physical-pixel tracking step across DPI");
         ig_audit_report_t rep;
         ig_audit_report_init(&rep, ctx->alloc);
         ig_audit_window(ctx, win, &rep);
@@ -666,7 +829,9 @@ static void test_real_harfbuzz_typography(void) {
 
 int main(void) {
     test_hot_slab_and_baseline_alignment();
+    test_nested_wrapping_and_align_self_baseline();
     test_weight_letter_spacing_and_tabular_core();
+    test_exact_advance_and_tracked_highlights();
 #if defined(IG_TEST_TYPO_VK)
     test_real_harfbuzz_typography();
 #endif

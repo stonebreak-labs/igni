@@ -1183,6 +1183,7 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
     if (!force && (d & (IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE | IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) == 0u) {
         return false;
     }
+    ctx->active_dpi_scale = ctx->wins.dpi_scale[widx] >= 0.25f ? ctx->wins.dpi_scale[widx] : 1.0f;
 
     plan->cmd_count          = 0u;
     plan->text_len           = 0u;

@@ -775,11 +775,13 @@ float ig_text_atlas_measure_run(ig_text_atlas_t *a, uint16_t font_id, float logi
 ig_vec2_t ig_text_atlas_measure_v1_ex(const char *text, size_t len, float font_px,
                                       const ig_text_meas_opts_t *opts, float max_w, void *ud) {
     ig_text_atlas_t *a = (ig_text_atlas_t *)ud;
-    bool monospace = opts ? opts->monospace : false;
-    uint8_t weight = opts ? opts->weight : 0u;
-    uint8_t flags  = opts ? opts->flags : 0u;
-    bool wrap      = opts ? opts->wrap : false;
-    float ls_em    = opts ? atlas_clamp_ls_em(opts->letter_spacing_em) : 0.0f;
+    bool monospace  = opts ? opts->monospace : false;
+    uint8_t weight  = opts ? opts->weight : 0u;
+    uint8_t raw_fl  = opts ? opts->flags : 0u;
+    uint8_t flags   = (uint8_t)(raw_fl & IG_TEXT_MEAS_TABULAR_NUMS);
+    bool exact_adv  = (raw_fl & IG_TEXT_MEAS_EXACT_ADVANCE) != 0u;
+    bool wrap       = opts ? opts->wrap : false;
+    float ls_em     = opts ? atlas_clamp_ls_em(opts->letter_spacing_em) : 0.0f;
 
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float line_h = ceilf(fpx * 1.38f);
@@ -839,7 +841,7 @@ ig_vec2_t ig_text_atlas_measure_v1_ex(const char *text, size_t len, float font_p
         }
     }
     if (cur_w > max_line_w) max_line_w = cur_w;
-    float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
+    float out_w = exact_adv ? max_line_w : (wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f));
     ig_vec2_t out = { out_w, (float)lines * line_h };
     return out;
 }

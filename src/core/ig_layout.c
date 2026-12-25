@@ -24,12 +24,9 @@ static size_t ig_utf8_count_cps(const char *s, size_t len) {
 }
 
 static ig_vec2_t ig_default_measure_text_ex(const char *text, size_t len, float font_px,
-                                            const ig_text_meas_opts_t *opts,
-                                            float max_w, void *ud) {
-    (void)max_w; (void)ud;
-    bool monospace = opts ? opts->monospace : false;
-    uint8_t weight = opts ? opts->weight : 0u;
-    float ls_em = (g_ig_typo_ext_registered && opts) ? ig_clamp_letter_spacing_em(opts->letter_spacing_em) : 0.0f;
+                                            bool monospace, uint8_t weight,
+                                            uint8_t flags, float ls_em) {
+    ls_em = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(ls_em) : 0.0f;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float line_h = ceilf(fpx * 1.38f);
     if (!text || len == 0u) {
@@ -60,7 +57,8 @@ static ig_vec2_t ig_default_measure_text_ex(const char *text, size_t len, float 
         cur_w = fmaxf(0.0f, cur_w + (float)(line_cps - 1u) * ls_em * fpx);
     }
     if (cur_w > max_line_w) max_line_w = cur_w;
-    ig_vec2_t out = { ceilf(max_line_w), (float)lines * line_h };
+    bool exact_adv = (flags & IG_TEXT_MEAS_EXACT_ADVANCE) != 0u;
+    ig_vec2_t out = { exact_adv ? max_line_w : ceilf(max_line_w), (float)lines * line_h };
     return out;
 }
 
@@ -97,16 +95,15 @@ float ig_layout_measure_run_exact_ex(const ig_ctx_t *ctx, const char *s, size_t 
     if (!s || len == 0u) return 0.0f;
     ls_em = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(ls_em) : 0.0f;
     if (!g_ig_typo_ext_registered) flags = 0u;
-    if (g_ig_typo_ext_registered && ctx && ctx->measure_text_ex && (flags != 0u || ls_em != 0.0f || wt != 0u || mono)) {
+    if (g_ig_typo_ext_registered && ctx && ctx->measure_text_ex && (flags != 0u || ls_em != 0.0f || wt != 0u)) {
         ig_text_meas_opts_t opts = {
             .weight = wt,
-            .flags = flags,
+            .flags = (uint8_t)(flags | IG_TEXT_MEAS_EXACT_ADVANCE),
             .letter_spacing_em = ls_em,
             .monospace = mono,
             .wrap = false,
         };
-        float w = ctx->measure_text_ex(s, len, fpx, &opts, 1e6f, ctx->measure_text_ud).x;
-        return w > 1.0f ? (w - 1.0f) : w;
+        return ctx->measure_text_ex(s, len, fpx, &opts, 1e6f, ctx->measure_text_ud).x;
     }
     float base_w = 0.0f;
     if (wt == 0u || mono) {
@@ -120,7 +117,7 @@ float ig_layout_measure_run_exact_ex(const ig_ctx_t *ctx, const char *s, size_t 
     if (ls_em != 0.0f) {
         size_t cps = ig_utf8_count_cps(s, len);
         if (cps > 1u) {
-            base_w = fmaxf(0.0f, base_w + (float)(cps - 1u) * ls_em * fpx);
+            base_w = fmaxf(0.0f, base_w + (float)(cps - 1u) * ig_text_track_step_px(ctx, fpx, ls_em));
         }
     }
     return base_w;
@@ -133,6 +130,7 @@ static float ig_layout_measure_spanned_range_ex(const ig_ctx_t *ctx, const char 
                                                 uint32_t r0, uint32_t r1) {
     ls_em = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(ls_em) : 0.0f;
     if (!g_ig_typo_ext_registered) flags = 0u;
+    float base_track = ig_text_track_step_px(ctx, fpx, ls_em);
     float total = 0.0f;
     uint32_t p = r0;
     bool prev_non_empty = false;
@@ -143,7 +141,7 @@ static float ig_layout_measure_spanned_range_ex(const ig_ctx_t *ctx, const char 
         uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
         float rfpx = ig_span_font_px(sp, fpx, base_mono);
         ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
-        if (prev_non_empty && ls_em != 0.0f) total += ls_em * fpx;
+        if (prev_non_empty && base_track != 0.0f) total += base_track;
         total += ins.left_outer + ins.left_inner
                + ig_layout_measure_run_exact_ex(ctx, txt + p, (size_t)(run_end - p),
                                                 rfpx, rmono, rwt, flags, ls_em)
@@ -182,6 +180,22 @@ void ig_text_measure_highlight_x(const ig_ctx_t *ctx, const ig_node_content_t *c
         ? ig_layout_measure_range_exact_ex(ctx, cn->text, cn->spans, cn->span_count,
                                            fpx, mono, wt, flags, ls_em, line_start, r1)
         : 0.0f;
+    /* Mid-line range starts at the rendered left edge of glyph r0, which sits one
+     * tracking step past the end of prefix [line_start..r0). */
+    if (r0 > line_start && r0 < r1 && ls_em != 0.0f) {
+        float step_fpx = fpx;
+        if (cn && cn->spans && cn->span_count > 0u) {
+            uint32_t d_prev = r0, d_cur = r1;
+            const ig_text_span_t *sp_prev = ig_layout_span_at(cn->spans, cn->span_count, r0 - 1u, r0, &d_prev);
+            const ig_text_span_t *sp_cur  = ig_layout_span_at(cn->spans, cn->span_count, r0, r1, &d_cur);
+            if (sp_prev == sp_cur) {
+                step_fpx = ig_span_font_px(sp_cur, fpx, mono);
+            }
+        }
+        x0 += ig_text_track_step_px(ctx, step_fpx, ls_em);
+        if (x0 < 0.0f) x0 = 0.0f;
+        if (x0 > x1)   x0 = x1;
+    }
     if (cn->spans && cn->span_count > 0u && r1 > r0) {
         uint32_t d0 = r1;
         const ig_text_span_t *sp0 = ig_layout_span_at(cn->spans, cn->span_count, r0, r1, &d0);
@@ -324,7 +338,8 @@ bool ig_text_next_line_ex(const ig_ctx_t *ctx, const char *txt, uint32_t len,
         }
         float ww = ig_layout_measure_range_exact_ex(ctx, txt, spans, span_count,
                                                     fpx, mono, wt, flags, ls_em, ws, w_vis_end);
-        float ls_join = (line_w > 0.0f && has_pending_sp && ls_em != 0.0f) ? (2.0f * ls_em * fpx) : 0.0f;
+        float ls_join = (line_w > 0.0f && has_pending_sp && ls_em != 0.0f)
+                      ? (2.0f * ig_text_track_step_px(ctx, fpx, ls_em)) : 0.0f;
         float need = fmaxf(0.0f, line_w + pending_sp_w + ls_join + ww);
         if (can_wrap && need > max_w + eps) {
             if (line_w > 0.0f) {
@@ -403,14 +418,7 @@ ig_vec2_t ig_layout_measure_text_node_ex(const ig_ctx_t *ctx, uint32_t idx, floa
             }
         }
         if (!ctx->measure_text_w && !ctx->measure_text) {
-            ig_text_meas_opts_t opts = {
-                .weight = wt,
-                .flags = flags,
-                .letter_spacing_em = ls_em,
-                .monospace = mono,
-                .wrap = false,
-            };
-            return ig_default_measure_text_ex(txt, len, fpx, &opts, max_w, NULL);
+            return ig_default_measure_text_ex(txt, len, fpx, mono, wt, flags, ls_em);
         }
     }
 
@@ -477,18 +485,11 @@ float ig_measure_str_px_ex(const ig_ctx_t *ctx, const char *s, size_t len,
         float rw = ctx->measure_text(s, len, font_px, mono, false, 1e6f, ctx->measure_text_ud).x;
         w = wscale > 1.001f ? ceilf(rw * wscale) : rw;
     } else {
-        ig_text_meas_opts_t opts = {
-            .weight = weight,
-            .flags = flags,
-            .letter_spacing_em = ls_em,
-            .monospace = mono,
-            .wrap = false,
-        };
-        return ig_default_measure_text_ex(s, len, font_px, &opts, 1e6f, NULL).x;
+        return ig_default_measure_text_ex(s, len, font_px, mono, weight, flags, ls_em).x;
     }
     if (ls_em != 0.0f) {
         size_t cps = ig_utf8_count_cps(s, len);
-        if (cps > 1u) w = ceilf(fmaxf(0.0f, w + (float)(cps - 1u) * ls_em * font_px));
+        if (cps > 1u) w = ceilf(fmaxf(0.0f, w + (float)(cps - 1u) * ig_text_track_step_px(ctx, font_px, ls_em)));
     }
     return w;
 }
@@ -502,13 +503,12 @@ float ig_measure_advance_px(const ig_ctx_t *ctx, const char *s, size_t len,
     if (g_ig_typo_ext_registered && ctx && ctx->measure_text_ex) {
         ig_text_meas_opts_t opts = {
             .weight = 0u,
-            .flags = 0u,
+            .flags = (uint8_t)IG_TEXT_MEAS_EXACT_ADVANCE,
             .letter_spacing_em = 0.0f,
             .monospace = mono,
             .wrap = false,
         };
-        float w = ctx->measure_text_ex(s, len, font_px, &opts, 1e6f, ctx->measure_text_ud).x;
-        return w > 1.0f ? (w - 1.0f) : w;
+        return ctx->measure_text_ex(s, len, font_px, &opts, 1e6f, ctx->measure_text_ud).x;
     }
     if (ctx && ctx->measure_text_w) {
         float w = ctx->measure_text_w(s, len, font_px, mono, 0u, false, 1e6f, ctx->measure_text_ud).x;
@@ -2316,6 +2316,7 @@ bool ig_layout_solve(ig_ctx_t *ctx, ig_win_t win) {
 
     ig_solve_env_t env;
     memset(&env, 0, sizeof(env));
+    ctx->active_dpi_scale = ctx->wins.dpi_scale[widx] >= 0.25f ? ctx->wins.dpi_scale[widx] : 1.0f;
     env.ctx      = ctx;
     env.rem_px   = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
     env.win_w    = ctx->wins.w[widx];

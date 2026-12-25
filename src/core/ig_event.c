@@ -755,7 +755,7 @@ static uint32_t ig_text_hit_span_link(const ig_ctx_t *ctx, uint32_t idx, float w
         uint8_t rwt = (sp != NULL && sp->bold) ? 3u : base_wt;
         float rfpx = ig_span_font_px(sp, fpx, base_mono);
         ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
-        if (prev_run && ls_em != 0.0f) pen_x += ls_em * fpx;
+        if (prev_run && ls_em != 0.0f) pen_x += ig_text_track_step_px(ctx, fpx, ls_em);
         float text_x = pen_x + ins.left_outer + ins.left_inner;
         float adv = ig_layout_measure_run_exact_ex(ctx, cn->text + p, (size_t)(run_end - p),
                                                    rfpx, rmono, rwt, flags, ls_em);
