@@ -921,6 +921,186 @@ static void test_m1b_regressions_flip_and_modal_settle(void) {
     ig_ctx_destroy(ctx);
 }
 
+static uint32_t count_audit_code(ig_ctx_t *ctx, ig_win_t win, ig_audit_code_t code) {
+    ig_audit_report_t rep;
+    ig_audit_report_init(&rep, ig_alloc_default());
+    (void)ig_audit_window(ctx, win, &rep);
+    uint32_t hits = 0u;
+    for (uint32_t i = 0u; i < rep.count; i++) {
+        if (rep.issues[i].code == code) hits++;
+    }
+    ig_audit_report_free(&rep);
+    return hits;
+}
+
+static void noop_inter_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    (void)ud;
+}
+
+static void test_bg_transition_token_audit_regression(void) {
+    static const char *const k_seg_labels[3] = { "Alpha", "Beta", "Gamma" };
+    for (int theme_pass = 0; theme_pass < 2; theme_pass++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        if (theme_pass == 1) ig_theme_toggle(ctx);
+        ig_win_t win = ig_win_create(ctx, "BgTokAudit", 640.0f, 480.0f, 1.0f);
+
+        ig_sig_i32_t seg_sig = ig_tsig_i32(ctx, 0);
+        ig_node_t seg_bar   = IG_NODE_NULL;
+        ig_node_t card_row  = IG_NODE_NULL;
+        ig_node_t clear_row = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_COL(&(ig_col_t){ .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) }) {
+                seg_bar = IG_SEGMENTED(&(ig_segmented_t){
+                    .labels = k_seg_labels, .count = 3u, .active = seg_sig.sig, .a11y_label = "Mode",
+                });
+                IG_BOX(&(ig_box_t){
+                    .layout      = { .w = ig_rem(18.0f), .h = ig_rem(3.0f), .pad = ig_pad_rem(0.5f) },
+                    .style       = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.4f },
+                    .interactive = true,
+                    .on_click    = noop_inter_click,
+                    .a11y_label  = "Card action row",
+                }) {
+                    card_row = ig_builder_parent(ctx);
+                    IG_TEXT("Neutral card row", &(ig_text_t){ .role = IG_TYPE_BODY });
+                }
+                IG_ROW(&(ig_row_t){
+                    .w           = ig_rem(18.0f),
+                    .h           = ig_rem(3.0f),
+                    .pad         = ig_pad_xy_rem(0.75f, 0.25f),
+                    .interactive = true,
+                    .on_click    = noop_inter_click,
+                    .a11y_label  = "Transparent action row",
+                }) {
+                    clear_row = ig_builder_parent(ctx);
+                    IG_TEXT("Transparent neutral row", &(ig_text_t){ .role = IG_TYPE_BODY });
+                }
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        uint32_t bar_idx = 0u, card_idx = 0u, clear_idx = 0u;
+        CHECK(ig_node_resolve(ctx, seg_bar, &bar_idx) &&
+              ig_node_resolve(ctx, card_row, &card_idx) &&
+              ig_node_resolve(ctx, clear_row, &clear_idx), "bg-tok: nodes resolve");
+        uint32_t tab0_idx = ctx->nodes.first_child[bar_idx];
+        uint32_t tab1_idx = (tab0_idx != IG_INVALID_IDX) ? ctx->nodes.next_sib[tab0_idx] : IG_INVALID_IDX;
+        CHECK(tab0_idx != IG_INVALID_IDX && tab1_idx != IG_INVALID_IDX, "bg-tok: seg tab children exist");
+        ig_node_t tab1 = ig_node_from_idx(ctx, tab1_idx);
+        ig_color_tok_t want_seg_tok = (theme_pass == 0) ? IG_TOK_SURFACE_HIGHEST : IG_TOK_SURFACE_CARD;
+
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: initial state has 0 NON_TEXT_CONTRAST");
+
+        /* 1. Click IG_SEGMENTED tab 1 -> mid-transition (0.02s, 0.05s) + settled (0.20s) */
+        ig_rect_t r_tab1 = ig_node_rect(ctx, tab1);
+        ig_input_pointer_down(ctx, win, r_tab1.x + r_tab1.w * 0.5f, r_tab1.y + r_tab1.h * 0.5f, IG_MOUSE_LEFT, 10u);
+        ig_input_pointer_up(ctx, win, r_tab1.x + r_tab1.w * 0.5f, r_tab1.y + r_tab1.h * 0.5f, IG_MOUSE_LEFT, 20u);
+        CHECK(ig_get(ctx, seg_sig) == 1 && ig_anim_active_count(ctx) >= 2u,
+              "bg-tok: clicking seg tab 1 activates pill transitions");
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: seg tab click t=0 has 0 NON_TEXT_CONTRAST");
+
+        (void)ig_anim_tick(ctx, 0.02f);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: seg tab mid-transition (dt=0.02s) has 0 NON_TEXT_CONTRAST");
+
+        (void)ig_anim_tick(ctx, 0.03f); /* cumulative 0.05s */
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: seg tab mid-transition (dt=0.05s) has 0 NON_TEXT_CONTRAST");
+
+        (void)ig_anim_tick(ctx, 0.10f);
+        (void)ig_anim_tick(ctx, 0.10f); /* cumulative 0.25s >= 0.20s */
+        CHECK(ig_anim_active_count(ctx) == 0u, "bg-tok: seg tab transitions settle");
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: seg tab settled (dt=0.20s+) has 0 NON_TEXT_CONTRAST");
+        CHECK(ctx->nodes.style_hot[tab1_idx].bg_kind == (uint8_t)IG_BG_SOLID &&
+              ctx->nodes.style_hot[tab1_idx].bg_tok == (uint8_t)want_seg_tok,
+              "bg-tok: active seg tab restores exact semantic bg_tok");
+        CHECK(ctx->nodes.style_hot[tab0_idx].bg_kind == (uint8_t)IG_BG_NONE &&
+              ctx->nodes.style_hot[tab0_idx].bg_tok == (uint8_t)IG_TOK_NONE,
+              "bg-tok: deselected seg tab settles cleanly to IG_BG_NONE + IG_TOK_NONE");
+
+        /* 2. Hover + Press + Leave neutral card_row */
+        ig_rect_t r_card = ig_node_rect(ctx, card_row);
+        ig_input_pointer_move(ctx, win, r_card.x + 12.0f, r_card.y + 12.0f, 100u);
+        (void)ig_anim_tick(ctx, 0.05f);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: interactive card hover mid-transition (dt=0.05s) has 0 NON_TEXT_CONTRAST");
+        (void)ig_anim_tick(ctx, 0.10f);
+        (void)ig_anim_tick(ctx, 0.10f);
+        CHECK(ctx->nodes.style_hot[card_idx].bg_kind == (uint8_t)IG_BG_SOLID &&
+              ctx->nodes.style_hot[card_idx].bg_tok == (uint8_t)IG_TOK_SURFACE_HOVER,
+              "bg-tok: interactive card hover settles to IG_TOK_SURFACE_HOVER");
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: interactive card hover settled has 0 NON_TEXT_CONTRAST");
+
+        ig_input_pointer_down(ctx, win, r_card.x + 12.0f, r_card.y + 12.0f, IG_MOUSE_LEFT, 120u);
+        (void)ig_anim_tick(ctx, 0.05f);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: interactive card press mid-transition (dt=0.05s) has 0 NON_TEXT_CONTRAST");
+        (void)ig_anim_tick(ctx, 0.10f);
+        (void)ig_anim_tick(ctx, 0.10f);
+        CHECK(ctx->nodes.style_hot[card_idx].bg_tok == (uint8_t)IG_TOK_SURFACE_HIGHEST,
+              "bg-tok: interactive card press settles to IG_TOK_SURFACE_HIGHEST");
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: interactive card press settled has 0 NON_TEXT_CONTRAST");
+        ig_input_pointer_up(ctx, win, r_card.x + 12.0f, r_card.y + 12.0f, IG_MOUSE_LEFT, 140u);
+        ig_input_pointer_move(ctx, win, 2.0f, 2.0f, 160u);
+        (void)ig_anim_tick(ctx, 0.05f);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: interactive card leave mid-transition has 0 NON_TEXT_CONTRAST");
+        (void)ig_anim_tick(ctx, 0.10f);
+        (void)ig_anim_tick(ctx, 0.10f);
+        CHECK(ctx->nodes.style_hot[card_idx].bg_kind == (uint8_t)IG_BG_SOLID &&
+              ctx->nodes.style_hot[card_idx].bg_tok == (uint8_t)IG_TOK_SURFACE_CARD,
+              "bg-tok: interactive card leave restores IG_TOK_SURFACE_CARD");
+
+        /* 3. Hover + rapid mid-flight leave + settled leave on transparent clear_row */
+        ig_rect_t r_clear = ig_node_rect(ctx, clear_row);
+        ig_input_pointer_move(ctx, win, r_clear.x + 12.0f, r_clear.y + 12.0f, 200u);
+        (void)ig_anim_tick(ctx, 0.05f);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: transparent row hover mid-transition (dt=0.05s) has 0 NON_TEXT_CONTRAST");
+        /* Leave mid-flight to exercise reused-anim start_bg_tok inheritance */
+        ig_input_pointer_move(ctx, win, 2.0f, 2.0f, 220u);
+        (void)ig_anim_tick(ctx, 0.02f);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: transparent row mid-flight leave fade-out has 0 NON_TEXT_CONTRAST");
+        (void)ig_anim_tick(ctx, 0.10f);
+        (void)ig_anim_tick(ctx, 0.10f);
+        CHECK(ctx->nodes.style_hot[clear_idx].bg_kind == (uint8_t)IG_BG_NONE &&
+              ctx->nodes.style_hot[clear_idx].bg_tok == (uint8_t)IG_TOK_NONE,
+              "bg-tok: transparent row settles cleanly back to IG_BG_NONE + IG_TOK_NONE");
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
+              "bg-tok: transparent row settled leave has 0 NON_TEXT_CONTRAST");
+
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. Negative control: custom low-contrast raw-color solid button STILL triggers NON_TEXT_CONTRAST */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "BgTokNegCtrl", 400.0f, 200.0f, 1.0f);
+        ig_rgba_t low_cr = ig_rgba_mix(ig_ctx_tokens(ctx)->surface_base, ig_rgba(1.0f, 1.0f, 1.0f, 1.0f), 0.12f);
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout     = { .w = ig_rem(10.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.4f) },
+                .style      = { .bg_color = low_cr, .radius_rem = 0.4f },
+                .role       = IG_A11Y_ROLE_BUTTON,
+                .a11y_label = "Low contrast custom fill",
+            }) {
+                IG_TEXT("Custom", &(ig_text_t){ .role = IG_TYPE_BODY });
+            }
+        }
+        ig_layout_solve(ctx, win);
+        CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) >= 1u,
+              "bg-tok: custom low-contrast raw solid button still caught by NON_TEXT_CONTRAST");
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_declarative_positioning_and_hot_slab();
     test_sticky_scroll_headers();
@@ -928,6 +1108,7 @@ int main(void) {
     test_flip_and_component_motion();
     test_m1b_regressions_menu_sticky_aspect();
     test_m1b_regressions_flip_and_modal_settle();
+    test_bg_transition_token_audit_regression();
 
     printf("test_v5_m1b: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

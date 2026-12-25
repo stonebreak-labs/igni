@@ -1,14 +1,35 @@
 #include "ig_internal.h"
 
 #include <math.h>
+#include <stddef.h>
 #include <string.h>
 
-#define IG_ANIM_GROW(alloc, ptr, old_cap, new_cap, type) \
-    do { \
-        type *_np = (type *)ig_grow_array_raw((alloc), (ptr), (old_cap), (new_cap), sizeof(type)); \
-        if (!_np) return false; \
-        (ptr) = _np; \
-    } while (0)
+typedef struct {
+    uint16_t off;
+    uint8_t  elem_sz;
+} ig_anim_col_t;
+
+static const ig_anim_col_t k_anim_cols[] = {
+    { (uint16_t)offsetof(ig_anims_soa_t, alive),          sizeof(uint8_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, generation),     sizeof(uint16_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, is_spring),      sizeof(uint8_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, prop),           sizeof(ig_anim_prop_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, node),           sizeof(ig_node_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, sig),            sizeof(ig_sig_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, val),            sizeof(float) },
+    { (uint16_t)offsetof(ig_anims_soa_t, vel),            sizeof(float) },
+    { (uint16_t)offsetof(ig_anims_soa_t, start_val),      sizeof(float) },
+    { (uint16_t)offsetof(ig_anims_soa_t, target_val),     sizeof(float) },
+    { (uint16_t)offsetof(ig_anims_soa_t, start_rgba),     sizeof(ig_rgba_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, target_rgba),    sizeof(ig_rgba_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, start_bg_tok),   sizeof(uint8_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, target_bg_tok),  sizeof(uint8_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, target_bg_kind), sizeof(uint8_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, elapsed),        sizeof(float) },
+    { (uint16_t)offsetof(ig_anims_soa_t, duration),       sizeof(float) },
+    { (uint16_t)offsetof(ig_anims_soa_t, ease),           sizeof(ig_ease_t) },
+    { (uint16_t)offsetof(ig_anims_soa_t, cfg),            sizeof(ig_spring_cfg_t) },
+};
 
 static bool ig_anims_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     ig_anims_soa_t *m = &ctx->anims;
@@ -17,22 +38,14 @@ static bool ig_anims_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     while (ncap < min_cap) ncap *= 2u;
     const ig_alloc_t *a = &ctx->alloc;
     uint32_t ocap = m->cap;
-    IG_ANIM_GROW(a, m->alive,       ocap, ncap, uint8_t);
-    IG_ANIM_GROW(a, m->generation,  ocap, ncap, uint16_t);
-    IG_ANIM_GROW(a, m->is_spring,   ocap, ncap, uint8_t);
-    IG_ANIM_GROW(a, m->prop,        ocap, ncap, ig_anim_prop_t);
-    IG_ANIM_GROW(a, m->node,        ocap, ncap, ig_node_t);
-    IG_ANIM_GROW(a, m->sig,         ocap, ncap, ig_sig_t);
-    IG_ANIM_GROW(a, m->val,         ocap, ncap, float);
-    IG_ANIM_GROW(a, m->vel,         ocap, ncap, float);
-    IG_ANIM_GROW(a, m->start_val,   ocap, ncap, float);
-    IG_ANIM_GROW(a, m->target_val,  ocap, ncap, float);
-    IG_ANIM_GROW(a, m->start_rgba,  ocap, ncap, ig_rgba_t);
-    IG_ANIM_GROW(a, m->target_rgba, ocap, ncap, ig_rgba_t);
-    IG_ANIM_GROW(a, m->elapsed,     ocap, ncap, float);
-    IG_ANIM_GROW(a, m->duration,    ocap, ncap, float);
-    IG_ANIM_GROW(a, m->ease,        ocap, ncap, ig_ease_t);
-    IG_ANIM_GROW(a, m->cfg,         ocap, ncap, ig_spring_cfg_t);
+    char *base = (char *)m;
+    for (uint32_t k = 0u; k < (uint32_t)(sizeof(k_anim_cols) / sizeof(k_anim_cols[0])); k++) {
+        void *cur = NULL;
+        memcpy(&cur, base + k_anim_cols[k].off, sizeof(void *));
+        void *np = ig_grow_array_raw(a, cur, ocap, ncap, k_anim_cols[k].elem_sz);
+        if (!np) return false;
+        memcpy(base + k_anim_cols[k].off, &np, sizeof(void *));
+    }
     for (uint32_t i = ocap; i < ncap; i++) m->generation[i] = 1u;
     m->cap = ncap;
     return true;
@@ -277,12 +290,13 @@ void ig_anim_shutdown_ctx(ig_ctx_t *ctx) {
     const ig_alloc_t *a = &ctx->alloc;
     if (ctx->flip_shutdown) ctx->flip_shutdown(ctx);
     ig_anims_soa_t *m = &ctx->anims;
-    void *ptrs[17] = {
-        m->free_stack, m->alive, m->generation, m->is_spring, m->prop, m->node, m->sig,
-        m->val, m->vel, m->start_val, m->target_val, m->start_rgba, m->target_rgba,
-        m->elapsed, m->duration, m->ease, m->cfg
-    };
-    for (uint32_t k = 0u; k < 17u; k++) ig_mem_free(a, ptrs[k]);
+    ig_mem_free(a, m->free_stack);
+    char *base = (char *)m;
+    for (uint32_t k = 0u; k < (uint32_t)(sizeof(k_anim_cols) / sizeof(k_anim_cols[0])); k++) {
+        void *cur = NULL;
+        memcpy(&cur, base + k_anim_cols[k].off, sizeof(void *));
+        ig_mem_free(a, cur);
+    }
 }
 
 static void ig_anim_free_idx(ig_ctx_t *ctx, uint32_t idx) {
@@ -467,35 +481,88 @@ ig_anim_t ig_transition_node(ig_ctx_t *ctx, ig_node_t node, ig_anim_prop_t prop,
     return h;
 }
 
-ig_anim_t ig_transition_bg_color(ig_ctx_t *ctx, ig_node_t node, ig_rgba_t target,
-                                   float duration_sec, ig_ease_t ease) {
+static void ig_anim_finish_bg(ig_ctx_t *ctx, ig_node_t node,
+                              ig_color_tok_t target_tok, ig_bg_kind_t final_kind,
+                              ig_rgba_t final_rgba) {
+    uint32_t nidx = 0u;
+    if (!ig_node_resolve(ctx, node, &nidx)) return;
+    ig_style_hot_t *st = &ctx->nodes.style_hot[nidx];
+    st->bg_kind  = (uint8_t)final_kind;
+    st->bg_tok   = (uint8_t)target_tok;
+    st->bg_color = (target_tok != IG_TOK_NONE)
+                 ? ig_tok_color(&ctx->tokens, target_tok)
+                 : final_rgba;
+    ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
+}
+
+ig_anim_t ig_transition_bg_tok(ig_ctx_t *ctx, ig_node_t node,
+                               ig_color_tok_t target_tok, ig_bg_kind_t final_kind,
+                               ig_rgba_t fallback_rgba, float duration_sec, ig_ease_t ease) {
     uint32_t nidx = 0u;
     if (!ig_node_resolve(ctx, node, &nidx)) return IG_ANIM_NULL;
-    if (ctx->calm_motion || duration_sec <= 0.001f) {
-        ig_node_set_bg_color(ctx, node, target);
+    if (ctx->calm_motion || !isfinite(duration_sec) || duration_sec <= 0.001f) {
+        ig_anim_cancel_node_prop(ctx, node, IG_ANIM_PROP_BG_COLOR);
+        ig_anim_finish_bg(ctx, node, target_tok, final_kind, fallback_rgba);
         return IG_ANIM_NULL;
     }
     bool reused = false;
     uint32_t idx = ig_anim_find_or_alloc(ctx, node, IG_SIG_NULL, IG_ANIM_PROP_BG_COLOR, &reused);
     if (idx == IG_INVALID_IDX) return IG_ANIM_NULL;
 
-    ig_rgba_t start = ctx->nodes.style_hot[nidx].bg_tok != (uint8_t)IG_TOK_NONE
-                     ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)ctx->nodes.style_hot[nidx].bg_tok)
-                     : ctx->nodes.style_hot[nidx].bg_color;
+    const ig_style_hot_t *st = &ctx->nodes.style_hot[nidx];
+    ig_rgba_t start = st->bg_tok != (uint8_t)IG_TOK_NONE
+                    ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
+                    : st->bg_color;
+    ig_rgba_t target_col = (target_tok != IG_TOK_NONE)
+                         ? ig_tok_color(&ctx->tokens, target_tok)
+                         : fallback_rgba;
 
     ig_anims_soa_t *m = &ctx->anims;
-    m->is_spring[idx]   = 0u;
-    m->prop[idx]        = IG_ANIM_PROP_BG_COLOR;
-    m->node[idx]        = node;
-    m->sig[idx]         = IG_SIG_NULL;
-    m->start_rgba[idx]  = start;
-    m->target_rgba[idx] = target;
-    m->elapsed[idx]     = 0.0f;
-    m->duration[idx]    = duration_sec;
-    m->ease[idx]        = ease;
+    uint8_t start_tok = st->bg_tok;
+    if (start_tok == (uint8_t)IG_TOK_NONE && reused) {
+        start_tok = (m->target_bg_tok[idx] != (uint8_t)IG_TOK_NONE)
+                  ? m->target_bg_tok[idx]
+                  : m->start_bg_tok[idx];
+    }
+
+    m->is_spring[idx]      = 0u;
+    m->prop[idx]           = IG_ANIM_PROP_BG_COLOR;
+    m->node[idx]           = node;
+    m->sig[idx]            = IG_SIG_NULL;
+    m->start_rgba[idx]     = start;
+    m->target_rgba[idx]    = target_col;
+    m->start_bg_tok[idx]   = start_tok;
+    m->target_bg_tok[idx]  = (uint8_t)target_tok;
+    m->target_bg_kind[idx] = (uint8_t)final_kind;
+    m->elapsed[idx]        = 0.0f;
+    m->duration[idx]       = duration_sec;
+    m->ease[idx]           = ease;
 
     ig_anim_t h = { ig_handle_make(idx, m->generation[idx]) };
     return h;
+}
+
+ig_color_tok_t ig_anim_active_bg_tok(const ig_ctx_t *ctx, ig_node_t node) {
+    if (!ctx || ctx->anims.active_count == 0u || ig_node_is_null(node)) return IG_TOK_NONE;
+    const ig_anims_soa_t *m = &ctx->anims;
+    for (uint32_t i = 0u; i < m->count; i++) {
+        if (!m->alive[i] || m->prop[i] != IG_ANIM_PROP_BG_COLOR) continue;
+        if (!ig_node_eq(m->node[i], node)) continue;
+        if (m->target_bg_tok[i] != (uint8_t)IG_TOK_NONE) {
+            return (ig_color_tok_t)m->target_bg_tok[i];
+        }
+        if (m->target_bg_kind[i] == (uint8_t)IG_BG_NONE &&
+            m->start_bg_tok[i] != (uint8_t)IG_TOK_NONE) {
+            return (ig_color_tok_t)m->start_bg_tok[i];
+        }
+        return IG_TOK_NONE;
+    }
+    return IG_TOK_NONE;
+}
+
+ig_anim_t ig_transition_bg_color(ig_ctx_t *ctx, ig_node_t node, ig_rgba_t target,
+                                   float duration_sec, ig_ease_t ease) {
+    return ig_transition_bg_tok(ctx, node, IG_TOK_NONE, IG_BG_SOLID, target, duration_sec, ease);
 }
 
 void ig_anim_cancel(ig_ctx_t *ctx, ig_anim_t anim) {
@@ -551,7 +618,10 @@ bool ig_anim_tick(ig_ctx_t *ctx, float dt_sec) {
             if (ctx->calm_motion) {
                 done = true;
                 if (m->prop[i] == IG_ANIM_PROP_BG_COLOR) {
-                    ig_node_set_bg_color(ctx, m->node[i], m->target_rgba[i]);
+                    ig_anim_finish_bg(ctx, m->node[i],
+                                      (ig_color_tok_t)m->target_bg_tok[i],
+                                      (ig_bg_kind_t)m->target_bg_kind[i],
+                                      m->target_rgba[i]);
                 } else if (m->prop[i] == IG_ANIM_PROP_SIGNAL_F32) {
                     ig_sig_set_f32(ctx, m->sig[i], m->target_val[i]);
                 } else {
@@ -596,8 +666,15 @@ bool ig_anim_tick(ig_ctx_t *ctx, float dt_sec) {
                 if (t >= 1.0f) { t = 1.0f; done = true; }
                 float e = ig_eval_ease(m->ease[i], t);
                 if (m->prop[i] == IG_ANIM_PROP_BG_COLOR) {
-                    ig_rgba_t c = ig_rgba_mix(m->start_rgba[i], m->target_rgba[i], e);
-                    ig_node_set_bg_color(ctx, m->node[i], c);
+                    if (done) {
+                        ig_anim_finish_bg(ctx, m->node[i],
+                                          (ig_color_tok_t)m->target_bg_tok[i],
+                                          (ig_bg_kind_t)m->target_bg_kind[i],
+                                          m->target_rgba[i]);
+                    } else {
+                        ig_rgba_t c = ig_rgba_mix(m->start_rgba[i], m->target_rgba[i], e);
+                        ig_node_set_bg_color(ctx, m->node[i], c);
+                    }
                 } else {
                     float x = m->start_val[i] + (m->target_val[i] - m->start_val[i]) * e;
                     m->val[i] = x;

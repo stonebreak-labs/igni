@@ -109,25 +109,35 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
         return;
     }
 
-    ig_rgba_t target;
+    ig_color_tok_t target_tok = IG_TOK_NONE;
+    ig_bg_kind_t   final_kind = IG_BG_SOLID;
+    ig_rgba_t      fallback   = rt->base_bg_color;
+
     if (rt->pressed) {
-        target = ig_tok_color(&ctx->tokens, rt->press_bg_tok);
+        target_tok = rt->press_bg_tok;
+        final_kind = (target_tok != IG_TOK_NONE) ? IG_BG_SOLID : IG_BG_NONE;
     } else if (active) {
-        target = ig_tok_color(&ctx->tokens, rt->active_bg_tok);
+        target_tok = rt->active_bg_tok;
+        final_kind = (target_tok != IG_TOK_NONE) ? IG_BG_SOLID : IG_BG_NONE;
     } else if (rt->hovered) {
-        target = ig_tok_color(&ctx->tokens, rt->hover_bg_tok);
-    } else if (rt->base_bg_tok != IG_TOK_NONE) {
-        target = ig_tok_color(&ctx->tokens, rt->base_bg_tok);
-    } else if (rt->base_bg_kind == IG_BG_SOLID) {
-        target = rt->base_bg_color;
+        target_tok = rt->hover_bg_tok;
+        final_kind = (target_tok != IG_TOK_NONE) ? IG_BG_SOLID : IG_BG_NONE;
     } else {
-        target = ig_rgba_a(ig_tok_color(&ctx->tokens, rt->hover_bg_tok), 0.0f);
+        target_tok = rt->base_bg_tok;
+        final_kind = rt->base_bg_kind;
+        if (target_tok == IG_TOK_NONE && final_kind != IG_BG_SOLID) {
+            fallback = ig_rgba_a(ig_tok_color(&ctx->tokens, rt->hover_bg_tok), 0.0f);
+        }
     }
 
+    ig_rgba_t target_col = (target_tok != IG_TOK_NONE)
+                         ? ig_tok_color(&ctx->tokens, target_tok)
+                         : fallback;
     if (st->bg_kind == (uint8_t)IG_BG_NONE && st->bg_tok == (uint8_t)IG_TOK_NONE) {
-        st->bg_color = ig_rgba_a(target, 0.0f);
+        st->bg_color = ig_rgba_a(target_col, 0.0f);
     }
-    rt->bg_anim = ig_transition_bg_color(ctx, rt->node, target, 0.12f, IG_EASE_OUT_CUBIC);
+    rt->bg_anim = ig_transition_bg_tok(ctx, rt->node, target_tok, final_kind, fallback,
+                                       0.12f, IG_EASE_OUT_CUBIC);
 }
 
 static void ig_inter_effect(ig_ctx_t *ctx, void *ud) {

@@ -1158,8 +1158,12 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                               ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
                               : st->bg_color;
                 fl.a *= st->opacity;
+                uint8_t eff_bg_tok = st->bg_tok;
+                if (eff_bg_tok == (uint8_t)IG_TOK_NONE) {
+                    eff_bg_tok = (uint8_t)ig_anim_active_bg_tok(ctx, h);
+                }
                 bool explicit_fill = (st->bg_kind == (uint8_t)IG_BG_SOLID) &&
-                                     !ig_tok_is_neutral_surface(st->bg_tok) &&
+                                     !ig_tok_is_neutral_surface(eff_bg_tok) &&
                                      fl.a >= 0.40f;
                 bool explicit_bd   = (st->border_w >= 0.5f) &&
                                      (st->border_tok != (uint8_t)IG_TOK_BORDER_SUBTLE) &&
