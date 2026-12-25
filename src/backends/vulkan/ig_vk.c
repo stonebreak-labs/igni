@@ -2421,8 +2421,16 @@ static void vk_push_image_quad(ig_vk_t *v, const ig_gpu_quad_t *q, uint32_t imag
     }
 }
 
+static float vk_clamp_ls_em(float em) {
+    if (!isfinite(em) || fabsf(em) < 1e-5f) return 0.0f;
+    if (em < -0.25f) return -0.25f;
+    if (em >  1.0f)  return  1.0f;
+    return em;
+}
+
 static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
                                uint16_t slot, float logical_px, float scale,
+                               uint8_t flags, float letter_spacing_em,
                                float pen_x_phys, float baseline_y_phys,
                                ig_rgba_t col, bool stem_dark, bool underline,
                                const float clip[4], vk_mat2d_t mat, float opacity,
@@ -2436,15 +2444,20 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
     if (phys_px > 128u) phys_px = 128u;
     atlas->measure_dpi_scale = scale;
 
-    const ig_shaped_run_t *run = ig_text_atlas_shape_run(atlas, slot, phys_px, str, len);
+    const ig_shaped_run_t *run = ig_text_atlas_shape_run_ex(atlas, slot, phys_px, flags, str, len);
     if (!run) {
         if (out_adv_phys) *out_adv_phys = 0.0f;
         return;
     }
 
+    float ls_em   = vk_clamp_ls_em(letter_spacing_em);
+    float ls_phys = (ls_em != 0.0f) ? (ls_em * (float)phys_px) : 0.0f;
     float pen = pen_x_phys;
     for (uint32_t i = 0u; i < run->glyph_count; i++) {
         const ig_shaped_glyph_t *sg = &run->glyphs[i];
+        if (i > 0u && ls_phys != 0.0f && sg->cluster != run->glyphs[i - 1u].cluster) {
+            pen += ls_phys;
+        }
         float fx = pen + (float)sg->x_offset / 64.0f;
         int32_t qx = (int32_t)floorf(fx * 4.0f + 0.5f);
         int32_t int_x = (qx >= 0) ? (qx / 4) : -(((-qx) + 3) / 4);
@@ -2468,7 +2481,7 @@ static void vk_emit_shaped_run(ig_vk_t *v, ig_text_atlas_t *atlas,
         pen += (float)sg->x_advance / 64.0f;
     }
 
-    float adv = pen - pen_x_phys;
+    float adv = fmaxf(0.0f, pen - pen_x_phys);
     if (underline && adv > 1.0f) {
         ig_gpu_quad_t uq;
         memset(&uq, 0, sizeof(uq));
@@ -2555,9 +2568,15 @@ static const ig_text_span_t *vk_span_at(const ig_text_span_t *spans, uint32_t sp
 static float vk_measure_spanned_range(ig_text_atlas_t *atlas, const ig_render_cmd_t *cmd,
                                       const ig_text_span_t *spans, uint32_t span_count,
                                       uint16_t base_slot, float fpx, float scale,
+                                      uint8_t flags, float ls_em,
                                       const char *txt, uint32_t r0, uint32_t r1) {
     float total = 0.0f;
     uint32_t p = r0;
+    bool prev_non_empty = false;
+    uint16_t base_phys_px = (uint16_t)lroundf(fpx * scale);
+    if (base_phys_px < 8u) base_phys_px = 8u;
+    if (base_phys_px > 128u) base_phys_px = 128u;
+    float base_ls_phys = (ls_em != 0.0f) ? (ls_em * (float)base_phys_px) : 0.0f;
     while (p < r1) {
         uint32_t run_end = r1;
         const ig_text_span_t *sp = vk_span_at(spans, span_count, p, r1, &run_end);
@@ -2568,12 +2587,15 @@ static float vk_measure_spanned_range(ig_text_atlas_t *atlas, const ig_render_cm
         }
         float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
         ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
+        if (prev_non_empty && base_ls_phys != 0.0f) total += base_ls_phys;
         total += (ins.left_outer + ins.left_inner) * scale
-               + ig_text_atlas_measure_run(atlas, slot, rfpx, scale, txt + p, run_end - p) * scale
+               + ig_text_atlas_measure_run_ex(atlas, slot, rfpx, scale, flags, ls_em,
+                                              txt + p, run_end - p) * scale
                + (ins.right_inner + ins.right_outer) * scale;
+        prev_non_empty = true;
         p = run_end;
     }
-    return total;
+    return fmaxf(0.0f, total);
 }
 
 static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_render_cmd_t *cmd,
@@ -2585,9 +2607,13 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
     float fpx = cmd->font_px > 1.0f ? cmd->font_px : 14.0f;
     float line_h_phys = roundf(ceilf(fpx * 1.38f) * scale);
     uint16_t base_slot = ig_text_atlas_slot(cmd->monospace, cmd->font_weight);
+    uint8_t  tflags    = cmd->tabular_nums ? (uint8_t)IG_TEXT_MEAS_TABULAR_NUMS : 0u;
+    float    ls_em     = vk_clamp_ls_em(cmd->letter_spacing_em);
     uint16_t phys_px = (uint16_t)lroundf(fpx * scale);
     if (phys_px < 8u) phys_px = 8u;
     if (phys_px > 128u) phys_px = 128u;
+    float ls_phys = (ls_em != 0.0f) ? (ls_em * (float)phys_px) : 0.0f;
+    float ls_log  = (ls_phys != 0.0f && scale > 0.0f) ? (ls_phys / scale) : 0.0f;
     ig_text_atlas_set_size(atlas, base_slot, phys_px);
     FT_Face face = atlas->faces[base_slot];
     /* Proper CSS half-leading vertical alignment: split extra line-height leading 50/50 top & bottom */
@@ -2621,27 +2647,31 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                 le = pos;
                 if (le > ls && txt[le - 1u] == '\r') le--;
                 line_w_phys = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
-                                                       base_slot, fpx, scale, txt, ls, le);
+                                                       base_slot, fpx, scale, tflags, ls_em, txt, ls, le);
             } else {
                 while (pos < len && txt[pos] == ' ') pos++;
                 ls = pos;
                 le = pos;
                 float pending_sp_w = 0.0f;
+                bool has_pending_sp = false;
                 while (pos < len && txt[pos] != '\n') {
                     if (txt[pos] == ' ') {
                         uint32_t sp0 = pos;
                         while (pos < len && txt[pos] == ' ') pos++;
                         if (line_w_phys > 0.0f) {
                             pending_sp_w += vk_measure_spanned_range(
-                                atlas, cmd, spans, cmd->span_count, base_slot, fpx, scale, txt, sp0, pos);
+                                atlas, cmd, spans, cmd->span_count, base_slot, fpx, scale,
+                                tflags, ls_em, txt, sp0, pos);
+                            has_pending_sp = true;
                         }
                         continue;
                     }
                     uint32_t ws = pos;
                     while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
                     float ww = vk_measure_spanned_range(atlas, cmd, spans, cmd->span_count,
-                                                        base_slot, fpx, scale, txt, ws, pos);
-                    float need = line_w_phys + pending_sp_w + ww;
+                                                        base_slot, fpx, scale, tflags, ls_em, txt, ws, pos);
+                    float ls_join = (line_w_phys > 0.0f && has_pending_sp && ls_phys != 0.0f) ? (2.0f * ls_phys) : 0.0f;
+                    float need = fmaxf(0.0f, line_w_phys + pending_sp_w + ls_join + ww);
                     if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
                         need > max_w_phys + 0.5f * scale) {
                         pos = ws;
@@ -2650,6 +2680,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                     line_w_phys = need;
                     le = pos;
                     pending_sp_w = 0.0f;
+                    has_pending_sp = false;
                 }
             }
             if (le > ls) {
@@ -2661,6 +2692,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                 }
                 float pen_x = base_x_phys + dx_phys;
                 uint32_t p = ls;
+                bool prev_run = false;
                 while (p < le) {
                     uint32_t run_end = le;
                     const ig_text_span_t *sp = vk_span_at(spans, cmd->span_count, p, le, &run_end);
@@ -2675,6 +2707,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                         rdark = is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f);
                         rul = sp->underline;
                     }
+                    if (prev_run && ls_phys != 0.0f) pen_x += ls_phys;
                     float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
                     ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
                     float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
@@ -2690,16 +2723,18 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
                             .pad_l_phys   = pad_l,
                             .pad_r_phys   = pad_r,
                         };
-                        float adv_est = ig_text_atlas_measure_run(atlas, rslot, rfpx, scale,
-                                                                   txt + p, run_end - p) * scale;
+                        float adv_est = ig_text_atlas_measure_run_ex(atlas, rslot, rfpx, scale,
+                                                                     tflags, ls_em,
+                                                                     txt + p, run_end - p) * scale;
                         vk_emit_span_pill_bg(v, text_x, adv_est, base_x_phys, pen_y,
                                              line_h_phys, scale, &pill, clip, mat, opacity);
                     }
                     float adv = 0.0f;
-                    vk_emit_shaped_run(v, atlas, rslot, rfpx, scale, text_x, pen_y,
+                    vk_emit_shaped_run(v, atlas, rslot, rfpx, scale, tflags, ls_em, text_x, pen_y,
                                        rcol, rdark, rul, clip, mat, opacity,
                                        txt + p, run_end - p, &adv);
                     pen_x = text_x + adv + (ins.right_inner + ins.right_outer) * scale;
+                    prev_run = true;
                     p = run_end;
                 }
             }
@@ -2712,7 +2747,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
     /* Plain / word-wrapped multi-line text */
     uint16_t slot = base_slot;
     float max_w_log = cmd->rect.w > 1.0f ? cmd->rect.w : 1e6f;
-    float space_w_log = ig_text_atlas_measure_run(atlas, slot, fpx, scale, " ", 1u);
+    float space_w_log = ig_text_atlas_measure_run_ex(atlas, slot, fpx, scale, tflags, 0.0f, " ", 1u);
 
     float line_y = base_y_phys + baseline_off;
     size_t i = 0u;
@@ -2727,18 +2762,18 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
             while (i < len && txt[i] != '\n') i++;
             float dx = 0.0f;
             if (cmd->text_align != 0u && i > ls) {
-                float lw = ig_text_atlas_measure_run(atlas, slot, fpx, scale, txt + ls, i - ls);
+                float lw = ig_text_atlas_measure_run_ex(atlas, slot, fpx, scale, tflags, ls_em, txt + ls, i - ls);
                 if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - lw) * 0.5f);
                 else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - lw);
             }
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys + dx * scale, line_y,
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, tflags, ls_em, base_x_phys + dx * scale, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, i - ls, NULL);
             if (i < len && txt[i] == '\n') { line_y += line_h_phys; i++; }
             continue;
         }
 
-        /* Word-wrap into one line slice [ls .. le) matching ig_text_atlas_measure_v1_w 1:1 */
+        /* Word-wrap into one line slice [ls .. le) matching ig_text_atlas_measure_v1_ex 1:1 */
         while (i < len && txt[i] == ' ') i++;
         size_t ls = i;
         size_t le = i;
@@ -2753,8 +2788,9 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
             size_t ws = i;
             while (i < len && txt[i] != ' ' && txt[i] != '\n') i++;
             size_t wlen = i - ws;
-            float ww = wlen > 0u ? ig_text_atlas_measure_run(atlas, slot, fpx, scale, txt + ws, wlen) : 0.0f;
-            float need = cur_w + (float)pending_spaces * space_w_log + ww;
+            float ww = wlen > 0u ? ig_text_atlas_measure_run_ex(atlas, slot, fpx, scale, tflags, ls_em, txt + ws, wlen) : 0.0f;
+            float sp_track = (cur_w > 0.0f && pending_spaces > 0u) ? ((float)(pending_spaces + 1u) * ls_log) : 0.0f;
+            float need = fmaxf(0.0f, cur_w + (float)pending_spaces * space_w_log + sp_track + ww);
             if (cur_w > 0.0f && max_w_log > fpx * 1.5f && need > max_w_log + 0.25f) {
                 i = ws; /* push word to next line */
                 break;
@@ -2767,7 +2803,7 @@ static void vk_emit_text_cmd(ig_vk_t *v, const ig_render_plan_t *plan, const ig_
             float dx = 0.0f;
             if (cmd->text_align == (uint8_t)IG_TEXT_CENTER) dx = fmaxf(0.0f, (cmd->rect.w - cur_w) * 0.5f);
             else if (cmd->text_align == (uint8_t)IG_TEXT_RIGHT) dx = fmaxf(0.0f, cmd->rect.w - cur_w);
-            vk_emit_shaped_run(v, atlas, slot, fpx, scale, base_x_phys + dx * scale, line_y,
+            vk_emit_shaped_run(v, atlas, slot, fpx, scale, tflags, ls_em, base_x_phys + dx * scale, line_y,
                                cmd->color, stem_dark, false, clip, mat, opacity,
                                txt + ls, le - ls, NULL);
         }

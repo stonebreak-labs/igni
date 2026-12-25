@@ -601,15 +601,18 @@ void ig_ctx_set_backend(ig_ctx_t *ctx, const ig_backend_vtable_t *backend) {
         ctx->has_backend     = false;
         ctx->measure_text    = NULL;
         ctx->measure_text_w  = NULL;
+        ctx->measure_text_ex = NULL;
         ctx->measure_advance = NULL;
         ctx->measure_text_ud = NULL;
         return;
     }
     ctx->backend     = *backend;
     ctx->has_backend = true;
-    if (backend->measure_text || backend->measure_text_w || backend->measure_advance) {
+    if (backend->measure_text || backend->measure_text_w ||
+        backend->measure_text_ex || backend->measure_advance) {
         ctx->measure_text    = backend->measure_text;
         ctx->measure_text_w  = backend->measure_text_w;
+        ctx->measure_text_ex = backend->measure_text_ex;
         ctx->measure_advance = backend->measure_advance;
         ctx->measure_text_ud = backend->ud;
     }
@@ -1727,7 +1730,12 @@ void ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_
 
 void (ig_node_set_layout)(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in) {
     ig_node_set_layout_core_(ctx, node, in);
-    if (ctx && in && in->pos == IG_POS_STICKY) ig_sticky_register_(ctx);
+    if (ctx && in) {
+        if (in->pos == IG_POS_STICKY) ig_sticky_register_(ctx);
+        if (in->align_items == IG_ALIGN_BASELINE || in->align_self == IG_ALIGN_BASELINE) {
+            ig_baseline_register_(ctx);
+        }
+    }
 }
 
 const ig_layout_in_t *ig_node_get_layout(const ig_ctx_t *ctx, ig_node_t node) {
@@ -2241,6 +2249,47 @@ void ig_node_set_text_align(ig_ctx_t *ctx, ig_node_t node, ig_text_align_t align
     if (c->text_align != a) {
         c->text_align = a;
         ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
+    }
+}
+
+void ig_node_set_text_weight(ig_ctx_t *ctx, ig_node_t node, ig_font_weight_t weight) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    uint8_t w = (uint8_t)((uint32_t)weight <= (uint32_t)IG_WEIGHT_BOLD ? weight : IG_WEIGHT_AUTO);
+    if (w != 0u) g_ig_typo_ext_registered = 1u;
+    if (c->font_weight_override != w) {
+        c->font_weight_override = w;
+        c->prewrap_valid        = false;
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
+    }
+}
+
+void ig_node_set_text_tabular_nums(ig_ctx_t *ctx, ig_node_t node, bool tabular_nums) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    if (tabular_nums) g_ig_typo_ext_registered = 1u;
+    if (c->tabular_nums != tabular_nums) {
+        c->tabular_nums  = tabular_nums;
+        c->prewrap_valid = false;
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
+    }
+}
+
+void ig_node_set_text_letter_spacing(ig_ctx_t *ctx, ig_node_t node, float letter_spacing_em) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    float clamped = ig_clamp_letter_spacing_em(letter_spacing_em);
+    if (clamped != 0.0f) g_ig_typo_ext_registered = 1u;
+    if (fabsf(c->letter_spacing_em - clamped) > 1e-6f) {
+        c->letter_spacing_em = clamped;
+        c->prewrap_valid     = false;
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
 }
 

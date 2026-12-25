@@ -227,6 +227,11 @@ typedef struct {
     float            shader_dt_sec;
     bool             shader_has_time;
     uint32_t         image_b_id;
+
+    /* Extended typography overrides (cold, zero impact on existing field offsets) */
+    float            letter_spacing_em;
+    uint8_t          font_weight_override; /* ig_font_weight_t: 0 = AUTO, 1..4 = explicit 400..700 */
+    bool             tabular_nums;
 } ig_node_content_t;
 
 typedef struct {
@@ -766,8 +771,14 @@ struct ig_ctx {
     /* Layout Engine State */
     ig_measure_text_fn    measure_text;
     ig_measure_text_w_fn  measure_text_w;
+    ig_measure_text_ex_fn measure_text_ex;
     ig_measure_advance_fn measure_advance;
     void                  *measure_text_ud;
+    float                 sans_ascent_em;
+    float                 sans_descent_em;
+    float                 mono_ascent_em;
+    float                 mono_descent_em;
+    float                 active_dpi_scale;
     ig_layout_stats_t    layout_stats;
     uint32_t              bp_scope_count;
     uint32_t              active_scroll_anims;
@@ -984,6 +995,9 @@ struct ig_ctx {
     /* Optional Sticky offset evaluator (NULL when unused: dead-code strips sticky math to 0 B!) */
     void               (*sticky_offset_fn)(const ig_ctx_t *ctx, uint32_t idx, bool include_ancestors,
                                            float *out_dx, float *out_dy);
+
+    /* Optional Baseline alignment evaluator (NULL when unused: dead-code strips baseline math to 0 B!) */
+    float              (*baseline_y_fn)(void *env_ptr, uint32_t idx, float box_w, float box_h);
 
     /* Optional Immediate-Inside-Retained 2D Canvas hooks (NULL when unused: 0 B dead-code strip!) */
     void                *canvas_head;
@@ -1367,14 +1381,60 @@ ig_vec2_t ig_layout_measure_text_node_ex(const ig_ctx_t *ctx, uint32_t idx, floa
                                          bool *out_needs_prewrap);
 ig_vec2_t ig_layout_measure_text_node(const ig_ctx_t *ctx, uint32_t idx, float max_w);
 uint8_t    ig_type_role_weight(ig_type_role_t role);
+
+static inline float ig_clamp_letter_spacing_em(float em) {
+    if (!isfinite(em) || fabsf(em) < 1e-5f) return 0.0f;
+    if (em < -0.25f) return -0.25f;
+    if (em >  1.0f)  return  1.0f;
+    return em;
+}
+
+static inline float ig_text_track_step_px(const ig_ctx_t *ctx, float fpx, float ls_em) {
+    if (ls_em == 0.0f) return 0.0f;
+    if (ctx && (ctx->measure_text_ex || ctx->measure_text_w || ctx->measure_text)) {
+        float sc = (ctx->active_dpi_scale >= 0.25f)
+                 ? ctx->active_dpi_scale
+                 : ig_node_dpi_scale(ctx, IG_NODE_NULL);
+        if (sc >= 0.25f) {
+            float phys_px = floorf(fpx * sc + 0.5f);
+            if (phys_px < 8.0f) phys_px = 8.0f;
+            return (ls_em * phys_px) / sc;
+        }
+    }
+    return ls_em * fpx;
+}
+
+static inline uint8_t ig_text_effective_weight(const ig_node_content_t *c, ig_type_role_t role) {
+    if (c && c->font_weight_override >= 1u && c->font_weight_override <= 4u) {
+        return (uint8_t)(c->font_weight_override - 1u);
+    }
+    return ig_type_role_weight(role);
+}
+
+static inline uint8_t ig_text_meas_flags(const ig_node_content_t *c) {
+    return (c && c->tabular_nums) ? (uint8_t)IG_TEXT_MEAS_TABULAR_NUMS : 0u;
+}
+
 const ig_text_span_t *ig_layout_span_at(const ig_text_span_t *spans, uint32_t span_count,
                                         uint32_t pos, uint32_t limit, uint32_t *out_end);
-float      ig_layout_measure_run_exact(const ig_ctx_t *ctx, const char *s, size_t len,
-                                       float fpx, bool mono, uint8_t wt);
-float      ig_layout_measure_range_exact(const ig_ctx_t *ctx, const char *txt,
-                                         const ig_text_span_t *spans, uint32_t span_count,
-                                         float fpx, bool mono, uint8_t wt,
-                                         uint32_t r0, uint32_t r1);
+float      ig_layout_measure_run_exact_ex(const ig_ctx_t *ctx, const char *s, size_t len,
+                                          float fpx, bool mono, uint8_t wt,
+                                          uint8_t flags, float ls_em);
+static inline float ig_layout_measure_run_exact(const ig_ctx_t *ctx, const char *s, size_t len,
+                                                float fpx, bool mono, uint8_t wt) {
+    return ig_layout_measure_run_exact_ex(ctx, s, len, fpx, mono, wt, 0u, 0.0f);
+}
+float      ig_layout_measure_range_exact_ex(const ig_ctx_t *ctx, const char *txt,
+                                            const ig_text_span_t *spans, uint32_t span_count,
+                                            float fpx, bool mono, uint8_t wt,
+                                            uint8_t flags, float ls_em,
+                                            uint32_t r0, uint32_t r1);
+static inline float ig_layout_measure_range_exact(const ig_ctx_t *ctx, const char *txt,
+                                                  const ig_text_span_t *spans, uint32_t span_count,
+                                                  float fpx, bool mono, uint8_t wt,
+                                                  uint32_t r0, uint32_t r1) {
+    return ig_layout_measure_range_exact_ex(ctx, txt, spans, span_count, fpx, mono, wt, 0u, 0.0f, r0, r1);
+}
 void       ig_text_measure_highlight_x(const ig_ctx_t *ctx, const ig_node_content_t *cn,
                                        float fpx, bool mono, uint8_t wt,
                                        uint32_t line_start, uint32_t r0, uint32_t r1,
@@ -1392,17 +1452,37 @@ static inline bool ig_text_range_overlaps_pill(const ig_node_content_t *cn,
     }
     return false;
 }
-bool       ig_text_next_line(const ig_ctx_t *ctx, const char *txt, uint32_t len,
-                             const ig_text_span_t *spans, uint32_t span_count,
-                             float fpx, bool mono, uint8_t wt, bool wrap, float max_w,
-                             uint32_t pos, ig_text_line_t *out);
-uint32_t   ig_text_fit_utf8_prefix(const ig_ctx_t *ctx, const char *txt,
-                                   const ig_text_span_t *spans, uint32_t span_count,
-                                   float fpx, bool mono, uint8_t wt,
-                                   uint32_t start, uint32_t end, float max_w,
-                                   bool allow_empty, float *out_w);
-float      ig_measure_str_px_w(const ig_ctx_t *ctx, const char *s, size_t len,
-                                float font_px, bool mono, uint8_t weight);
+bool       ig_text_next_line_ex(const ig_ctx_t *ctx, const char *txt, uint32_t len,
+                                const ig_text_span_t *spans, uint32_t span_count,
+                                float fpx, bool mono, uint8_t wt, uint8_t flags, float ls_em,
+                                bool wrap, float max_w, uint32_t pos, ig_text_line_t *out);
+static inline bool ig_text_next_line(const ig_ctx_t *ctx, const char *txt, uint32_t len,
+                                     const ig_text_span_t *spans, uint32_t span_count,
+                                     float fpx, bool mono, uint8_t wt, bool wrap, float max_w,
+                                     uint32_t pos, ig_text_line_t *out) {
+    return ig_text_next_line_ex(ctx, txt, len, spans, span_count, fpx, mono, wt, 0u, 0.0f,
+                                wrap, max_w, pos, out);
+}
+uint32_t   ig_text_fit_utf8_prefix_ex(const ig_ctx_t *ctx, const char *txt,
+                                      const ig_text_span_t *spans, uint32_t span_count,
+                                      float fpx, bool mono, uint8_t wt, uint8_t flags, float ls_em,
+                                      uint32_t start, uint32_t end, float max_w,
+                                      bool allow_empty, float *out_w);
+static inline uint32_t ig_text_fit_utf8_prefix(const ig_ctx_t *ctx, const char *txt,
+                                               const ig_text_span_t *spans, uint32_t span_count,
+                                               float fpx, bool mono, uint8_t wt,
+                                               uint32_t start, uint32_t end, float max_w,
+                                               bool allow_empty, float *out_w) {
+    return ig_text_fit_utf8_prefix_ex(ctx, txt, spans, span_count, fpx, mono, wt, 0u, 0.0f,
+                                      start, end, max_w, allow_empty, out_w);
+}
+float      ig_measure_str_px_ex(const ig_ctx_t *ctx, const char *s, size_t len,
+                                float font_px, bool mono, uint8_t weight,
+                                uint8_t flags, float ls_em);
+static inline float ig_measure_str_px_w(const ig_ctx_t *ctx, const char *s, size_t len,
+                                        float font_px, bool mono, uint8_t weight) {
+    return ig_measure_str_px_ex(ctx, s, len, font_px, mono, weight, 0u, 0.0f);
+}
 float      ig_measure_advance_px(const ig_ctx_t *ctx, const char *s, size_t len,
                                   float font_px, bool mono);
 bool       ig_text_node_is_truncated(const ig_ctx_t *ctx, uint32_t idx);
@@ -1464,6 +1544,10 @@ extern uint32_t g_ig_shader_hooks_registered;
 extern uint32_t g_ig_canvas_hooks_registered;
 void  ig_canvas_hook_retain_(void);
 void  ig_canvas_hook_release_(void);
+
+/* Optional Baseline Alignment & Extended Typography LTO dead-code-strip gates */
+extern uint32_t g_ig_baseline_hooks_registered;
+extern uint32_t g_ig_typo_ext_registered;
 void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
                                          ig_rect_t rect, float radius,
                                          ig_rgba_t fill, float border_w, ig_rgba_t border);

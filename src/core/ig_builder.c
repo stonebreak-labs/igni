@@ -96,7 +96,7 @@ ig_node_t ig_build_box_plain_(ig_ctx_t *ctx, const ig_box_t *spec) {
     } else if (spec->layout.flex_shrink_set || spec->layout.flex_shrink > 0.0f) {
         li.flex_shrink = spec->layout.flex_shrink;
     }
-    ig_node_set_layout(ctx, node, &li);
+    ig_node_set_layout_core_(ctx, node, &li);
     if (spec->layout.portal_root) ig_node_set_portal_root(ctx, node, true);
 
     ig_style_t st = ig_style_default();
@@ -155,7 +155,7 @@ ig_node_t ig_build_row_plain_(ig_ctx_t *ctx, const ig_row_t *spec) {
         li.show_until_bp  = spec->show_until_bp;
         li.stack_below_bp = spec->stack_below_bp;
     }
-    ig_node_set_layout(ctx, node, &li);
+    ig_node_set_layout_core_(ctx, node, &li);
     if (spec) {
         if (spec->role != IG_A11Y_ROLE_NONE) ig_a11y_set_role(ctx, node, spec->role);
         if (spec->a11y_label)                ig_a11y_set_label(ctx, node, spec->a11y_label);
@@ -185,7 +185,7 @@ ig_node_t ig_build_col_plain_(ig_ctx_t *ctx, const ig_col_t *spec) {
         li.show_from_bp  = spec->show_from_bp;
         li.show_until_bp = spec->show_until_bp;
     }
-    ig_node_set_layout(ctx, node, &li);
+    ig_node_set_layout_core_(ctx, node, &li);
     if (spec) {
         if (spec->role != IG_A11Y_ROLE_NONE) ig_a11y_set_role(ctx, node, spec->role);
         if (spec->a11y_label)                ig_a11y_set_label(ctx, node, spec->a11y_label);

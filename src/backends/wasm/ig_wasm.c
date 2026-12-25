@@ -6,13 +6,15 @@
 #include <stdlib.h>
 #include <string.h>
 
+extern uint32_t g_ig_typo_ext_registered;
+
 /* ==================== Imported JS Host Functions (site/igni_host.js) ==================== */
 
 extern float ig_wasm_js_measure_run(uint32_t font_slot, float logical_px, float scale,
-                                     const char *ptr, uint32_t len);
+                                     float letter_spacing_em, const char *ptr, uint32_t len);
 
 extern void  ig_wasm_js_emit_run(uint32_t font_slot, float logical_px, float scale,
-                                  float x_phys, float y_phys,
+                                  float letter_spacing_em, float x_phys, float y_phys,
                                   float r, float g, float b, float a, float stem_dark,
                                   const char *ptr, uint32_t len);
 
@@ -700,9 +702,23 @@ static bool wasm_resolve_url(void *ud, const char *url, char *out_buf, uint32_t 
     return true;
 }
 
-static uint32_t wasm_font_slot(bool monospace, uint8_t weight) {
+static uint32_t wasm_font_slot(bool monospace, uint8_t weight, bool tabular_nums) {
     uint32_t w = weight > 3u ? 3u : (uint32_t)weight;
-    return (monospace ? 4u : 0u) + w;
+    return ((monospace ? 4u : 0u) + w) | ((g_ig_typo_ext_registered && tabular_nums) ? 8u : 0u);
+}
+
+static inline float wasm_clamp_ls_em(float em) {
+    if (!g_ig_typo_ext_registered || !isfinite(em) || fabsf(em) < 1e-5f) return 0.0f;
+    if (em < -0.25f) return -0.25f;
+    if (em >  1.0f)  return  1.0f;
+    return em;
+}
+
+static inline float wasm_ls_phys(float fpx, float scale, float ls_em) {
+    if (!g_ig_typo_ext_registered || ls_em == 0.0f) return 0.0f;
+    float ppx = floorf(fpx * scale + 0.5f);
+    if (ppx < 8.0f) ppx = 8.0f;
+    return ls_em * ppx;
 }
 
 static void wasm_wcache_invalidate(void) {
@@ -726,16 +742,19 @@ static uint64_t wasm_wcache_hash(uint32_t slot, uint16_t phys_px, const char *pt
 }
 
 static __attribute__((noinline)) float wasm_measure_run_cached(uint32_t slot, float logical_px, float scale,
-                                     const char *ptr, uint32_t len) {
+                                     float ls_em, const char *ptr, uint32_t len) {
     if (!ptr || len == 0u) return 0.0f;
     float sc = (scale >= 0.25f) ? scale : 1.0f;
+    if (g_ig_typo_ext_registered && ls_em != 0.0f) {
+        return ig_wasm_js_measure_run(slot, logical_px, sc, ls_em, ptr, len);
+    }
     if (fabsf(sc - g_wcache_scale) > 1e-4f) {
         wasm_wcache_invalidate();
         g_wcache_scale = sc;
     }
     if (len > WASM_WCACHE_INLINE_KEY) {
         g_wcache_misses++;
-        return ig_wasm_js_measure_run(slot, logical_px, sc, ptr, len);
+        return ig_wasm_js_measure_run(slot, logical_px, sc, 0.0f, ptr, len);
     }
     /* Match JS Math.max(8, Math.round(logicalPx * sc)) identically for positive values */
     float ppx_f = floorf(logical_px * sc + 0.5f);
@@ -753,7 +772,7 @@ static __attribute__((noinline)) float wasm_measure_run_cached(uint32_t slot, fl
         return e->width;
     }
     g_wcache_misses++;
-    float w = ig_wasm_js_measure_run(slot, logical_px, sc, ptr, len);
+    float w = ig_wasm_js_measure_run(slot, logical_px, sc, 0.0f, ptr, len);
     e->hash    = h;
     e->gen     = g_wcache_gen;
     e->width   = w;
@@ -766,31 +785,67 @@ static __attribute__((noinline)) float wasm_measure_run_cached(uint32_t slot, fl
 
 /* Measure a single-line run by space-separated words so layout width, caret advance,
  * and word-level GlyphAtlas emission agree to 0.00px while maximizing C-side cache hits. */
-static __attribute__((noinline)) float wasm_measure_run_words(uint32_t slot, float logical_px, float scale,
-                                    const char *ptr, uint32_t len) {
-    if (!ptr || len == 0u) return 0.0f;
-    bool has_space = false;
-    for (uint32_t k = 0u; k < len; k++) {
-        if (ptr[k] == ' ') { has_space = true; break; }
-    }
-    if (!has_space) {
-        return wasm_measure_run_cached(slot, logical_px, scale, ptr, len);
-    }
-    float space_w = wasm_measure_run_cached(slot, logical_px, scale, " ", 1u);
-    float total = 0.0f;
-    uint32_t p = 0u;
-    while (p < len) {
-        if (ptr[p] == ' ') {
-            uint32_t sp0 = p;
-            while (p < len && ptr[p] == ' ') p++;
-            total += (float)(p - sp0) * space_w;
+/* Unified single/multi-line space-and-word text measurer shared by layout,
+ * caret advance, and spanned rich-text emission (0.00px parity, zero duplication). */
+static __attribute__((noinline)) float wasm_measure_lines(uint32_t slot, float fpx, float scale,
+                                                          float ls_em, const char *text, size_t len,
+                                                          bool wrap, float max_w, uint32_t *out_lines) {
+    if (out_lines) *out_lines = 1u;
+    if (!text || len == 0u) return 0.0f;
+    float sc = (scale >= 0.25f) ? scale : 1.0f;
+    ls_em = wasm_clamp_ls_em(ls_em);
+    bool can_wrap = wrap && (max_w > fpx * 1.5f);
+    float ls_log = (ls_em != 0.0f) ? (wasm_ls_phys(fpx, sc, ls_em) / sc) : 0.0f;
+    float space_w = -1.0f;
+    float max_line_w = 0.0f, cur_w = 0.0f;
+    uint32_t pending_spaces = 0u;
+    uint32_t lines = 1u;
+    size_t i = 0u;
+    while (i < len) {
+        if (text[i] == '\n') {
+            if (!can_wrap && pending_spaces > 0u) {
+                cur_w += (float)pending_spaces * space_w;
+            }
+            if (cur_w > max_line_w) max_line_w = cur_w;
+            cur_w = 0.0f; pending_spaces = 0u; lines++; i++;
             continue;
         }
-        uint32_t ws = p;
-        while (p < len && ptr[p] != ' ') p++;
-        total += wasm_measure_run_cached(slot, logical_px, scale, ptr + ws, p - ws);
+        if (!can_wrap && ls_em != 0.0f) {
+            size_t ls = i;
+            while (i < len && text[i] != '\n') i++;
+            cur_w += wasm_measure_run_cached(slot, fpx, sc, ls_em, text + ls, (uint32_t)(i - ls));
+            continue;
+        }
+        if (text[i] == ' ') {
+            if (!can_wrap || cur_w > 0.0f) {
+                if (space_w < 0.0f) space_w = wasm_measure_run_cached(slot, fpx, sc, 0.0f, " ", 1u);
+                pending_spaces++;
+            }
+            i++;
+            continue;
+        }
+        size_t ws = i;
+        while (i < len && text[i] != ' ' && text[i] != '\n') i++;
+        size_t wl = i - ws;
+        float ww = wl > 0u ? wasm_measure_run_cached(slot, fpx, sc, ls_em, text + ws, (uint32_t)wl) : 0.0f;
+        float sp_track = (ls_log != 0.0f && cur_w > 0.0f && pending_spaces > 0u)
+                       ? ((float)(pending_spaces + 1u) * ls_log) : 0.0f;
+        float need = cur_w + (pending_spaces > 0u ? ((float)pending_spaces * space_w) : 0.0f) + sp_track + ww;
+        if (ls_em < 0.0f && need < 0.0f) need = 0.0f;
+        if (can_wrap && cur_w > 0.0f && need > max_w + 0.25f) {
+            if (cur_w > max_line_w) max_line_w = cur_w;
+            cur_w = ww; lines++;
+        } else {
+            cur_w = need;
+        }
+        pending_spaces = 0u;
     }
-    return total;
+    if (!can_wrap && pending_spaces > 0u) {
+        cur_w += (float)pending_spaces * space_w;
+    }
+    if (cur_w > max_line_w) max_line_w = cur_w;
+    if (out_lines) *out_lines = lines;
+    return max_line_w;
 }
 
 static ig_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px,
@@ -798,62 +853,36 @@ static ig_vec2_t wasm_measure_text_w(const char *text, size_t len, float font_px
                                       float max_w, void *ud) {
     (void)ud;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
-    float line_h = ceilf(fpx * 1.38f);
-    if (!text || len == 0u) {
-        ig_vec2_t z = { 0.0f, line_h };
-        return z;
-    }
-    uint32_t slot = wasm_font_slot(monospace, weight);
-    float space_w = wasm_measure_run_cached(slot, fpx, g_dpi, " ", 1u);
-    float max_line_w = 0.0f, cur_w = 0.0f;
-    uint32_t pending_spaces = 0u;
     uint32_t lines = 1u;
-    size_t i = 0u;
-    while (i < len) {
-        if (text[i] == '\n') {
-            if (cur_w > max_line_w) max_line_w = cur_w;
-            cur_w = 0.0f; pending_spaces = 0u; lines++; i++;
-            continue;
-        }
-        if (wrap && max_w > fpx * 1.5f) {
-            if (text[i] == ' ') {
-                if (cur_w > 0.0f) pending_spaces++;
-                i++;
-                continue;
-            }
-            size_t ws = i;
-            while (i < len && text[i] != ' ' && text[i] != '\n') i++;
-            size_t wl = i - ws;
-            float ww = wl > 0u ? wasm_measure_run_cached(slot, fpx, g_dpi, text + ws, (uint32_t)wl) : 0.0f;
-            float need = cur_w + (float)pending_spaces * space_w + ww;
-            if (cur_w > 0.0f && need > max_w + 0.25f) {
-                if (cur_w > max_line_w) max_line_w = cur_w;
-                cur_w = ww; lines++;
-            } else {
-                cur_w = need;
-            }
-            pending_spaces = 0u;
-        } else {
-            size_t ls = i;
-            while (i < len && text[i] != '\n') i++;
-            cur_w += wasm_measure_run_words(slot, fpx, g_dpi, text + ls, (uint32_t)(i - ls));
-        }
-    }
-    if (cur_w > max_line_w) max_line_w = cur_w;
-    float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
-    ig_vec2_t out = { out_w, (float)lines * line_h };
+    float max_line_w = wasm_measure_lines(wasm_font_slot(monospace, weight, false), fpx, g_dpi, 0.0f,
+                                          text, len, wrap, max_w, &lines);
+    float out_w = (len > 0u && text) ? (wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f)) : 0.0f;
+    ig_vec2_t out = { out_w, (float)lines * ceilf(fpx * 1.38f) };
     return out;
 }
 
-static ig_vec2_t wasm_measure_text(const char *text, size_t len, float font_px,
-                                    bool monospace, bool wrap, float max_w, void *ud) {
-    uint8_t est_wt = 0u;
-    if (!monospace) {
-        if (font_px >= 30.0f)      est_wt = 3u;
-        else if (font_px >= 25.0f) est_wt = 2u;
-        else if (font_px >= 21.0f) est_wt = 1u;
+static ig_vec2_t wasm_measure_text_ex(const char *text, size_t len, float font_px,
+                                      const ig_text_meas_opts_t *opts,
+                                      float max_w, void *ud) {
+    bool mono = opts ? opts->monospace : false;
+    uint8_t wt = opts ? opts->weight : 0u;
+    bool wrap = opts ? opts->wrap : false;
+    if (!g_ig_typo_ext_registered) {
+        return wasm_measure_text_w(text, len, font_px, mono, wt, wrap, max_w, ud);
     }
-    return wasm_measure_text_w(text, len, font_px, monospace, est_wt, wrap, max_w, ud);
+    uint8_t flags  = opts ? opts->flags : 0u;
+    bool tabular   = (flags & IG_TEXT_MEAS_TABULAR_NUMS) != 0u;
+    bool exact_adv = (flags & IG_TEXT_MEAS_EXACT_ADVANCE) != 0u;
+    float ls_em    = opts ? opts->letter_spacing_em : 0.0f;
+    float fpx      = font_px > 1.0f ? font_px : 14.0f;
+    uint32_t lines = 1u;
+    float max_line_w = wasm_measure_lines(wasm_font_slot(mono, wt, tabular), fpx, g_dpi, ls_em,
+                                          text, len, wrap, max_w, &lines);
+    float out_w = (len > 0u && text)
+                ? (exact_adv ? max_line_w : (wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f)))
+                : 0.0f;
+    ig_vec2_t out = { out_w, (float)lines * ceilf(fpx * 1.38f) };
+    return out;
 }
 
 static float wasm_measure_advance(const char *text, size_t len, float font_px,
@@ -861,7 +890,8 @@ static float wasm_measure_advance(const char *text, size_t len, float font_px,
     (void)ud;
     if (!text || len == 0u) return 0.0f;
     float fpx = font_px > 1.0f ? font_px : 14.0f;
-    return wasm_measure_run_words(wasm_font_slot(monospace, 0u), fpx, g_dpi, text, (uint32_t)len);
+    return wasm_measure_lines(wasm_font_slot(monospace, 0u, false), fpx, g_dpi, 0.0f,
+                              text, len, false, 1e30f, NULL);
 }
 
 static void wasm_load_system_theme(ig_theme_t *theme, void *ud) {
@@ -1116,22 +1146,20 @@ static __attribute__((noinline)) float wasm_emit_word_runs(uint32_t slot, float 
                                  const char *txt, uint32_t len,
                                  float space_w_phys, bool measure_advance_out) {
     if (!txt || len == 0u) return 0.0f;
-    bool has_space = false;
-    for (uint32_t k = 0u; k < len; k++) {
-        if (txt[k] == ' ') { has_space = true; break; }
-    }
-    if (!has_space) {
-        ig_wasm_js_emit_run(slot, fpx, scale, pen_x, pen_y,
+    uint32_t p = 0u;
+    while (p < len && txt[p] != ' ') p++;
+    if (p == len) {
+        ig_wasm_js_emit_run(slot, fpx, scale, 0.0f, pen_x, pen_y,
                             col.r, col.g, col.b, col.a, stem_dark, txt, len);
         return measure_advance_out
-             ? (wasm_measure_run_cached(slot, fpx, scale, txt, len) * scale)
+             ? (wasm_measure_run_cached(slot, fpx, scale, 0.0f, txt, len) * scale)
              : 0.0f;
     }
     if (space_w_phys <= 0.0f) {
-        space_w_phys = wasm_measure_run_cached(slot, fpx, scale, " ", 1u) * scale;
+        space_w_phys = wasm_measure_run_cached(slot, fpx, scale, 0.0f, " ", 1u) * scale;
     }
     float cur_x = pen_x;
-    uint32_t p = 0u;
+    p = 0u;
     while (p < len) {
         if (txt[p] == ' ') {
             uint32_t sp0 = p;
@@ -1142,10 +1170,10 @@ static __attribute__((noinline)) float wasm_emit_word_runs(uint32_t slot, float 
         uint32_t ws = p;
         while (p < len && txt[p] != ' ') p++;
         uint32_t wl = p - ws;
-        ig_wasm_js_emit_run(slot, fpx, scale, cur_x, pen_y,
+        ig_wasm_js_emit_run(slot, fpx, scale, 0.0f, cur_x, pen_y,
                             col.r, col.g, col.b, col.a, stem_dark, txt + ws, wl);
         if (p < len || measure_advance_out) {
-            cur_x += wasm_measure_run_cached(slot, fpx, scale, txt + ws, wl) * scale;
+            cur_x += wasm_measure_run_cached(slot, fpx, scale, 0.0f, txt + ws, wl) * scale;
         }
     }
     return cur_x - pen_x;
@@ -1154,29 +1182,33 @@ static __attribute__((noinline)) float wasm_emit_word_runs(uint32_t slot, float 
 static float wasm_measure_spanned_range(const ig_render_cmd_t *cmd,
                                         const ig_text_span_t *spans, uint32_t span_count,
                                         uint32_t base_slot, float fpx, float scale,
-                                        const char *txt, uint32_t r0, uint32_t r1) {
+                                        float ls_em, const char *txt, uint32_t r0, uint32_t r1) {
+    float base_ls_phys = wasm_ls_phys(fpx, scale, ls_em);
     float total = 0.0f;
     uint32_t p = r0;
+    bool prev_non_empty = false;
     while (p < r1) {
         uint32_t run_end = r1;
         const ig_text_span_t *sp = wasm_span_at(spans, span_count, p, r1, &run_end);
         uint32_t rslot = base_slot;
         if (sp) {
             uint8_t wt = sp->bold ? 3u : cmd->font_weight;
-            rslot = wasm_font_slot(sp->monospace || cmd->monospace, wt);
+            rslot = wasm_font_slot(sp->monospace || cmd->monospace, wt, cmd->tabular_nums);
         }
         float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
         ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
         bool keep_whole = (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
         float run_w = keep_whole
-                    ? wasm_measure_run_cached(rslot, rfpx, scale, txt + p, run_end - p)
-                    : wasm_measure_run_words(rslot, rfpx, scale, txt + p, run_end - p);
+                    ? wasm_measure_run_cached(rslot, rfpx, scale, ls_em, txt + p, run_end - p)
+                    : wasm_measure_lines(rslot, rfpx, scale, ls_em, txt + p, run_end - p, false, 1e30f, NULL);
+        if (prev_non_empty && base_ls_phys != 0.0f) total += base_ls_phys;
         total += (ins.left_outer + ins.left_inner) * scale
                + run_w * scale
                + (ins.right_inner + ins.right_outer) * scale;
+        prev_non_empty = true;
         p = run_end;
     }
-    return total;
+    return (ls_em < 0.0f && total < 0.0f) ? 0.0f : total;
 }
 
 static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *cmd,
@@ -1185,6 +1217,8 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
     const char *txt = plan->text_arena + cmd->text_offset;
     uint32_t len = cmd->text_len;
     float fpx = cmd->font_px > 1.0f ? cmd->font_px : 14.0f;
+    float ls_em = wasm_clamp_ls_em(cmd->letter_spacing_em);
+    float ls_phys = wasm_ls_phys(fpx, scale, ls_em);
     float line_h_phys = roundf(ceilf(fpx * 1.38f) * scale);
     bool is_axis_aligned = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&
                             fabsf(mat.a - 1.0f) < 1e-4f && fabsf(mat.d - 1.0f) < 1e-4f);
@@ -1198,9 +1232,9 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
 
     const ig_text_span_t *spans = (cmd->span_count > 0u && plan->spans) ? (plan->spans + cmd->span_offset) : NULL;
     uint32_t span_count = spans ? cmd->span_count : 0u;
-    uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight);
+    uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight, cmd->tabular_nums);
     float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
-    float space_w_phys = (span_count == 0u) ? (wasm_measure_run_cached(base_slot, fpx, scale, " ", 1u) * scale) : 0.0f;
+    float space_w_phys = (span_count == 0u) ? (wasm_measure_run_cached(base_slot, fpx, scale, 0.0f, " ", 1u) * scale) : 0.0f;
     bool can_cull_y = is_axis_aligned && (clip[3] > clip[1]);
     float pen_y = base_y_phys;
     uint32_t pos = 0u;
@@ -1215,30 +1249,44 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
             if (le > ls && txt[le - 1u] == '\r') le--;
             if (span_count > 0u || cmd->text_align != 0u) {
                 line_w_phys = wasm_measure_spanned_range(cmd, spans, span_count,
-                                                         base_slot, fpx, scale, txt, ls, le);
+                                                         base_slot, fpx, scale, ls_em, txt, ls, le);
             }
         } else {
             while (pos < len && txt[pos] == ' ') pos++;
             ls = pos;
             le = pos;
             float pending_sp_w = 0.0f;
+            uint32_t pending_sp_cnt = 0u;
+            bool has_pending_sp = false;
             while (pos < len && txt[pos] != '\n') {
                 if (txt[pos] == ' ') {
                     uint32_t sp0 = pos;
                     while (pos < len && txt[pos] == ' ') pos++;
                     if (line_w_phys > 0.0f) {
-                        pending_sp_w += (span_count == 0u)
-                                      ? ((float)(pos - sp0) * space_w_phys)
-                                      : wasm_measure_spanned_range(cmd, spans, span_count, base_slot, fpx, scale, txt, sp0, pos);
+                        if (span_count == 0u) {
+                            pending_sp_w += (float)(pos - sp0) * space_w_phys;
+                            pending_sp_cnt += (pos - sp0);
+                        } else {
+                            pending_sp_w += wasm_measure_spanned_range(cmd, spans, span_count,
+                                                                       base_slot, fpx, scale, ls_em,
+                                                                       txt, sp0, pos);
+                        }
+                        has_pending_sp = true;
                     }
                     continue;
                 }
                 uint32_t ws = pos;
                 while (pos < len && txt[pos] != ' ' && txt[pos] != '\n') pos++;
                 float ww = (span_count == 0u)
-                         ? (wasm_measure_run_cached(base_slot, fpx, scale, txt + ws, pos - ws) * scale)
-                         : wasm_measure_spanned_range(cmd, spans, span_count, base_slot, fpx, scale, txt, ws, pos);
-                float need = line_w_phys + pending_sp_w + ww;
+                         ? (wasm_measure_run_cached(base_slot, fpx, scale, ls_em, txt + ws, pos - ws) * scale)
+                         : wasm_measure_spanned_range(cmd, spans, span_count, base_slot, fpx, scale, ls_em, txt, ws, pos);
+                float sp_track = 0.0f;
+                if (ls_phys != 0.0f && line_w_phys > 0.0f && has_pending_sp) {
+                    sp_track = (span_count == 0u) ? ((float)(pending_sp_cnt + 1u) * ls_phys)
+                                                  : (2.0f * ls_phys);
+                }
+                float need = line_w_phys + pending_sp_w + sp_track + ww;
+                if (ls_phys < 0.0f && need < 0.0f) need = 0.0f;
                 if (line_w_phys > 0.0f && max_w_phys > fpx * scale * 1.5f &&
                     need > max_w_phys + 0.5f * scale) {
                     pos = ws;
@@ -1247,6 +1295,8 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                 line_w_phys = need;
                 le = pos;
                 pending_sp_w = 0.0f;
+                pending_sp_cnt = 0u;
+                has_pending_sp = false;
             }
         }
         bool line_visible = !can_cull_y ||
@@ -1261,11 +1311,18 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
             }
             float pen_x = base_x_phys + dx_phys;
             if (span_count == 0u) {
-                (void)wasm_emit_word_runs(base_slot, fpx, scale, pen_x, pen_y,
-                                          cmd->color, stem_dark_base,
-                                          txt + ls, le - ls, space_w_phys, false);
+                if (ls_em != 0.0f) {
+                    ig_wasm_js_emit_run(base_slot, fpx, scale, ls_em, pen_x, pen_y,
+                                        cmd->color.r, cmd->color.g, cmd->color.b, cmd->color.a,
+                                        stem_dark_base, txt + ls, le - ls);
+                } else {
+                    (void)wasm_emit_word_runs(base_slot, fpx, scale, pen_x, pen_y,
+                                              cmd->color, stem_dark_base,
+                                              txt + ls, le - ls, space_w_phys, false);
+                }
             } else {
                 uint32_t p = ls;
+                bool prev_run = false;
                 while (p < le) {
                     uint32_t run_end = le;
                     const ig_text_span_t *sp = wasm_span_at(spans, span_count, p, le, &run_end);
@@ -1275,11 +1332,12 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                     bool rul = false;
                     if (sp) {
                         uint8_t wt = sp->bold ? 3u : cmd->font_weight;
-                        rslot = wasm_font_slot(sp->monospace || cmd->monospace, wt);
+                        rslot = wasm_font_slot(sp->monospace || cmd->monospace, wt, cmd->tabular_nums);
                         if (sp->fg_color.a > 1e-4f) rcol = sp->fg_color;
                         rsd = (is_dark && (rcol.r * 0.2126f + rcol.g * 0.7152f + rcol.b * 0.0722f > 0.35f)) ? 1.0f : 0.0f;
                         rul = sp->underline;
                     }
+                    if (prev_run && ls_phys != 0.0f) pen_x += ls_phys;
                     float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
                     ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
                     float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
@@ -1287,7 +1345,7 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                     float run_y = (rfpx < fpx) ? (pen_y + roundf((fpx - rfpx) * 0.50f * scale)) : pen_y;
                     float adv = 0.0f;
                     if (has_pill) {
-                        adv = wasm_measure_run_cached(rslot, rfpx, scale, txt + p, run_end - p) * scale;
+                        adv = wasm_measure_run_cached(rslot, rfpx, scale, ls_em, txt + p, run_end - p) * scale;
                         float pad_l = (ins.left_inner  > 0.0f) ? (ins.left_inner  * scale) : (2.0f * scale);
                         float pad_r = (ins.right_inner > 0.0f) ? (ins.right_inner * scale) : (2.0f * scale);
                         wasm_span_pill_t pill = {
@@ -1298,8 +1356,12 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                         };
                         wasm_emit_span_pill_bg(text_x, adv, base_x_phys, pen_y, fpx,
                                                line_h_phys, scale, &pill, clip, mat, op);
-                        ig_wasm_js_emit_run(rslot, rfpx, scale, text_x, run_y,
-                                             rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
+                        ig_wasm_js_emit_run(rslot, rfpx, scale, ls_em, text_x, run_y,
+                                            rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
+                    } else if (ls_em != 0.0f) {
+                        ig_wasm_js_emit_run(rslot, rfpx, scale, ls_em, text_x, run_y,
+                                            rcol.r, rcol.g, rcol.b, rcol.a, rsd, txt + p, run_end - p);
+                        adv = wasm_measure_run_cached(rslot, rfpx, scale, ls_em, txt + p, run_end - p) * scale;
                     } else {
                         adv = wasm_emit_word_runs(rslot, rfpx, scale, text_x, run_y,
                                                   rcol, rsd, txt + p, run_end - p, 0.0f, true);
@@ -1314,6 +1376,7 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                         wasm_push_quad(&uq);
                     }
                     pen_x = text_x + adv + (ins.right_inner + ins.right_outer) * scale;
+                    prev_run = true;
                     p = run_end;
                 }
             }
@@ -1925,8 +1988,8 @@ int ig_wasm_init(float w, float h, float scale) {
     vt.win_destroy       = wasm_win_destroy;
     vt.win_set_title     = wasm_win_set_title;
     vt.win_set_route     = wasm_win_set_route;
-    vt.measure_text      = wasm_measure_text;
     vt.measure_text_w    = wasm_measure_text_w;
+    vt.measure_text_ex   = wasm_measure_text_ex;
     vt.measure_advance   = wasm_measure_advance;
     vt.clipboard_get     = wasm_clipboard_get;
     vt.clipboard_set     = wasm_clipboard_set;

@@ -202,11 +202,14 @@ typedef struct {
     ig_color_tok_t     fg_tok;
     ig_text_overflow_t overflow;
     ig_text_align_t    align;
+    ig_font_weight_t   weight;            /* IG_WEIGHT_AUTO (0) = role default; 1..4 = explicit 400..700 */
+    float              letter_spacing_em; /* extra tracking per glyph cluster in em, clamped [-0.25..1.0] */
     ig_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
     uint16_t           max_lines; /* 0 = unlimited; with .wrap=true clamps & ellipsizes final line + auto-tooltip */
     uint8_t            heading_level; /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
     bool               wrap;
     bool               monospace;
+    bool               tabular_nums;      /* OpenType tnum / tabular-nums fixed-width proportional digits */
     bool               selectable;
     bool               non_selectable;
     bool               no_shrink;
@@ -329,6 +332,7 @@ void      ig_build_attach_menu_(ig_ctx_t *ctx, ig_node_t node,
                                 const struct ig_menu_item *items, uint32_t count);
 void      ig_build_attach_hover_reveal_(ig_ctx_t *ctx, ig_node_t node);
 void      ig_sticky_register_(ig_ctx_t *ctx);
+void      ig_baseline_register_(ig_ctx_t *ctx);
 void      ig_build_attach_box_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_box_t *spec);
 void      ig_build_attach_row_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_row_t *spec);
 void      ig_build_attach_col_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_col_t *spec);
@@ -358,6 +362,8 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
     uint32_t mc      = spec ? spec->menu_count : 0u;
     bool has_rev     = spec && spec->style.show_on_parent_hover;
     bool is_sticky   = spec && spec->layout.pos == IG_POS_STICKY;
+    bool is_baseline = spec && (spec->layout.align_x == IG_ALIGN_BASELINE ||
+                                spec->layout.align_y == IG_ALIGN_BASELINE);
     uint8_t hl       = spec ? spec->heading_level : 0u;
     ig_sig_t bg_s    = has_bg_sig  ? spec->style.bg_sig      : IG_SIG_NULL;
     ig_sig_t op_s    = has_op_sig  ? spec->style.opacity_sig : IG_SIG_NULL;
@@ -368,6 +374,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
         ig_a11y_set_heading_level(ctx, node, hl);
     }
     if (is_sticky)     ig_sticky_register_(ctx);
+    if (is_baseline)   ig_baseline_register_(ctx);
     if (has_bg_sig)    ig_bind_bg_color(ctx, node, bg_s);
     if (has_op_sig)    ig_bind_opacity(ctx, node, op_s);
     if (has_vis_sig)   ig_bind_visible(ctx, node, vis_s);
@@ -382,6 +389,10 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_text_dispatch_(ig_ctx_t *ctx, const char *s
     ig_text_overflow_t ov = spec ? spec->overflow : IG_TEXT_OVERFLOW_DEFAULT;
     uint16_t max_l        = spec ? spec->max_lines : 0u;
     uint8_t hl            = spec ? spec->heading_level : 0u;
+    ig_font_weight_t wt   = spec ? spec->weight : IG_WEIGHT_AUTO;
+    bool has_tnum         = spec && spec->tabular_nums;
+    float ls_em           = spec ? spec->letter_spacing_em : 0.0f;
+    bool has_ls           = (ls_em != 0.0f);
     bool has_fg_sig       = spec && !ig_sig_is_null(spec->fg_sig);
     ig_sig_t fg_s         = has_fg_sig ? spec->fg_sig : IG_SIG_NULL;
     ig_node_t node        = ig_build_text_plain_(ctx, str, spec);
@@ -389,6 +400,9 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_text_dispatch_(ig_ctx_t *ctx, const char *s
         ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);
         ig_a11y_set_heading_level(ctx, node, hl);
     }
+    if (wt != IG_WEIGHT_AUTO)           ig_node_set_text_weight(ctx, node, wt);
+    if (has_tnum)                       ig_node_set_text_tabular_nums(ctx, node, true);
+    if (has_ls)                         ig_node_set_text_letter_spacing(ctx, node, ls_em);
     if (ov != IG_TEXT_OVERFLOW_DEFAULT) ig_node_set_text_overflow(ctx, node, ov);
     if (max_l > 0u)                     ig_node_set_text_max_lines(ctx, node, max_l);
     if (has_fg_sig)                     ig_bind_fg_color(ctx, node, fg_s);
@@ -411,8 +425,10 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_(ig_ctx_t *ctx, const ig_row_t
     uint32_t mc      = spec ? spec->menu_count : 0u;
     bool has_rev     = spec && spec->show_on_parent_hover;
     bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
+    bool is_baseline = spec && (spec->align_x == IG_ALIGN_BASELINE || spec->align_y == IG_ALIGN_BASELINE);
     ig_node_t node   = ig_build_row_plain_(ctx, spec);
     if (is_sticky)     ig_sticky_register_(ctx);
+    if (is_baseline)   ig_baseline_register_(ctx);
     if (has_inter)     ig_build_attach_row_inter_(ctx, node, spec);
     if (tip)           ig_build_attach_tooltip_(ctx, node, tip);
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);
@@ -430,8 +446,10 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_(ig_ctx_t *ctx, const ig_col_t
     uint32_t mc      = spec ? spec->menu_count : 0u;
     bool has_rev     = spec && spec->show_on_parent_hover;
     bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
+    bool is_baseline = spec && (spec->align_x == IG_ALIGN_BASELINE || spec->align_y == IG_ALIGN_BASELINE);
     ig_node_t node   = ig_build_col_plain_(ctx, spec);
     if (is_sticky)     ig_sticky_register_(ctx);
+    if (is_baseline)   ig_baseline_register_(ctx);
     if (has_inter)     ig_build_attach_col_inter_(ctx, node, spec);
     if (tip)           ig_build_attach_tooltip_(ctx, node, tip);
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);

@@ -849,15 +849,21 @@ function srgbToLin(c) {
   return c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4);
 }
 
-// 0..3: proportional system UI sans (400/500/600/700), 4..7: system monospace (400/500/600/700)
+// Bits 0..1: weight (400/500/600/700), bit 2: monospace, bit 3: tabular-nums
 function fontCss(slot, px) {
-  const mono = slot >= 4;
+  const base = slot & 7;
+  const mono = base >= 4;
   const weights = [400, 500, 600, 700];
-  const w = weights[slot & 3];
+  const w = weights[base & 3];
   const fam = mono
     ? '"JetBrains Mono", "Adwaita Mono", ui-monospace, SFMono-Regular, Menlo, monospace'
     : '"Adwaita Sans", "Inter", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
   return `${w} ${px}px ${fam}`;
+}
+
+function clampLetterSpacingEm(em) {
+  if (!Number.isFinite(em) || Math.abs(em) < 1e-5) return 0;
+  return Math.max(-0.25, Math.min(1.0, em));
 }
 
 class GlyphAtlas {
@@ -881,6 +887,7 @@ class GlyphAtlas {
     this.resetCount = 0;
     this.cache = new Map();
     this.measureCache = new Map();
+    this.tabDigitCache = new Map();
   }
 
   _resetShelf() {
@@ -906,34 +913,167 @@ class GlyphAtlas {
     return false;
   }
 
-  measureRun(slot, logicalPx, scale, str) {
+  _applyFontState(slot, physPx) {
+    this.ctx.font = fontCss(slot, physPx);
+  }
+
+  _getTabDigitW(slot, physPx) {
+    const tkey = `${slot & 7}:${physPx}`;
+    let dw = this.tabDigitCache.get(tkey);
+    if (dw === undefined) {
+      let maxW = 0;
+      for (let d = 0; d < 10; d++) {
+        const w = this.ctx.measureText(String(d)).width;
+        if (w > maxW) maxW = w;
+      }
+      if (this.tabDigitCache.size > 256) this.tabDigitCache.clear();
+      this.tabDigitCache.set(tkey, maxW);
+      dw = maxW;
+    }
+    return dw;
+  }
+
+  _hasAsciiDigit(str) {
+    for (let i = 0; i < str.length; i++) {
+      const c = str.charCodeAt(i);
+      if (c >= 48 && c <= 57) return true;
+    }
+    return false;
+  }
+
+  measureRun(slot, logicalPx, scale, str, letterSpacingEm = 0) {
     const sc = (scale && scale >= 0.25) ? scale : 1;
     const physPx = Math.max(8, Math.round(logicalPx * sc));
-    const key = `${slot}:${physPx}:${str}`;
+    const lsEm = clampLetterSpacingEm(letterSpacingEm);
+    const lsQ = lsEm !== 0 ? Math.round(lsEm * 10000) : 0;
+    const key = `${slot}:${physPx}:${lsQ}:${str}`;
     let physW = this.measureCache.get(key);
     if (physW === undefined) {
-      this.ctx.font = fontCss(slot, physPx);
-      physW = this.ctx.measureText(str).width;
+      this._applyFontState(slot, physPx);
+      const useTab = ((slot & 8) !== 0) && this._hasAsciiDigit(str);
+      if (lsEm === 0 && !useTab) {
+        physW = this.ctx.measureText(str).width;
+      } else {
+        const tabDigitW = useTab ? this._getTabDigitW(slot, physPx) : 0;
+        if (lsEm === 0) {
+          let acc = 0;
+          let i = 0;
+          while (i < str.length) {
+            const c = str.charCodeAt(i);
+            if (c >= 48 && c <= 57) {
+              acc += tabDigitW;
+              i++;
+            } else {
+              const s0 = i;
+              i++;
+              while (i < str.length) {
+                const cc = str.charCodeAt(i);
+                if (cc >= 48 && cc <= 57) break;
+                i++;
+              }
+              acc += this.ctx.measureText(str.slice(s0, i)).width;
+            }
+          }
+          physW = Math.max(0, acc);
+        } else {
+          const cps = Array.from(str);
+          const lsPhys = lsEm * physPx;
+          let acc = 0;
+          for (let i = 0; i < cps.length; i++) {
+            if (i > 0) acc += lsPhys;
+            const cp = cps[i];
+            if (useTab && cp.length === 1) {
+              const c = cp.charCodeAt(0);
+              if (c >= 48 && c <= 57) {
+                acc += tabDigitW;
+                continue;
+              }
+            }
+            acc += this.ctx.measureText(cp).width;
+          }
+          physW = Math.max(0, acc);
+        }
+      }
       if (this.measureCache.size > 8192) this.measureCache.clear();
       this.measureCache.set(key, physW);
     }
     return physW / sc;
   }
 
-  getRun(slot, logicalPx, scale, str) {
+  getRun(slot, logicalPx, scale, str, letterSpacingEm = 0) {
     const sc = (scale && scale >= 0.25) ? scale : 1;
     const physPx = Math.max(8, Math.round(logicalPx * sc));
-    const key = `${slot}:${physPx}:${str}`;
+    const lsEm = clampLetterSpacingEm(letterSpacingEm);
+    const lsQ = lsEm !== 0 ? Math.round(lsEm * 10000) : 0;
+    const key = `${slot}:${physPx}:${lsQ}:${str}`;
     let g = this.cache.get(key);
     if (g) return g;
 
-    this.ctx.font = fontCss(slot, physPx);
+    this._applyFontState(slot, physPx);
     const tm = this.ctx.measureText(str);
-    const bbL = Number.isFinite(tm.actualBoundingBoxLeft) ? Math.max(0, tm.actualBoundingBoxLeft) : 0;
-    const bbR = Number.isFinite(tm.actualBoundingBoxRight) ? Math.max(tm.width, tm.actualBoundingBoxRight) : tm.width;
-    const padL = Math.max(2, Math.min(16, Math.ceil(bbL) + 1));
-    const padR = Math.max(2, Math.min(16, Math.ceil(Math.max(0, bbR - tm.width)) + 1));
-    const w = Math.min(ATLAS_W - 8, Math.max(1, Math.ceil(tm.width) + padL + padR));
+    const useTab = ((slot & 8) !== 0) && this._hasAsciiDigit(str);
+    let items = null;
+    let padL = 2;
+    let padR = 2;
+    let w = 1;
+    if (lsEm === 0 && !useTab) {
+      const bbL = Number.isFinite(tm.actualBoundingBoxLeft) ? Math.max(0, tm.actualBoundingBoxLeft) : 0;
+      const bbR = Number.isFinite(tm.actualBoundingBoxRight) ? Math.max(tm.width, tm.actualBoundingBoxRight) : tm.width;
+      padL = Math.max(2, Math.min(16, Math.ceil(bbL) + 1));
+      padR = Math.max(2, Math.min(16, Math.ceil(Math.max(0, bbR - tm.width)) + 1));
+      w = Math.min(ATLAS_W - 8, Math.max(1, Math.ceil(tm.width) + padL + padR));
+    } else {
+      const tabDigitW = useTab ? this._getTabDigitW(slot, physPx) : 0;
+      items = [];
+      let pen = 0;
+      let minX = 0;
+      let maxX = 0;
+      const pushSeg = (seg, isDigit) => {
+        const cm = this.ctx.measureText(seg);
+        const cellW = isDigit ? tabDigitW : cm.width;
+        const drawX = isDigit ? (pen + (tabDigitW - cm.width) * 0.5) : pen;
+        const cL = Number.isFinite(cm.actualBoundingBoxLeft) ? Math.max(0, cm.actualBoundingBoxLeft) : 0;
+        const cR = Number.isFinite(cm.actualBoundingBoxRight) ? Math.max(cm.width, cm.actualBoundingBoxRight) : cm.width;
+        if (drawX - cL < minX) minX = drawX - cL;
+        if (drawX + cR > maxX) maxX = drawX + cR;
+        if (pen < minX) minX = pen;
+        if (pen + cellW > maxX) maxX = pen + cellW;
+        items.push({ text: seg, drawX });
+        pen += cellW;
+      };
+      if (lsEm === 0) {
+        let i = 0;
+        while (i < str.length) {
+          const c = str.charCodeAt(i);
+          if (c >= 48 && c <= 57) {
+            pushSeg(str[i], true);
+            i++;
+          } else {
+            const s0 = i;
+            i++;
+            while (i < str.length) {
+              const cc = str.charCodeAt(i);
+              if (cc >= 48 && cc <= 57) break;
+              i++;
+            }
+            pushSeg(str.slice(s0, i), false);
+          }
+        }
+      } else {
+        const cps = Array.from(str);
+        const lsPhys = lsEm * physPx;
+        for (let i = 0; i < cps.length; i++) {
+          if (i > 0) pen += lsPhys;
+          const cp = cps[i];
+          const isDigit = useTab && cp.length === 1 && cp.charCodeAt(0) >= 48 && cp.charCodeAt(0) <= 57;
+          pushSeg(cp, isDigit);
+        }
+      }
+      const leftOverhang = Math.max(0, -minX);
+      padL = Math.max(2, Math.min(ATLAS_W - 16, Math.ceil(leftOverhang) + 1));
+      padR = 2;
+      w = Math.min(ATLAS_W - 8, Math.max(1, Math.ceil(Math.max(0, maxX)) + padL + padR));
+    }
     const lineH = Math.max(6, Math.round(Math.ceil(logicalPx * 1.38) * sc));
     const asc = (tm.fontBoundingBoxAscent > 0) ? tm.fontBoundingBoxAscent : (physPx * 0.78);
     const desc = (tm.fontBoundingBoxDescent > 0) ? tm.fontBoundingBoxDescent : (physPx * 0.22);
@@ -956,9 +1096,21 @@ class GlyphAtlas {
     this.penX += w + 2;
     if (h > this.rowH) this.rowH = h;
 
+    this.ctx.save();
+    this.ctx.beginPath();
+    this.ctx.rect(x, y, w, h);
+    this.ctx.clip();
     this.ctx.fillStyle = "#ffffff";
     this.ctx.textBaseline = "alphabetic";
-    this.ctx.fillText(str, x + padL, y + baselineOff);
+    if (!items) {
+      this.ctx.fillText(str, x + padL, y + baselineOff);
+    } else {
+      const originX = x + padL;
+      for (let i = 0; i < items.length; i++) {
+        this.ctx.fillText(items[i].text, originX + items[i].drawX, y + baselineOff);
+      }
+    }
+    this.ctx.restore();
     this.dirtyX0 = Math.min(this.dirtyX0, Math.max(0, x - 1));
     this.dirtyY0 = Math.min(this.dirtyY0, Math.max(0, y - 1));
     this.dirtyX1 = Math.max(this.dirtyX1, Math.min(ATLAS_W, x + w + 1));
@@ -1762,13 +1914,13 @@ export async function mountIgni(canvas, opts = {}) {
         new Uint8Array(mem.buffer, outPtr, bytes.length).set(bytes);
         return bytes.length >>> 0;
       },
-      ig_wasm_js_measure_run: (slot, logicalPx, scale, ptr, len) => {
+      ig_wasm_js_measure_run: (slot, logicalPx, scale, lsEm, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
-        return atlas.measureRun(slot, logicalPx, scale, str);
+        return atlas.measureRun(slot, logicalPx, scale, str, lsEm);
       },
-      ig_wasm_js_emit_run: (slot, logicalPx, scale, pxX, pxY, r, g, b, a, stemDark, ptr, len) => {
+      ig_wasm_js_emit_run: (slot, logicalPx, scale, lsEm, pxX, pxY, r, g, b, a, stemDark, ptr, len) => {
         const str = dec.decode(new Uint8Array(mem.buffer, ptr, len));
-        const run = atlas.getRun(slot, logicalPx, scale, str);
+        const run = atlas.getRun(slot, logicalPx, scale, str, lsEm);
         wasm.ig_wasm_push_glyph_quad(
           Math.round(pxX) - run.padL, Math.round(pxY), run.w, run.h,
           run.u0, run.v0, run.u1, run.v1, r, g, b, a, stemDark

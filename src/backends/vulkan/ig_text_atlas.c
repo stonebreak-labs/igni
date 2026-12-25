@@ -432,6 +432,17 @@ bool ig_text_atlas_init_ex(ig_text_atlas_t *a,
         hb_font_set_scale(a->hb_fonts[i], 15 * 64, 15 * 64);
     }
 
+    if (a->faces[0] && a->faces[0]->units_per_EM > 0 && a->faces[0]->ascender > 0) {
+        float upm = (float)a->faces[0]->units_per_EM;
+        a->sans_ascent_em  = (float)a->faces[0]->ascender / upm;
+        a->sans_descent_em = a->faces[0]->descender < 0 ? ((float)(-a->faces[0]->descender) / upm) : 0.20f;
+    }
+    if (a->faces[4] && a->faces[4]->units_per_EM > 0 && a->faces[4]->ascender > 0) {
+        float upm = (float)a->faces[4]->units_per_EM;
+        a->mono_ascent_em  = (float)a->faces[4]->ascender / upm;
+        a->mono_descent_em = a->faces[4]->descender < 0 ? ((float)(-a->faces[4]->descender) / upm) : 0.20f;
+    }
+
     a->hb_buf      = hb_buffer_create();
     a->pixels      = (uint8_t *)calloc((size_t)IG_ATLAS_W * (size_t)IG_ATLAS_H, 1u);
     a->shape_cache = (ig_shaped_run_t *)calloc(IG_ATLAS_SHAPE_CACHE_SLOTS, sizeof(ig_shaped_run_t));
@@ -605,10 +616,19 @@ const ig_atlas_glyph_t *ig_text_atlas_get(ig_text_atlas_t *a, uint16_t font_id,
 
 /* ==================== HarfBuzz Shaped-Run Cache & Measurement (v1.0) ==================== */
 
-static uint64_t shape_run_hash(uint16_t font_id, uint16_t px_size, const char *str, size_t len) {
+static float atlas_clamp_ls_em(float em) {
+    if (!isfinite(em) || fabsf(em) < 1e-5f) return 0.0f;
+    if (em < -0.25f) return -0.25f;
+    if (em >  1.0f)  return  1.0f;
+    return em;
+}
+
+static uint64_t shape_run_hash(uint16_t font_id, uint16_t px_size, uint8_t flags,
+                               const char *str, size_t len) {
     uint64_t h = UINT64_C(14695981039346656037);
     h ^= (uint64_t)font_id; h *= UINT64_C(1099511628211);
     h ^= (uint64_t)px_size; h *= UINT64_C(1099511628211);
+    h ^= (uint64_t)flags;   h *= UINT64_C(1099511628211);
     for (size_t i = 0u; i < len; i++) {
         h ^= (uint8_t)str[i];
         h *= UINT64_C(1099511628211);
@@ -617,13 +637,18 @@ static uint64_t shape_run_hash(uint16_t font_id, uint16_t px_size, const char *s
 }
 
 static bool shape_run_fill(ig_text_atlas_t *a, ig_shaped_run_t *dst,
-                           uint64_t h, uint16_t font_id, uint16_t px_size,
+                           uint64_t h, uint16_t font_id, uint16_t px_size, uint8_t flags,
                            const char *str, size_t len, bool save_text) {
     ig_text_atlas_set_size(a, font_id, px_size);
     hb_buffer_clear_contents(a->hb_buf);
     hb_buffer_add_utf8(a->hb_buf, str, (int)len, 0, (int)len);
     hb_buffer_guess_segment_properties(a->hb_buf);
-    hb_shape(a->hb_fonts[font_id], a->hb_buf, NULL, 0);
+    if (flags & IG_TEXT_MEAS_TABULAR_NUMS) {
+        const hb_feature_t feat_tnum = { HB_TAG('t', 'n', 'u', 'm'), 1u, 0u, (unsigned int)-1 };
+        hb_shape(a->hb_fonts[font_id], a->hb_buf, &feat_tnum, 1u);
+    } else {
+        hb_shape(a->hb_fonts[font_id], a->hb_buf, NULL, 0u);
+    }
 
     unsigned int count = 0u;
     hb_glyph_info_t *info = hb_buffer_get_glyph_infos(a->hb_buf, &count);
@@ -650,38 +675,44 @@ static bool shape_run_fill(ig_text_atlas_t *a, ig_shaped_run_t *dst,
     }
 
     float adv = 0.0f;
+    uint32_t clusters = 0u;
     for (unsigned int i = 0u; i < count; i++) {
         dst->glyphs[i].codepoint = info[i].codepoint;
+        dst->glyphs[i].cluster   = info[i].cluster;
         dst->glyphs[i].x_offset  = pos[i].x_offset;
         dst->glyphs[i].y_offset  = pos[i].y_offset;
         dst->glyphs[i].x_advance = pos[i].x_advance;
         adv += (float)pos[i].x_advance / 64.0f;
+        if (i == 0u || info[i].cluster != info[i - 1u].cluster) clusters++;
     }
 
     dst->hash           = h;
     dst->font_id        = font_id;
     dst->px_size        = px_size;
+    dst->flags          = flags;
     dst->text_len       = (uint32_t)len;
     dst->glyph_count    = count;
+    dst->cluster_count  = clusters;
     dst->total_adv_phys = adv;
     dst->last_use       = ++a->shape_tick;
     dst->used           = true;
     return true;
 }
 
-const ig_shaped_run_t *ig_text_atlas_shape_run(ig_text_atlas_t *a, uint16_t font_id,
-                                                 uint16_t px_size, const char *str, size_t len) {
+const ig_shaped_run_t *ig_text_atlas_shape_run_ex(ig_text_atlas_t *a, uint16_t font_id,
+                                                  uint16_t px_size, uint8_t flags,
+                                                  const char *str, size_t len) {
     if (!a || !str || len == 0u) return NULL;
     if (font_id >= IG_ATLAS_MAX_FONTS) font_id = 0u;
     if (px_size < 8u) px_size = 8u;
     if (px_size > 128u) px_size = 128u;
 
     if (!a->shape_cache || len > IG_ATLAS_SHAPE_MAX_TEXT) {
-        return shape_run_fill(a, &a->shape_scratch, 0u, font_id, px_size, str, len, false)
+        return shape_run_fill(a, &a->shape_scratch, 0u, font_id, px_size, flags, str, len, false)
              ? &a->shape_scratch : NULL;
     }
 
-    uint64_t h = shape_run_hash(font_id, px_size, str, len);
+    uint64_t h = shape_run_hash(font_id, px_size, flags, str, len);
     uint32_t base = (uint32_t)(h & (IG_ATLAS_SHAPE_CACHE_SLOTS - 1u)) & ~3u;
     uint32_t lru_idx = base;
     uint64_t lru_tick = UINT64_MAX;
@@ -691,7 +722,7 @@ const ig_shaped_run_t *ig_text_atlas_shape_run(ig_text_atlas_t *a, uint16_t font
         ig_shaped_run_t *e = &a->shape_cache[idx];
         if (e->used) {
             if (e->hash == h && e->font_id == font_id && e->px_size == px_size &&
-                e->text_len == (uint32_t)len && memcmp(e->text, str, len) == 0) {
+                e->flags == flags && e->text_len == (uint32_t)len && memcmp(e->text, str, len) == 0) {
                 e->last_use = ++a->shape_tick;
                 return e;
             }
@@ -707,11 +738,17 @@ const ig_shaped_run_t *ig_text_atlas_shape_run(ig_text_atlas_t *a, uint16_t font
     }
 
     ig_shaped_run_t *slot = &a->shape_cache[lru_idx];
-    return shape_run_fill(a, slot, h, font_id, px_size, str, len, true) ? slot : NULL;
+    return shape_run_fill(a, slot, h, font_id, px_size, flags, str, len, true) ? slot : NULL;
 }
 
-float ig_text_atlas_measure_run(ig_text_atlas_t *a, uint16_t font_id, float logical_px,
-                                 float scale, const char *str, size_t len) {
+const ig_shaped_run_t *ig_text_atlas_shape_run(ig_text_atlas_t *a, uint16_t font_id,
+                                                 uint16_t px_size, const char *str, size_t len) {
+    return ig_text_atlas_shape_run_ex(a, font_id, px_size, 0u, str, len);
+}
+
+float ig_text_atlas_measure_run_ex(ig_text_atlas_t *a, uint16_t font_id, float logical_px,
+                                   float scale, uint8_t flags, float letter_spacing_em,
+                                   const char *str, size_t len) {
     if (!a || !str || len == 0u) return 0.0f;
     if (font_id >= IG_ATLAS_MAX_FONTS) font_id = 0u;
     if (scale < 0.5f) scale = 1.0f;
@@ -719,14 +756,33 @@ float ig_text_atlas_measure_run(ig_text_atlas_t *a, uint16_t font_id, float logi
     if (phys_px < 8u) phys_px = 8u;
     if (phys_px > 128u) phys_px = 128u;
 
-    const ig_shaped_run_t *run = ig_text_atlas_shape_run(a, font_id, phys_px, str, len);
-    return run ? (run->total_adv_phys / scale) : 0.0f;
+    const ig_shaped_run_t *run = ig_text_atlas_shape_run_ex(a, font_id, phys_px, flags, str, len);
+    if (!run) return 0.0f;
+    float adv_phys = run->total_adv_phys;
+    float ls_em = atlas_clamp_ls_em(letter_spacing_em);
+    if (ls_em != 0.0f && run->cluster_count > 1u) {
+        adv_phys += (ls_em * (float)phys_px) * (float)(run->cluster_count - 1u);
+        if (adv_phys < 0.0f) adv_phys = 0.0f;
+    }
+    return adv_phys / scale;
 }
 
-ig_vec2_t ig_text_atlas_measure_v1_w(const char *text, size_t len, float font_px,
-                                       bool monospace, uint8_t weight, bool wrap,
-                                       float max_w, void *ud) {
+float ig_text_atlas_measure_run(ig_text_atlas_t *a, uint16_t font_id, float logical_px,
+                                 float scale, const char *str, size_t len) {
+    return ig_text_atlas_measure_run_ex(a, font_id, logical_px, scale, 0u, 0.0f, str, len);
+}
+
+ig_vec2_t ig_text_atlas_measure_v1_ex(const char *text, size_t len, float font_px,
+                                      const ig_text_meas_opts_t *opts, float max_w, void *ud) {
     ig_text_atlas_t *a = (ig_text_atlas_t *)ud;
+    bool monospace  = opts ? opts->monospace : false;
+    uint8_t weight  = opts ? opts->weight : 0u;
+    uint8_t raw_fl  = opts ? opts->flags : 0u;
+    uint8_t flags   = (uint8_t)(raw_fl & IG_TEXT_MEAS_TABULAR_NUMS);
+    bool exact_adv  = (raw_fl & IG_TEXT_MEAS_EXACT_ADVANCE) != 0u;
+    bool wrap       = opts ? opts->wrap : false;
+    float ls_em     = opts ? atlas_clamp_ls_em(opts->letter_spacing_em) : 0.0f;
+
     float fpx = font_px > 1.0f ? font_px : 14.0f;
     float line_h = ceilf(fpx * 1.38f);
     if (!a || !text || len == 0u) {
@@ -736,7 +792,11 @@ ig_vec2_t ig_text_atlas_measure_v1_w(const char *text, size_t len, float font_px
 
     uint16_t slot = ig_text_atlas_slot(monospace, weight);
     float sc = a->measure_dpi_scale >= 0.5f ? a->measure_dpi_scale : 1.0f;
-    float space_w = ig_text_atlas_measure_run(a, slot, fpx, sc, " ", 1u);
+    uint16_t phys_px = (uint16_t)lroundf(fpx * sc);
+    if (phys_px < 8u) phys_px = 8u;
+    if (phys_px > 128u) phys_px = 128u;
+    float ls_log = (ls_em != 0.0f) ? ((ls_em * (float)phys_px) / sc) : 0.0f;
+    float space_w = ig_text_atlas_measure_run_ex(a, slot, fpx, sc, flags, 0.0f, " ", 1u);
 
     float max_line_w = 0.0f;
     float cur_w = 0.0f;
@@ -762,8 +822,9 @@ ig_vec2_t ig_text_atlas_measure_v1_w(const char *text, size_t len, float font_px
             size_t ws = i;
             while (i < len && text[i] != ' ' && text[i] != '\n') i++;
             size_t wlen = i - ws;
-            float ww = (wlen > 0u) ? ig_text_atlas_measure_run(a, slot, fpx, sc, text + ws, wlen) : 0.0f;
-            float need = cur_w + (float)pending_spaces * space_w + ww;
+            float ww = (wlen > 0u) ? ig_text_atlas_measure_run_ex(a, slot, fpx, sc, flags, ls_em, text + ws, wlen) : 0.0f;
+            float sp_track = (cur_w > 0.0f && pending_spaces > 0u) ? ((float)(pending_spaces + 1u) * ls_log) : 0.0f;
+            float need = fmaxf(0.0f, cur_w + (float)pending_spaces * space_w + sp_track + ww);
             if (cur_w > 0.0f && need > max_w + 0.25f) {
                 if (cur_w > max_line_w) max_line_w = cur_w;
                 cur_w = ww;
@@ -775,14 +836,27 @@ ig_vec2_t ig_text_atlas_measure_v1_w(const char *text, size_t len, float font_px
         } else {
             size_t ls = i;
             while (i < len && text[i] != '\n') i++;
-            float lw = ig_text_atlas_measure_run(a, slot, fpx, sc, text + ls, i - ls);
+            float lw = ig_text_atlas_measure_run_ex(a, slot, fpx, sc, flags, ls_em, text + ls, i - ls);
             cur_w += lw;
         }
     }
     if (cur_w > max_line_w) max_line_w = cur_w;
-    float out_w = wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f);
+    float out_w = exact_adv ? max_line_w : (wrap ? ceilf(max_line_w) : ceilf(max_line_w + 1.0f));
     ig_vec2_t out = { out_w, (float)lines * line_h };
     return out;
+}
+
+ig_vec2_t ig_text_atlas_measure_v1_w(const char *text, size_t len, float font_px,
+                                       bool monospace, uint8_t weight, bool wrap,
+                                       float max_w, void *ud) {
+    ig_text_meas_opts_t opts = {
+        .weight = weight,
+        .flags = 0u,
+        .letter_spacing_em = 0.0f,
+        .monospace = monospace,
+        .wrap = wrap,
+    };
+    return ig_text_atlas_measure_v1_ex(text, len, font_px, &opts, max_w, ud);
 }
 
 ig_vec2_t ig_text_atlas_measure_v1(const char *text, size_t len, float font_px,
