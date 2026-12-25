@@ -2126,6 +2126,8 @@ bool ig_layout_solve(ig_ctx_t *ctx, ig_win_t win) {
     return true;
 }
 
+#include "ig_layout_fit.h"
+
 static float ig_sticky_clamp_axis(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                                   uint32_t sidx, float top_px, float trail_pad, bool horiz) {
     const ig_nodes_soa_t  *n   = &ctx->nodes;

@@ -3,9 +3,9 @@
 
 /* Vblank-Locked Display-Rate Animation & Shader Pacing (Igni v0.5.0 Item 20)
  * Included internally by src/backends/wayland/ig_wayland.c.
- * Coalesces mid-vblank extra_fd/wake_fd/timer_fd bursts into reactive signals
- * without advancing animations/on_frame or submitting redundant Vulkan frames
- * while an in-flight wl_surface.frame callback is pending; sleeps at 0% idle CPU. */
+ * Designates ONE active mapped pacing window for the global vblank step clock,
+ * coalesces mid-vblank wakeups without redundant submits or clean-sibling commits,
+ * starts idle-to-active motion cleanly at t=0, and sleeps at 0% idle CPU. */
 
 #define IG_WL_OCCLUSION_MS 100u
 
@@ -14,7 +14,7 @@ static void wl_frame_done(void *data, struct wl_callback *cb, uint32_t time_ms) 
     if (w && w->frame_cb == cb) {
         w->frame_cb          = NULL;
         w->frame_cb_armed_ms = 0u;
-        if (w->be) {
+        if (w->be && ig_win_eq(w->be->pacing_win, w->handle)) {
             w->be->frame_cb_fired    = true;
             w->be->frame_cb_time_ms  = time_ms;
             w->be->frame_cb_has_time = true;
@@ -42,13 +42,67 @@ static void arm_core_timerfd(ig_wl_backend_t *be, uint64_t now_ms) {
 
 static bool wl_win_is_dirty_for_render(const ig_wl_backend_t *be, const ig_wl_win_t *w, bool first_frame) {
     if (!be || !be->ctx || !w || !w->active || !w->configured) return false;
+    if (w->popup_reposition_pending) return false;
     if (first_frame || w->needs_resize || w->fit_dirty) return true;
     ig_node_t root = ig_win_root(be->ctx, w->handle);
     if (ig_node_is_null(root)) return false;
-    return ig_node_dirty_mask(be->ctx, root) != IG_DIRTY_NONE;
+    uint8_t d = ig_node_dirty_mask(be->ctx, root);
+    return (d & (IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE | IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) != 0u;
 }
 
-static double wl_pacing_compute_dt(ig_wl_backend_t *be, bool from_vblank, double now_f64) {
+static bool wl_win_can_pace(const ig_wl_backend_t *be, const ig_wl_win_t *w, bool first_frame) {
+    if (!w || !w->active || !w->configured || !w->wl_surf) return false;
+    if (w->popup_reposition_pending) return false;
+    if (w->is_lock && !w->vk_surf.headless && w->vk_surf.swapchain == VK_NULL_HANDLE) {
+        return wl_win_is_dirty_for_render(be, w, first_frame);
+    }
+    return true;
+}
+
+static ig_wl_win_t *wl_pick_pacing_win(ig_wl_backend_t *be, bool first_frame) {
+    ig_wl_win_t *cur = !ig_win_is_null(be->pacing_win) ? find_win_by_handle(be, be->pacing_win) : NULL;
+    if (cur && !wl_win_can_pace(be, cur, first_frame)) cur = NULL;
+    if (cur && cur->frame_cb) return cur;
+    if (cur && wl_win_is_dirty_for_render(be, cur, first_frame)) return cur;
+
+    /* Prefer a dirty paceable window so clean sibling windows never commit spuriously */
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        ig_wl_win_t *w = &be->wins[i];
+        if (!wl_win_can_pace(be, w, first_frame)) continue;
+        if (wl_win_is_dirty_for_render(be, w, first_frame)) {
+            if (cur && cur != w && cur->target_output_global != w->target_output_global) {
+                be->has_last_vblank_cb_ms = false;
+            }
+            be->pacing_win = w->handle;
+            return w;
+        }
+    }
+    if (cur) return cur;
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        ig_wl_win_t *w = &be->wins[i];
+        if (wl_win_can_pace(be, w, first_frame)) {
+            be->pacing_win = w->handle;
+            be->has_last_vblank_cb_ms = false;
+            return w;
+        }
+    }
+    be->pacing_win = IG_WIN_NULL;
+    return NULL;
+}
+
+static double wl_pacing_compute_dt(ig_wl_backend_t *be, bool from_vblank,
+                                   bool was_idle, double now_f64) {
+    if (was_idle && !from_vblank) {
+        /* Idle-to-active resume: start newly triggered motion at t=0 without a 100ms snap */
+        be->last_step_ms_f64      = now_f64;
+        be->has_last_vblank_cb_ms = false;
+        if (!be->vblank_clock_inited) {
+            be->vblank_clock_ms     = now_f64;
+            be->vblank_clock_inited = true;
+        }
+        return 0.0;
+    }
+
     double dt_sec = 1.0 / 60.0;
     if (from_vblank && be->frame_cb_has_time) {
         uint32_t cb_ms = be->frame_cb_time_ms;
@@ -58,10 +112,10 @@ static double wl_pacing_compute_dt(ig_wl_backend_t *be, bool from_vblank, double
                 dt_sec = (double)delta_ms * 0.001;
             } else if (delta_ms > 1000u) {
                 dt_sec = 0.100;
-            } else {
+            } else if (be->last_step_ms_f64 > 0.0) {
                 dt_sec = (now_f64 - be->last_step_ms_f64) * 0.001;
             }
-        } else {
+        } else if (be->last_step_ms_f64 > 0.0) {
             dt_sec = (now_f64 - be->last_step_ms_f64) * 0.001;
         }
         if (cb_ms != 0u) {
@@ -181,7 +235,7 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
         }
     }
 
-    bool pre_continuous = (ig_anim_active_count(be->ctx) > 0u) ||
+    bool pre_continuous = ig_anim_has_active(be->ctx) ||
                           ig_ctx_has_active_frame_cbs(be->ctx) ||
                           be->last_tick_wants;
     bool vblank_fired   = be->frame_cb_fired;
@@ -190,15 +244,14 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
                           (any_occluded && (pre_continuous || any_dirty));
 
     if (should_step) {
-        double dt_sec = wl_pacing_compute_dt(be, vblank_fired, now_f64);
+        bool was_idle = !be->pacing_active;
+        double dt_sec = wl_pacing_compute_dt(be, vblank_fired, was_idle, now_f64);
         be->frame_cb_fired    = false;
         be->frame_cb_has_time = false;
         be->last_frame_ms     = now;
 
         bool anim_active = ig_anim_tick(be->ctx, (float)dt_sec);
-        if (ig_ctx_has_active_frame_cbs(be->ctx)) {
-            ig_ctx_tick_frames(be->ctx, be->vblank_clock_ms);
-        }
+        ig_ctx_tick_frames(be->ctx, be->vblank_clock_ms);
         bool tick_wants = be->on_tick ? be->on_tick(be->ctx, (float)dt_sec, be->on_tick_ud) : false;
         be->last_tick_wants = tick_wants;
         if (any_occluded && !vblank_fired) {
@@ -208,7 +261,8 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
                 }
             }
         }
-        out.want_continuous = anim_active || ig_ctx_has_active_frame_cbs(be->ctx) || tick_wants;
+        out.want_continuous = anim_active || ig_anim_has_active(be->ctx) ||
+                              ig_ctx_has_active_frame_cbs(be->ctx) || tick_wants;
     } else {
         out.want_continuous = pre_continuous;
     }
@@ -220,9 +274,15 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
     for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
         if (wl_win_is_dirty_for_render(be, &be->wins[i], first_frame)) any_post_dirty = true;
     }
-    if (!out.want_continuous) {
+    if (out.want_continuous) {
+        be->pacing_active = true;
+    } else {
+        be->pacing_active         = false;
         be->has_last_vblank_cb_ms = false;
         be->last_anim_present_ms  = 0.0;
+        if (!ig_ctx_has_active_frame_cbs(be->ctx)) {
+            ig_ctx_tick_frames(be->ctx, be->vblank_clock_ms);
+        }
         if (!any_post_dirty) {
             wl_pacing_cancel_all_cbs(be);
             be->frame_cb_fired    = false;
@@ -230,19 +290,28 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
         }
     }
 
-    /* Render only windows without an in-flight wl_surface.frame callback;
-     * arm wl_surface.frame immediately before present ONLY while continuous pacing is active. */
+    /* Pick ONE pacing window and initialize armed state from any existing in-flight callback */
+    ig_wl_win_t *pacing_w = out.want_continuous ? wl_pick_pacing_win(be, first_frame) : NULL;
     bool armed_any = false;
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        if (be->wins[i].active && be->wins[i].frame_cb) {
+            armed_any = true;
+            break;
+        }
+    }
+
     for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
         ig_wl_win_t *w = &be->wins[i];
         if (!w->active || !w->configured) continue;
-        if (w->frame_cb && !first_frame) {
+        if (any_inflight && !any_occluded && !first_frame) {
             /* Mid-vblank wakeup: skip redundant Vulkan submission until compositor vblank fires */
             continue;
         }
-        bool w_dirty = wl_win_is_dirty_for_render(be, w, first_frame);
-        bool arm_this = out.want_continuous && w->wl_surf && !w->frame_cb &&
-                        (w_dirty || !armed_any);
+        if (w->frame_cb && !first_frame) continue;
+        bool w_dirty  = wl_win_is_dirty_for_render(be, w, first_frame);
+        bool is_pacer = (pacing_w == w);
+        bool arm_this = out.want_continuous && is_pacer && !armed_any &&
+                        wl_win_can_pace(be, w, first_frame) && !w->frame_cb;
         if (arm_this) {
             wl_pacing_arm_frame_cb(w, now);
             if (w->frame_cb) armed_any = true;
@@ -251,11 +320,17 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
         if (w_dirty || first_frame) {
             (void)wl_backend_render_win_ex(be, w->handle, first_frame, NULL, NULL, &presented);
         }
-        if (w->frame_cb && !presented && w->wl_surf && w->configured &&
-            (!w->is_lock || w->vk_surf.swapchain != VK_NULL_HANDLE)) {
-            wl_surface_commit(w->wl_surf);
+        if (w->frame_cb && !presented) {
+            if (w->is_lock && !w->vk_surf.headless && w->vk_surf.swapchain == VK_NULL_HANDLE) {
+                wl_callback_destroy(w->frame_cb);
+                w->frame_cb          = NULL;
+                w->frame_cb_armed_ms = 0u;
+                armed_any            = false;
+            } else if (w->wl_surf && w->configured && !w->popup_reposition_pending) {
+                wl_surface_commit(w->wl_surf);
+            }
         }
-        if (w->configured && w->needs_resize && !w->vk_surf.minimized) {
+        if (w->configured && w->needs_resize && !w->vk_surf.minimized && !w->popup_reposition_pending) {
             out.any_needs_resize = true;
         }
     }

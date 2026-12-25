@@ -67,6 +67,7 @@ ig_anim_t ig_transition_bg_color(ig_ctx_t *ctx, ig_node_t node, ig_rgba_t target
 void       ig_anim_cancel(ig_ctx_t *ctx, ig_anim_t anim);
 bool       ig_anim_is_active(const ig_ctx_t *ctx, ig_anim_t anim);
 uint32_t   ig_anim_active_count(const ig_ctx_t *ctx);
+bool       ig_anim_has_active(const ig_ctx_t *ctx);
 
 /* Advance all springs/transitions by dt_sec; returns true if any animation remains active */
 bool       ig_anim_tick(ig_ctx_t *ctx, float dt_sec);

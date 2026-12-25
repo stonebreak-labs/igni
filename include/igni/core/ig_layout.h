@@ -37,6 +37,13 @@ void ig_layout_set_measurer(ig_ctx_t *ctx, ig_measure_text_fn fn, void *ud);
  */
 bool ig_layout_solve(ig_ctx_t *ctx, ig_win_t win);
 
+/* Side-effect-free natural content measurement for auto-fit windows (layer-shell / popup).
+ * Never mutates win->w/h, bp_sig, size_sig, focus, scroll_x/y, layout_out, observers, or flip_flush. */
+void ig_layout_measure_win_content(const ig_ctx_t *ctx, ig_win_t win,
+                                   float avail_w, float avail_h,
+                                   bool fit_w, bool fit_h,
+                                   float *out_w, float *out_h);
+
 /* Scope-owned post-layout geometry observer callback.
  * Fires at the end of ig_layout_solve() whenever `node`'s solved rect (x, y, w, h)
  * changes by > 0.5px (or on its first non-empty layout solve). Automatically cleaned up

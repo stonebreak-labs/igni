@@ -1141,6 +1141,16 @@ static void wl_output_commit_done(ig_wl_output_info_t *o) {
     if (be && be->session_lock_ops && be->session_lock_ops->on_output_done) {
         be->session_lock_ops->on_output_done(be, o);
     }
+    if (be) {
+        for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+            ig_wl_win_t *w = &be->wins[i];
+            if (w->active && (w->fit_content_w || w->fit_content_h)) {
+                w->fit_clamp_w = 0u;
+                w->fit_clamp_h = 0u;
+                w->fit_dirty   = true;
+            }
+        }
+    }
 }
 
 static void output_geometry(void *data, struct wl_output *wo,
@@ -1369,6 +1379,38 @@ static const struct wp_fractional_scale_v1_listener k_frac_l = { .preferred_scal
 static void xdg_surf_configure(void *data, struct xdg_surface *xs, uint32_t serial) {
     ig_wl_win_t *w = (ig_wl_win_t *)data;
     xdg_surface_ack_configure(xs, serial);
+    if (!w || !w->active) return;
+    if (w->is_popup && w->popup_has_cfg) {
+        if (w->popup_cfg_w > 0) w->logical_w = (float)w->popup_cfg_w;
+        if (w->popup_cfg_h > 0) w->logical_h = (float)w->popup_cfg_h;
+        if (w->fit_content_w && w->popup_cfg_w > 0) {
+            if (w->fit_req_pending_w) {
+                w->fit_clamp_w       = ((uint32_t)w->popup_cfg_w < w->fit_last_req_w) ? (uint32_t)w->popup_cfg_w : 0u;
+                w->fit_req_pending_w = false;
+            } else if (w->fit_last_req_w > 0u && (uint32_t)w->popup_cfg_w < w->fit_last_req_w) {
+                w->fit_clamp_w = (uint32_t)w->popup_cfg_w;
+            }
+        }
+        if (w->fit_content_h && w->popup_cfg_h > 0) {
+            if (w->fit_req_pending_h) {
+                w->fit_clamp_h       = ((uint32_t)w->popup_cfg_h < w->fit_last_req_h) ? (uint32_t)w->popup_cfg_h : 0u;
+                w->fit_req_pending_h = false;
+            } else if (w->fit_last_req_h > 0u && (uint32_t)w->popup_cfg_h < w->fit_last_req_h) {
+                w->fit_clamp_h = (uint32_t)w->popup_cfg_h;
+            }
+        }
+        w->popup_has_cfg = false;
+        if (w->popup_reposition_pending &&
+            (w->popup_repositioned_token == w->popup_reposition_token || !w->xdg_pop)) {
+            w->popup_reposition_pending = false;
+            w->needs_resize             = true;
+        }
+        if (w->xdg_surf) {
+            xdg_surface_set_window_geometry(w->xdg_surf, 0, 0,
+                                            (int32_t)lroundf(w->logical_w),
+                                            (int32_t)lroundf(w->logical_h));
+        }
+    }
     w->configured = true;
     sync_win_surface_scale(w);
 }
@@ -1458,9 +1500,11 @@ static void xdg_pop_configure(void *data, struct xdg_popup *xp, int32_t x, int32
                               int32_t width, int32_t height) {
     (void)xp; (void)x; (void)y;
     ig_wl_win_t *w = (ig_wl_win_t *)data;
+    if (!w || !w->active) return;
     if (width > 0 && height > 0) {
-        w->logical_w = (float)width;
-        w->logical_h = (float)height;
+        w->popup_cfg_w   = width;
+        w->popup_cfg_h   = height;
+        w->popup_has_cfg = true;
     }
 }
 
@@ -1471,7 +1515,11 @@ static void xdg_pop_done(void *data, struct xdg_popup *xp) {
 }
 #ifdef XDG_POPUP_REPOSITION_SINCE_VERSION
 static void xdg_pop_repositioned(void *data, struct xdg_popup *xp, uint32_t token) {
-    (void)data; (void)xp; (void)token;
+    (void)xp;
+    ig_wl_win_t *w = (ig_wl_win_t *)data;
+    if (w && w->active) {
+        w->popup_repositioned_token = token;
+    }
 }
 #endif
 static const struct xdg_popup_listener k_xdg_pop_l = {
@@ -1487,6 +1535,22 @@ static void layer_surf_configure(void *data, struct zwlr_layer_surface_v1 *ls,
     ig_wl_win_t *w = (ig_wl_win_t *)data;
     zwlr_layer_surface_v1_ack_configure(ls, serial);
     if (!w || !w->active) return;
+    if (w->fit_content_w && width > 0u) {
+        if (w->fit_req_pending_w) {
+            w->fit_clamp_w       = (width < w->fit_last_req_w) ? width : 0u;
+            w->fit_req_pending_w = false;
+        } else if (w->fit_last_req_w > 0u && width < w->fit_last_req_w) {
+            w->fit_clamp_w = width;
+        }
+    }
+    if (w->fit_content_h && height > 0u) {
+        if (w->fit_req_pending_h) {
+            w->fit_clamp_h       = (height < w->fit_last_req_h) ? height : 0u;
+            w->fit_req_pending_h = false;
+        } else if (w->fit_last_req_h > 0u && height < w->fit_last_req_h) {
+            w->fit_clamp_h = height;
+        }
+    }
     if (width > 0u)                 w->logical_w = (float)width;
     else if (w->layer_req_w > 0u)   w->logical_w = (float)w->layer_req_w;
     if (height > 0u)                w->logical_h = (float)height;
@@ -1894,6 +1958,12 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     if (w->xdg_surf)   xdg_surface_destroy(w->xdg_surf);
     if (w->wl_surf)    wl_surface_destroy(w->wl_surf);
     if (ig_win_eq(be->ptr_win, win)) be->ptr_win = IG_WIN_NULL;
+    if (ig_win_eq(be->pacing_win, win)) {
+        be->pacing_win            = IG_WIN_NULL;
+        be->frame_cb_fired        = false;
+        be->frame_cb_has_time     = false;
+        be->has_last_vblank_cb_ms = false;
+    }
     if (ig_win_eq(be->kbd_win, win)) {
         repeat_disarm(be);
         be->kbd_win = IG_WIN_NULL;
@@ -2629,7 +2699,11 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     }
 
     if ((w->fit_content_w || w->fit_content_h) && (w->is_layer || w->is_popup)) {
-        if (wl_fit_apply_before_render(be, w, force_compile)) {
+        ig_wl_fit_status_t fstat = wl_fit_apply_before_render(be, w, force_compile);
+        if (fstat == IG_WL_FIT_WAIT_CONFIGURE) {
+            return true;
+        }
+        if (fstat == IG_WL_FIT_RESIZED) {
             force_compile = true;
         }
     }
@@ -2885,7 +2959,11 @@ bool ig_wl_layer_set_anchor(ig_wl_backend_t *be, ig_win_t win, uint32_t anchor) 
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->active || !w->is_layer) return false;
     w->layer_anchor = anchor;
-    if (w->fit_content_w || w->fit_content_h) w->fit_dirty = true;
+    if (w->fit_content_w || w->fit_content_h) {
+        w->fit_clamp_w = 0u;
+        w->fit_clamp_h = 0u;
+        w->fit_dirty   = true;
+    }
     if (w->layer_surf && w->wl_surf) {
         zwlr_layer_surface_v1_set_anchor(w->layer_surf, anchor);
         wl_surface_commit(w->wl_surf);
@@ -2901,7 +2979,11 @@ bool ig_wl_layer_set_margin(ig_wl_backend_t *be, ig_win_t win,
     w->layer_margin_right  = right;
     w->layer_margin_bottom = bottom;
     w->layer_margin_left   = left;
-    if (w->fit_content_w || w->fit_content_h) w->fit_dirty = true;
+    if (w->fit_content_w || w->fit_content_h) {
+        w->fit_clamp_w = 0u;
+        w->fit_clamp_h = 0u;
+        w->fit_dirty   = true;
+    }
     if (w->layer_surf && w->wl_surf) {
         zwlr_layer_surface_v1_set_margin(w->layer_surf, top, right, bottom, left);
         wl_surface_commit(w->wl_surf);
@@ -2913,6 +2995,11 @@ bool ig_wl_layer_set_exclusive_zone(ig_wl_backend_t *be, ig_win_t win, int32_t z
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->active || !w->is_layer) return false;
     w->layer_exclusive_zone = zone;
+    if (w->fit_content_w || w->fit_content_h) {
+        w->fit_clamp_w = 0u;
+        w->fit_clamp_h = 0u;
+        w->fit_dirty   = true;
+    }
     if (w->layer_surf && w->wl_surf) {
         zwlr_layer_surface_v1_set_exclusive_zone(w->layer_surf, zone);
         wl_surface_commit(w->wl_surf);

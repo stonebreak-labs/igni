@@ -3,7 +3,16 @@
 
 /* Native Content-Fit Layer-Shell & Popup Auto-Sizing (Igni v0.5.0 Item 21)
  * Included internally by src/backends/wayland/ig_wayland.c.
- * Zero synchronous wl_display_roundtrip() blocks; zero auto_gutter oscillation. */
+ * Uses side-effect-free ig_layout_measure_win_content() (zero fake ig_win_resize,
+ * zero bp_sig/size_sig/on_layout thrash, zero scroll_y reset), stabilizes
+ * compositor-clamped configures in 1 round, and synchronizes xdg_popup reposition
+ * with xdg_popup.configure + xdg_surface.configure before presenting. */
+
+typedef enum {
+    IG_WL_FIT_UNCHANGED      = 0,
+    IG_WL_FIT_RESIZED        = 1,
+    IG_WL_FIT_WAIT_CONFIGURE = 2
+} ig_wl_fit_status_t;
 
 static const ig_wl_output_info_t *wl_fit_resolve_output(const ig_wl_backend_t *be,
                                                         const ig_wl_win_t *w) {
@@ -80,109 +89,9 @@ static void wl_fit_workarea_bounds(const ig_wl_backend_t *be, const ig_wl_win_t 
     *out_floor_h = floor_h;
 }
 
-static bool wl_fit_len_is_fixed(ig_len_t len) {
-    return len.unit == IG_LEN_PX || len.unit == IG_LEN_REM;
-}
-
-static float wl_fit_measure_axis(const ig_ctx_t *ctx, ig_node_t node, float rem_px,
-                                 bool is_root, bool horiz, uint32_t depth) {
-    if (!ig_node_is_alive(ctx, node) || !ig_node_is_visible(ctx, node)) return 0.0f;
-    const ig_layout_in_t  *li = ig_node_get_layout(ctx, node);
-    const ig_layout_out_t *lo = ig_node_get_rect_out(ctx, node);
-    if (!li || !lo || li->display == IG_DISPLAY_NONE) return 0.0f;
-    if (depth >= 64u) return horiz ? lo->rect.w : lo->rect.h;
-
-    ig_len_t axis_len = horiz ? li->width : li->height;
-    ig_len_t min_len  = horiz ? li->min_w : li->min_h;
-    ig_len_t max_len  = horiz ? li->max_w : li->max_h;
-    bool     scroll_a = horiz ? li->scroll_x : li->scroll_y;
-
-    ig_node_t first = ig_node_first_child(ctx, node);
-    if (ig_node_is_null(first)) {
-        if (!is_root && (axis_len.unit == IG_LEN_GROW || li->flex_grow > 0.0f)) {
-            if (wl_fit_len_is_fixed(min_len)) {
-                return ig_len_resolve(min_len, 0.0f, rem_px, 0.0f);
-            }
-            if (ig_node_kind(ctx, node) == IG_NODE_TEXT && lo->measure_valid) {
-                return horiz ? lo->cache_out_w : lo->cache_out_h;
-            }
-            return 0.0f;
-        }
-        if (ig_node_kind(ctx, node) == IG_NODE_TEXT && axis_len.unit == IG_LEN_AUTO && lo->measure_valid) {
-            return horiz ? lo->cache_out_w : lo->cache_out_h;
-        }
-        return horiz ? lo->rect.w : lo->rect.h;
-    }
-
-    if (!is_root && wl_fit_len_is_fixed(axis_len) && !scroll_a) {
-        return horiz ? lo->rect.w : lo->rect.h;
-    }
-
-    float pt = ig_len_resolve(li->pad.top,    lo->rect.h, rem_px, 0.0f);
-    float pb = ig_len_resolve(li->pad.bottom, lo->rect.h, rem_px, 0.0f);
-    float pl = ig_len_resolve(li->pad.left,   lo->rect.w, rem_px, 0.0f);
-    float pr = ig_len_resolve(li->pad.right,  lo->rect.w, rem_px, 0.0f);
-
-    float nat = 0.0f;
-    if (li->display == IG_DISPLAY_GRID) {
-        nat = horiz ? lo->content_w : lo->content_h;
-    } else {
-        bool is_row = (li->dir == IG_DIR_ROW || li->dir == IG_DIR_ROW_REV);
-        if (is_row && li->wrap) {
-            nat = horiz ? lo->content_w : lo->content_h;
-        } else {
-            bool  same_axis = (horiz == is_row);
-            float gap = same_axis
-                      ? ig_len_resolve(horiz ? li->gap_x : li->gap_y,
-                                       horiz ? lo->rect.w : lo->rect.h, rem_px, 0.0f)
-                      : 0.0f;
-            float acc = 0.0f;
-            uint32_t vis_count = 0u;
-            for (ig_node_t c = first; !ig_node_is_null(c); c = ig_node_next_sibling(ctx, c)) {
-                if (!ig_node_is_alive(ctx, c) || !ig_node_is_visible(ctx, c)) continue;
-                const ig_layout_in_t *cli = ig_node_get_layout(ctx, c);
-                if (!cli || cli->display == IG_DISPLAY_NONE) continue;
-                if (cli->pos != IG_POS_RELATIVE && cli->pos != IG_POS_STICKY) continue;
-                float c_ext = wl_fit_measure_axis(ctx, c, rem_px, false, horiz, depth + 1u);
-                float m0 = ig_len_resolve(horiz ? cli->margin.left : cli->margin.top,
-                                          horiz ? lo->rect.w : lo->rect.h, rem_px, 0.0f);
-                float m1 = ig_len_resolve(horiz ? cli->margin.right : cli->margin.bottom,
-                                          horiz ? lo->rect.w : lo->rect.h, rem_px, 0.0f);
-                float c_total = c_ext + m0 + m1;
-                if (same_axis) {
-                    if (vis_count > 0u) acc += gap;
-                    acc += c_total;
-                } else if (c_total > acc) {
-                    acc = c_total;
-                }
-                vis_count++;
-            }
-            nat = acc + (horiz ? (pl + pr) : (pt + pb));
-            if (horiz && li->scroll_y && lo->gutter_r > 0.25f) {
-                nat += lo->gutter_r;
-            }
-        }
-    }
-
-    if (!is_root) {
-        if (wl_fit_len_is_fixed(min_len)) {
-            float mn = ig_len_resolve(min_len, 0.0f, rem_px, 0.0f);
-            if (nat < mn) nat = mn;
-        }
-        if (wl_fit_len_is_fixed(max_len)) {
-            float mx = ig_len_resolve(max_len, 0.0f, rem_px, 0.0f);
-            if (mx > 0.0f && nat > mx) nat = mx;
-        }
-    }
-    return nat;
-}
-
-static void wl_fit_reposition_popup(ig_wl_backend_t *be, ig_wl_win_t *w,
+static bool wl_fit_reposition_popup(ig_wl_backend_t *be, ig_wl_win_t *w,
                                     uint32_t target_w, uint32_t target_h) {
-    if (!be || !w || !w->is_popup || be->headless) return;
-    if (w->xdg_surf) {
-        xdg_surface_set_window_geometry(w->xdg_surf, 0, 0, (int32_t)target_w, (int32_t)target_h);
-    }
+    if (!be || !w || !w->is_popup || be->headless) return false;
 #ifdef XDG_POPUP_REPOSITION_SINCE_VERSION
     if (w->xdg_pop && be->xdg_base && be->xdg_base_ver >= XDG_POPUP_REPOSITION_SINCE_VERSION) {
         struct xdg_positioner *pos = xdg_wm_base_create_positioner(be->xdg_base);
@@ -202,20 +111,11 @@ static void wl_fit_reposition_popup(ig_wl_backend_t *be, ig_wl_win_t *w,
                 XDG_POSITIONER_CONSTRAINT_ADJUSTMENT_FLIP_Y);
             xdg_popup_reposition(w->xdg_pop, pos, ++w->popup_reposition_token);
             xdg_positioner_destroy(pos);
+            return true;
         }
     }
 #endif
-}
-
-static void wl_fit_solve_at(ig_ctx_t *ctx, ig_win_t win, float w, float h, float dpi) {
-    float cur_w = 0.0f, cur_h = 0.0f;
-    ig_win_size(ctx, win, &cur_w, &cur_h);
-    if (fabsf(cur_w - w) > 0.25f || fabsf(cur_h - h) > 0.25f) {
-        ig_win_resize(ctx, win, w, h, dpi);
-    }
-    ig_frame_begin(ctx);
-    ig_layout_solve(ctx, win);
-    ig_frame_end(ctx);
+    return false;
 }
 
 static uint32_t wl_fit_clamp_extent(float nat, uint32_t floor_v, uint32_t cap_v) {
@@ -225,17 +125,18 @@ static uint32_t wl_fit_clamp_extent(float nat, uint32_t floor_v, uint32_t cap_v)
     return v;
 }
 
-static bool wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_win_t *w, bool force) {
-    if (!be || !be->ctx || !w || !w->active || !w->configured) return false;
-    if (!w->fit_content_w && !w->fit_content_h) return false;
-    if (!w->is_layer && !w->is_popup) return false;
+static ig_wl_fit_status_t wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_win_t *w, bool force) {
+    if (!be || !be->ctx || !w || !w->active || !w->configured) return IG_WL_FIT_UNCHANGED;
+    if (!w->fit_content_w && !w->fit_content_h) return IG_WL_FIT_UNCHANGED;
+    if (!w->is_layer && !w->is_popup) return IG_WL_FIT_UNCHANGED;
+    if (w->popup_reposition_pending) return IG_WL_FIT_WAIT_CONFIGURE;
 
     ig_node_t root = ig_win_root(be->ctx, w->handle);
-    if (ig_node_is_null(root)) return false;
+    if (ig_node_is_null(root)) return IG_WL_FIT_UNCHANGED;
 
     uint8_t dirty = ig_node_dirty_mask(be->ctx, root);
     if (!w->fit_dirty && !force && (dirty & (IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) == 0u) {
-        return false;
+        return IG_WL_FIT_UNCHANGED;
     }
 
     bool stretch_x = w->is_layer &&
@@ -248,7 +149,7 @@ static bool wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_win_t *w, bool
     bool do_fit_h = w->fit_content_h && !stretch_y;
     if (!do_fit_w && !do_fit_h) {
         w->fit_dirty = false;
-        return false;
+        return IG_WL_FIT_UNCHANGED;
     }
 
     uint32_t cap_w = 1920u, cap_h = 1080u, floor_w = 1u, floor_h = 1u;
@@ -261,52 +162,53 @@ static bool wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_win_t *w, bool
     uint32_t prev_iw = (uint32_t)lroundf(prev_w); if (prev_iw < 1u) prev_iw = 1u;
     uint32_t prev_ih = (uint32_t)lroundf(prev_h); if (prev_ih < 1u) prev_ih = 1u;
 
-    /* 1. Probe unconstrained natural content extent against workarea cap */
-    float probe_w = do_fit_w ? (float)cap_w : prev_w;
-    float probe_h = do_fit_h ? (float)cap_h : prev_h;
-    wl_fit_solve_at(be->ctx, w->handle, probe_w, probe_h, dpi);
-
-    float rem_px = ig_ctx_tokens(be->ctx)->rem_px;
-    if (rem_px < 1.0f) rem_px = 14.0f;
-
+    /* 1. Side-effect-free natural content measurement (zero fake ig_win_resize!) */
     uint32_t target_w = prev_iw;
     uint32_t target_h = prev_ih;
     if (do_fit_w) {
-        float nat_w = wl_fit_measure_axis(be->ctx, root, rem_px, true, true, 0u);
-        target_w = wl_fit_clamp_extent(nat_w, floor_w, cap_w);
+        float nat_w = 0.0f;
+        ig_layout_measure_win_content(be->ctx, w->handle, (float)cap_w, (float)cap_h,
+                                      true, false, &nat_w, NULL);
+        uint32_t want_w = wl_fit_clamp_extent(nat_w, floor_w, cap_w);
+        if (w->fit_clamp_w > 0u) {
+            if (want_w < w->fit_clamp_w) w->fit_clamp_w = 0u;
+            else want_w = w->fit_clamp_w;
+        }
+        target_w = want_w;
     }
     if (do_fit_h) {
-        if (do_fit_w && fabsf((float)target_w - probe_w) > 0.25f) {
-            wl_fit_solve_at(be->ctx, w->handle, (float)target_w, probe_h, dpi);
+        float nat_h = 0.0f;
+        ig_layout_measure_win_content(be->ctx, w->handle, (float)target_w, (float)cap_h,
+                                      false, true, NULL, &nat_h);
+        uint32_t want_h = wl_fit_clamp_extent(nat_h, floor_h, cap_h);
+        if (w->fit_clamp_h > 0u) {
+            if (want_h < w->fit_clamp_h) w->fit_clamp_h = 0u;
+            else want_h = w->fit_clamp_h;
         }
-        float nat_h = wl_fit_measure_axis(be->ctx, root, rem_px, true, false, 0u);
-        target_h = wl_fit_clamp_extent(nat_h, floor_h, cap_h);
-    }
-
-    /* 2. Final solve at target size + Anti-Oscillation Guard for auto_gutter wrap transitions */
-    wl_fit_solve_at(be->ctx, w->handle, (float)target_w, (float)target_h, dpi);
-    bool bumped = false;
-    if (do_fit_h && target_h < cap_h) {
-        float post_h = wl_fit_measure_axis(be->ctx, root, rem_px, true, false, 0u);
-        uint32_t next_h = wl_fit_clamp_extent(post_h, floor_h, cap_h);
-        if (next_h > target_h) { target_h = next_h; bumped = true; }
-    }
-    if (do_fit_w && target_w < cap_w) {
-        float post_w = wl_fit_measure_axis(be->ctx, root, rem_px, true, true, 0u);
-        uint32_t next_w = wl_fit_clamp_extent(post_w, floor_w, cap_w);
-        if (next_w > target_w) { target_w = next_w; bumped = true; }
-    }
-    if (bumped) {
-        wl_fit_solve_at(be->ctx, w->handle, (float)target_w, (float)target_h, dpi);
+        target_h = want_h;
     }
 
     w->fit_dirty = false;
-    if (target_w == prev_iw && target_h == prev_ih) return false;
+    if (target_w == prev_iw && target_h == prev_ih) return IG_WL_FIT_UNCHANGED;
 
-    /* 3. Commit new logical dimensions asynchronously (zero wl_display_roundtrip!) */
+    /* 2. For xdg_popup v3+, request reposition and wait for xdg_popup.configure + xdg_surface.configure */
+    if (w->is_popup && wl_fit_reposition_popup(be, w, target_w, target_h)) {
+        w->popup_reposition_pending = true;
+        w->popup_pending_w          = target_w;
+        w->popup_pending_h          = target_h;
+        if (do_fit_w) { w->fit_last_req_w = target_w; w->fit_req_pending_w = true; }
+        if (do_fit_h) { w->fit_last_req_h = target_h; w->fit_req_pending_h = true; }
+        if (be->dpy) (void)wl_display_flush(be->dpy);
+        return IG_WL_FIT_WAIT_CONFIGURE;
+    }
+
+    /* 3. Layer-shell (or headless/legacy popup): commit new logical dimensions asynchronously */
     w->logical_w    = (float)target_w;
     w->logical_h    = (float)target_h;
     w->needs_resize = true;
+    ig_win_resize(be->ctx, w->handle, w->logical_w, w->logical_h, dpi);
+    if (do_fit_w) { w->fit_last_req_w = target_w; w->fit_req_pending_w = true; }
+    if (do_fit_h) { w->fit_last_req_h = target_h; w->fit_req_pending_h = true; }
     if (w->is_layer) {
         uint32_t req_w = stretch_x ? 0u : target_w;
         uint32_t req_h = stretch_y ? 0u : target_h;
@@ -315,13 +217,13 @@ static bool wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_win_t *w, bool
         if (w->layer_surf) {
             zwlr_layer_surface_v1_set_size(w->layer_surf, req_w, req_h);
         }
-    } else if (w->is_popup) {
-        wl_fit_reposition_popup(be, w, target_w, target_h);
+    } else if (w->is_popup && w->xdg_surf) {
+        xdg_surface_set_window_geometry(w->xdg_surf, 0, 0, (int32_t)target_w, (int32_t)target_h);
     }
     if (w->viewport) {
         wp_viewport_set_destination(w->viewport, (int32_t)target_w, (int32_t)target_h);
     }
-    return true;
+    return IG_WL_FIT_RESIZED;
 }
 
 bool ig_wl_win_set_fit_content(ig_wl_backend_t *be, ig_win_t win,
@@ -329,11 +231,15 @@ bool ig_wl_win_set_fit_content(ig_wl_backend_t *be, ig_win_t win,
                                uint32_t max_w, uint32_t max_h) {
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->active || (!w->is_layer && !w->is_popup)) return false;
-    w->fit_content_w = fit_w;
-    w->fit_content_h = fit_h;
-    w->fit_max_w     = max_w;
-    w->fit_max_h     = max_h;
-    w->fit_dirty     = (fit_w || fit_h);
+    w->fit_content_w     = fit_w;
+    w->fit_content_h     = fit_h;
+    w->fit_max_w         = max_w;
+    w->fit_max_h         = max_h;
+    w->fit_clamp_w       = 0u;
+    w->fit_clamp_h       = 0u;
+    w->fit_req_pending_w = false;
+    w->fit_req_pending_h = false;
+    w->fit_dirty         = (fit_w || fit_h);
     if (w->fit_dirty && be->ctx) {
         ig_node_t root = ig_win_root(be->ctx, win);
         if (!ig_node_is_null(root)) {

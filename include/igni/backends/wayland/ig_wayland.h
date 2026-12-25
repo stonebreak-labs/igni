@@ -204,8 +204,21 @@ typedef struct {
     uint32_t                       fit_max_w;
     uint32_t                       fit_min_h;
     uint32_t                       fit_max_h;
+    uint32_t                       fit_last_req_w;
+    uint32_t                       fit_last_req_h;
+    uint32_t                       fit_clamp_w;
+    uint32_t                       fit_clamp_h;
+    bool                           fit_req_pending_w;
+    bool                           fit_req_pending_h;
     ig_rect_t                      popup_anchor;
     uint32_t                       popup_reposition_token;
+    uint32_t                       popup_repositioned_token;
+    bool                           popup_reposition_pending;
+    bool                           popup_has_cfg;
+    uint32_t                       popup_pending_w;
+    uint32_t                       popup_pending_h;
+    int32_t                        popup_cfg_w;
+    int32_t                        popup_cfg_h;
 
     uint32_t                       layer_req_w;
     uint32_t                       layer_req_h;
@@ -362,6 +375,8 @@ struct ig_wl_backend {
     bool                                   vblank_clock_inited;
     double                                 last_step_ms_f64;
     bool                                   last_tick_wants;
+    ig_win_t                               pacing_win;
+    bool                                   pacing_active;
     bool                                   vk_headless_fallback;
     bool                                   gpu_tier_locked;
     uint32_t                               slow_frame_streak;
