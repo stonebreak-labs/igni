@@ -3,6 +3,7 @@
 
 #include "ig_types.h"
 #include "ig_event.h"
+#include "ig_signal.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -193,6 +194,14 @@ bool        ig_prefs_set_bool(ig_prefs_t *prefs, const char *key, bool val);
 
 /* Sanitize app_id for filesystem/localStorage namespaces (pure C11, strips traversal) */
 bool        ig_prefs_sanitize_app_id(const char *app_id, char *out_buf, size_t out_cap);
+
+/* 1-line bidirectional persistent preference signals (src/core/ig_psig.c; 0 B when unused).
+ * Reads stored value from `prefs` if present (else `default_val`) and flushes updates ONLY
+ * when the signal value actually changes from what is stored (zero redundant mount flush). */
+ig_sig_bool_t ig_psig_bool(ig_ctx_t *ctx, ig_prefs_t *prefs, const char *key, bool default_val);
+ig_sig_i32_t  ig_psig_i32(ig_ctx_t *ctx, ig_prefs_t *prefs, const char *key, int32_t default_val);
+ig_sig_f32_t  ig_psig_f32(ig_ctx_t *ctx, ig_prefs_t *prefs, const char *key, float default_val);
+ig_sig_str_t  ig_psig_str(ig_ctx_t *ctx, ig_prefs_t *prefs, const char *key, const char *default_val);
 
 /* ==================== 7. External URL Open ==================== */
 

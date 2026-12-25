@@ -145,6 +145,7 @@
 #define SHADER_PLAYGROUND_EDITOR_IN(ctx, parent, ...) \
     IG_SHADER_PLAYGROUND_EDITOR_IN((ctx), (parent), IG_SH_SPEC(ig_shader_playground_t, __VA_ARGS__))
 #define VLIST(...)          IG_VLIST(IG_SH_SPEC(ig_vlist_t, __VA_ARGS__))
+#define VGRID(...)          IG_VGRID(IG_SH_SPEC(ig_vgrid_t, __VA_ARGS__))
 #define TREE(...)           IG_TREE(IG_SH_SPEC(ig_tree_t, __VA_ARGS__))
 #define DND_LIST(...)       IG_DND_LIST(IG_SH_SPEC(ig_dnd_list_t, __VA_ARGS__))
 #define ROUTER(...)         IG_ROUTER(IG_SH_SPEC(ig_router_t, __VA_ARGS__))
@@ -166,6 +167,7 @@
 #define MATCH(...)          IG_MATCH(__VA_ARGS__)
 #define MATCH_DEFAULT(...)  IG_MATCH_DEFAULT(__VA_ARGS__)
 #define FOR(...)            IG_FOR(__VA_ARGS__)
+#define FOR_SLICE(...)      IG_FOR_SLICE(IG_SH_SPEC(ig_for_slice_t, __VA_ARGS__))
 #define BATCH(...)          IG_BATCH(__VA_ARGS__)
 #define UNTRACK(...)        IG_UNTRACK(__VA_ARGS__)
 

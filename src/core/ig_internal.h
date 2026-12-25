@@ -948,6 +948,8 @@ struct ig_ctx {
 
     /* Optional Core-First Find-in-Page Service (NULL when unused: dead-code strips ig_find.c!) */
     void                *find_head;
+    /* Optional Scoped Keymap Registry List (NULL when unused: dead-code strips ig_keymap.c!) */
+    void                *keymap_head;
     /* Optional Reactive Table Runtime List (NULL when unused: dead-code strips ig_table!) */
     void                *table_head;
     /* Monotonic ID counter for scope-owned async resources (ig_resource.c) */

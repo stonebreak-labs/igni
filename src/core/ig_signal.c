@@ -1,6 +1,7 @@
 #include "ig_internal.h"
 
 #include <math.h>
+#include <stdio.h>
 #include <string.h>
 
 /* ==================== Internal Growable Pool Helpers ==================== */
@@ -1429,6 +1430,43 @@ bool ig_sig_set_str(ig_ctx_t *ctx, ig_sig_t sig, const char *v) {
     ig_str_buf_set_cstr(&ctx->sigs.val_str[idx], nv);
     ig_sig_changed(ctx, idx);
     return true;
+}
+
+bool ig_sig_vfmt(ig_ctx_t *ctx, ig_sig_t sig, const char *fmt, va_list ap) {
+    uint32_t idx = 0u;
+    if (!ig_sig_resolve(ctx, sig, &idx) || ctx->sigs.is_memo[idx]) return false;
+    if (!fmt) return ig_sig_set_str(ctx, sig, "");
+    char stack_buf[256];
+    va_list ap_copy;
+    va_copy(ap_copy, ap);
+    int n = vsnprintf(stack_buf, sizeof(stack_buf), fmt, ap);
+    if (n < 0) {
+        va_end(ap_copy);
+        return false;
+    }
+    if ((size_t)n < sizeof(stack_buf)) {
+        va_end(ap_copy);
+        return ig_sig_set_str(ctx, sig, stack_buf);
+    }
+    size_t need = (size_t)n + 1u;
+    char *heap_buf = (char *)ig_mem_realloc(&ctx->alloc, NULL, need);
+    if (!heap_buf) {
+        va_end(ap_copy);
+        return ig_sig_set_str(ctx, sig, stack_buf);
+    }
+    (void)vsnprintf(heap_buf, need, fmt, ap_copy);
+    va_end(ap_copy);
+    bool changed = ig_sig_set_str(ctx, sig, heap_buf);
+    ig_mem_free(&ctx->alloc, heap_buf);
+    return changed;
+}
+
+bool ig_sig_fmt(ig_ctx_t *ctx, ig_sig_t sig, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    bool changed = ig_sig_vfmt(ctx, sig, fmt, ap);
+    va_end(ap);
+    return changed;
 }
 
 bool ig_sig_set_ptr(ig_ctx_t *ctx, ig_sig_t sig, void *v) {

@@ -1,6 +1,7 @@
 #ifndef IGNI_SIGNAL_H
 #define IGNI_SIGNAL_H
 
+#include <stdarg.h>
 #include "ig_types.h"
 #include "ig_scene.h"
 
@@ -70,6 +71,15 @@ bool ig_sig_set_f32(ig_ctx_t *ctx, ig_sig_t sig, float v);
 bool ig_sig_set_rgba(ig_ctx_t *ctx, ig_sig_t sig, ig_rgba_t v);
 bool ig_sig_set_str(ig_ctx_t *ctx, ig_sig_t sig, const char *v);
 bool ig_sig_set_ptr(ig_ctx_t *ctx, ig_sig_t sig, void *v);
+/* Zero-ceremony printf-style formatting straight into string signals (stack-first <=256 B,
+ * equality short-circuit via ig_sig_set_str: 0 observer notifications & 0 dirty flags if unchanged) */
+#if defined(__GNUC__) || defined(__clang__)
+#define IG_PRINTF_ATTR_(fmt_i, arg_i) __attribute__((format(printf, fmt_i, arg_i)))
+#else
+#define IG_PRINTF_ATTR_(fmt_i, arg_i)
+#endif
+bool ig_sig_vfmt(ig_ctx_t *ctx, ig_sig_t sig, const char *fmt, va_list ap);
+bool ig_sig_fmt(ig_ctx_t *ctx, ig_sig_t sig, const char *fmt, ...) IG_PRINTF_ATTR_(3, 4);
 /* Force notification for in-place mutated ptr/list backing storage */
 void ig_sig_notify(ig_ctx_t *ctx, ig_sig_t sig);
 
@@ -110,6 +120,14 @@ static inline bool ig_tsig_set_i32(ig_ctx_t *ctx, ig_sig_i32_t s, int32_t v)    
 static inline bool ig_tsig_set_f32(ig_ctx_t *ctx, ig_sig_f32_t s, float v)        { return ig_sig_set_f32(ctx, s.sig, v); }
 static inline bool ig_tsig_set_str(ig_ctx_t *ctx, ig_sig_str_t s, const char *v)  { return ig_sig_set_str(ctx, s.sig, v); }
 static inline bool ig_tsig_set_rgba(ig_ctx_t *ctx, ig_sig_rgba_t s, ig_rgba_t v) { return ig_sig_set_rgba(ctx, s.sig, v); }
+static inline bool ig_tsig_fmt(ig_ctx_t *ctx, ig_sig_str_t s, const char *fmt, ...) IG_PRINTF_ATTR_(3, 4);
+static inline bool ig_tsig_fmt(ig_ctx_t *ctx, ig_sig_str_t s, const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    bool changed = ig_sig_vfmt(ctx, s.sig, fmt, ap);
+    va_end(ap);
+    return changed;
+}
 
 #if !defined(__cplusplus)
 #define ig_get(ctx, s) _Generic((s), \
