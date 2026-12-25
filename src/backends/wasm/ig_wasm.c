@@ -2091,16 +2091,37 @@ uint32_t ig_wasm_context_menu(float x, float y, uint32_t mods, double now_ms) {
     return handled ? 1u : 0u;
 }
 
-__attribute__((export_name("ig_wasm_wheel")))
-void ig_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now_ms) {
+__attribute__((export_name("ig_wasm_wheel_ex")))
+void ig_wasm_wheel_ex(float x, float y, float dx, float dy,
+                      int32_t v120_x, int32_t v120_y, int32_t source,
+                      int smooth, double now_ms) {
     if (!g_ctx) return;
     float lx = x, ly = y;
     wasm_win_slot_t *w = pick_win_at(x, y, &lx, &ly);
     if (w) {
-        ig_input_wheel_ex(g_ctx, w->handle, lx, ly, dx, dy, smooth != 0, (uint64_t)now_ms);
+        ig_wheel_source_t src = (source >= 0 && source <= 2) ? (ig_wheel_source_t)source : IG_WHEEL_TOUCHPAD;
+        ig_input_wheel_v120(g_ctx, w->handle, lx, ly, dx, dy, v120_x, v120_y,
+                            src, smooth != 0, (uint64_t)now_ms);
         g_a11y_scroll_dirty = true;
         g_last_scroll_ms    = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
     }
+}
+
+__attribute__((export_name("ig_wasm_wheel")))
+void ig_wasm_wheel(float x, float y, float dx, float dy, int smooth, double now_ms) {
+    int32_t vx = (smooth && dx != 0.0f) ? (dx > 0.0f ? 120 : -120) : 0;
+    int32_t vy = (smooth && dy != 0.0f) ? (dy > 0.0f ? 120 : -120) : 0;
+    ig_wasm_wheel_ex(x, y, dx, dy, vx, vy, smooth ? 0 : 1, smooth, now_ms);
+}
+
+__attribute__((export_name("ig_wasm_pointer_cancel")))
+void ig_wasm_pointer_cancel(double now_ms) {
+    if (!g_ctx) return;
+    (void)now_ms;
+    g_touch_win_active = false;
+    g_touch_win        = IG_WIN_NULL;
+    ig_win_t target_win = wasm_active_input_win();
+    ig_input_pointer_cancel(g_ctx, target_win);
 }
 
 __attribute__((export_name("ig_wasm_touch_down")))
@@ -2234,8 +2255,16 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
     ig_node_t focus_before = ig_focus_get(g_ctx);
     uint32_t   wins_before  = wasm_count_active_wins();
 
+    char key_txt[32];
+    key_txt[0] = '\0';
+    if (txt && txt_len > 0u) {
+        uint32_t n = txt_len < 31u ? txt_len : 31u;
+        memcpy(key_txt, txt, n);
+        key_txt[n] = '\0';
+    }
+
     /* Always route keys (including Escape) to core FIRST so modals/palettes/menus handle them. */
-    ig_input_key(g_ctx, target_win, key, mods, pressed != 0, (uint64_t)now_ms);
+    ig_input_key_ex(g_ctx, target_win, key, mods, pressed != 0, key_txt[0] ? key_txt : NULL, (uint64_t)now_ms);
     bool consumed = ig_input_key_consumed(g_ctx);
 
     if (pressed && key == IG_KEY_ESCAPE) {
@@ -2256,11 +2285,8 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
             }
         }
     }
-    if (pressed && txt && txt_len > 0u) {
-        char buf[32];
-        uint32_t n = txt_len < 31u ? txt_len : 31u;
-        memcpy(buf, txt, n); buf[n] = '\0';
-        ig_input_text(g_ctx, wasm_active_input_win(), buf, (uint64_t)now_ms);
+    if (pressed && key_txt[0] && (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
+        ig_input_text(g_ctx, wasm_active_input_win(), key_txt, (uint64_t)now_ms);
         consumed = true;
     }
     if (pressed && consumed &&

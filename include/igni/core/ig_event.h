@@ -34,8 +34,17 @@ typedef enum {
     IG_EV_NAV_BACK,
     IG_EV_NAV_FORWARD,
     IG_EV_CONTEXT_MENU,
-    IG_EV_FILE_DROP
+    IG_EV_FILE_DROP,
+    IG_EV_POINTER_CANCEL
 } ig_ev_type_t;
+
+#define IG_EV_DOUBLE_CLICK IG_EV_DBLCLICK
+
+typedef enum {
+    IG_WHEEL_MOUSE = 0,
+    IG_WHEEL_TOUCHPAD,
+    IG_WHEEL_CONTINUOUS
+} ig_wheel_source_t;
 
 typedef enum {
     IG_PHASE_NONE = 0,
@@ -69,6 +78,15 @@ typedef enum {
     IG_KEY_F10,
     IG_KEY_CHAR = 0x100
 } ig_key_t;
+
+static inline uint32_t ig_key_to_char(uint32_t key) {
+    if (key >= IG_KEY_CHAR)  return key - IG_KEY_CHAR;
+    if (key == IG_KEY_SPACE) return ' ';
+    if (key == IG_KEY_PLUS)  return '+';
+    if (key == IG_KEY_MINUS) return '-';
+    if (key == IG_KEY_0)     return '0';
+    return 0u;
+}
 
 #define IG_MOD_SHIFT (1u << 0)
 #define IG_MOD_CTRL  (1u << 1)
@@ -104,11 +122,17 @@ typedef struct {
     float          local_y;
     float          dx;
     float          dy;
-    float          wheel_x;
-    float          wheel_y;
-    uint8_t        button;       /* 0 = left, 1 = middle, 2 = right */
-    uint8_t        click_count;  /* 1, 2, 3 */
-    uint64_t       time_ms;
+    float             wheel_x;
+    float             wheel_y;
+    int32_t           wheel_steps;    /* Primary discrete notch count (±1 per 120 v120; 0 on smooth touchpad) */
+    int32_t           wheel_steps_x;  /* Horizontal discrete notch count */
+    int32_t           wheel_steps_y;  /* Vertical discrete notch count */
+    int32_t           wheel_v120_x;   /* Raw high-res v120 horizontal delta (±120 = 1 notch) */
+    int32_t           wheel_v120_y;   /* Raw high-res v120 vertical delta (±120 = 1 notch) */
+    ig_wheel_source_t wheel_source;   /* IG_WHEEL_MOUSE | IG_WHEEL_TOUCHPAD | IG_WHEEL_CONTINUOUS */
+    uint8_t           button;         /* 0 = left, 1 = middle, 2 = right */
+    uint8_t           click_count;    /* 1, 2, 3 */
+    uint64_t          time_ms;
 
     uint32_t       key;
     uint32_t       mods;
@@ -143,16 +167,22 @@ ig_node_t ig_hit_test(const ig_ctx_t *ctx, ig_win_t win, float x, float y,
 /* Dispatch raw OS/backend inputs through Capture -> Target -> Bubble */
 void ig_input_pointer_move(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint64_t time_ms);
 void ig_input_pointer_leave(ig_ctx_t *ctx, ig_win_t win, uint64_t time_ms);
+void ig_input_pointer_cancel(ig_ctx_t *ctx, ig_win_t win);
 void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t button, uint64_t time_ms);
 void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t button, uint64_t time_ms);
 void ig_input_wheel(ig_ctx_t *ctx, ig_win_t win, float x, float y, float wx, float wy, uint64_t time_ms);
 void ig_input_wheel_ex(ig_ctx_t *ctx, ig_win_t win, float x, float y, float wx, float wy,
                         bool smooth, uint64_t time_ms);
+void ig_input_wheel_v120(ig_ctx_t *ctx, ig_win_t win, float x, float y, float wx, float wy,
+                         int32_t v120_x, int32_t v120_y, ig_wheel_source_t source,
+                         bool smooth, uint64_t time_ms);
 void ig_input_touch_down(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms);
 void ig_input_touch_move(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms);
 void ig_input_touch_up(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x, float y, uint64_t time_ms);
 void ig_input_touch_cancel(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, uint64_t time_ms);
 void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods, bool pressed, uint64_t time_ms);
+void ig_input_key_ex(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods, bool pressed,
+                     const char *utf8_text, uint64_t time_ms);
 void ig_input_text(ig_ctx_t *ctx, ig_win_t win, const char *utf8_text, uint64_t time_ms);
 void ig_input_ime_preedit(ig_ctx_t *ctx, ig_win_t win, const char *utf8_preedit,
                            uint32_t cursor_byte, uint64_t time_ms);

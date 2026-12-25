@@ -593,6 +593,13 @@ static void canvas_on_event(ig_ev_t *ev, void *ud) {
             break;
         }
 
+        case IG_EV_POINTER_CANCEL: {
+            canvas_tip_hide(rt);
+            rt->press_hit_id = 0u;
+            ig_canvas_viewport_cancel_pan_(rt);
+            break;
+        }
+
         case IG_EV_WHEEL:
             ig_canvas_viewport_on_wheel_(rt, ev);
             break;
@@ -804,8 +811,9 @@ ig_node_t ig_build_canvas_2d(ig_ctx_t *ctx, const ig_canvas_2d_t *spec) {
         ig_node_on(ctx, node, IG_EV_CLICK,         false, canvas_on_event, rt);
         ig_node_on(ctx, node, IG_EV_DBLCLICK,      false, canvas_on_event, rt);
         ig_node_on(ctx, node, IG_EV_CONTEXT_MENU,  false, canvas_on_event, rt);
-        ig_node_on(ctx, node, IG_EV_POINTER_LEAVE, false, canvas_on_event, rt);
-        ig_node_on(ctx, node, IG_EV_WHEEL,         false, canvas_on_event, rt);
+        ig_node_on(ctx, node, IG_EV_POINTER_LEAVE,  false, canvas_on_event, rt);
+        ig_node_on(ctx, node, IG_EV_POINTER_CANCEL, false, canvas_on_event, rt);
+        ig_node_on(ctx, node, IG_EV_WHEEL,          false, canvas_on_event, rt);
     }
 
     ctx->build_last = node;

@@ -209,6 +209,26 @@ bool ig_canvas_viewport_end_pan_(ig_canvas_rt_t *rt, ig_ev_t *ev) {
     return true;
 }
 
+void ig_canvas_viewport_cancel_pan_(ig_canvas_rt_t *rt) {
+    if (!rt) return;
+    if (rt->panning) {
+        rt->panning = false;
+        rt->panned_moved = false;
+        if (ig_node_eq(ig_pointer_captured_node(rt->ctx), rt->node)) {
+            ig_pointer_release(rt->ctx);
+        }
+        ig_cursor_t rest = (rt->viewport && rt->viewport->pan_enabled)
+                         ? IG_CURSOR_GRAB : IG_CURSOR_DEFAULT;
+        if (rt->last_cursor != rest) {
+            rt->last_cursor = rest;
+            ig_canvas_set_node_cursor_(rt->ctx, rt->node, rest);
+        }
+    }
+    rt->fingers[0].active = false;
+    rt->fingers[1].active = false;
+    rt->pinch_active      = false;
+}
+
 static ig_canvas_rt_t *canvas_find_by_node(ig_ctx_t *ctx, ig_node_t node) {
     for (ig_canvas_rt_t *rt = (ig_canvas_rt_t *)ctx->canvas_head; rt; rt = rt->next) {
         if (ig_node_eq(rt->node, node) && ig_node_is_alive(ctx, rt->node)) return rt;

@@ -2894,13 +2894,35 @@ export async function mountIgni(canvas, opts = {}) {
     schedule();
   });
   window.addEventListener("pointercancel", (ev) => {
-    if (ev.pointerType === "touch" && activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
-      pendingTouchQueue.length = 0;
-      activeTouchMode = "none";
-      activeTouchId = -1;
-      if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(ev.pointerId, performance.now());
+    if (ev.pointerType === "touch") {
+      if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+        pendingTouchQueue.length = 0;
+        activeTouchMode = "none";
+        activeTouchId = -1;
+        if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(ev.pointerId, performance.now());
+        schedule();
+      }
+      return;
+    }
+    pendingPtrDirty = false;
+    if (wasm.ig_wasm_pointer_cancel) {
+      wasm.ig_wasm_pointer_cancel(performance.now());
       schedule();
     }
+  });
+  const cancelActiveInput = () => {
+    pendingPtrDirty = false;
+    pendingTouchQueue.length = 0;
+    activeTouchMode = "none";
+    activeTouchId = -1;
+    if (wasm.ig_wasm_pointer_cancel) {
+      wasm.ig_wasm_pointer_cancel(performance.now());
+      schedule();
+    }
+  };
+  window.addEventListener("blur", cancelActiveInput);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancelActiveInput();
   });
 
   // Prevent synthetic touch-compatibility mousedown from stealing focus away from mobile virtual keyboard proxy,
@@ -2993,17 +3015,51 @@ export async function mountIgni(canvas, opts = {}) {
     flushPendingPtr();
     const [x, y] = relPos(ev);
     let dx = ev.deltaX, dy = ev.deltaY;
-    if (ev.deltaMode === 1) { dx *= 32; dy *= 32; }
-    else if (ev.deltaMode === 2) { dx *= 400; dy *= 400; }
+    const rawDx = dx, rawDy = dy;
+    let v120x = 0, v120y = 0;
+    let source = 1; // 0 = IG_WHEEL_MOUSE, 1 = IG_WHEEL_TOUCHPAD, 2 = IG_WHEEL_CONTINUOUS
+    if (ev.deltaMode === 1) {
+      source = 0;
+      v120x = rawDx !== 0 ? (Math.round(rawDx / 3) * 120 || (rawDx > 0 ? 120 : -120)) : 0;
+      v120y = rawDy !== 0 ? (Math.round(rawDy / 3) * 120 || (rawDy > 0 ? 120 : -120)) : 0;
+      dx *= 32; dy *= 32;
+    } else if (ev.deltaMode === 2) {
+      source = 0;
+      v120x = rawDx > 0 ? 120 : (rawDx < 0 ? -120 : 0);
+      v120y = rawDy > 0 ? 120 : (rawDy < 0 ? -120 : 0);
+      dx *= 400; dy *= 400;
+    } else {
+      const isDetent = (v) => {
+        const a = Math.abs(v);
+        if (a < 50 || Math.abs(v - Math.round(v)) > 0.01) return false;
+        return (a % 100 === 0) || (a % 120 === 0) || (a >= 96 && a <= 125);
+      };
+      const discX = rawDx !== 0 && isDetent(rawDx);
+      const discY = rawDy !== 0 && isDetent(rawDy);
+      if (discX || discY) {
+        source = 0;
+        const ux = (Math.abs(rawDx) % 120 === 0) ? 120 : 100;
+        const uy = (Math.abs(rawDy) % 120 === 0) ? 120 : 100;
+        if (discX) v120x = Math.round(rawDx / ux) * 120;
+        if (discY) v120y = Math.round(rawDy / uy) * 120;
+      } else {
+        source = 1;
+      }
+    }
     if (ev.shiftKey && Math.abs(dy) > 0.01 && Math.abs(dx) < 0.01) {
       dx = dy; dy = 0;
+      v120x = v120y; v120y = 0;
     }
-    const smooth = (ev.deltaMode !== 0 || Math.abs(dy) >= 50 || Math.abs(dx) >= 50) ? 1 : 0;
+    const smooth = (source === 0) ? 1 : 0;
     const ts = performance.now();
     lastInteractionMs = ts;
     lastScrollInputMs = ts;
     armIdleChunkPreloader();
-    wasm.ig_wasm_wheel(x, y, dx, dy, smooth, ts);
+    if (wasm.ig_wasm_wheel_ex) {
+      wasm.ig_wasm_wheel_ex(x, y, dx, dy, v120x, v120y, source, smooth, ts);
+    } else {
+      wasm.ig_wasm_wheel(x, y, dx, dy, smooth, ts);
+    }
     schedule();
   }, { passive: false });
 

@@ -1364,6 +1364,73 @@ void ig_input_pointer_leave(ig_ctx_t *ctx, ig_win_t win, uint64_t time_ms) {
     ig_update_hover(ctx, win, IG_NODE_NULL, -1.0f, -1.0f, time_ms);
 }
 
+static uint8_t ev_next_click_streak(const ig_ctx_t *ctx, ig_node_t tgt,
+                                    float x, float y, uint64_t time_ms) {
+    float ddx = x - ctx->last_click_x;
+    float ddy = y - ctx->last_click_y;
+    bool within = !ig_node_is_null(tgt) &&
+                  ig_node_eq(tgt, ctx->last_click_target) &&
+                  (time_ms >= ctx->last_click_ms) &&
+                  (time_ms - ctx->last_click_ms <= 400u) &&
+                  (ddx * ddx + ddy * ddy <= 36.0f);
+    if (!within) return 1u;
+    return (ctx->click_streak < 3u) ? (uint8_t)(ctx->click_streak + 1u) : 1u;
+}
+
+void ig_input_pointer_cancel(ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return;
+    uint64_t now = (ctx->has_backend && ctx->backend.now_ms)
+                 ? ctx->backend.now_ms(ctx->backend.ud) : ctx->now_ms;
+
+    ig_node_t targets[3] = {
+        ctx->pointer_capture,
+        ctx->drag_active ? ctx->drag_source : IG_NODE_NULL,
+        ctx->press_target
+    };
+    ig_node_t prev_sb    = ctx->sb_drag_node;
+    ig_node_t prev_press = ctx->press_target;
+    uint8_t   prev_btn   = ctx->press_button;
+
+    ctx->sb_drag_node              = IG_NODE_NULL;
+    ctx->drag_active               = false;
+    ctx->drag_candidate            = false;
+    ctx->drag_source               = IG_NODE_NULL;
+    ctx->drag_over                 = IG_NODE_NULL;
+    ctx->text_sel_dragging         = false;
+    ctx->text_sel_fallback_pending = false;
+    ctx->text_sel_fallback_hit     = IG_NODE_NULL;
+    ctx->insp_suppressed_press     = false;
+    ctx->press_target              = IG_NODE_NULL;
+    ctx->pointer_capture           = IG_NODE_NULL;
+    ctx->click_streak              = 0u;
+    ctx->last_click_target         = IG_NODE_NULL;
+
+    if (ig_node_is_alive(ctx, prev_sb)) ig_node_mark_dirty(ctx, prev_sb, IG_DIRTY_PAINT);
+    if (!ig_node_is_null(prev_press))   ig_mark_tactile_ancestors_paint(ctx, prev_press);
+
+    for (uint32_t i = 0u; i < 3u; i++) {
+        if (!ig_node_is_alive(ctx, targets[i])) continue;
+        bool dup = false;
+        for (uint32_t j = 0u; j < i; j++) {
+            if (ig_node_eq(targets[j], targets[i])) { dup = true; break; }
+        }
+        if (dup) continue;
+        ig_ev_t ev;
+        memset(&ev, 0, sizeof(ev));
+        ev.win     = !ig_win_is_null(win) ? win : ig_node_window(ctx, targets[i]);
+        ev.type    = IG_EV_POINTER_CANCEL;
+        ev.target  = targets[i];
+        ev.x       = ctx->hover_x;
+        ev.y       = ctx->hover_y;
+        ev.button  = prev_btn;
+        ev.mods    = ctx->input_mods;
+        ev.time_ms = now;
+        ig_event_dispatch(ctx, &ev);
+    }
+
+    ig_input_touch_cancel(ctx, win, -1, now);
+}
+
 void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t button, uint64_t time_ms) {
     if (!ctx) return;
     ig_touch_cancel_momentum(ctx);
@@ -1535,16 +1602,17 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
     if (!ig_node_is_null(target)) {
         ig_ev_t ev;
         memset(&ev, 0, sizeof(ev));
-        ev.win     = win;
-        ev.type    = IG_EV_POINTER_DOWN;
-        ev.target  = target;
-        ev.x       = x;
-        ev.y       = y;
-        ev.local_x = local.x;
-        ev.local_y = local.y;
-        ev.button  = button;
-        ev.mods    = ctx->input_mods;
-        ev.time_ms = time_ms;
+        ev.win         = win;
+        ev.type        = IG_EV_POINTER_DOWN;
+        ev.target      = target;
+        ev.x           = x;
+        ev.y           = y;
+        ev.local_x     = local.x;
+        ev.local_y     = local.y;
+        ev.button      = button;
+        ev.click_count = (button == IG_MOUSE_LEFT) ? ev_next_click_streak(ctx, target, x, y, time_ms) : 1u;
+        ev.mods        = ctx->input_mods;
+        ev.time_ms     = time_ms;
         down_prevented = ig_event_dispatch(ctx, &ev);
     }
 
@@ -1643,16 +1711,18 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
     if (!ig_node_is_null(target)) {
         ig_ev_t up;
         memset(&up, 0, sizeof(up));
-        up.win     = win;
-        up.type    = IG_EV_POINTER_UP;
-        up.target  = target;
-        up.x       = x;
-        up.y       = y;
-        up.local_x = local.x;
-        up.local_y = local.y;
-        up.button  = button;
-        up.mods    = ctx->input_mods;
-        up.time_ms = time_ms;
+        up.win         = win;
+        up.type        = IG_EV_POINTER_UP;
+        up.target      = target;
+        up.x           = x;
+        up.y           = y;
+        up.local_x     = local.x;
+        up.local_y     = local.y;
+        up.button      = button;
+        up.click_count = (button == IG_MOUSE_LEFT && !ig_node_is_null(ctx->press_target))
+                       ? ev_next_click_streak(ctx, hit, x, y, time_ms) : 1u;
+        up.mods        = ctx->input_mods;
+        up.time_ms     = time_ms;
         ig_event_dispatch(ctx, &up);
     }
 
@@ -1683,13 +1753,7 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
             if (open_new_tab) {
                 (void)ig_open_url(ctx, href_url);
             } else if (button == IG_MOUSE_LEFT) {
-                float ddx = x - ctx->last_click_x;
-                float ddy = y - ctx->last_click_y;
-                bool within_multi = ig_node_eq(click_target, ctx->last_click_target) &&
-                                    (time_ms >= ctx->last_click_ms) &&
-                                    (time_ms - ctx->last_click_ms <= 400u) &&
-                                    (ddx * ddx + ddy * ddy <= 36.0f);
-                ctx->click_streak      = within_multi ? (uint8_t)(ctx->click_streak + 1u) : 1u;
+                ctx->click_streak      = ev_next_click_streak(ctx, click_target, x, y, time_ms);
                 ctx->last_click_target = click_target;
                 ctx->last_click_ms     = time_ms;
                 ctx->last_click_x      = x;
@@ -1795,7 +1859,8 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
 }
 
 static bool ig_wheel_dispatch_internal(ig_ctx_t *ctx, ig_win_t win, float x, float y,
-                                        float wx, float wy, bool smooth, uint64_t time_ms,
+                                        float wx, float wy, int32_t v120_x, int32_t v120_y,
+                                        ig_wheel_source_t source, bool smooth, uint64_t time_ms,
                                         bool is_touch_source) {
     if (!ctx) return false;
     if (!is_touch_source) {
@@ -1855,18 +1920,28 @@ static bool ig_wheel_dispatch_internal(ig_ctx_t *ctx, ig_win_t win, float x, flo
         }
     }
 
+    int32_t sx = v120_x / 120;
+    int32_t sy = v120_y / 120;
+
     ig_ev_t ev;
     memset(&ev, 0, sizeof(ev));
-    ev.win     = win;
-    ev.type    = IG_EV_WHEEL;
-    ev.target  = target;
-    ev.x       = x;
-    ev.y       = y;
-    ev.local_x = local.x;
-    ev.local_y = local.y;
-    ev.wheel_x = wx;
-    ev.wheel_y = wy;
-    ev.time_ms = time_ms;
+    ev.win           = win;
+    ev.type          = IG_EV_WHEEL;
+    ev.target        = target;
+    ev.x             = x;
+    ev.y             = y;
+    ev.local_x       = local.x;
+    ev.local_y       = local.y;
+    ev.wheel_x       = wx;
+    ev.wheel_y       = wy;
+    ev.wheel_v120_x  = v120_x;
+    ev.wheel_v120_y  = v120_y;
+    ev.wheel_steps_x = sx;
+    ev.wheel_steps_y = sy;
+    ev.wheel_steps   = (sy != 0) ? sy : sx;
+    ev.wheel_source  = source;
+    ev.mods          = ctx->input_mods;
+    ev.time_ms       = time_ms;
     bool prevented = ig_event_dispatch(ctx, &ev);
     if (prevented) return true;
 
@@ -1887,9 +1962,18 @@ static bool ig_wheel_dispatch_internal(ig_ctx_t *ctx, ig_win_t win, float x, flo
     return false;
 }
 
+void ig_input_wheel_v120(ig_ctx_t *ctx, ig_win_t win, float x, float y,
+                         float wx, float wy, int32_t v120_x, int32_t v120_y,
+                         ig_wheel_source_t source, bool smooth, uint64_t time_ms) {
+    (void)ig_wheel_dispatch_internal(ctx, win, x, y, wx, wy, v120_x, v120_y, source, smooth, time_ms, false);
+}
+
 void ig_input_wheel_ex(ig_ctx_t *ctx, ig_win_t win, float x, float y,
                         float wx, float wy, bool smooth, uint64_t time_ms) {
-    (void)ig_wheel_dispatch_internal(ctx, win, x, y, wx, wy, smooth, time_ms, false);
+    int32_t vx = (smooth && wx != 0.0f) ? (wx > 0.0f ? 120 : -120) : 0;
+    int32_t vy = (smooth && wy != 0.0f) ? (wy > 0.0f ? 120 : -120) : 0;
+    (void)ig_wheel_dispatch_internal(ctx, win, x, y, wx, wy, vx, vy,
+                                     smooth ? IG_WHEEL_MOUSE : IG_WHEEL_TOUCHPAD, smooth, time_ms, false);
 }
 
 void ig_input_wheel(ig_ctx_t *ctx, ig_win_t win, float x, float y,
@@ -2000,7 +2084,8 @@ void ig_input_touch_move(ig_ctx_t *ctx, ig_win_t win, int32_t touch_id, float x,
         ctx->touch_last_x = x;
         ctx->touch_last_y = y;
         if (fabsf(step_x) > 1e-4f || fabsf(step_y) > 1e-4f) {
-            (void)ig_wheel_dispatch_internal(ctx, use_win, x, y, step_x, step_y, false, time_ms, true);
+            (void)ig_wheel_dispatch_internal(ctx, use_win, x, y, step_x, step_y,
+                                             0, 0, IG_WHEEL_TOUCHPAD, false, time_ms, true);
         }
     }
 
@@ -2109,7 +2194,7 @@ bool ig_touch_momentum_tick(ig_ctx_t *ctx, float dt_sec) {
     uint64_t step_ms = ctx->last_wheel_ms + (uint64_t)(dt_sec * 1000.0f);
     bool moved = ig_wheel_dispatch_internal(ctx, ctx->touch_mom_win,
                                              ctx->touch_mom_x, ctx->touch_mom_y,
-                                             dx, dy, false, step_ms, true);
+                                             dx, dy, 0, 0, IG_WHEEL_TOUCHPAD, false, step_ms, true);
     if (!moved) {
         ig_touch_cancel_momentum(ctx);
         return false;
@@ -2254,12 +2339,55 @@ bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32
     return ig_default_context_menu_for_node(ctx, win, x, y, target);
 }
 
-void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
-                   bool pressed, uint64_t time_ms) {
+static void ig_ev_utf8_encode_cp(uint32_t cp, char *out) {
+    if (cp == 0u || cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu)) { out[0] = '\0'; return; }
+    uint32_t n = (cp < 0x80u) ? 1u : (cp < 0x800u ? 2u : (cp < 0x10000u ? 3u : 4u));
+    if (n == 1u) {
+        out[0] = (char)cp;
+    } else {
+        for (uint32_t i = n - 1u; i > 0u; i--) {
+            out[i] = (char)(0x80u | (cp & 0x3Fu));
+            cp >>= 6;
+        }
+        out[0] = (char)((0xFFu << (8u - n)) | cp);
+    }
+    out[n] = '\0';
+}
+
+static uint32_t ig_ev_utf8_decode_first(const char *s, size_t *out_bytes) {
+    unsigned char b0 = (unsigned char)s[0];
+    if (b0 < 0x80u) { *out_bytes = 1u; return (uint32_t)b0; }
+    uint32_t n = ((b0 & 0xE0u) == 0xC0u) ? 2u : (((b0 & 0xF0u) == 0xE0u) ? 3u : (((b0 & 0xF8u) == 0xF0u) ? 4u : 0u));
+    if (n == 0u) { *out_bytes = 0u; return 0u; }
+    uint32_t cp = (uint32_t)(b0 & (0x7Fu >> n));
+    for (uint32_t i = 1u; i < n; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if ((c & 0xC0u) != 0x80u) { *out_bytes = 0u; return 0u; }
+        cp = (cp << 6) | (uint32_t)(c & 0x3Fu);
+    }
+    *out_bytes = n;
+    return cp;
+}
+
+void ig_input_key_ex(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
+                     bool pressed, const char *utf8_text, uint64_t time_ms) {
     if (!ctx) return;
     ctx->input_mods          = mods;
     ctx->last_key_consumed   = false;
     ctx->key_entered_kb_mode = false;
+
+    /* Normalize single printable UTF-8 text into IG_KEY_CHAR when key is IG_KEY_NONE */
+    if (key == IG_KEY_NONE && utf8_text && utf8_text[0]) {
+        size_t n = 0u;
+        uint32_t cp = ig_ev_utf8_decode_first(utf8_text, &n);
+        if (n > 0u && utf8_text[n] == '\0' && cp >= 0x20u && cp != 0x7Fu) {
+            if (cp == ' ')                   key = IG_KEY_SPACE;
+            else if (cp == '+' || cp == '=') key = IG_KEY_PLUS;
+            else if (cp == '-')              key = IG_KEY_MINUS;
+            else if (cp == '0')              key = IG_KEY_0;
+            else                             key = IG_KEY_CHAR + cp;
+        }
+    }
 
     bool focus_is_space_activatable = false;
     if (ig_node_is_alive(ctx, ctx->focus_node)) {
@@ -2294,6 +2422,21 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
     ev.key     = key;
     ev.mods    = mods;
     ev.time_ms = time_ms;
+    if (utf8_text && utf8_text[0] && (unsigned char)utf8_text[0] >= 0x20u && (unsigned char)utf8_text[0] != 0x7Fu) {
+        size_t tlen = strlen(utf8_text);
+        if (tlen >= sizeof(ev.text)) tlen = sizeof(ev.text) - 1u;
+        memcpy(ev.text, utf8_text, tlen);
+        ev.text[tlen] = '\0';
+    } else {
+        uint32_t cp = ig_key_to_char(key);
+        if (cp >= 0x20u && cp != 0x7Fu) {
+            if (cp >= 'a' && cp <= 'z' && (mods & IG_MOD_SHIFT) != 0u &&
+                (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
+                cp = cp - 'a' + 'A';
+            }
+            ig_ev_utf8_encode_cp(cp, ev.text);
+        }
+    }
     bool prevented = ig_event_dispatch(ctx, &ev);
     if (prevented || ev.stop_propagation) {
         ctx->last_key_consumed = true;
@@ -2439,6 +2582,11 @@ void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
         }
     }
     ctx->key_entered_kb_mode = false;
+}
+
+void ig_input_key(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
+                   bool pressed, uint64_t time_ms) {
+    ig_input_key_ex(ctx, win, key, mods, pressed, NULL, time_ms);
 }
 
 void ig_input_text(ig_ctx_t *ctx, ig_win_t win, const char *utf8_text, uint64_t time_ms) {

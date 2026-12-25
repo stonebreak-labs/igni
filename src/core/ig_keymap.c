@@ -169,6 +169,18 @@ static bool km_parse_chord_ex(const char *chord, uint32_t *out_key, uint32_t *ou
         shifted_punct = false;
     } else if (km_eq_ci(tok, "Minus") || strcmp(tok, "-") == 0) {
         key = IG_KEY_MINUS;
+    } else if (km_eq_ci(tok, "Slash")) {
+        key = IG_KEY_CHAR + (uint32_t)'/';
+    } else if (km_eq_ci(tok, "Backslash")) {
+        key = IG_KEY_CHAR + (uint32_t)'\\';
+    } else if (km_eq_ci(tok, "Comma")) {
+        key = IG_KEY_CHAR + (uint32_t)',';
+    } else if (km_eq_ci(tok, "Period")) {
+        key = IG_KEY_CHAR + (uint32_t)'.';
+    } else if (km_eq_ci(tok, "BracketLeft")) {
+        key = IG_KEY_CHAR + (uint32_t)'[';
+    } else if (km_eq_ci(tok, "BracketRight")) {
+        key = IG_KEY_CHAR + (uint32_t)']';
     } else if (len == 1u) {
         unsigned char c = (unsigned char)tok[0];
         if (c < 0x21u || c > 0x7Eu) return false;

@@ -1496,14 +1496,16 @@ ig_node_t ig_build_number_input(ig_ctx_t *ctx, const ig_number_input_t *spec) {
         ig_node_on(ctx, ctrl,    IG_EV_BLUR,       false, w4_num_blur,       rt);
 
         if (!ig_node_is_null(scrub_lbl)) {
-            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_DOWN, false, w4_num_scrub_down, rt);
-            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_MOVE, false, w4_num_scrub_move, rt);
-            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_UP,   false, w4_num_scrub_up,   rt);
+            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_DOWN,   false, w4_num_scrub_down, rt);
+            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_MOVE,   false, w4_num_scrub_move, rt);
+            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_UP,     false, w4_num_scrub_up,   rt);
+            ig_node_on(ctx, scrub_lbl, IG_EV_POINTER_CANCEL, false, w4_num_scrub_up,   rt);
         }
         if (!ig_node_is_null(unit_badge)) {
-            ig_node_on(ctx, unit_badge, IG_EV_POINTER_DOWN, false, w4_num_scrub_down, rt);
-            ig_node_on(ctx, unit_badge, IG_EV_POINTER_MOVE, false, w4_num_scrub_move, rt);
-            ig_node_on(ctx, unit_badge, IG_EV_POINTER_UP,   false, w4_num_scrub_up,   rt);
+            ig_node_on(ctx, unit_badge, IG_EV_POINTER_DOWN,   false, w4_num_scrub_down, rt);
+            ig_node_on(ctx, unit_badge, IG_EV_POINTER_MOVE,   false, w4_num_scrub_move, rt);
+            ig_node_on(ctx, unit_badge, IG_EV_POINTER_UP,     false, w4_num_scrub_up,   rt);
+            ig_node_on(ctx, unit_badge, IG_EV_POINTER_CANCEL, false, w4_num_scrub_up,   rt);
         }
     }
 
@@ -3700,21 +3702,24 @@ ig_node_t ig_build_color_picker(ig_ctx_t *ctx, const ig_color_picker_t *spec) {
 
     if (rt) {
         ig_on_cleanup(ctx, w4_cp_free, rt);
-        ig_node_on(ctx, sv_box, IG_EV_POINTER_DOWN, false, w4_cp_sv_down, rt);
-        ig_node_on(ctx, sv_box, IG_EV_POINTER_MOVE, false, w4_cp_sv_move, rt);
-        ig_node_on(ctx, sv_box, IG_EV_POINTER_UP,   false, w4_cp_sv_up,   rt);
-        ig_node_on(ctx, sv_box, IG_EV_KEY_DOWN,     false, w4_cp_sv_key,  rt);
+        ig_node_on(ctx, sv_box, IG_EV_POINTER_DOWN,   false, w4_cp_sv_down, rt);
+        ig_node_on(ctx, sv_box, IG_EV_POINTER_MOVE,   false, w4_cp_sv_move, rt);
+        ig_node_on(ctx, sv_box, IG_EV_POINTER_UP,     false, w4_cp_sv_up,   rt);
+        ig_node_on(ctx, sv_box, IG_EV_POINTER_CANCEL, false, w4_cp_sv_up,   rt);
+        ig_node_on(ctx, sv_box, IG_EV_KEY_DOWN,       false, w4_cp_sv_key,  rt);
 
-        ig_node_on(ctx, hue_bar, IG_EV_POINTER_DOWN, false, w4_cp_hue_down, rt);
-        ig_node_on(ctx, hue_bar, IG_EV_POINTER_MOVE, false, w4_cp_hue_move, rt);
-        ig_node_on(ctx, hue_bar, IG_EV_POINTER_UP,   false, w4_cp_hue_up,   rt);
-        ig_node_on(ctx, hue_bar, IG_EV_KEY_DOWN,     false, w4_cp_hue_key,  rt);
+        ig_node_on(ctx, hue_bar, IG_EV_POINTER_DOWN,   false, w4_cp_hue_down, rt);
+        ig_node_on(ctx, hue_bar, IG_EV_POINTER_MOVE,   false, w4_cp_hue_move, rt);
+        ig_node_on(ctx, hue_bar, IG_EV_POINTER_UP,     false, w4_cp_hue_up,   rt);
+        ig_node_on(ctx, hue_bar, IG_EV_POINTER_CANCEL, false, w4_cp_hue_up,   rt);
+        ig_node_on(ctx, hue_bar, IG_EV_KEY_DOWN,       false, w4_cp_hue_key,  rt);
 
         if (spec->show_alpha && !ig_node_is_null(alpha_bar)) {
-            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_DOWN, false, w4_cp_alpha_down, rt);
-            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_MOVE, false, w4_cp_alpha_move, rt);
-            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_UP,   false, w4_cp_alpha_up,   rt);
-            ig_node_on(ctx, alpha_bar, IG_EV_KEY_DOWN,     false, w4_cp_alpha_key,  rt);
+            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_DOWN,   false, w4_cp_alpha_down, rt);
+            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_MOVE,   false, w4_cp_alpha_move, rt);
+            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_UP,     false, w4_cp_alpha_up,   rt);
+            ig_node_on(ctx, alpha_bar, IG_EV_POINTER_CANCEL, false, w4_cp_alpha_up,   rt);
+            ig_node_on(ctx, alpha_bar, IG_EV_KEY_DOWN,       false, w4_cp_alpha_key,  rt);
         }
 
         ig_node_on(ctx, hex_box, IG_EV_CLICK,      false, w4_cp_hex_click, rt);

@@ -613,8 +613,9 @@ ig_split_nodes_t ig_build_split_pane(ig_ctx_t *ctx, const ig_split_pane_t *spec)
         ig_effect_create(ctx, ig_split_sync, rt);
         ig_node_on(ctx, out.handle, IG_EV_POINTER_DOWN, false, ig_split_down, rt);
         ig_node_on(ctx, out.handle, IG_EV_POINTER_MOVE, false, ig_split_move, rt);
-        ig_node_on(ctx, out.handle, IG_EV_POINTER_UP,   false, ig_split_up,   rt);
-        ig_node_on(ctx, out.handle, IG_EV_DBLCLICK,     false, ig_split_dbl,  rt);
+        ig_node_on(ctx, out.handle, IG_EV_POINTER_UP,     false, ig_split_up,   rt);
+        ig_node_on(ctx, out.handle, IG_EV_POINTER_CANCEL, false, ig_split_up,   rt);
+        ig_node_on(ctx, out.handle, IG_EV_DBLCLICK,       false, ig_split_dbl,  rt);
         ig_node_on(ctx, out.handle, IG_EV_KEY_DOWN,     false, ig_split_key,  rt);
     }
     ctx->build_last = out.container;

@@ -90,6 +90,7 @@ void ig_canvas_viewport_on_wheel_(ig_canvas_rt_t *rt, ig_ev_t *ev);
 bool ig_canvas_viewport_begin_pan_(ig_canvas_rt_t *rt, ig_ev_t *ev, bool on_empty_bg);
 bool ig_canvas_viewport_move_pan_(ig_canvas_rt_t *rt, ig_ev_t *ev);
 bool ig_canvas_viewport_end_pan_(ig_canvas_rt_t *rt, ig_ev_t *ev);
+void ig_canvas_viewport_cancel_pan_(ig_canvas_rt_t *rt);
 
 static inline void ig_canvas_set_node_cursor_(ig_ctx_t *ctx, ig_node_t node, ig_cursor_t cur) {
     uint32_t idx = 0u;
