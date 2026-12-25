@@ -5,11 +5,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_COMP_COUNT
-#define SITE_COMP_COUNT        16u
+#define SITE_COMP_COUNT        18u
 #undef SITE_COMP_CATALOG_MAX
-#define SITE_COMP_CATALOG_MAX  59u
+#define SITE_COMP_CATALOG_MAX  63u
 
-/* ==================== Searchable 59-Component Retained Catalog ==================== */
+/* ==================== Searchable 63-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls (Page 1: buttons) */
@@ -83,18 +83,26 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Chat Thread",       "AI & Agent",      15u, "Zero-Flicker", "Pin-to-bottom conversation thread with streaming prose, quick-prompt chips & tool timelines (IG_CHAT_THREAD).", IG_ICON_MESSAGE },
     { "Tool Step",         "AI & Agent",      15u, "Code Drawer",  "Stepped tonal tool execution row with reactive status icons, metrics & collapsible code drawer (IG_TOOL_STEP).", IG_ICON_ZAP },
     { "Chat Composer",     "AI & Agent",      15u, "Send/Stop",    "Fixed-height prompt composer with Send/Stop toggle, tok/s readout & accessory slots (IG_CHAT_COMPOSER).", IG_ICON_SPARKLES },
+    /* Lists, Inline Edit, 2D Virtual Grid & Canvas2D (Pages 16..17: v0.5.0-M1/M2) */
+    { "ListItem",          "Data Views",      16u, "Multi-Slot",   "Multi-slot IG_LIST_ITEM row with leading icon/image, auto-ellipsized title/subtitle, meta & hover-reveal actions.", IG_ICON_LAYERS },
+    { "InlineEdit",        "Text & Code",     16u, "F2 / DblClick","Click-to-rename IG_INLINE_EDIT activating on double-click, Enter, or F2 with Enter commit and Escape revert.", IG_ICON_CODE },
+    { "VGrid",             "Data Views",      16u, "100k 2D Grid", "Virtualized 2D responsive IG_VGRID mounting O(visible) auto-fit cells with ig_selection_t & 2D arrow navigation.", IG_ICON_LAYERS },
+    { "Canvas2D",          "Desktop & Media", 17u, "Pan + Zoom",   "Immediate-inside-retained IG_CANVAS_2D zero-alloc 2D painter with hit regions & ig_viewport_2d_t pan/zoom camera.", IG_ICON_SPARKLES },
 };
 
 /* ==================== Per-Page API Options Tables ==================== */
 
 static const site_comp_prop_t g_props_buttons[] = {
-    { "label",      "const char *",      "NULL",            "Visible button text (also used as default a11y label)." },
-    { "a11y_label", "const char *",      "label",           "Explicit accessibility name; required for ICON_BUTTON." },
-    { "variant",    "ig_btn_variant_t", "IG_BTN_SURFACE", "SOLID, TINTED, SURFACE, OUTLINE, GHOST, or DANGER." },
-    { "icon",       "ig_icon_t",        "IG_ICON_NONE",   "Optional crisp 2D vector icon rendered beside the label." },
-    { "disabled",   "bool",              "false",           "Blocks pointer/keyboard activation and sets A11Y_DISABLED." },
-    { "on_click",   "ig_ev_fn",         "NULL",            "Scope-owned click & Space/Enter handler (auto-unregistered)." },
-    { "tone",       "ig_tone_t",        "IG_TONE_DEFAULT","Badge semantic tone: DEFAULT, ACCENT, SUCCESS, WARNING, DANGER, MUTED." },
+    { "label / a11y_label", "const char *",      "NULL",            "Visible text and explicit accessible name (required on ICON_BUTTON)." },
+    { "variant",            "ig_btn_variant_t",  "IG_BTN_SURFACE",  "SOLID, TINTED, SURFACE, OUTLINE, GHOST, or DANGER." },
+    { "shape",              "ig_btn_shape_t",    "IG_BTN_RECT",     "IG_BTN_RECT (rounded rect) or IG_BTN_CIRCLE (pill circle)." },
+    { "size_rem / icon_rem","float",             "auto (~52%)",     "Explicit button box diameter and optical 24x24 icon scale in rem." },
+    { "icon / icon_sig",    "ig_icon_t / i32",   "IG_ICON_NONE",    "One of 65 crisp built-in 24x24 vector icons or reactive icon signal." },
+    { "on_paint_vec",       "ig_vec_paint_fn",   "NULL",            "Custom 24x24 vector icon painter scaled via IG_STROKE_VIEWBOX." },
+    { "active_sig",         "ig_sig_t (bool)",   "IG_SIG_NULL",     "Paint-only active/pressed toggle highlight (0 layout passes)." },
+    { "disabled / _sig",    "bool / bool sig",   "false",           "Blocks pointer/keyboard activation and publishes A11Y_DISABLED." },
+    { "on_click",           "ig_ev_fn",          "NULL",            "Scope-owned click & Space/Enter handler (auto-unregistered)." },
+    { "tone / tone_sig",    "ig_tone_t / i32",   "IG_TONE_DEFAULT", "Badge/button semantic tone: DEFAULT, ACCENT, SUCCESS, WARNING, DANGER, MUTED." },
 };
 
 static const site_comp_prop_t g_props_selection[] = {
@@ -107,12 +115,15 @@ static const site_comp_prop_t g_props_selection[] = {
 };
 
 static const site_comp_prop_t g_props_sliders[] = {
-    { "value",      "ig_sig_t (f32)",   "required",        "Shared reactive float signal synced across sliders & meters." },
-    { "min_val",    "float",             "0.0f",            "Minimum numeric value for Slider H / Slider V." },
-    { "max_val",    "float",             "1.0f",            "Maximum numeric value (defaults to 1.0f if <= min_val)." },
-    { "step",       "float",             "0.05f",           "Increment applied on keyboard Arrow key presses." },
-    { "tone",       "ig_tone_t",        "IG_TONE_ACCENT", "Semantic fill color for Progress Bar and Progress Ring." },
-    { "size_rem",   "float",             "3.5f",            "Diameter of the analytical vector Progress Ring in rem." },
+    { "value",         "ig_sig_t (f32)",      "required",           "Shared reactive float signal synced across sliders & meters." },
+    { "variant",       "ig_slider_variant_t", "IG_SLIDER_DEFAULT",  "IG_SLIDER_DEFAULT (form slider) or IG_SLIDER_SLIM (media scrub bar)." },
+    { "buffered_sig",  "ig_sig_t (f32)",      "IG_SIG_NULL",        "Optional secondary buffer-progress fill signal in [min..max]." },
+    { "a11y_label",    "const char *",        "label",              "Accessible name decoupled from visible .label for label-less bars." },
+    { "on_input",      "void(*)(ctx,f32,ud)", "NULL",               "User-only live scrub preview callback (ignores model-to-view writes)." },
+    { "on_commit",     "void(*)(ctx,f32,ud)", "NULL",               "User-only commit callback fired on pointer release or keyboard step." },
+    { "min_val / max", "float",               "0.0f / 1.0f",        "Inclusive numeric range for Slider H / Slider V." },
+    { "step",          "float",               "0.05f",              "Increment applied on keyboard Arrow key presses." },
+    { "tone / size",   "ig_tone_t / float",   "ACCENT / 3.5rem",    "Semantic fill tone and analytical Progress Ring diameter." },
 };
 
 static const site_comp_prop_t g_props_text[] = {
@@ -152,24 +163,26 @@ static const site_comp_prop_t g_props_textarea[] = {
 };
 
 static const site_comp_prop_t g_props_layout[] = {
-    { "routes / mode",  "ig_route_t* / mode",   "IG_ROUTE_HASH",  "Route table (:param, optional .chunk) & Hash (#/) or History (/) mode for ROUTER." },
-    { "items",          "const ig_nav_item_t *","required",      "Navigation entries (label, icon, optional shortcut, on_select) for NAV_MENU." },
-    { "collapse_rem",   "float",                "0 (uses bp)",    "Exact rem threshold below which NAV_MENU swaps to Hamburger (e.g. 72.0f)." },
-    { "show_from_bp",   "ig_bp_rule_t",        "IG_BP_ANY",     "FROM_BP(bp) / UNTIL_BP(bp) / BELOW_BP(bp) declarative responsive rules." },
-    { "labels",         "const char *const*",   "required",       "Array of labels for Tabs or Chip Flow." },
-    { "active",         "ig_sig_t (i32)",      "required",       "Reactive active index for Nav Menu / Tabs / Chip Flow." },
-    { "open",           "ig_sig_t (bool)",     "auto-created",   "Reactive disclosure state for ACCORDION." },
-    { "ratio",          "ig_sig_t (f32)",      "0.5f",           "Reactive split ratio clamped within [min_ratio..max_ratio]." },
-    { "scroll_y",       "bool",                 "true",           "Enables 144Hz smooth scrolling with zero layout passes." },
+    { "routes / mode",  "ig_route_t* / mode",   "IG_ROUTE_HASH",   "Route table (:param, optional .chunk) & Hash (#/) or History (/) mode for ROUTER." },
+    { "pos / inset",    "ig_pos_mode_t / edges","IG_POS_RELATIVE", "Declarative RELATIVE, ABSOLUTE, or IG_POS_STICKY scroll headers + 4-sided insets." },
+    { "items",          "const ig_nav_item_t *","required",        "Navigation entries (label, icon, optional shortcut, on_select) for NAV_MENU." },
+    { "collapse_rem",   "float",                "0 (uses bp)",     "Exact rem threshold below which NAV_MENU swaps to Hamburger (e.g. 58.0f)." },
+    { "show_from_bp",   "ig_bp_rule_t",         "IG_BP_ANY",       "FROM_BP(bp) / UNTIL_BP(bp) / BELOW_BP(bp) declarative responsive rules." },
+    { "labels / active","char** / i32 sig",     "required",        "Labels and reactive active index for gliding Tabs / Segmented / Chip Flow." },
+    { "open",           "ig_sig_t (bool)",      "auto-created",    "Reactive disclosure state for smooth-expanding ACCORDION." },
+    { "ratio",          "ig_sig_t (f32)",       "0.5f",            "Reactive split ratio clamped within [min_ratio..max_ratio]." },
+    { "scroll_y",       "bool",                 "true",            "Enables 144Hz smooth scrolling with sticky headers and 0 layout passes." },
 };
 
 static const site_comp_prop_t g_props_data[] = {
-    { "cols",       "ig_table_col_t *", "required",        "Column titles, flex grow weights, and sortable flags." },
-    { "sort_col",   "ig_sig_t (i32)",   "IG_SIG_NULL",    "Reactive sorted column index (-1 = unsorted)." },
-    { "samples",    "const float *",     "required",        "Sample buffer rendered via normalized-viewBox 2D vector path." },
-    { "version_sig","ig_sig_t (i32)",   "IG_SIG_NULL",    "Bump this signal to re-tessellate Sparkline in-place." },
-    { "total_count","ig_sig_t (i32)",   "required",        "Virtual row count (tested to 100,000+ rows at " IG_BENCH_VSCROLL_US_STR ")." },
-    { "on_reorder", "callback",          "NULL",            "Fired with (from_idx, to_idx) after DnD drop completes." },
+    { "cols / sort_col","ig_table_col_t*/i32",  "required / -1",   "Sortable column specs and reactive sort column index (-1 = unsorted)." },
+    { "samples / ver",  "const float* / i32",   "required",        "Sparkline samples and version_sig for in-place re-tessellation." },
+    { "total_count",    "ig_sig_t (i32)",       "required",        "Virtual row count (tested to 100,000+ rows at " IG_BENCH_VSCROLL_US_STR ")." },
+    { "mount_row",      "custom row cb",        "NULL (strings)",  "64-bit keyed custom-row DND_LIST builder receiving (key, index_sig, drag_handle)." },
+    { "count_fn/key_fn","u32/u64 callbacks",    "NULL",            "Dynamic item count and stable 64-bit key lookup for keyed DND_LIST." },
+    { "label_fn",       "const char*(*)(u32)",  "NULL",            "Accessible row label and bounded portal-clamped drag-preview pill text." },
+    { "on_move_item",   "void(*)(ctx,u32,u32)", "NULL",            "Fired with (from_idx, to_idx) on pointer drop or Alt+Up/Alt+Down reorder." },
+    { "handle_only",    "bool",                 "false",           "When true, starts DND_LIST drag only from the provided drag_handle node." },
 };
 
 static const site_comp_prop_t g_props_overlays[] = {
@@ -193,6 +206,7 @@ static const site_comp_prop_t g_props_shader_canvas[] = {
     { "decorative",          "bool",          "false",           "Marks ambient backdrops hidden from screen readers & pointer-transparent (IG_PE_NONE)." },
     { "on_click",            "ig_ev_fn",      "NULL",            "Makes canvas interactive (IG_A11Y_ROLE_BUTTON, focus ring, Enter/Space activation)." },
     { "a11y_label",          "const char *",  "NULL",            "Accessible label announced by screen readers and igni ctl locators when non-decorative." },
+    { "image / image_b",     "ig_image_t",    "0 (1x1 white)",   "Primary u_image (binding 1) and secondary u_image_b (binding 2) textures + _sig / set_image_b()." },
 };
 
 static const site_comp_prop_t g_props_shader_playground[] = {
@@ -260,7 +274,32 @@ static const site_comp_prop_t g_props_ai_chat[] = {
     { "mount_left_slot",    "ig_mount_fn",          "NULL",            "Optional footer accessory slot on the left of IG_CHAT_COMPOSER (e.g. model picker or reset)." },
 };
 
-/* ==================== 16 Dedicated Component Wiki Pages ==================== */
+static const site_comp_prop_t g_props_lists_collections[] = {
+    { "leading_icon/image", "ig_icon_t/ig_image_t", "NONE",          "Leading slot for IG_LIST_ITEM (icon, reactive icon_sig, GPU image, or mount_leading)." },
+    { "title / subtitle",   "const char* / str sig","NULL",          "Auto-ellipsized body slots (min_w = 0) with optional wrap_title + max_lines clamping." },
+    { "meta / trailing",    "str / ig_list_slot_fn","NULL",          "Right-aligned shrink-0 meta text and hover/focus-within trailing actions (.trailing_on_hover)." },
+    { "selection / key",    "ig_selection_t* / u64","NULL / 0",      "Multi-selection controller (single, Ctrl toggle, Shift range, Ctrl+A) shared with VGRID." },
+    { "menu_items",         "ig_menu_item_t*",      "NULL",          "Deep-cloned right-click & Shift+F10 context menu items (auto-built via ig_keymap_t)." },
+    { "value_sig",          "ig_sig_t (str)",       "IG_SIG_NULL",   "Bidirectional text signal for IG_INLINE_EDIT click/F2/Enter rename." },
+    { "on_commit / cancel", "inline edit cbs",      "NULL",          "Fires on Enter/blur commit (rejecting empty unless allow_empty) or Escape revert." },
+    { "total_count",        "ig_sig_t (i32)",       "required",      "Reactive total item count for 100k+ IG_VGRID 2D virtualized grids." },
+    { "min_col_rem",        "float",                "11.0f",         "Minimum auto-fit column width in rem recomputed live on resize." },
+    { "mount_cell",         "ig_virt_mount_row_fn", "required",      "Mounts O(visible) cell scopes inside pooled IG_VGRID containers." },
+};
+
+static const site_comp_prop_t g_props_canvas_2d[] = {
+    { "on_paint",           "ig_canvas_paint_fn",   "required",      "Immediate 2D draw callback (ig_painter_t*): shadows, gradients, Beziers, arcs, text & images." },
+    { "on_hit",             "ig_canvas_hit_fn",     "NULL",          "Receives top-most hit_id registered via ig_paint_hit_rect() / ig_paint_hit_circle()." },
+    { "viewport",           "ig_viewport_2d_t *",   "NULL",          "Optional infinite pan/zoom camera controller (drag-pan, cursor-anchored wheel & pinch zoom)." },
+    { "watch_sig",          "ig_sig_t",             "IG_SIG_NULL",   "Reactive signal triggering paint-only canvas repaints (0 layout passes)." },
+    { "animate_sig",        "ig_sig_t (bool)",      "IG_SIG_NULL",   "Optional bool signal gating display-rate repainting (false -> 0% idle CPU)." },
+    { "w / h / radius_rem", "ig_len_t / float",     "auto / 0",      "Retained layout dimensions in rem/pct and rounded clip corner radius." },
+    { "bg_tok / border_tok","ig_color_tok_t",       "IG_TOK_NONE",   "Semantic theme surface and border tokens resolved atomically on theme switch." },
+    { "no_clip",            "bool",                 "false",         "Canvas clips to bounds by default; set true to allow painting beyond bounds." },
+    { "a11y_label",         "const char *",         "NULL",          "Accessible name announced by screen readers and igni ctl locators." },
+};
+
+/* ==================== 18 Dedicated Component Wiki Pages ==================== */
 
 static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     /* 0: overview */
@@ -294,17 +333,20 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "Controls",
         .title        = "Buttons, Icon Buttons & Badges",
         .short_label  = "Buttons & Badges",
-        .subtitle     = "Six semantic button variants, square icon actions with mandatory labels, and reactive status badges.",
-        .badge        = "6 Variants",
+        .subtitle     = "Six semantic button variants, circular & custom-vector icon buttons, 65 built-in 24x24 icons, and reactive badges.",
+        .badge        = "65 Icons",
         .overview     = "BUTTON computes foreground ink automatically via ig_wcag_on_color() across every theme preset. "
-                        "ICON_BUTTON enforces WCAG 2.5.8 minimum target sizing and accessible naming, while BADGE binds directly to static or reactive strings.",
+                        "ICON_BUTTON supports .shape = IG_BTN_CIRCLE, explicit .size_rem / .icon_rem, custom 24x24 .on_paint_vec callbacks scaled via IG_STROKE_VIEWBOX, "
+                        "and 65 curated built-in 24x24 vector icons covering media transport, desktop chrome, and telemetry.",
         .code_title   = "components/buttons_example.c",
         .code_snippet =
             "ROW(.gap = rem(0.5f), .wrap = true) {\n"
             "    BUTTON(.label = \"Publish\", .icon = IG_ICON_ZAP,\n"
             "           .variant = IG_BTN_SOLID, .on_click = on_publish, .ud = app);\n"
-            "    ICON_BUTTON(.icon = IG_ICON_COPY, .a11y_label = \"Copy snippet\",\n"
-            "                .variant = IG_BTN_SURFACE, .on_click = on_copy, .ud = app);\n"
+            "    ICON_BUTTON(.icon_sig = play_icon.sig, .shape = IG_BTN_CIRCLE, .size_rem = 2.4f,\n"
+            "                .a11y_label = \"Play or pause\", .variant = IG_BTN_SOLID, .on_click = on_play);\n"
+            "    ICON_BUTTON(.on_paint_vec = paint_crystal_mark, .shape = IG_BTN_CIRCLE,\n"
+            "                .a11y_label = \"Custom vector action\", .variant = IG_BTN_TINTED, .on_click = on_vec);\n"
             "    BADGE(.text = \"ISO C11\", .tone = IG_TONE_SUCCESS);\n"
             "}",
         .kb_contract  = "Tab focuses button; Enter or Space triggers on_click. Disabled buttons are skipped during keyboard activation and exposed as disabled to assistive tech.",
@@ -341,15 +383,18 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "Controls",
         .title        = "Sliders & Progress Meters",
         .short_label  = "Sliders & Progress",
-        .subtitle     = "Horizontal Slider, Vertical Slider, Progress Bar, and Analytical Vector Progress Ring bound to one shared float signal.",
-        .badge        = "144Hz Sync",
-        .overview     = "Because Igni binds widgets straight to a single reactive f32 signal, dragging either slider smoothly drives "
-                        "the opposite orientation slider, the linear progress bar, and the 4x MSAA vector ring in lockstep at 144Hz.",
+        .subtitle     = "Horizontal, Vertical & Slim Media Scrub Sliders, buffered progress rails, and Analytical Vector Progress Rings.",
+        .badge        = "Slim + Buffer",
+        .overview     = "Bind widgets straight to a reactive f32 signal for 144Hz lockstep updates with zero layout passes. "
+                        "IG_SLIDER_SLIM adds sleek label-less media scrub bars with hover-expanding thumbs, .buffered_sig secondary fills, "
+                        "and user-only .on_input / .on_commit callbacks that prevent 60Hz seek feedback loops.",
         .code_title   = "components/sliders_example.c",
         .code_snippet =
-            "ig_sig_f32_t level = ig_tsig_f32(ctx, 0.68f);\n"
-            "SLIDER(.label = \"Master Gain\", .value = level.sig, .step = 0.05f);\n"
-            "SLIDER_V(.label = \"Fader\", .value = level.sig, .h = rem(8.0f));\n"
+            "ig_sig_f32_t pos = ig_tsig_f32(ctx, 74.0f);\n"
+            "ig_sig_f32_t buf = ig_tsig_f32(ctx, 168.0f);\n"
+            "SLIDER(.variant = IG_SLIDER_SLIM, .a11y_label = \"Track timeline\",\n"
+            "       .value = pos.sig, .buffered_sig = buf.sig, .min_val = 0.0f, .max_val = 240.0f,\n"
+            "       .on_input = on_scrub_preview, .on_commit = on_seek_commit, .ud = app);\n"
             "PROGRESS_BAR(.label = \"Output\", .value = level.sig, .tone = IG_TONE_ACCENT);\n"
             "PROGRESS_RING(.label = \"Ring\", .value = level.sig, .size_rem = 4.2f);",
         .kb_contract  = "Horizontal Slider responds to Left/Right, PageUp/PageDown, Home/End. Vertical Slider responds to Up/Down, Home/End. Dragging captures pointer until release.",
@@ -444,20 +489,20 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .subtitle     = "Declarative Router, Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
         .badge        = "Flex + Grid",
         .overview     = "Built directly atop Igni's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. ROUTER handles Hash/History routes, "
-                        ":param matching, and lazy WASM chunks, while declarative breakpoints (FROM_BP / UNTIL_BP / BELOW_BP) and NAV_MENU adapt live across 310px..2560px viewports and 100%..200% zoom.",
+                        ":param matching, and lazy WASM chunks; IG_POS_STICKY pins scroll section headers at 0 extra layout passes; "
+                        "and TABS, SEGMENTED, and ACCORDION ship with built-in gliding indicator and disclosure motion that snaps cleanly under prefers-reduced-motion.",
         .code_title   = "components/layout_nav_example.c",
         .code_snippet =
-            "ROUTER(.routes = app_routes, .count = 4u, .mode = IG_ROUTE_HASH,\n"
-            "       .initial_path = \"/\", .fallback = mount_home, .fallback_ud = app);\n"
+            "SCROLL(.scroll_y = true, .h = rem(12.0f)) {\n"
+            "    BOX(.layout = { .pos = IG_POS_STICKY, .inset = { .top = px(0.0f) }, .w = pct(100.0f) },\n"
+            "        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED }) {\n"
+            "        TEXT(\"Pinned Section Header\", .role = IG_TYPE_H3);\n"
+            "    }\n"
+            "}\n"
             "NAV_MENU(.items = nav_items, .item_count = 4u, .active_sig = tab_sig,\n"
             "         .collapse_rem = 58.0f, .show_active_pill = true);\n"
-            "BADGE(.text = \"MD+\", .show_from_bp = FROM_BP(IG_BP_MD));\n"
-            "ROW(.gap = rem(0.75f), .stack_below_bp = BELOW_BP(IG_BP_MD)) { /* ... */ }\n"
             "TABS(.labels = tabs, .count = 3u, .active = tab_sig);\n"
-            "BREADCRUMBS(.items = crumbs, .count = 3u, .on_click = on_crumb);\n"
-            "ACCORDION(.title = \"Details\", .open = acc_sig) {\n"
-            "    TEXT(\"Scope-owned disclosure body.\", .wrap = true);\n"
-            "}",
+            "ACCORDION(.title = \"Details\", .open = acc_sig) { TEXT(\"Smooth disclosure\", .wrap = true); }",
         .kb_contract  = "NAV_MENU supports Enter/Space/Down to open Hamburger menu, Up/Down/Home/End inside menu, Escape to close & restore focus, and non-modal Tab-out. Left/Right moves between Tabs.",
         .wcag_contract= "Breakpoint-hidden nodes are excluded from layout, painting, hit-testing, Tab traversal, and ARIA so zero hidden focus traps can ever exist.",
         .props        = g_props_layout,
@@ -471,16 +516,17 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .short_label  = "Data Views",
         .subtitle     = "Key-Value Rows, Sortable Data Table, Vector Sparkline, 100k Virtual List, Collapsible Tree, and DnD Reorderable List.",
         .badge        = "100k Rows",
-        .overview     = "Handle massive telemetry streams without dropping a frame at 144Hz. ig_build_vlist mounts only O(visible) row scopes "
-                        "(" IG_BENCH_VSCROLL_US_STR " scroll), while Sparklines render crisp normalized-viewBox 2D vectors and Tables sort live in pure C11.",
+        .overview     = "Handle massive telemetry streams without dropping a frame at 144Hz. VLIST mounts only O(visible) row scopes "
+                        "(" IG_BENCH_VSCROLL_US_STR " scroll), Sparklines render crisp normalized-viewBox 2D vectors, and DND_LIST supports "
+                        "64-bit keyed custom rows with zero-layout transform neighbor shifting, portal-clamped ghost pills, and Alt+Up/Alt+Down keyboard reorder.",
         .code_title   = "components/data_views_example.c",
         .code_snippet =
             "KV_ROW(.key = \"Core WASM\", .value = \"" IG_BENCH_CORE_WASM_RAW_STR " (" IG_BENCH_CORE_WASM_BR_STR " br)\", .tone = IG_TONE_SUCCESS);\n"
-            "TABLE(.cols = cols, .col_count = 3u, .cells = cells, .row_count = 4u,\n"
-            "      .sort_col = sort_sig, .sort_asc = asc_sig, .selected_row = sel_sig);\n"
-            "SPARKLINE(.samples = ring, .count = 16u, .version_sig = ver_sig, .area_fill = true);\n"
-            "VLIST(.total_count = count_100k, .mount_row = mount_row);",
-        .kb_contract  = "Click or Enter on sortable Table headers toggles sort direction; Up/Down navigates Virtual List and Tree rows; Space/Enter expands Tree branches; drag reorders DnD items.",
+            "VLIST(.total_count = count_100k, .mount_row = mount_row);\n"
+            "DND_LIST(.list_sig = order_ver.sig, .count_fn = get_count, .key_fn = get_key,\n"
+            "         .label_fn = get_label, .mount_row = mount_pipeline_row,\n"
+            "         .on_move_item = on_move_pipeline, .a11y_label = \"Pipeline stages\", .ud = app);",
+        .kb_contract  = "Click or Enter on sortable Table headers toggles sort direction; Up/Down navigates Virtual List and Tree rows; Space/Enter expands Tree branches; drag or Alt+Up/Alt+Down reorders keyed DND_LIST rows (WCAG 2.5.7).",
         .wcag_contract= "Data tables wrap cleanly in horizontal scroll viewports on narrow screens so cells never clip or overlap at 310px @ 20px font.",
         .props        = g_props_data,
         .prop_count   = (uint32_t)(sizeof(g_props_data) / sizeof(g_props_data[0])),
@@ -517,40 +563,23 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .short_label  = "Shader Canvas",
         .subtitle     = "Mount pre-compiled single-source GLSL 450 fragment shaders in exact retained scene Z-order with rounded clipping and 0% idle CPU.",
         .badge        = "144Hz / 0% Idle",
-        .overview     = "Author one portable GLSL 450 fragment shader, lint and compile all GPU targets (Vulkan SPIR-V, WebGPU WGSL, and WebGL2) into one header with igni shader, and mount it via SHADER_CANVAS. Update up to 96 custom floats per frame in the paint-only path (0 layout passes), and pause automatically at 0% idle CPU whenever animate_sig is false or reduced motion is active.",
+        .overview     = "Author one portable GLSL 450 fragment shader, lint and compile all GPU targets (Vulkan SPIR-V, WebGPU WGSL, and WebGL2) into one header with igni shader, and mount it via SHADER_CANVAS. Bind optional primary u_image (binding 1) and secondary u_image_b (binding 2, ig_shader_canvas_set_image_b) textures for GPU crossfades or LUTs, push up to 96 custom floats in paint-only path (0 layout passes), and pause automatically at 0% idle CPU.",
         .code_title   = "components/shader_canvas_example.c",
         .code_snippet =
-            "/* 1. Single-source build loop (one .frag -> SPIR-V + WGSL + WebGL2 header)\n"
-            " *    igni shader init shaders/audio_viz.frag\n"
-            " *    igni shader check --json shaders/audio_viz.frag\n"
-            " *    igni shader compile shaders/audio_viz.frag --out build/shaders/audio_viz.h --prefix audio_viz */\n"
-            "#include <igni/short.h>\n"
-            "#include \"shaders/audio_viz.h\"\n"
-            "\n"
-            "static void on_viz_frame(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {\n"
-            "    viz_state_t *s = (viz_state_t *)ud;\n"
-            "    viz_step(s, now_ms, dt_sec);\n"
-            "    /* Paint-only uniform push (up to 96 floats in u_params[0..23], 0 layout passes) */\n"
-            "    ig_shader_canvas_set_params(ctx, s->canvas, s->params, 96u);\n"
-            "}\n"
-            "\n"
-            "/* 2. Register once (auto-inflates DEFLATE payload for the active GPU backend) */\n"
-            "ig_shader_desc_t desc = ig_shader_desc_audio_viz(\"app.audio_viz\");\n"
+            "/* Single-source GLSL 450 -> SPIR-V + WGSL + WebGL2 with optional u_image + u_image_b */\n"
             "ig_shader_t sh = ig_shader_register(ctx, &desc);\n"
-            "\n"
-            "/* 3. Mount pre-compiled shader surface in exact retained scene Z-order */\n"
             "s->canvas = SHADER_CANVAS(\n"
-            "    .shader              = sh,\n"
-            "    .w                   = pct(100.0f),\n"
-            "    .h                   = rem(14.0f),\n"
-            "    .radius_rem          = 0.75f,\n"
-            "    .animate_sig         = s->playing.sig, /* false -> frozen, 0% idle CPU */\n"
-            "    .on_frame            = on_viz_frame,\n"
-            "    .on_frame_ud         = s,\n"
-            "    .initial_params      = s->params,\n"
-            "    .initial_param_count = 96u,\n"
-            "    .a11y_label          = \"Live GPU audio visualizer\",\n"
-            ");",
+            "    .shader      = sh,\n"
+            "    .image       = tex_a,            /* binding = 1: u_image */\n"
+            "    .image_b     = tex_b,            /* binding = 2: u_image_b */\n"
+            "    .w           = pct(100.0f), .h = rem(14.0f), .radius_rem = 0.75f,\n"
+            "    .animate_sig = s->playing.sig,   /* false -> frozen, 0% idle CPU */\n"
+            "    .on_frame    = on_viz_frame, .on_frame_ud = s,\n"
+            "    .a11y_label  = \"Live GPU shader surface\",\n"
+            ");\n"
+            "/* Paint-only swap of u_image_b or u_params (0 layout passes) */\n"
+            "ig_shader_canvas_set_image_b(ctx, s->canvas, next_tex_b);\n"
+            "ig_shader_canvas_set_params(ctx, s->canvas, params, 4u);",
         .kb_contract  = "Decorative canvases (decorative = true) are skipped in Tab order and pointer-transparent (IG_PE_NONE). Interactive canvases with on_click expose IG_A11Y_ROLE_BUTTON, visible 2px focus ring, and Enter/Space activation.",
         .wcag_contract= "Display-rate frame subscriptions automatically respect prefers-reduced-motion, pausing animations cleanly. Ambient backdrops must keep foreground text contrast >= 4.5:1 across all Dark and Light presets.",
         .props        = g_props_shader_canvas,
@@ -750,6 +779,68 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .wcag_contract= "IG_CHAT_THREAD exposes a labeled scroll region; IG_TOOL_STEP exposes STATUS for passive rows and focusable BUTTON with >= 24x24 px height for expandable code drawers; IG_CHAT_COMPOSER keeps Send/Stop and tok/s readouts >= 4.5:1 across all Dark and Light presets with 0 layout jitter.",
         .props        = g_props_ai_chat,
         .prop_count   = (uint32_t)(sizeof(g_props_ai_chat) / sizeof(g_props_ai_chat[0])),
+    },
+    /* 16: lists-collections */
+    {
+        .slug         = "lists-collections",
+        .category     = "Collections",
+        .title        = "List Items, Inline Edit & 2D Virtual Grid",
+        .short_label  = "Lists & VGrid",
+        .subtitle     = "Multi-slot LIST_ITEM rows with hover-reveal actions, F2/double-click INLINE_EDIT, scoped ig_keymap_t, and 100k-item 2D responsive VGRID.",
+        .badge        = "100k 2D Grid",
+        .overview     = "LIST_ITEM composes leading icons/images, auto-ellipsized title/subtitle body columns (min_w = 0), meta text, hover-reveal trailing actions (0 layout shift), and deep-cloned context menus. Pair it with INLINE_EDIT for in-place click/F2 renaming, ig_keymap_t for single-source shortcuts, and VGRID + ig_selection_t for O(visible) 100,000-card responsive grids.",
+        .code_title   = "components/lists_vgrid_example.c",
+        .code_snippet =
+            "#include <igni/short.h>\n"
+            "\n"
+            "ig_selection_t *sel = ig_selection_create(ctx, IG_SEL_MULTI);\n"
+            "LIST_ITEM(.leading_icon = IG_ICON_LAYERS, .title_sig = name.sig,\n"
+            "          .subtitle = \"SoA scene pool\", .meta = \"64 B\",\n"
+            "          .mount_trailing = mount_row_actions, .trailing_on_hover = true,\n"
+            "          .selection = sel, .item_key = 101u, .menu_items = row_menu, .menu_count = 3u);\n"
+            "INLINE_EDIT(.value_sig = name.sig, .a11y_label = \"Rename item\",\n"
+            "            .on_commit = on_rename_commit, .ud = app);\n"
+            "VGRID(.total_count = total_100k.sig, .selection = sel,\n"
+            "      .min_col_rem = 9.5f, .row_height_rem = 6.2f, .h = rem(18.0f),\n"
+            "      .mount_cell = mount_asset_card, .a11y_label = \"100k asset grid\", .ud = app);",
+        .kb_contract  = "LIST_ITEM supports Click, Ctrl+Click toggle, Shift+Click range, Enter/Space, and Shift+F10 context menus; hover-reveal actions appear on focus-within too. INLINE_EDIT activates on F2, Enter, or double-click, commits on Enter/blur, and reverts on Escape. VGRID supports 2D Arrow keys, Home/End, PageUp/PageDown, and Ctrl+A.",
+        .wcag_contract= "Every row and trailing action preserves >= 24x24 px hit targets and >= 4.5:1 text contrast across Dark and Light themes. Ellipsized titles attach automatic full-text tooltips, and VGRID mounts only O(visible) cells so keyboard and ARIA traversal stay instant.",
+        .props        = g_props_lists_collections,
+        .prop_count   = (uint32_t)(sizeof(g_props_lists_collections) / sizeof(g_props_lists_collections[0])),
+    },
+    /* 17: canvas-2d */
+    {
+        .slug         = "canvas-2d",
+        .category     = "2D Canvas",
+        .title        = "Canvas2D Painter & Pan/Zoom Viewport",
+        .short_label  = "Canvas2D",
+        .subtitle     = "Immediate-inside-retained 2D vector/text/image painter (IG_CANVAS_2D) with zero-alloc hit regions and infinite ig_viewport_2d_t pan/zoom.",
+        .badge        = "0-Alloc 2D",
+        .overview     = "Mount CANVAS_2D once as a retained layout node and stream immediate 2D draw calls (shadows, rounded rects, gradients, lines, cubic Beziers, dashed strokes, arcs, shaped text, GPU images, and hit regions) directly into ig_render_plan_t with zero per-frame heap allocations. Attach ig_viewport_2d_t for drag-pan, cursor-anchored wheel zoom, pinch zoom, and fit-to-bounds across Vulkan, WebGPU, and WebGL2.",
+        .code_title   = "components/canvas_2d_example.c",
+        .code_snippet =
+            "#include <igni/short.h>\n"
+            "\n"
+            "static void paint_graph(ig_ctx_t *ctx, ig_painter_t *p, ig_rect_t rect, void *ud) {\n"
+            "    const ig_tokens_t *tk = ig_ctx_tokens(ctx);\n"
+            "    graph_rt_t *rt = (graph_rt_t *)ud;\n"
+            "    ig_paint_save(p);\n"
+            "    ig_paint_apply_viewport(p, &rt->vp);\n"
+            "    ig_paint_cubic_bezier(p, p0, c1, c2, p1, 2.2f, tk->accent);\n"
+            "    ig_paint_round_rect(p, card, ig_radii_all(8.0f), tk->surface_card, 1.5f, tk->accent, 0.14f);\n"
+            "    ig_paint_text(p, \"Signal Graph\", pos, IG_ALIGN_START, IG_TYPE_H3, IG_FONT_WEIGHT_SEMIBOLD, tk->fg_primary);\n"
+            "    ig_paint_hit_rect(p, 1u, card, IG_CURSOR_POINTER, \"Click to inspect Signal Graph\");\n"
+            "    ig_paint_restore(p);\n"
+            "}\n"
+            "\n"
+            "ig_viewport_2d_init(&rt->vp, 0.35f, 3.0f);\n"
+            "CANVAS_2D(.w = pct(100.0f), .h = rem(20.0f), .radius_rem = 0.65f, .bg_tok = IG_TOK_SURFACE_BASE,\n"
+            "          .viewport = &rt->vp, .watch_sig = rt->watch.sig, .on_paint = paint_graph,\n"
+            "          .on_hit = on_node_hit, .a11y_label = \"Interactive signal graph canvas\", .ud = rt);",
+        .kb_contract  = "Canvas toolbar buttons (Zoom In/Out, Fit Graph, Reset View) are full Tab-navigable controls with Enter/Space activation. Pointer drag pans the camera, mouse wheel zooms around the cursor, and hit regions dispatch hover tooltips and click events in top-most z-order.",
+        .wcag_contract= "Drawn node titles and metadata resolve live theme tokens (fg_primary / fg_secondary over surface_card) for >= 4.5:1 contrast across all Dark and Light presets. Canvas exposes a descriptive a11y_label and updates with 0 layout passes.",
+        .props        = g_props_canvas_2d,
+        .prop_count   = (uint32_t)(sizeof(g_props_canvas_2d) / sizeof(g_props_canvas_2d[0])),
     },
 };
 
