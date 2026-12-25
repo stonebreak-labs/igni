@@ -6,6 +6,7 @@
 #include "ig_signal.h"
 #include "ig_event.h"
 #include "ig_a11y.h"
+#include "ig_vector.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -223,6 +224,11 @@ typedef enum {
     IG_BTN_DANGER
 } ig_btn_variant_t;
 
+typedef enum {
+    IG_BTN_RECT   = 0,
+    IG_BTN_CIRCLE = 1
+} ig_btn_shape_t;
+
 typedef struct {
     const char       *label;
     const char       *a11y_label;
@@ -240,6 +246,12 @@ typedef struct {
     ig_bp_rule_t      show_until_bp;
     ig_sig_t          icon_sig;     /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
     bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
+    ig_btn_shape_t    shape;        /* IG_BTN_RECT (0) or IG_BTN_CIRCLE (1, pill SDF radius) */
+    float             size_rem;     /* 0 = default; >0 sets min/box size in rem (WCAG >= 24px enforced) */
+    float             icon_rem;     /* 0 = optical default (~52% of size_rem or 1.05rem) */
+    ig_sig_t          active_sig;   /* optional reactive bool signal -> active highlight (0 layout!) */
+    ig_vec_paint_fn   on_paint_vec; /* optional custom 24x24 vector leading icon callback */
+    void             *vec_ud;       /* userdata for on_paint_vec (falls back to .ud if NULL) */
 } ig_btn_t;
 
 typedef enum {

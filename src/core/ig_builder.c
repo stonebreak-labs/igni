@@ -422,13 +422,94 @@ static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone,
 typedef struct {
     ig_node_t        btn;
     ig_node_t        icon_node;
+    ig_node_t        vec_fill_node;
+    ig_node_t        vec_stroke_node;
     ig_node_t        text_node;
     ig_btn_variant_t variant;
+    ig_tone_t        base_tone;
     ig_sig_t         disabled_sig;
     ig_sig_t         tone_sig;
+    ig_sig_t         active_sig;
     ig_ev_fn         on_click;
-    void             *ud;
+    void            *ud;
+    ig_vec_paint_fn  on_paint_vec;
+    void            *vec_ud;
 } ig_btn_rt_t;
+
+static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t tone, bool active,
+                                             ig_bg_kind_t *out_bg_kind, ig_color_tok_t *out_bg_tok,
+                                             float *out_border_w, ig_color_tok_t *out_border_tok,
+                                             ig_color_tok_t *out_fg_tok) {
+    ig_btn_resolve_visual(var, tone, out_bg_kind, out_bg_tok, out_border_w, out_border_tok, out_fg_tok);
+    if (active) {
+        if (var == IG_BTN_GHOST || var == IG_BTN_OUTLINE || var == IG_BTN_SURFACE) {
+            *out_bg_kind = IG_BG_SOLID;
+            *out_bg_tok  = IG_TOK_SURFACE_TINTED;
+            *out_fg_tok  = IG_TOK_ACCENT_FG;
+            if (var == IG_BTN_OUTLINE) {
+                *out_border_tok = IG_TOK_ACCENT;
+                *out_border_w   = 1.0f;
+            }
+        } else if (var == IG_BTN_TINTED) {
+            *out_bg_kind = IG_BG_SOLID;
+            *out_bg_tok  = IG_TOK_ACCENT;
+            *out_fg_tok  = IG_TOK_ACCENT_ON;
+        }
+    }
+}
+
+static void ig_btn_sync_vec_icon_(ig_ctx_t *ctx, ig_btn_rt_t *rt, ig_color_tok_t fg_tok) {
+    if (!rt || !rt->on_paint_vec) return;
+    (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    ig_rgba_t fg   = ig_tok_color(&ctx->tokens, fg_tok);
+    ig_rgba_t none = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    ig_path_t pf, ps;
+    ig_path_init(&pf, ctx->alloc);
+    ig_path_init(&ps, ctx->alloc);
+    float sw = 1.8f;
+    rt->on_paint_vec(&pf, &ps, &sw, fg, rt->vec_ud);
+    if (!ig_node_is_null(rt->vec_fill_node)) {
+        ig_node_set_vector(ctx, rt->vec_fill_node, pf.cmds, pf.count, fg, none, 0.0f);
+        ig_node_set_vector_viewbox(ctx, rt->vec_fill_node, 24.0f, 24.0f);
+    }
+    if (!ig_node_is_null(rt->vec_stroke_node)) {
+        ig_node_set_vector(ctx, rt->vec_stroke_node, ps.cmds, ps.count, none, fg, sw);
+        ig_node_set_vector_viewbox(ctx, rt->vec_stroke_node, 24.0f, 24.0f);
+    }
+    ig_path_free(&pf);
+    ig_path_free(&ps);
+}
+
+static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem, bool optical_floor,
+                                    ig_node_t *out_fill, ig_node_t *out_stroke) {
+    ig_node_t wrap = ig_attach_new(ctx, IG_NODE_BOX);
+    if (ig_node_is_null(wrap)) return;
+    ig_layout_in_t wli = ig_layout_in_default();
+    wli.width       = ig_rem(ic_rem);
+    wli.height      = ig_rem(ic_rem);
+    wli.flex_shrink = 0.0f;
+    if (optical_floor) {
+        wli.min_w = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+        wli.min_h = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+    }
+    ig_node_set_layout(ctx, wrap, &wli);
+    ig_node_set_pointer_events(ctx, wrap, IG_PE_NONE);
+
+    ig_layout_in_t vli = ig_layout_in_default();
+    vli.pos    = IG_POS_ABSOLUTE;
+    vli.width  = ig_pct(100.0f);
+    vli.height = ig_pct(100.0f);
+    ig_node_t vf = ig_node_create(ctx, IG_NODE_VECTOR);
+    ig_node_append(ctx, wrap, vf);
+    ig_node_set_layout(ctx, vf, &vli);
+    ig_node_set_pointer_events(ctx, vf, IG_PE_NONE);
+    ig_node_t vs = ig_node_create(ctx, IG_NODE_VECTOR);
+    ig_node_append(ctx, wrap, vs);
+    ig_node_set_layout(ctx, vs, &vli);
+    ig_node_set_pointer_events(ctx, vs, IG_PE_NONE);
+    if (out_fill)   *out_fill   = vf;
+    if (out_stroke) *out_stroke = vs;
+}
 
 static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool disabled,
                                     ig_elev_t *out_elev, float *out_rim, bool *out_sheen) {
@@ -480,13 +561,15 @@ static void ig_btn_sync_disabled(ig_ctx_t *ctx, void *ud) {
     ig_a11y_set_states(ctx, rt->btn, IG_A11Y_STATE_FOCUSABLE, !dis);
 }
 
-static void ig_btn_sync_tone(ig_ctx_t *ctx, void *ud) {
+static void ig_btn_sync_visual(ig_ctx_t *ctx, void *ud) {
     ig_btn_rt_t *rt = (ig_btn_rt_t *)ud;
-    ig_tone_t tone = (ig_tone_t)ig_sig_get_i32(ctx, rt->tone_sig);
+    ig_tone_t tone = !ig_sig_is_null(rt->tone_sig)
+                   ? (ig_tone_t)ig_sig_get_i32(ctx, rt->tone_sig) : rt->base_tone;
+    bool active    = !ig_sig_is_null(rt->active_sig) && ig_sig_get_bool(ctx, rt->active_sig);
     ig_bg_kind_t bgk;
     ig_color_tok_t bgt, bdt, fgt;
     float bdw;
-    ig_btn_resolve_visual(rt->variant, tone, &bgk, &bgt, &bdw, &bdt, &fgt);
+    ig_btn_resolve_effective_visual_(rt->variant, tone, active, &bgk, &bgt, &bdw, &bdt, &fgt);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, rt->btn, &idx)) {
         ctx->nodes.style_hot[idx].bg_kind    = (uint8_t)bgk;
@@ -495,15 +578,21 @@ static void ig_btn_sync_tone(ig_ctx_t *ctx, void *ud) {
         ctx->nodes.style_hot[idx].border_tok = (uint8_t)bdt;
         ig_node_mark_dirty(ctx, rt->btn, IG_DIRTY_PAINT);
     }
+    if (!ig_sig_is_null(rt->active_sig)) {
+        ig_a11y_set_states(ctx, rt->btn, IG_A11Y_STATE_PRESSED, active);
+    }
     if (!ig_node_is_null(rt->icon_node)) ig_node_set_fg_tok(ctx, rt->icon_node, fgt);
     if (!ig_node_is_null(rt->text_node)) ig_node_set_fg_tok(ctx, rt->text_node, fgt);
+    if (rt->on_paint_vec) ig_btn_sync_vec_icon_(ctx, rt, fgt);
 }
 
 static void ig_btn_guarded_click(ig_ev_t *ev, void *ud) {
     ig_btn_rt_t *rt = (ig_btn_rt_t *)ud;
     if (!rt || !rt->on_click) return;
     if (!ig_sig_is_null(rt->disabled_sig) && ig_sig_get_bool(ev->ctx, rt->disabled_sig)) return;
-    rt->on_click(ev, rt->ud);
+    ig_ev_fn fn = rt->on_click;
+    void *cb_ud = rt->ud;
+    fn(ev, cb_ud);
 }
 
 ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
@@ -512,10 +601,15 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
 
     ig_btn_variant_t var  = spec ? spec->variant : IG_BTN_SURFACE;
     ig_tone_t        tone = spec ? spec->tone : IG_TONE_DEFAULT;
-    bool has_dis_sig   = (spec && !ig_sig_is_null(spec->disabled_sig));
-    bool has_label_sig = (spec && !ig_sig_is_null(spec->label_sig));
-    bool has_tone_sig  = (spec && !ig_sig_is_null(spec->tone_sig));
-    bool init_disabled = (spec && spec->disabled) || (has_dis_sig && ig_sig_get_bool(ctx, spec->disabled_sig));
+    bool has_dis_sig    = (spec && !ig_sig_is_null(spec->disabled_sig));
+    bool has_label_sig  = (spec && !ig_sig_is_null(spec->label_sig));
+    bool has_tone_sig   = (spec && !ig_sig_is_null(spec->tone_sig));
+    bool has_active_sig = (spec && !ig_sig_is_null(spec->active_sig));
+    bool has_vec_cb     = (spec && spec->on_paint_vec != NULL);
+    bool has_label_txt  = (spec && spec->label && spec->label[0]);
+    bool init_disabled  = (spec && spec->disabled) || (has_dis_sig && ig_sig_get_bool(ctx, spec->disabled_sig));
+    bool init_active    = has_active_sig && ig_sig_get_bool(ctx, spec->active_sig);
+    ig_tone_t init_tone = has_tone_sig ? (ig_tone_t)ig_sig_get_i32(ctx, spec->tone_sig) : tone;
 
     ig_layout_in_t li = ig_layout_in_default();
     li.dir         = IG_DIR_ROW;
@@ -523,9 +617,23 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     li.align_items = IG_CENTER;
     li.gap_x       = ig_rem(0.45f);
     li.pad         = ig_pad_xy_rem(0.90f, 0.45f);
-    li.min_w       = ig_rem(2.35f);
-    li.min_h       = ig_rem(2.35f); /* WCAG 2.5.8 >= 24px target size */
+    li.min_w       = ig_rem(2.40f);
+    li.min_h       = ig_rem(2.40f); /* WCAG 2.5.8 >= 24px target size even at 10px font */
     li.max_w       = ig_pct(100.0f);
+    bool icon_only = !has_label_sig && !has_label_txt;
+    if (spec && (spec->size_rem > 0.0f || (spec->shape == IG_BTN_CIRCLE && icon_only))) {
+        float box_rem = (spec->size_rem > 0.0f) ? spec->size_rem : 2.40f;
+        if (icon_only) {
+            li.width       = ig_rem(box_rem);
+            li.height      = ig_rem(box_rem);
+            li.pad         = ig_pad_px(0.0f);
+            li.flex_shrink = 0.0f;
+        } else {
+            li.height = ig_rem(box_rem);
+        }
+        li.min_w = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
+        li.min_h = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
+    }
     if (spec) {
         li.show_from_bp  = spec->show_from_bp;
         li.show_until_bp = spec->show_until_bp;
@@ -533,12 +641,14 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_node_set_layout(ctx, node, &li);
 
     ig_style_t st = ig_style_default();
-    st.radius   = ig_radii_all(ctx->tokens.rad_sm);
+    st.radius   = (spec && spec->shape == IG_BTN_CIRCLE)
+                ? ig_radius_pill() : ig_radii_all(ctx->tokens.rad_sm);
     st.cursor   = init_disabled ? IG_CURSOR_NOT_ALLOWED : IG_CURSOR_POINTER;
     st.opacity  = init_disabled ? 0.55f : 1.0f;
 
     ig_color_tok_t fg_tok = IG_TOK_FG_PRIMARY;
-    ig_btn_resolve_visual(var, tone, &st.bg_kind, &st.bg_tok, &st.border_w, &st.border_tok, &fg_tok);
+    ig_btn_resolve_effective_visual_(var, init_tone, init_active, &st.bg_kind, &st.bg_tok,
+                                     &st.border_w, &st.border_tok, &fg_tok);
     ig_btn_resolve_tactile(var, init_disabled, &st.elev, &st.inner_rim, &st.tactile_sheen);
     ig_node_set_style(ctx, node, &st);
 
@@ -546,40 +656,66 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_a11y_set_role(ctx, node, has_href ? IG_A11Y_ROLE_LINK : IG_A11Y_ROLE_BUTTON);
     ig_a11y_set_states(ctx, node, IG_A11Y_STATE_FOCUSABLE, !init_disabled);
     if (init_disabled) ig_a11y_set_states(ctx, node, IG_A11Y_STATE_DISABLED, true);
+    if (has_active_sig) ig_a11y_set_states(ctx, node, IG_A11Y_STATE_PRESSED, init_active);
     if (has_href) ig_a11y_set_href(ctx, node, spec->href);
     if (spec && spec->a11y_label) ig_a11y_set_label(ctx, node, spec->a11y_label);
     else if (spec && spec->label) ig_a11y_set_label(ctx, node, spec->label);
 
-    ig_node_t icon_node = IG_NODE_NULL;
-    ig_node_t text_node = IG_NODE_NULL;
+    bool optical_ic_floor = icon_only && (!spec || spec->icon_rem <= 0.0f) &&
+                            (spec && spec->size_rem > 0.0f);
+    float ic_rem = (spec && spec->icon_rem > 0.0f)
+                 ? spec->icon_rem
+                 : ((spec && spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f)
+                                                    : (icon_only ? 1.125f : 1.05f));
+    ig_node_t icon_node = IG_NODE_NULL, vec_fill_node = IG_NODE_NULL;
+    ig_node_t vec_stroke_node = IG_NODE_NULL, text_node = IG_NODE_NULL;
     ig_builder_push(ctx, node);
-    if (spec && spec->icon != IG_ICON_NONE) {
-        icon_node = ig_build_icon(ctx, spec->icon, &(ig_icon_spec_t){ .size_rem = 1.05f, .fg_tok = fg_tok });
+    if (has_vec_cb) {
+        ig_btn_mount_vec_nodes_(ctx, ic_rem, optical_ic_floor, &vec_fill_node, &vec_stroke_node);
+    } else if (spec && spec->icon != IG_ICON_NONE) {
+        icon_node = ig_build_icon(ctx, spec->icon, &(ig_icon_spec_t){ .size_rem = ic_rem, .fg_tok = fg_tok });
         uint32_t iidx = 0u;
-        if (ig_node_resolve(ctx, icon_node, &iidx)) ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
+        if (ig_node_resolve(ctx, icon_node, &iidx)) {
+            ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
+            if (optical_ic_floor) {
+                ig_layout_ext_t *icx = ig_node_layout_ext_ensure(ctx, iidx);
+                if (icx) {
+                    icx->min_w = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+                    icx->min_h = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
+                }
+            }
+        }
     }
     if (has_label_sig) {
         text_node = ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){
             .role = IG_TYPE_BODY, .fg_tok = fg_tok, .overflow = IG_TEXT_ELLIPSIS,
         });
-    } else if (spec && spec->label && spec->label[0]) {
+    } else if (has_label_txt) {
         text_node = ig_build_text(ctx, spec->label, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
     }
     ig_builder_pop(ctx);
 
-    if (has_dis_sig || has_tone_sig) {
+    if (has_dis_sig || has_tone_sig || has_active_sig || has_vec_cb) {
         ig_btn_rt_t *rt = (ig_btn_rt_t *)ig_scope_alloc(ctx, sizeof(ig_btn_rt_t));
         if (rt) {
-            rt->btn          = node;
-            rt->icon_node    = icon_node;
-            rt->text_node    = text_node;
-            rt->variant      = var;
-            rt->disabled_sig = spec->disabled_sig;
-            rt->tone_sig     = spec->tone_sig;
-            rt->on_click     = spec->on_click;
-            rt->ud           = spec->ud;
-            if (has_dis_sig)  ig_effect_create(ctx, ig_btn_sync_disabled, rt);
-            if (has_tone_sig) ig_effect_create(ctx, ig_btn_sync_tone, rt);
+            rt->btn             = node;
+            rt->icon_node       = icon_node;
+            rt->vec_fill_node   = vec_fill_node;
+            rt->vec_stroke_node = vec_stroke_node;
+            rt->text_node       = text_node;
+            rt->variant         = var;
+            rt->base_tone       = tone;
+            rt->disabled_sig    = spec->disabled_sig;
+            rt->tone_sig        = spec->tone_sig;
+            rt->active_sig      = spec->active_sig;
+            rt->on_click        = spec->on_click;
+            rt->ud              = spec->ud;
+            rt->on_paint_vec    = spec->on_paint_vec;
+            rt->vec_ud          = spec->vec_ud ? spec->vec_ud : spec->ud;
+            if (has_dis_sig) ig_effect_create(ctx, ig_btn_sync_disabled, rt);
+            if (has_tone_sig || has_active_sig || has_vec_cb) {
+                ig_effect_create(ctx, ig_btn_sync_visual, rt);
+            }
             if (spec->on_click && !spec->disabled) {
                 ig_node_on(ctx, node, IG_EV_CLICK, false, ig_btn_guarded_click, rt);
             }
@@ -592,7 +728,7 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
 }
 
 ig_node_t (ig_build_button)(ig_ctx_t *ctx, const ig_btn_t *spec) {
-    if (!spec || ig_sig_is_null(spec->icon_sig)) {
+    if (!spec || ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL) {
         return ig_build_button_plain_(ctx, spec);
     }
     ig_btn_t copy = *spec;

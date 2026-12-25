@@ -919,57 +919,66 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 ctx->image_fill_cmd(ctx, imc, eff_rect, cn);
             }
         }
-    } else if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u &&
-               (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, cn->vec_stroke_w + 4.0f))) {
-        ig_render_cmd_t *vc = ig_plan_push_cmd(plan, IG_CMD_VECTOR_PATH, h);
-        if (vc) {
-            vc->rect           = eff_rect;
-            vc->color          = cn->vec_fill;
-            vc->border_color   = cn->vec_stroke;
-            vc->stroke_w       = cn->vec_stroke_w;
-            vc->path_offset    = ig_plan_copy_paths(plan, cn->path_cmds, cn->path_count);
-            vc->path_count     = cn->path_count;
-            vc->vec_vtx_offset = plan->vec_mesh.vtx_count;
-            vc->vec_idx_offset = plan->vec_mesh.idx_count;
-            bool hit = cn->vec_cache_valid &&
-                       cn->vec_cache_gen == cn->vec_path_gen &&
-                       fabsf(cn->vec_cache_w - eff_rect.w) < 1e-4f &&
-                       fabsf(cn->vec_cache_h - eff_rect.h) < 1e-4f &&
-                       fabsf(cn->vec_cache_vb_w - cn->vec_viewbox_w) < 1e-4f &&
-                       fabsf(cn->vec_cache_vb_h - cn->vec_viewbox_h) < 1e-4f &&
-                       fabsf(cn->vec_cache_stroke_w - cn->vec_stroke_w) < 1e-4f &&
-                       ig_rgba_eq_exact(cn->vec_cache_fill, cn->vec_fill) &&
-                       ig_rgba_eq_exact(cn->vec_cache_stroke, cn->vec_stroke);
-            if (hit) {
-                float dx = eff_rect.x - cn->vec_cache_ox;
-                float dy = eff_rect.y - cn->vec_cache_oy;
-                (void)ig_vec_mesh_append_cached(&plan->vec_mesh,
-                                                 cn->vec_cache_verts, cn->vec_cache_vtx_count,
-                                                 cn->vec_cache_indices, cn->vec_cache_idx_count,
-                                                 dx, dy);
-            } else {
-                uint32_t v0 = plan->vec_mesh.vtx_count;
-                uint32_t i0 = plan->vec_mesh.idx_count;
-                float sx = (cn->vec_viewbox_w > 1e-4f && eff_rect.w > 1e-4f)
-                         ? (eff_rect.w / cn->vec_viewbox_w) : 1.0f;
-                float sy = (cn->vec_viewbox_h > 1e-4f && eff_rect.h > 1e-4f)
-                         ? (eff_rect.h / cn->vec_viewbox_h) : 1.0f;
-                if (cn->vec_fill.a > 1e-4f) {
-                    (void)ig_vec_tessellate_fill(cn->path_cmds, cn->path_count,
-                                                  eff_rect.x, eff_rect.y, sx, sy,
-                                                  cn->vec_fill, 0.9f, &plan->vec_mesh);
+    } else if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u) {
+        float sx = (cn->vec_viewbox_w > 1e-4f && eff_rect.w > 1e-4f)
+                 ? (eff_rect.w / cn->vec_viewbox_w) : 1.0f;
+        float sy = (cn->vec_viewbox_h > 1e-4f && eff_rect.h > 1e-4f)
+                 ? (eff_rect.h / cn->vec_viewbox_h) : 1.0f;
+        float eff_stroke_w = cn->vec_stroke_w;
+        if (cn->vec_stroke_w > 0.0f &&
+            cn->vec_viewbox_w > 1e-4f && cn->vec_viewbox_h > 1e-4f &&
+            cn->vec_stroke_mode == (uint8_t)IG_STROKE_VIEWBOX) {
+            float scale = sx < sy ? sx : sy;
+            eff_stroke_w = cn->vec_stroke_w * scale;
+            if (eff_stroke_w < 1.05f) eff_stroke_w = 1.05f;
+        }
+        if (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, eff_stroke_w + 4.0f)) {
+            ig_render_cmd_t *vc = ig_plan_push_cmd(plan, IG_CMD_VECTOR_PATH, h);
+            if (vc) {
+                vc->rect           = eff_rect;
+                vc->color          = cn->vec_fill;
+                vc->border_color   = cn->vec_stroke;
+                vc->stroke_w       = eff_stroke_w;
+                vc->path_offset    = ig_plan_copy_paths(plan, cn->path_cmds, cn->path_count);
+                vc->path_count     = cn->path_count;
+                vc->vec_vtx_offset = plan->vec_mesh.vtx_count;
+                vc->vec_idx_offset = plan->vec_mesh.idx_count;
+                bool hit = cn->vec_cache_valid &&
+                           cn->vec_cache_gen == cn->vec_path_gen &&
+                           fabsf(cn->vec_cache_w - eff_rect.w) < 1e-4f &&
+                           fabsf(cn->vec_cache_h - eff_rect.h) < 1e-4f &&
+                           fabsf(cn->vec_cache_vb_w - cn->vec_viewbox_w) < 1e-4f &&
+                           fabsf(cn->vec_cache_vb_h - cn->vec_viewbox_h) < 1e-4f &&
+                           fabsf(cn->vec_cache_stroke_w - eff_stroke_w) < 1e-4f &&
+                           ig_rgba_eq_exact(cn->vec_cache_fill, cn->vec_fill) &&
+                           ig_rgba_eq_exact(cn->vec_cache_stroke, cn->vec_stroke);
+                if (hit) {
+                    float dx = eff_rect.x - cn->vec_cache_ox;
+                    float dy = eff_rect.y - cn->vec_cache_oy;
+                    (void)ig_vec_mesh_append_cached(&plan->vec_mesh,
+                                                     cn->vec_cache_verts, cn->vec_cache_vtx_count,
+                                                     cn->vec_cache_indices, cn->vec_cache_idx_count,
+                                                     dx, dy);
+                } else {
+                    uint32_t v0 = plan->vec_mesh.vtx_count;
+                    uint32_t i0 = plan->vec_mesh.idx_count;
+                    if (cn->vec_fill.a > 1e-4f) {
+                        (void)ig_vec_tessellate_fill(cn->path_cmds, cn->path_count,
+                                                      eff_rect.x, eff_rect.y, sx, sy,
+                                                      cn->vec_fill, 0.9f, &plan->vec_mesh);
+                    }
+                    if (cn->vec_stroke.a > 1e-4f && eff_stroke_w > 0.0f) {
+                        (void)ig_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
+                                                        eff_rect.x, eff_rect.y, sx, sy,
+                                                        eff_stroke_w, cn->vec_stroke,
+                                                        0.9f, &plan->vec_mesh);
+                    }
+                    ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, eff_rect,
+                                        cn->vec_path_gen, cn->vec_fill, cn->vec_stroke,
+                                        eff_stroke_w, cn->vec_viewbox_w, cn->vec_viewbox_h);
                 }
-                if (cn->vec_stroke.a > 1e-4f && cn->vec_stroke_w > 0.0f) {
-                    (void)ig_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
-                                                    eff_rect.x, eff_rect.y, sx, sy,
-                                                    cn->vec_stroke_w, cn->vec_stroke,
-                                                    0.9f, &plan->vec_mesh);
-                }
-                ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, eff_rect,
-                                    cn->vec_path_gen, cn->vec_fill, cn->vec_stroke,
-                                    cn->vec_stroke_w, cn->vec_viewbox_w, cn->vec_viewbox_h);
+                vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
             }
-            vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
         }
     } else if (g_ig_shader_hooks_registered && cn && n->kind[idx] == IG_NODE_SHADER && !ig_shader_is_null(cn->shader) &&
                self_vis && eff_rect.w > 0.01f && eff_rect.h > 0.01f) {

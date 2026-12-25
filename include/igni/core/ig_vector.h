@@ -37,6 +37,25 @@ typedef struct {
     ig_alloc_t     alloc;
 } ig_path_t;
 
+/* Stroke width scaling policy for viewBox-based IG_NODE_VECTOR nodes.
+ * Zero-initialized (IG_STROKE_VIEWBOX) scales stroke width proportionally with
+ * min(dst_w / vb_w, dst_h / vb_h) and a 1.05px optical hairline floor;
+ * IG_STROKE_RAW_PX preserves exact logical screen pixels (used by sparklines/charts). */
+typedef enum {
+    IG_STROKE_VIEWBOX = 0,
+    IG_STROKE_RAW_PX  = 1
+} ig_stroke_mode_t;
+
+/* Custom 24x24 vector icon painter callback for IG_ICON_BUTTON / IG_BUTTON .on_paint_vec.
+ * Populate out_fill and/or out_stroke in 24x24 viewBox coordinates (*io_stroke_w defaults
+ * to 1.8f and scales automatically via IG_STROKE_VIEWBOX). `fg` is the theme-resolved ink. */
+typedef void (*ig_vec_paint_fn)(ig_path_t *out_fill, ig_path_t *out_stroke,
+                                float *io_stroke_w, ig_rgba_t fg, void *ud);
+
+/* Vector node stroke scaling mode */
+void             ig_node_set_vector_stroke_mode(ig_ctx_t *ctx, ig_node_t node, ig_stroke_mode_t mode);
+ig_stroke_mode_t ig_node_get_vector_stroke_mode(const ig_ctx_t *ctx, ig_node_t node);
+
 /* Path builder lifecycle & primitives */
 void ig_path_init(ig_path_t *p, ig_alloc_t alloc);
 void ig_path_free(ig_path_t *p);

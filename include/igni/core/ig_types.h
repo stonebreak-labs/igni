@@ -160,6 +160,10 @@ static inline ig_radii_t ig_radii_all(float r) {
     return out;
 }
 
+static inline ig_radii_t ig_radius_pill(void) {
+    return ig_radii_all(9999.0f);
+}
+
 static inline bool ig_rect_contains(ig_rect_t r, float px, float py) {
     return px >= r.x && px < r.x + r.w && py >= r.y && py < r.y + r.h;
 }
@@ -377,8 +381,46 @@ typedef enum {
     IG_ICON_EYE,
     IG_ICON_ZAP,
     IG_ICON_MESSAGE,
-    IG_ICON_USER_BASE = 1000
+    /* Media & Audio (v0.5.0-M2) */
+    IG_ICON_STOP,
+    IG_ICON_SKIP_PREV,
+    IG_ICON_SKIP_NEXT,
+    IG_ICON_SHUFFLE,
+    IG_ICON_REPEAT,
+    IG_ICON_REPEAT_ONE,
+    IG_ICON_VOLUME,
+    IG_ICON_VOLUME_LOW,
+    IG_ICON_VOLUME_MUTE,
+    IG_ICON_RADIO,
+    IG_ICON_QUEUE,
+    IG_ICON_LYRICS,
+    IG_ICON_EQUALIZER,
+    IG_ICON_MIC,
+    IG_ICON_MIC_OFF,
+    /* Actions & Feedback (v0.5.0-M2) */
+    IG_ICON_HEART,
+    IG_ICON_HEART_FILL,
+    IG_ICON_THUMB_UP,
+    IG_ICON_STAR,
+    IG_ICON_PIN,
+    IG_ICON_MORE_HORIZ,
+    IG_ICON_MORE_VERT,
+    IG_ICON_MAXIMIZE,
+    IG_ICON_MINIMIZE,
+    /* Desktop, Time & System (v0.5.0-M2) */
+    IG_ICON_GLOBE,
+    IG_ICON_CALENDAR,
+    IG_ICON_CLOCK,
+    IG_ICON_CLOUD,
+    IG_ICON_WIFI,
+    IG_ICON_BLUETOOTH,
+    IG_ICON_BATTERY,
+    IG_ICON_CPU,
+    IG_ICON_USER_BASE = 1000,
+    IG_ICON_COUNT = IG_ICON_CPU + 1
 } ig_icon_t;
+
+typedef ig_icon_t ig_icon_id_t;
 
 /* ==================== Growable String Buffer ==================== */
 
