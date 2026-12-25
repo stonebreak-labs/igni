@@ -2,8 +2,8 @@
  * tools/gen_doc_blob.c — Pure ISO C11 Build-Time DEFLATE Docs Blob Packer
  *
  * Compiles directly against examples/flagship_site/site_{docs,components,api}_data.h
- * (single source of truth), packs every guide, 42-component wiki page/catalog/prop table,
- * and 237+ auto-generated C11 API symbols into ONE flat offset-indexed POD binary blob,
+ * (single source of truth), packs every guide, 64-component wiki page/catalog/prop table,
+ * 5 production app blueprints, and auto-generated C11 API symbols into ONE flat offset-indexed POD binary blob,
  * compresses it with a self-contained pure-C11 RFC 1951 DEFLATE encoder (LZ77 + Dynamic
  * Huffman, zero external host deps such as zlib), roundtrip-verifies via
  * ig_minipng_inflate_raw(), and emits build/igni_doc_blob_z.h.
@@ -94,21 +94,21 @@ static const site_doc_page_t k_extra_docs[3] = {
         .title        = "Workbench-First Live Co-Development (igni workbench)",
         .subtitle     = "Sub-2ms route-preserving .so hot-reload studio with Breakpoint/Zoom/Theme switches, Element Inspector, Figma-style Inline Review Comments, and Native A/B Review.",
         .badge        = "Studio",
-        .lead         = "Start every UI design, layout, component, and visual polish task inside `igni workbench` instead of editing blind. Humans and AI agents share the exact same live canvas over `--ctl-sock` with `< 2 ms` route-preserving `.so` hot-reloads and side-by-side A/B Review (`Ctrl+Shift+A`, `ig_ab_register()`).",
+        .lead         = "Start every UI design, layout, component, and visual polish task inside `igni workbench` instead of editing blind. Humans and AI agents share the exact same live canvas over `--ctl-sock` with `< 2 ms` route-preserving `.so` hot-reloads, non-blocking `--detach --json` spawns, 5 `<igni/short.h>` app blueprints (`igni init --blueprint`), and side-by-side A/B Review (`Ctrl+Shift+A`, `ig_ab_register()`).",
         .body_a       = "Toggle Breakpoints (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), Dark/Light themes, the Element Inspector (`Ctrl+Shift+I`), and Figma-style Inline Review Comments (`Ctrl+Shift+C`). Universal Portal-Root Containment (`ig_node_set_portal_root()`) clamps every modal, drawer, popover, menu, tooltip, and toast cleanly inside the preview stage.",
-        .heading_b    = "Live Co-Development & Inline Comment Loop",
-        .body_b       = "Launch the live studio with `--live`, inspect open review pins with `igni ctl comments --open`, save your C11 edit to trigger `inotify` rebuild + reload, verify zero issues with `assert-audit`, and resolve pins in place.",
+        .heading_b    = "Detached Live Studio, Blueprints & Inline Comment Loop",
+        .body_b       = "Scaffold full apps with `igni init my-app --blueprint <ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>`, launch a non-blocking live window with `igni workbench <app> --detach --json`, inspect open review pins with `igni ctl comments --open`, save edits for `< 2 ms` reload, audit, and resolve pins in place.",
         .code_title   = "workbench_loop.sh",
         .code_snippet =
-            "# 1. Launch live hot-reloading Workbench (--live exposes /tmp/igni-workbench.sock)\n"
-            "./bin/igni workbench --module build/flagship_site_mod.so \\\n"
-            "  --watch examples/flagship_site --build-cmd \"make flagship-mod\" --live\n"
+            "# 1. Launch detached live Workbench (builds synchronously, waits for ctl ready, prints JSON pid/sock)\n"
+            "./bin/igni workbench examples/flagship_site --detach --json\n"
             "\n"
-            "# 2. Read pins, hot-reload edits (< 2 ms), audit & resolve\n"
+            "# 2. Read pins, hot-reload edits (< 2 ms), audit, resolve & stop cleanly\n"
             "./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open\n"
             "./bin/igni ctl --sock /tmp/igni-workbench.sock reload\n"
             "./bin/igni ctl --sock /tmp/igni-workbench.sock assert-audit\n"
-            "./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 \"Fixed & verified.\"",
+            "./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 \"Fixed & verified.\"\n"
+            "./bin/igni ctl --sock /tmp/igni-workbench.sock quit",
         .demo_title   = "Workbench Studio",
         .demo_caption = "Live .so hot-reload studio with universal portal-root containment.",
     },
@@ -116,32 +116,25 @@ static const site_doc_page_t k_extra_docs[3] = {
         .slug         = "testing",
         .section      = "Quality & Tooling",
         .title        = "Zero-Browser Pure-C11 Verification & Testing",
-        .subtitle     = "Workbench-first co-development backed by igni lint, multi-DPI igni verify (--dpi, --wasm), igni audit --explore, Playwright-grade igni ctl, and igni doctor --check-drift.",
+        .subtitle     = "One-command igni check (live-tick remount gate, --ref visual diff, rendered-pixel shader/vector audit), anti-off-road igni lint, multi-DPI/WASM igni verify, igni ctl, and igni doctor --check-drift.",
         .badge        = "Testing",
-        .lead         = "Every test, layout/WCAG matrix, touch gesture, pixel-diff, and optional Native-vs-Browser WASM parity check runs inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero Node and zero Python.",
-        .body_a       = "`igni verify --dpi 1.0,1.25,1.5` fans out warm headless workers across viewports, fractional DPI scales, font sizes, and Dark/Light themes — mechanically enforcing all 20 WCAG/layout rules, Universal Portal-Root Containment (`ig_node_is_portal_root()`), and per-span `IG_PROSE` code-chip contrast. Add `--wasm <site_dir>` (`--browser auto|chromium|zen|all`, `--settled-hash`, `--max-rect-delta`, `--max-mae`, `--max-region-mae`, `--no-zoom-out`, `--require-webgpu`, `--require-zen`) to verify Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG pixel MAE, and zero-error WebGL2/WebGPU/BiDi runtime over a built-in loopback HTTP/1.1 + RFC 6455 WebSocket bridge. `igni ctl` exercises real desktop & core touch input (`dpi`, `touch-down/move/up/cancel`, `touch-tap`, `touch-swipe`, `hover-label`, `drag-label`, `screenshot-node`, `screenshot-full`).",
-        .heading_b    = "The Automated Mechanical Safety Net",
-        .body_b       = "Run these zero-Node, zero-Python pure-C11 gates around your live `igni workbench` session before signing off any UI or WASM change.",
+        .lead         = "Every test, layout/WCAG matrix, live-tick motion stress check, visual reference diff, touch gesture, and Native-vs-Browser WASM parity check runs inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero Node and zero Python.",
+        .body_a       = "`igni check <app> --stress-text --screenshots-dir /tmp/chk --json` chains fast `-O0` build, `igni lint --strict-hygiene` (including anti-off-road rules `RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`, `COARSE_REACTIVE_SLOT`), `igni verify --stress-text`, a `1152 ms` dynamic live-tick remount/click-cancelled gate (`IG_AUDIT_TICK_REMOUNT`, `IG_AUDIT_CLICK_CANCELLED`), rendered-pixel shader/vector contrast auditing, `igni audit --explore` with opened-overlay capture, and optional `--ref <png-or-dir>` 3-column `[Reference | Current | Diff Heatmap]` contact-sheet stitching. Add `--wasm <site_dir>` to `igni verify` to prove Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG MAE, and zero-error WebGL2/WebGPU/Zen runtime.",
+        .heading_b    = "One-Shot Mechanical Safety Net & Zero-Drift Gates",
+        .body_b       = "Run `igni check` around your detached `igni workbench` session and gate releases with `igni doctor --check-drift` (component catalog, API docs, `IgShaderUbo` comments, handbook links, CLI doc blobs & WASM chunk contracts).",
         .code_title   = "verify_loop.sh",
         .code_snippet =
-            "# 1. Token-aware design-system & core-isolation static lint\n"
-            "./bin/igni lint --json examples/hello_app/main.c\n"
+            "# 1. One-shot check: build + strict/anti-off-road lint + stress-text + 1152ms live-tick gate + contact sheet\n"
+            "./bin/igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json\n"
             "\n"
-            "# 2. Parallel multi-viewport x fractional-DPI x font x theme matrix\n"
-            "./bin/igni verify --json --bin ./bin/igni-site --view \"home:\" \\\n"
-            "  --viewports 310x620,450x540,760x620,1040x700,1280x760 \\\n"
-            "  --dpi 1.0,1.25,1.5 --fonts 12,16,20 --themes dark,light\n"
+            "# 2. Optional 3-column [Reference | Current | Diff Heatmap] visual diff\n"
+            "./bin/igni check examples/my-app --ref ./refs/baseline.png --screenshots-dir /tmp/diff --json\n"
             "\n"
-            "# 3. Native-vs-Browser WASM parity (geometry lockstep, zoom-out DPR, PNG MAE, WebGL2/WebGPU/Zen)\n"
-            "./bin/igni verify --bin ./bin/igni-site --wasm ./site --json\n"
+            "# 3. Multi-DPI & Native-vs-Browser WASM parity\n"
+            "./bin/igni verify --bin ./bin/igni-site --wasm ./site --browser all --require-webgpu --json\n"
             "\n"
-            "# 4. Stateful exploration + 0.0000% Dark<->Light roundtrip + anti-flicker\n"
-            "./bin/igni audit --bin ./bin/igni-site --explore --json\n"
-            "\n"
-            "# 5. Core touch swipe & DPI journey + zero-drift / web-shell hygiene gate\n"
-            "./bin/igni ctl run --bin ./bin/igni-site --size 390x844 --dpi 1.25 \\\n"
-            "  --cmd 'assert-audit; touch-swipe 195 620 195 220 10 16; assert-audit'\n"
-            "./bin/igni doctor --check-drift --json   # includes zero-browser WASM chunk contract check",
+            "# 4. Zero-drift gate (catalog, API docs, UBO comments, handbook, CLI blobs, WASM chunks)\n"
+            "./bin/igni doctor --check-drift --json",
         .demo_title   = "Pure-C11 Verification",
         .demo_caption = "Zero-browser automated mechanical gates.",
     },
@@ -149,10 +142,10 @@ static const site_doc_page_t k_extra_docs[3] = {
         .slug         = "backends",
         .section      = "Quality & Tooling",
         .title        = "Native Linux, WebAssembly & Thin-Host Core-First Law",
-        .subtitle     = "Pluggable ig_backend_vtable_t, core touch input (ig_input_touch_*), Physical-Pixel Text Parity, Universal Portal-Root Containment, and Mobile Web Shell hygiene.",
-        .badge        = "Ch. 12",
-        .lead         = "Igni keeps its entire core engine in pure ISO C11 with zero OS or GPU headers. Under the Thin-Host / Core-First Law, platform hosts (`wayland`, `wasm`, `site/igni_host.js`) ONLY forward raw OS events (`ig_input_pointer_*`, `ig_input_touch_down/move/up/cancel`, `ig_input_wheel`, `ig_input_key`, `ig_input_text`) and execute pre-computed render plans — never duplicating touch momentum physics or font-size rounding in JS or platform glue.",
-        .body_a       = "Every backend enforces Physical-Pixel Text Parity (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25x`, `1.5x`) wrap, hit-test, and render identically across Vulkan and WASM. Universal Portal-Root Containment (`ig_node_set_portal_root()` / `ig_node_is_portal_root()`) clamps all overlays inside their enclosing stage. `site/index.html` and `site/igni_host.js` follow the Mobile Web Shell contract (`100dvh`, `visualViewport`, `overscroll-behavior: none`), mechanically audited by `igni doctor --check-drift`.",
+        .subtitle     = "Pluggable ig_backend_vtable_t, vblank pacing, fit_content_h/w popouts, zwp_text_input_v3 IME, Color Emoji, ig_gesture.h, and Thin-Host parity.",
+        .badge        = "Ch. 13",
+        .lead         = "Igni keeps its entire core engine in pure ISO C11 with zero OS or GPU headers. Under the Thin-Host / Core-First Law, platform hosts (`wayland`, `wasm`, `site/igni_host.js`) ONLY forward raw OS events (`ig_input_pointer_*`, `ig_input_pointer_cancel`, `ig_input_touch_*`, `ig_input_wheel_v120`, `ig_input_key_ex`, `ig_input_text`, `ig_input_ime_delete_surrounding`) and execute pre-computed render plans — while gesture recognizers (`ig_gesture.h`), `IG_KEY_CHAR`, `ev->click_count`, and touch physics live once in pure C11 core.",
+        .body_a       = "Every backend enforces Physical-Pixel Text Parity (`phys_px = max(8, round(logical_px * scale))`), multi-font script fallback & RGBA8 Color Emoji compositing, editorial typography (`IG_ALIGN_BASELINE`, `.tabular_nums`, `.letter_spacing_em`, `.weight`, `IG_ARC_TEXT`), and native Wayland `zwp_text_input_v3` IME with live caret-rect anchoring (`ig_win_focused_ime_rect`). Native Linux also provides vblank-locked `wl_surface.frame` animation/shader pacing, `fit_content_h`/`fit_content_w` auto-sizing layer-shell & popup surfaces (`ig_layout_measure_win_content`), and opt-in SVG/Fontconfig PUA asset loading (`include/igni/backends/ig_asset_load.h`).",
         .heading_b    = "Build & Verify Across Native, Fractional DPI & WASM",
         .body_b       = "Compile one pure `.c` app to native Linux Wayland+Vulkan and freestanding `wasm32` (WebGPU + WebGL2), verify touch scrolling, fractional DPI, and Web-Shell hygiene natively, and optionally gate Native-vs-Browser geometry & pixel parity with `igni verify --wasm <site_dir>` (pure C11 CDP/BiDi, zero Node/Python).",
         .code_title   = "deploy/build_and_verify_backends.sh",

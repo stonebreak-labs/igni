@@ -7,9 +7,9 @@
 #undef SITE_COMP_COUNT
 #define SITE_COMP_COUNT        18u
 #undef SITE_COMP_CATALOG_MAX
-#define SITE_COMP_CATALOG_MAX  63u
+#define SITE_COMP_CATALOG_MAX  64u
 
-/* ==================== Searchable 63-Component Retained Catalog ==================== */
+/* ==================== Searchable 64-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls & Forms (Pages 1, 2, 3, 13) */
@@ -31,6 +31,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Code Block",         "Text & Code",            4u, "Selectable",   "Drag-selectable syntax-highlighted C11/JSON/Shell block with Copy button.",  IG_ICON_TERMINAL },
     { "Shell Command",      "Text & Code",            4u, "Copy+Sh",      "Compact terminal strip with shell syntax highlighting and one-click copy.",  IG_ICON_TERMINAL },
     { "Prose",              "Text & Code",            5u, "88% Chips",    "Inline backtick code-chip prose with 88% optical scale, reserved pill insets & Quick-Doc links.", IG_ICON_FILE },
+    { "Arc Text",           "Text & Code",            5u, "ARC_TEXT",     "Opt-in curved/arched UTF-8 text (IG_ARC_TEXT) placing shaped glyphs along a circular arc (rise_rem) with WCAG audit.", IG_ICON_SPARKLES },
     { "TextArea",           "Text & Code",            6u, "Soft-Wrap",    "Soft-wrapping proportional multi-line text area backed by growable UTF-8 gap-buffer ig_doc_t.", IG_ICON_CODE },
     /* Layout & Overlays (Pages 7 & 9: layout-nav, overlays-nav) */
     { "Router",             "Layout & Overlays",      7u, "Hash+Hist",    "Declarative :param & #anchor router with Back/Forward history and lazy WASM route chunks.", IG_ICON_ARROW_RIGHT },
@@ -137,14 +138,18 @@ static const site_comp_prop_t g_props_text[] = {
 };
 
 static const site_comp_prop_t g_props_prose[] = {
-    { "text",           "const char *",             "required",              "Plain UTF-8 prose; backticked `code` spans render as 88% optical pills." },
-    { "role",           "ig_type_role_t",          "IG_TYPE_BODY",         "Typographic role controlling base font size and line-height." },
-    { "fg_tok",         "ig_color_tok_t",          "IG_TOK_FG_SECONDARY",  "Semantic foreground color token resolved atomically per theme." },
-    { "wrap / no_wrap", "bool",                     "wrap=true",             "Prose wraps by default; set .no_wrap = true for single-line spans." },
-    { "selectable",     "bool",                     "true",                  "Drag-selectable by default; set .non_selectable = true to disable." },
-    { "resolve_link",   "ig_prose_link_resolve_fn","NULL",                  "Optional resolver returning non-zero link_id for clickable Quick-Doc chips." },
-    { "on_link_click",  "ig_span_click_fn",        "NULL",                  "Callback invoked when the reader clicks a resolved code-chip link." },
-    { "a11y_label",     "const char *",             "NULL",                  "Optional explicit accessible name override." },
+    { "text / text_sig",    "const char * / str sig", "required",              "Plain UTF-8 prose (`code` chips at 88% scale) or static/reactive ARC_TEXT string." },
+    { "rise_rem / _sig",    "float / f32 sig",        "0.0f",                  "ARC_TEXT curve height in rem: >0 arches upward, <0 smiles downward, 0 = flat." },
+    { "role",               "ig_type_role_t",         "IG_TYPE_BODY",          "Typographic role controlling base font size and line-height." },
+    { "weight",             "ig_font_weight_t",       "IG_WEIGHT_AUTO",        "Explicit variable-font weight override: REGULAR (400), MEDIUM, SEMIBOLD, BOLD (700)." },
+    { "tabular_nums",       "bool",                   "false",                 "OpenType tnum / tabular-nums fixed-width proportional digits for jitter-free counters." },
+    { "letter_spacing_em",  "float",                  "0.0f",                  "Extra tracking per glyph cluster in em (clamped [-0.25..1.0]) on TEXT & ARC_TEXT." },
+    { "align_y (ROW)",      "ig_align_t",             "IG_START",              "Set IG_ALIGN_BASELINE (IG_BASELINE) on ROW to align mixed-scale text & badges." },
+    { "fg_tok / fg_sig",    "ig_color_tok_t / rgba",  "IG_TOK_FG_PRIMARY",     "Semantic foreground token or paint-only reactive RGBA signal (0 layout passes)." },
+    { "wrap / no_wrap",     "bool",                   "wrap=true",             "Prose wraps by default with core overflow-wrap: break-word; no_wrap disables." },
+    { "selectable",         "bool",                   "true",                  "Drag-selectable by default on PROSE; set .non_selectable = true to disable." },
+    { "resolve_link",       "ig_prose_link_resolve_fn","NULL",                 "Optional resolver returning non-zero link_id for clickable Quick-Doc chips." },
+    { "on_link_click",      "ig_span_click_fn",       "NULL",                  "Callback invoked when the reader clicks a resolved code-chip link." },
 };
 
 static const site_comp_prop_t g_props_textarea[] = {
@@ -432,23 +437,31 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
     {
         .slug         = "prose",
         .category     = "Text & Code",
-        .title        = "Prose (Inline Code Chips)",
-        .short_label  = "Prose",
-        .subtitle     = "Proportional UTF-8 prose with 88% optical inline backtick code chips, reserved pill insets, and clickable Quick-Doc links.",
-        .badge        = "88% Chips",
-        .overview     = "PROSE parses inline `backtick` tokens in pure C11 with zero templating DSL, rendering monospace chips at 88% optical scale "
-                        "(ig_span_font_px) with reserved inner padding plus outer breathing gaps (ig_span_pill_insets) so adjacent punctuation "
-                        "never collides with pill edges. Optional resolve_link / on_link_click callbacks wire clickable API Quick-Doc popovers.",
-        .code_title   = "components/prose_example.c",
+        .title        = "Prose, Arched Text & Editorial Typography",
+        .short_label  = "Prose & ArcText",
+        .subtitle     = "Inline 88% code-chip prose (PROSE), curved/arched text (IG_ARC_TEXT / ARC_TEXT), IG_ALIGN_BASELINE rows, tabular numerals, variable weights, tracking, and multi-script Color Emoji.",
+        .badge        = "Prose + ArcText",
+        .overview     = "PROSE renders backticked tokens at 88% optical scale (ig_span_font_px) with reserved pill insets (ig_span_pill_insets) and clickable Quick-Doc links. "
+                        "ARC_TEXT (IG_ARC_TEXT) places shaped UTF-8 glyphs along a circular arc driven by rise_rem or a reactive rise_rem_sig (dead-code-stripping to 0 B when unused). "
+                        "Pair both with IG_ALIGN_BASELINE mixed-scale rows, OpenType .tabular_nums, .letter_spacing_em tracking, .weight overrides, and multi-font fallback + RGBA8 Color Emoji.",
+        .code_title   = "components/editorial_typography_example.c",
         .code_snippet =
-            "PROSE(.text          = \"Call `ig_scope_alloc()` inside `on_mount()` for zero-leak state.\",\n"
-            "      .role          = IG_TYPE_BODY,\n"
-            "      .fg_tok        = IG_TOK_FG_SECONDARY,\n"
-            "      .resolve_link  = resolve_api_symbol,\n"
-            "      .on_link_click = open_quick_doc,\n"
-            "      .ud            = app);",
-        .kb_contract  = "Drag-selectable and copyable by default (Ctrl+C). Clickable code chips expose pointer cursor and invoke on_link_click with their resolved link_id.",
-        .wcag_contract= "ig_audit_window() checks every inline code-chip span for >= 4.5:1 WCAG AA contrast against its pill background across all Dark and Light presets.",
+            "/* 1. Curved / Arched Text (IG_ARC_TEXT / ARC_TEXT) with reactive rise_rem_sig */\n"
+            "ARC_TEXT(.text = \"STONEBREAK EDITORIAL\", .rise_rem_sig = rise.sig,\n"
+            "         .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .letter_spacing_em = 0.04f);\n"
+            "\n"
+            "/* 2. Cross-axis baseline alignment + tabular numerals + weight & tracking */\n"
+            "ROW(.align_y = IG_ALIGN_BASELINE, .gap = rem(0.45f), .wrap = true) {\n"
+            "    TEXT(\"144\", .role = IG_TYPE_DISPLAY, .weight = IG_WEIGHT_BOLD, .tabular_nums = true);\n"
+            "    TEXT(\"Hz\",  .role = IG_TYPE_H2, .fg_tok = IG_TOK_ACCENT_FG, .weight = IG_WEIGHT_SEMIBOLD);\n"
+            "    TEXT(\"TRACKED\", .role = IG_TYPE_SMALL, .letter_spacing_em = 0.12f);\n"
+            "}\n"
+            "\n"
+            "/* 3. Inline 88% code-chip prose with clickable Quick-Doc links */\n"
+            "PROSE(.text = \"Call `ig_scope_alloc()` inside `on_mount()` for zero-leak state.\",\n"
+            "      .role = IG_TYPE_BODY, .resolve_link = resolve_api_symbol, .on_link_click = open_doc);",
+        .kb_contract  = "PROSE is drag-selectable and copyable (Ctrl+C) with clickable code chips; ARC_TEXT exposes its full UTF-8 string (or .a11y_label) and optional .heading_level to screen readers and igni ctl locators.",
+        .wcag_contract= "ig_audit_window() verifies >= 4.5:1 WCAG AA contrast on every inline PROSE pill span and ARC_TEXT glyph run across all Dark and Light presets, and audits exact rotated ARC_TEXT bounds for overflow.",
         .props        = g_props_prose,
         .prop_count   = (uint32_t)(sizeof(g_props_prose) / sizeof(g_props_prose[0])),
     },

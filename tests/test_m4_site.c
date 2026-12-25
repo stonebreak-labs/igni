@@ -388,14 +388,15 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 63 components in catalog (42 v0.3 + 17 v0.4.0 + 4 v0.5.0 M1/M2 components) */
-        CHECK(strstr(sr.out, "\"component_count\": 63") != NULL, "schema declares component_count: 63");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 63u, "schema catalog exposes exact 63 retained components");
+        /* Verify all 64 components in catalog (42 v0.3 + 17 v0.4.0 + 5 v0.5.0 components) */
+        CHECK(strstr(sr.out, "\"component_count\": 64") != NULL, "schema declares component_count: 64");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 64u, "schema catalog exposes exact 64 retained components");
         CHECK(strstr(sr.out, "\"IG_LIST_ITEM\"") != NULL &&
               strstr(sr.out, "\"IG_INLINE_EDIT\"") != NULL &&
               strstr(sr.out, "\"IG_VGRID\"") != NULL &&
-              strstr(sr.out, "\"IG_CANVAS_2D\"") != NULL,
-              "schema exposes v0.5.0 M1/M2 components (IG_LIST_ITEM, IG_INLINE_EDIT, IG_VGRID, IG_CANVAS_2D)");
+              strstr(sr.out, "\"IG_CANVAS_2D\"") != NULL &&
+              strstr(sr.out, "\"IG_ARC_TEXT\"") != NULL,
+              "schema exposes v0.5.0 components (IG_LIST_ITEM, IG_INLINE_EDIT, IG_VGRID, IG_CANVAS_2D, IG_ARC_TEXT)");
         CHECK(strstr(sr.out, "\"IG_CHAT_THREAD\"") != NULL &&
               strstr(sr.out, "\"IG_TOOL_STEP\"") != NULL &&
               strstr(sr.out, "\"IG_CHAT_COMPOSER\"") != NULL,

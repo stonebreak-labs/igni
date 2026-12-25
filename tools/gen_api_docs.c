@@ -822,7 +822,70 @@ static const curated_meta_t k_curated[] = {
     { "ig_find_set_query",       "App & Events", "components",   "Updates the active Find-in-Page query string and reindexes visible matches." },
     { "ig_find_next",            "App & Events", "components",   "Jumps to the next Find-in-Page match and scrolls it into view." },
     { "ig_find_prev",            "App & Events", "components",   "Jumps to the previous Find-in-Page match and scrolls it into view." },
-    { "ig_find_register_source", "App & Events", "components",   "Registers an external virtualized search source with the window's Find-in-Page service." }
+    { "ig_find_register_source", "App & Events", "components",   "Registers an external virtualized search source with the window's Find-in-Page service." },
+
+    /* ---- v0.5.0 M3: Editorial Typography, Arched Text (ig_arctext.h), Gestures (ig_gesture.h), IME & Auto-Fit ---- */
+    { "ig_arc_text_t",                "Text",         "text-engine",  "Configuration struct for IG_ARC_TEXT curved/arched UTF-8 text (rise_rem, rise_rem_sig, role, tracking, heading_level)." },
+    { "ig_build_arc_text",            "Text",         "text-engine",  "Mounts an opt-in curved/arched UTF-8 text node placing shaped glyphs along a circular arc (0 B when unused)." },
+    { "IG_ARC_TEXT",                  "Text",         "text-engine",  "Declarative macro mounting an opt-in curved/arched UTF-8 text primitive with exact rotated bounds and WCAG contrast." },
+    { "ARC_TEXT",                     "Text",         "short-syntax", "Struct-free IG_ARC_TEXT curved/arched text primitive wrapping ig_arc_text_t." },
+    { "IG_ALIGN_BASELINE",            "Layout",       "layout",       "Cross-axis flex alignment aligning mixed-scale text runs, badges, and icons along their typographic ascent baseline." },
+    { "IG_BASELINE",                  "Layout",       "layout",       "Concise alias for IG_ALIGN_BASELINE cross-axis typographic baseline alignment." },
+    { "ig_font_weight_t",             "Text",         "text-engine",  "Explicit variable-font weight override enum: IG_WEIGHT_AUTO, REGULAR (400), MEDIUM (500), SEMIBOLD (600), BOLD (700)." },
+    { "IG_WEIGHT_REGULAR",            "Text",         "text-engine",  "Explicit 400 regular font weight override for ig_text_t .weight." },
+    { "IG_WEIGHT_MEDIUM",             "Text",         "text-engine",  "Explicit 500 medium font weight override for ig_text_t .weight." },
+    { "IG_WEIGHT_SEMIBOLD",           "Text",         "text-engine",  "Explicit 600 semibold font weight override for ig_text_t .weight." },
+    { "IG_WEIGHT_BOLD",               "Text",         "text-engine",  "Explicit 700 bold font weight override for ig_text_t .weight." },
+    { "ig_text_meas_opts_t",          "Layout",       "text-engine",  "Extended text measurement options carrying weight, OpenType tabular numerals (tnum), and letter_spacing_em." },
+    { "ig_layout_set_measurer_ex",    "Layout",       "backends",     "Installs an extended backend text measurer honoring weight, OpenType tabular numerals, and letter-spacing." },
+    { "ig_layout_set_font_metrics",   "Layout",       "backends",     "Supplies cached proportional and monospace ascent/descent ratios in em units for exact IG_ALIGN_BASELINE solving." },
+    { "ig_layout_measure_win_content","Layout",       "backends",     "Side-effect-free natural content size measurement used by auto-sizing layer-shell and popup windows (fit_content_w/h)." },
+
+    { "IG_EV_POINTER_CANCEL",         "App & Events", "components",   "Event dispatched to captured/pressed nodes when pointer input is cancelled by focus loss or seat grab." },
+    { "IG_EV_IME_DELETE_SURROUNDING", "App & Events", "text-engine",  "IME event requesting deletion of byte ranges before/after the active caret (Wayland zwp_text_input_v3)." },
+    { "IG_KEY_CHAR",                  "App & Events", "components",   "Base virtual key code offset for normalized single-character shortcut keys (e.g. IG_KEY_CHAR + 'k')." },
+    { "ig_key_to_char",               "App & Events", "components",   "Converts a normalized IG_KEY_CHAR or printable virtual key code back into its Unicode character code." },
+    { "ig_wheel_source_t",            "App & Events", "components",   "Wheel event input source classification: IG_WHEEL_MOUSE, IG_WHEEL_TOUCHPAD, or IG_WHEEL_CONTINUOUS." },
+    { "ig_input_pointer_cancel",      "App & Events", "backends",     "Cancels active pointer capture and press state cleanly, dispatching IG_EV_POINTER_CANCEL to the captured node." },
+    { "ig_input_wheel_v120",          "App & Events", "backends",     "Forwards Wayland axis_value120 discrete mouse notches alongside smooth pixel deltas and wheel source into core." },
+    { "ig_input_key_ex",              "App & Events", "backends",     "Forwards a key press/release with normalized IG_KEY_CHAR and optional UTF-8 text payload across backends." },
+    { "ig_input_ime_delete_surrounding","App & Events","backends",    "Forwards an OS IME delete_surrounding_text byte range before/after the caret into the focused text control." },
+    { "ig_win_focused_ime_rect",      "App & Events", "backends",     "Returns the focused text control's live caret rectangle in window-local logical pixels for IME candidate anchoring." },
+    { "ig_win_focused_ime_is_multiline","App & Events","backends",    "Returns true when the currently focused text control in win accepts multi-line input (TEXTAREA or CODE_EDITOR)." },
+    { "ig_doc_delete_surrounding",    "Text",         "text-engine",  "Deletes UTF-8-aligned byte ranges immediately before and after the cursor for IME surrounding-text replacement." },
+    { "ig_anim_has_active",           "Rendering",    "canvas-motion","Returns true if any spring, transition, or FLIP animation is currently running (gates vblank pacing vs. 0% idle sleep)." },
+
+    { "ig_wheel_stepper_t",           "App & Events", "components",   "Zero-allocation wheel stepper converting discrete mouse notches (0 lag) and smooth touchpad pixels into clean integer steps." },
+    { "ig_wheel_stepper_init",        "App & Events", "components",   "Initializes an ig_wheel_stepper_t with a smooth touchpad pixel threshold (default 48 px) and 250 ms pause reset." },
+    { "ig_wheel_stepper_reset",       "App & Events", "components",   "Clears accumulated touchpad pixels, sub-notch v120 deltas, and direction state on a wheel stepper." },
+    { "ig_wheel_stepper_feed",        "App & Events", "components",   "Feeds a vertical IG_EV_WHEEL event into a stepper, returning discrete integer detent steps immediately or on threshold." },
+    { "ig_wheel_stepper_feed_axis",   "App & Events", "components",   "Feeds either the horizontal or vertical axis of an IG_EV_WHEEL event into a wheel stepper." },
+    { "ig_axis_lock_t",               "App & Events", "components",   "Drag gesture axis constraint mode: IG_AXIS_FREE, IG_AXIS_LOCK_X, IG_AXIS_LOCK_Y, or IG_AXIS_AUTO." },
+    { "ig_gesture_state_t",           "App & Events", "components",   "Lifecycle state for pure-C11 core gesture recognizers: IDLE, PENDING, ACTIVE, ENDED, or CANCELLED." },
+    { "ig_drag_gesture_t",            "App & Events", "components",   "Pure-C11 pointer and touch drag recognizer with slop threshold, axis locking, and rolling-window fling velocity." },
+    { "ig_drag_gesture_init",         "App & Events", "components",   "Initializes an ig_drag_gesture_t with custom drag slop (<= 0 uses 4 px mouse / 8 px touch) and axis-lock policy." },
+    { "ig_drag_gesture_reset",        "App & Events", "components",   "Resets a drag gesture recognizer back to IG_GESTURE_IDLE while preserving slop and axis configuration." },
+    { "ig_drag_gesture_on_event",     "App & Events", "components",   "Feeds a pointer or cancel ig_ev_t into a drag recognizer, returning the updated ig_gesture_state_t." },
+    { "ig_drag_gesture_touch_down",   "App & Events", "components",   "Arms a drag recognizer from a raw touch-down contact point and timestamp." },
+    { "ig_drag_gesture_touch_move",   "App & Events", "components",   "Updates a touch drag recognizer with axis-locked deltas and rolling fling velocity samples." },
+    { "ig_drag_gesture_touch_up",     "App & Events", "components",   "Completes a touch drag gesture, computing final rolling-window fling velocity (vx_px_s, vy_px_s)." },
+    { "ig_drag_gesture_cancel",       "App & Events", "components",   "Aborts an active or pending drag gesture cleanly, transitioning to IG_GESTURE_CANCELLED." },
+    { "ig_long_press_t",              "App & Events", "components",   "Pure-C11 hold-duration long-press recognizer with movement slop cancellation for mouse and touch." },
+    { "ig_long_press_init",           "App & Events", "components",   "Initializes an ig_long_press_t with hold duration (default 450 ms) and movement slop threshold (default 8 px)." },
+    { "ig_long_press_reset",          "App & Events", "components",   "Resets a long-press recognizer back to IG_GESTURE_IDLE." },
+    { "ig_long_press_on_event",       "App & Events", "components",   "Feeds pointer down/move/up/cancel events into a long-press recognizer." },
+    { "ig_long_press_touch_down",     "App & Events", "components",   "Arms a long-press recognizer on touch down." },
+    { "ig_long_press_touch_move",     "App & Events", "components",   "Cancels an armed touch long-press if finger movement exceeds slop_px." },
+    { "ig_long_press_touch_up",       "App & Events", "components",   "Clears an armed touch long-press on finger lift." },
+    { "ig_long_press_cancel",         "App & Events", "components",   "Cancels an armed long-press cleanly." },
+    { "ig_long_press_tick",           "App & Events", "components",   "Returns true once when hold_ms has elapsed while the pointer or touch remains within drag slop." },
+    { "ig_pinch_gesture_t",           "App & Events", "components",   "Pure-C11 two-finger pinch-zoom and centroid pan recognizer with instantaneous and cumulative scale tracking." },
+    { "ig_pinch_gesture_init",        "App & Events", "components",   "Initializes an ig_pinch_gesture_t two-finger pinch-zoom recognizer." },
+    { "ig_pinch_gesture_reset",       "App & Events", "components",   "Resets a pinch-zoom recognizer back to IG_GESTURE_IDLE with unit scale." },
+    { "ig_pinch_gesture_touch_down",  "App & Events", "components",   "Registers a touch contact in a pinch recognizer; enters IG_GESTURE_ACTIVE when two fingers are down." },
+    { "ig_pinch_gesture_touch_move",  "App & Events", "components",   "Updates two-finger centroid pan (pan_dx, pan_dy), scale_factor, and total_scale on touch move." },
+    { "ig_pinch_gesture_touch_up",    "App & Events", "components",   "Releases a touch contact from a pinch recognizer, reporting IG_GESTURE_ENDED when the gesture completes." },
+    { "ig_pinch_gesture_cancel",      "App & Events", "components",   "Cancels an active pinch-zoom gesture cleanly." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -861,7 +924,7 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
                strcmp(hdr_file, "ig_datagrid.h") == 0 || strcmp(hdr_file, "ig_widgets_v4.h") == 0 ||
                strcmp(hdr_file, "ig_listitem.h") == 0) {
         *out_cat = "Components"; *out_chap = "components";
-    } else if (strcmp(hdr_file, "ig_doc.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_doc.h") == 0 || strcmp(hdr_file, "ig_arctext.h") == 0) {
         *out_cat = "Text"; *out_chap = "text-engine";
     } else if (strcmp(hdr_file, "ig_canvas.h") == 0 || strcmp(hdr_file, "ig_anim.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "canvas-motion";
@@ -872,7 +935,8 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
         *out_cat = "Rendering"; *out_chap = "rendering";
     } else if (strcmp(hdr_file, "ig_agent.h") == 0) {
         *out_cat = "AI & Agent"; *out_chap = "components";
-    } else if (strcmp(hdr_file, "ig_keymap.h") == 0 || strcmp(hdr_file, "ig_find.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_keymap.h") == 0 || strcmp(hdr_file, "ig_find.h") == 0 ||
+               strcmp(hdr_file, "ig_gesture.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "components";
     } else if (strcmp(hdr_file, "ig_router.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "routing";
@@ -1048,6 +1112,30 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "id") == 0)           return "Numeric command ID passed to the callback.";
     if (strcmp(pname, "sh") == 0 || strcmp(pname, "shader") == 0) return "Registered custom GPU fragment shader handle.";
     if (strcmp(pname, "sub") == 0)          return "Active display-rate frame subscription handle.";
+    if (strcmp(pname, "st") == 0)           return "Wheel stepper state struct.";
+    if (strcmp(pname, "threshold_px") == 0) return "Smooth touchpad pixel distance required to emit one discrete step.";
+    if (strcmp(pname, "horizontal") == 0)   return "True to step horizontal wheel axis, false for vertical axis.";
+    if (strcmp(pname, "g") == 0 && ptype && strstr(ptype, "drag_gesture")) return "Drag gesture recognizer state struct.";
+    if (strcmp(pname, "slop_px") == 0)      return "Movement distance in logical px before drag activation or long-press cancel.";
+    if (strcmp(pname, "axis_mode") == 0)    return "Drag axis-lock constraint mode (FREE, LOCK_X, LOCK_Y, or AUTO).";
+    if (strcmp(pname, "lp") == 0)           return "Long-press recognizer state struct.";
+    if (strcmp(pname, "hold_ms") == 0)      return "Hold duration in milliseconds before long-press fires.";
+    if (strcmp(pname, "now_ms") == 0)       return "Current monotonic timestamp in milliseconds.";
+    if (strcmp(pname, "p") == 0 && ptype && strstr(ptype, "pinch")) return "Two-finger pinch-zoom recognizer state struct.";
+    if (strcmp(pname, "ev") == 0)           return "Input event payload delivered by the core event router.";
+    if (strcmp(pname, "before_bytes") == 0) return "UTF-8 byte count to delete immediately before the cursor.";
+    if (strcmp(pname, "after_bytes") == 0)  return "UTF-8 byte count to delete immediately after the cursor.";
+    if (strcmp(pname, "v120_x") == 0 || strcmp(pname, "v120_y") == 0) return "Raw Wayland axis_value120 delta (+/-120 per discrete detent).";
+    if (strcmp(pname, "source") == 0)       return "Wheel input source classification (mouse, touchpad, or continuous).";
+    if (strcmp(pname, "smooth") == 0)       return "True for high-resolution smooth touchpad scroll deltas.";
+    if (strcmp(pname, "utf8_text") == 0)    return "Optional UTF-8 text string produced by the key event.";
+    if (strcmp(pname, "avail_h") == 0)      return "Available height constraint in logical pixels.";
+    if (strcmp(pname, "fit_w") == 0)        return "True to compute snug natural content width.";
+    if (strcmp(pname, "fit_h") == 0)        return "True to compute snug natural content height.";
+    if (strcmp(pname, "out_rect") == 0)     return "Output pointer receiving the resolved logical pixel rectangle.";
+    if (strcmp(pname, "sans_ascent_em") == 0 || strcmp(pname, "sans_descent_em") == 0 ||
+        strcmp(pname, "mono_ascent_em") == 0 || strcmp(pname, "mono_descent_em") == 0)
+        return "Font metric ratio in em units for exact baseline alignment.";
     if (strcmp(pname, "scale") == 0)        return "Offscreen render resolution multiplier in [0.25..1.0].";
     if (strcmp(pname, "target_fps") == 0)   return "Target display frame rate used by Dynamic Resolution Scaling.";
     if (strcmp(pname, "min_scale") == 0)    return "Minimum resolution scale floor [0.25..1.0] for Dynamic Resolution Scaling.";

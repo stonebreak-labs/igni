@@ -209,6 +209,11 @@ typedef struct site_app {
     ig_doc_t           cw_ed_doc;
     ig_sig_t           cw_ed_stats;         /* memo str */
     ig_sig_t           cw_prose_status;     /* str: last clicked Quick-Doc chip */
+    ig_sig_t           cw_arc_rise;         /* f32: interactive ARC_TEXT rise_rem [-1.6..2.0] */
+    ig_sig_t           cw_arc_readout;      /* memo str: live ARC_TEXT readout */
+    ig_sig_t           cw_tnum_enabled;     /* bool: toggle tabular_nums on live counter */
+    ig_sig_t           cw_tnum_counter;     /* i32: stepped editorial telemetry counter */
+    ig_sig_t           cw_tnum_text;        /* memo str: live formatted clock/FPS counter */
     ig_doc_t           cw_ta_doc;
     ig_sig_t           cw_ta_val;           /* str */
     ig_sig_t           cw_ta_stats;         /* memo str */

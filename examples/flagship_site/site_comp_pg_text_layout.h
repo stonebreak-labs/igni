@@ -89,8 +89,126 @@ static void cw_mount_pg_text_inputs(ig_ctx_t *ctx, site_app_t *app, bool compact
     }
 }
 
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_V5_COMP)
+static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, bool compact) {
+    ig_ctx_t *_ig_ctx = ctx;
+
+    IG_CARD(&(ig_card_t){
+        .title    = "Curved & Arched Text (IG_ARC_TEXT / ARC_TEXT)",
+        .subtitle = "Drag Rise (rem) or pick a preset to bend shaped UTF-8 glyphs along an exact circular arc across Vulkan, WebGPU, and WebGL2.",
+        .elev     = IG_ELEV_2,
+        .gap      = ig_rem(0.75f),
+    }) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_xy_rem(compact ? 0.55f : 1.15f, 1.35f),
+                        .w = ig_pct(100.0f), .clip_overflow = true },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.55f },
+        }) {
+            IG_ARC_TEXT(&(ig_arc_text_t){
+                .text              = compact ? "IGNI ARC" : "STONEBREAK EDITORIAL",
+                .rise_rem_sig      = app->cw_arc_rise,
+                .role              = compact ? IG_TYPE_H3 : IG_TYPE_H2,
+                .fg_tok            = IG_TOK_FG_PRIMARY,
+                .letter_spacing_em = 0.04f,
+                .a11y_label        = "Interactive arched headline preview",
+            });
+        }
+        IG_SLIDER(&(ig_slider_t){
+            .label   = "Arc Rise (rem)",
+            .value   = app->cw_arc_rise,
+            .min_val = -1.50f,
+            .max_val = 1.80f,
+            .step    = 0.10f,
+        });
+        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true }) {
+                IG_BUTTON(&(ig_btn_t){ .label = "Flat 0.0",   .variant = IG_BTN_SURFACE, .on_click = cw_arc_set_flat,  .ud = app });
+                IG_BUTTON(&(ig_btn_t){ .label = "Arch +1.25", .variant = IG_BTN_TINTED,  .on_click = cw_arc_set_arch,  .ud = app });
+                IG_BUTTON(&(ig_btn_t){ .label = "Smile -1.05",.variant = IG_BTN_SURFACE, .on_click = cw_arc_set_smile, .ud = app });
+            }
+            IG_TEXT_BIND(app->cw_arc_readout, &(ig_text_t){
+                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
+            });
+        }
+    }
+
+    IG_CARD(&(ig_card_t){
+        .title    = "Baseline Alignment, Tabular Numerals, Weights & Multi-Script",
+        .subtitle = "IG_ALIGN_BASELINE locks mixed-scale runs onto one typographic baseline; OpenType .tabular_nums stops proportional counters from jittering.",
+        .elev     = IG_ELEV_1,
+        .gap      = ig_rem(0.75f),
+    }) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
+        }) {
+            IG_TEXT("IG_ALIGN_BASELINE MIXED-SCALE HERO ROW", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                .weight = IG_WEIGHT_SEMIBOLD, .letter_spacing_em = 0.10f, .wrap = true,
+            });
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_ALIGN_BASELINE, .wrap = true, .w = ig_pct(100.0f) }) {
+                IG_TEXT("144", &(ig_text_t){
+                    .role = compact ? IG_TYPE_H1 : IG_TYPE_DISPLAY, .fg_tok = IG_TOK_FG_PRIMARY,
+                    .weight = IG_WEIGHT_BOLD, .tabular_nums = true,
+                });
+                IG_TEXT("Hz", &(ig_text_t){
+                    .role = IG_TYPE_H2, .fg_tok = IG_TOK_ACCENT_FG, .weight = IG_WEIGHT_SEMIBOLD,
+                });
+                IG_TEXT("vblank-locked linear RGBA16F", &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+                });
+            }
+        }
+
+        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.65f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+            IG_TOGGLE_SWITCH(&(ig_switch_t){
+                .label    = "Tabular Numerals (.tabular_nums)",
+                .sublabel = "OpenType tnum fixed-width proportional digits",
+                .checked  = app->cw_tnum_enabled,
+            });
+            IG_BUTTON(&(ig_btn_t){
+                .label = "Step Counter (+137)", .icon = IG_ICON_ZAP,
+                .variant = IG_BTN_TINTED, .on_click = cw_tnum_on_step, .ud = app,
+            });
+        }
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
+        }) {
+            IG_SHOW(app->cw_tnum_enabled, cw_tnum_mount_on, cw_tnum_mount_off, app);
+        }
+
+        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_ALIGN_BASELINE, .wrap = true, .w = ig_pct(100.0f) }) {
+            IG_TEXT("Regular 400",  &(ig_text_t){ .role = IG_TYPE_BODY, .weight = IG_WEIGHT_REGULAR,  .fg_tok = IG_TOK_FG_SECONDARY });
+            IG_TEXT("Medium 500",   &(ig_text_t){ .role = IG_TYPE_BODY, .weight = IG_WEIGHT_MEDIUM,   .fg_tok = IG_TOK_FG_PRIMARY });
+            IG_TEXT("Semibold 600", &(ig_text_t){ .role = IG_TYPE_BODY, .weight = IG_WEIGHT_SEMIBOLD, .fg_tok = IG_TOK_FG_PRIMARY });
+            IG_TEXT("Bold 700",     &(ig_text_t){ .role = IG_TYPE_BODY, .weight = IG_WEIGHT_BOLD,     .fg_tok = IG_TOK_FG_PRIMARY });
+            IG_TEXT("TRACKED +0.12em", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
+                .letter_spacing_em = 0.12f, .fg_tok = IG_TOK_ACCENT_FG,
+            });
+        }
+
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
+            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f },
+        }) {
+            IG_TEXT("Multi-Font Script Fallback & RGBA8 Color Emoji Atlas", &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
+            });
+            IG_TEXT("Latin  \xC2\xB7  \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E  \xC2\xB7  \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4  \xC2\xB7  \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0  \xC2\xB7  \xF0\x9F\x94\xA5 \xE2\x9A\xA1 \xF0\x9F\x8E\xA8 \xF0\x9F\xA7\xAD", &(ig_text_t){
+                .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true,
+            });
+        }
+    }
+}
+
 static void cw_mount_pg_prose(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    (void)compact;
     ig_ctx_t *_ig_ctx = ctx;
 
     IG_CARD(&(ig_card_t){
@@ -119,7 +237,10 @@ static void cw_mount_pg_prose(ig_ctx_t *ctx, site_app_t *app, bool compact) {
             });
         }
     }
+
+    cw_mount_pg_editorial_typography(ctx, app, compact);
 }
+#endif /* !IG_WASM_CHUNK || IG_WASM_CHUNK_V5_COMP */
 
 static void cw_mount_pg_textarea(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;

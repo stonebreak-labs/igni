@@ -38,7 +38,9 @@ Always run Igni's 3-command pure-C11 loop instead of blind `grep`/`sed`, ad-hoc 
 
 # 3. VERIFY IN 1 SHOT + 1 IMAGE READ — NEVER write ad-hoc screenshot scripts or read 15 PNGs!
 ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
-# -> Chains build + lint (--strict-hygiene) + verify (--stress-text) + audit --explore (all overlays)
+# -> Chains build + lint (--strict-hygiene & anti-off-road) + verify (--stress-text)
+#    + 1152ms dynamic live-tick remount/click-cancelled gate + rendered-pixel shader/vector audit
+#    + audit --explore (all overlays) + optional `--ref <png-or-dir>` 3-column visual diff
 # -> Writes ONE labeled `/tmp/chk/contact_sheet.png`: inspect that single image via `read_file`!
 ```
 
@@ -135,6 +137,8 @@ Igni renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **lin
 - **Physical-Pixel Text Parity Law:** Every backend (Vulkan and WASM `GlyphAtlas`) MUST measure and rasterize text at the exact same rounded physical pixel size (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25×`, `1.5×`) wrap, hit-test, and render identically with zero right-edge clipping.
 - **Inline Code-Chip Craft (`IG_PROSE`):** Inline monospace spans inside proportional prose render optically at `88%` of the base body font size (`ig_span_font_px`), reserve clean inner pill padding plus an outer breathing gap (`ig_span_pill_insets`) so adjacent `(`, `)`, and `,` punctuation never collides with pill edges, and are mechanically checked for WCAG AA contrast against their pill background by `ig_audit_window()`.
 - **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.
+- **Editorial Typography, Multi-Script Fallback, Color Emoji & Wayland IME (`v0.5.0`):** Use `IG_ALIGN_BASELINE` (`IG_BASELINE`) on mixed-scale `ROW` headers, OpenType `.tabular_nums = true` for jitter-free proportional counters/clocks, `.letter_spacing_em` for tracked small-caps headers, `.weight` (`IG_WEIGHT_REGULAR`/`MEDIUM`/`SEMIBOLD`/`BOLD`), opt-in `ARC_TEXT` (`IG_ARC_TEXT`) for arched headlines (`rise_rem`), HarfBuzz multi-font script fallback & RGBA8 Color Emoji compositing, and native Wayland `zwp_text_input_v3` IME with live caret-rect anchoring (`ig_win_focused_ime_rect()`).
+- **Cross-Backend Input & Core Gestures (`ig_gesture.h`):** Use discrete mouse-notch vs. smooth touchpad stepping (`ev->wheel_steps` + `ig_wheel_stepper_t`), core drag/fling/long-press/pinch recognizers (`ig_drag_gesture_t`, `ig_long_press_t`, `ig_pinch_gesture_t`), normalized `IG_KEY_CHAR`, `ev->click_count`, and `IG_EV_POINTER_CANCEL` for identical desktop, touch, and `igni ctl` behavior.
 - **Full Post-FX & Stonebreak Core Surfaces:** Stepped tonal elevation (`SURFACE_BASE` -> `CARD` -> `ELEVATED` -> `POPOVER`), analytical curved 1 px inner top specular rims (`.inner_rim`), analytical single-quad `erf` SDF drop shadows (`.elev = IG_ELEV_1..3`), pooled Dual Kawase frosted crystal glass (`.backdrop_blur`, `.glass_crystal`), blue-noise dithered linear/radial gradients, `<= 0.12 px` adaptive Bezier 2D vectors, and custom GPU fragment shaders (`IG_SHADER_CANVAS`).
 - **Single-Source Custom Shaders (`igni shader`, Never Hand-Port WGSL/WebGL2):** Author ONE Vulkan GLSL 450 `.frag` file using the portable Igni ABI (`IgShaderUbo`, `v_uv`, `v_local_px`, `v_screen_px`, `out_color`). Always run the `igni shader` loop (or let `igni build` auto-compile `shaders/*.frag`!) — never hand-write or maintain duplicate `.wgsl` or `_webgl2.frag` files.
 

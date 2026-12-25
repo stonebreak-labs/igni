@@ -415,10 +415,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "text-engine",
         .section      = "Building Real Apps",
         .title        = "Text, Forms & Code Editing",
-        .subtitle     = "Growable UTF-8 gap-buffer documents, multi-line text areas, inline prose chips, syntax highlighters, and mobile IME.",
+        .subtitle     = "Growable UTF-8 gap-buffer documents, multi-line text areas, inline prose chips, ARC_TEXT, editorial typography, Color Emoji, and Wayland IME.",
         .badge        = "Ch. 09",
-        .lead         = "Single-line fields (`TEXTFIELD`), multi-line prose inputs (`TEXTAREA`), and code editors (`CODE_EDITOR`) share one growable UTF-8 gap-buffer document (`ig_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, IME preedit, and grouped undo/redo.",
-        .body_a       = "For documentation and mixed copy, `PROSE` renders backtick spans as optically scaled inline code chips (88% body size with breathing insets so punctuation never crowds pill edges) and audits every chip's pill contrast automatically. Built-in tokenizers cover C11 (`IG_LANG_C11`), JSON (`IG_LANG_JSON`), and Shell (`IG_LANG_SH`).",
+        .lead         = "Single-line fields (`TEXTFIELD`), multi-line prose inputs (`TEXTAREA`), and code editors (`CODE_EDITOR`) share one growable UTF-8 gap-buffer document (`ig_doc_t`) built directly into core. There is no 4 KB text ceiling: documents grow to megabytes with an incremental line index, UTF-8 word and line selection, Wayland `zwp_text_input_v3` IME (`ig_win_focused_ime_rect()`, `ig_doc_delete_surrounding()`), and grouped undo/redo.",
+        .body_a       = "For editorial typography and mixed copy, `PROSE` renders backtick spans as optically scaled 88% inline code chips, `ARC_TEXT` (`IG_ARC_TEXT`) bends shaped UTF-8 glyphs along circular arcs (`rise_rem`), and `TEXT` supports `IG_ALIGN_BASELINE` rows, OpenType `.tabular_nums`, `.letter_spacing_em`, `.weight` overrides, multi-font script fallback, and an RGBA8 Color Emoji atlas. Built-in tokenizers cover C11 (`IG_LANG_C11`), JSON (`IG_LANG_JSON`), and Shell (`IG_LANG_SH`).",
         .heading_b    = "Leak-Free Document Lifecycle & Live Version Memo",
         .body_b       = "Notice two critical habits below: register `ig_doc_destroy()` inside `ig_on_cleanup()` so closing the view never leaks the document, and read `ig_doc_version_sig()` with `ig_sig_get_i32()` because it returns an untyped `ig_sig_t`.",
         .code_title   = "text/form_and_editor.c",
@@ -469,7 +469,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "Declarative interactive states, ig_keymap_t shortcuts, LIST_ITEM/INLINE_EDIT, slim sliders, circle icon buttons, custom-row DND_LIST, and overlays.",
         .badge        = "Ch. 10",
         .lead         = "All " IG_BENCH_COMPONENT_COUNT_STR " built-in components are ordinary mount-once C functions built on the same nodes, signals, and scopes available in your own code. Browse interactive playgrounds and full prop tables for every widget in the Component Wiki (`#/components`).",
-        .body_a       = "Pointer and keyboard events hit-test the live layout, descend during Capture, fire on the Target, and Bubble upward until a handler sets `ev->stop_propagation = true`. Use declarative `.interactive`, `.show_on_parent_hover`, `.menu_items`, and scope-owned `ig_keymap_t` commands to wire hover states, context menus, and shortcuts with zero boilerplate.",
+        .body_a       = "Pointer and keyboard events hit-test the live layout, descend during Capture, fire on the Target, and Bubble upward until a handler sets `ev->stop_propagation = true`. Use declarative `.interactive`, `.show_on_parent_hover`, `.menu_items`, scope-owned `ig_keymap_t` commands, discrete `ev->wheel_steps` / `ig_gesture.h` recognizers (`ig_wheel_stepper_t`, `ig_drag_gesture_t`, `ig_long_press_t`, `ig_pinch_gesture_t`), normalized `IG_KEY_CHAR`, `ev->click_count`, and `IG_EV_POINTER_CANCEL` across Wayland, WASM, and `igni ctl`.",
         .heading_b    = "Combining Controls, Listeners & Lazy Overlays",
         .body_b       = "Capture the current container with `ig_builder_parent()` to attach scope-owned listeners via `ig_node_on()`, and grab per-window toasts (`ig_win_toasts()`), menus (`ig_win_menu()`), and palettes (`ig_win_palette()`) on demand with zero manual teardown.",
         .code_title   = "components/overlays_and_events.c",
@@ -615,23 +615,20 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .title        = "The igni CLI, Workbench & Agent Workflow",
         .subtitle     = "All " IG_BENCH_TOOL_COUNT_STR " pure-C11 indexing, build, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static binary.",
         .badge        = "Ch. 14",
-        .lead         = "One zero-dependency C11 executable ships all " IG_BENCH_TOOL_COUNT_STR " commands: `index`, `init`, `build`, `run`, `workbench`, `check`, `lint`, `verify`, `audit`, `ctl`, `doc`, `doctor`, `schema`, `shader`, and `learn`. Map your codebase in under 15 ms with `igni index`, build or iterate live with `igni build` and `igni workbench`, and verify every route and overlay in one command with `igni check`.",
-        .body_a       = "`igni build` compiles native apps and freestanding WebAssembly in under a second, compiling custom fragment shaders and discovering lazy route chunks automatically without hand-maintained export lists. Every subcommand supports structured JSON output with zero Python, Node, or browser install, so humans in Workbench and coding agents share the exact same live window and verification checks.",
-        .heading_b    = "Everyday Index, Build & Check Workflow",
-        .body_b       = "Map files in milliseconds, build native or WebAssembly with no Makefile boilerplate, iterate live in Workbench, and verify every route with `igni check`.",
+        .lead         = "One zero-dependency C11 executable ships all " IG_BENCH_TOOL_COUNT_STR " commands: `index`, `init`, `build`, `run`, `workbench`, `check`, `lint`, `verify`, `audit`, `ctl`, `doc`, `doctor`, `schema`, `shader`, and `learn`. Scaffold `<igni/short.h>` apps or 5 production blueprints with `igni init --blueprint`, map code in under 15 ms with `igni index`, iterate live with `igni workbench --detach`, and verify every route, live tick, shader pixel, and visual diff in one shot with `igni check`.",
+        .body_a       = "`igni check` combines fast `-O0` builds, anti-off-road & strict hygiene `igni lint` rules (`RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`, `COARSE_REACTIVE_SLOT`), `--stress-text`, a `1152 ms` dynamic live-tick remount & dropped-click gate (`IG_AUDIT_TICK_REMOUNT`, `IG_AUDIT_CLICK_CANCELLED`), rendered-pixel shader/vector contrast checks, optional `--ref` 3-column visual diffs, and `igni audit --explore` into one labeled contact sheet. Pair with `igni doctor --check-drift` for zero-drift catalog, API, `IgShaderUbo`, handbook, and WASM chunk verification.",
+        .heading_b    = "Everyday Blueprint, Detached Workbench & One-Shot Check Loop",
+        .body_b       = "Start from `<igni/short.h>` blueprints, map files in milliseconds, launch a detached live Workbench window, and gate every edit with `igni check` and `igni doctor --check-drift`.",
         .code_title   = "tools/agent_workbench_loop.sh",
         .code_snippet =
-            "# 1. Map files, outlines, routes, shaders, and UI labels straight from disk\n"
+            "# 1. Scaffold a <igni/short.h> app or one of 5 production blueprints & orient in < 15 ms\n"
+            "igni init my-studio --blueprint ide-inspector\n"
             "igni index examples/flagship_site --json\n"
-            "igni index outline examples/flagship_site/site_view_home.h --json\n"
-            "igni index find \"Quickstart\" examples/flagship_site --json\n"
             "\n"
-            "# 2. Build native or WebAssembly, or launch Live Studio with hot-reload\n"
-            "igni build examples/flagship_site\n"
-            "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\n"
-            "igni workbench examples/flagship_site --live\n"
+            "# 2. Launch non-blocking detached live Workbench (< 2 ms .so reload, JSON pid + ctl sock)\n"
+            "igni workbench examples/flagship_site --detach --json\n"
             "\n"
-            "# 3. Run build, lint, text-stress, and multi-route WCAG checks in one command\n"
+            "# 3. One-shot gate: build + anti-off-road lint + stress-text + 1152ms tick gate + --ref diff\n"
             "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json\n"
             "igni doctor --check-drift --json",
         .demo_title   = "Try It Live: igni Workflow Explorer",
@@ -1339,13 +1336,13 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "03",
-                .title = "Format inline chips (`PROSE`), `.max_lines` clamps & highlighters",
-                .body  = "Use `PROSE` for paragraphs with optically scaled inline code chips whose contrast is audited automatically by `ig_audit_window()`. Combine `.wrap = true` (which breaks long unbroken words cleanly in core) with `.max_lines` for clamped multi-line previews that attach a tooltip whenever truncated. Use `CODE_BLOCK` for copyable snippets, `SHELL_CMD` for terminal commands, and `CODE_EDITOR` for code editing — with optional `.wrap = true` for soft-wrapping long lines, `.compact = true` and `.flush = true` for dense embedded cards, and `.lang` (`IG_LANG_C11`, `IG_LANG_JSON`, `IG_LANG_SH`) or `.lang_name` for syntax highlighting.",
+                .title = "Format inline chips (`PROSE`), `ARC_TEXT`, baselines & tabular numerals",
+                .body  = "Use `PROSE` for paragraphs with 88% inline code chips audited automatically by `ig_audit_window()`, and `ARC_TEXT` (`IG_ARC_TEXT`) for curved/arched headlines with exact rotated bounds. Pair them with `IG_ALIGN_BASELINE` on mixed-scale rows, OpenType `.tabular_nums` for jitter-free counters, `.letter_spacing_em` tracking, `.weight` overrides, and `.wrap = true` + `.max_lines` auto-tooltip clamps.",
             },
             {
                 .num   = "04",
-                .title = "Clipboard, IME & mobile keyboard parity",
-                .body  = "`ig_clipboard_set()` works identically on Wayland and in the browser. On touch devices in WebAssembly, focusing any text field activates an accessible keyboard proxy so virtual keyboards, autocorrect, and CJK composition work naturally.",
+                .title = "Wayland `zwp_text_input_v3` IME, multi-script fallback & Color Emoji",
+                .body  = "`ig_clipboard_set()` works identically on Wayland and in the browser. Native Linux pairs HarfBuzz multi-font script fallback and an RGBA8 Color Emoji atlas with Wayland `zwp_text_input_v3` IME anchored live to `ig_win_focused_ime_rect()` (plus `ig_doc_delete_surrounding()`), matching WebAssembly's virtual keyboard and CJK composition proxy.",
             },
         },
         .gotcha_title = "Read doc versions with `ig_sig_get_i32()`, and destroy standalone docs",
@@ -1587,9 +1584,9 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .steps = {
             {
                 .num       = "01",
-                .title     = "Instant Codebase Indexing (`igni index`)",
-                .body      = "`igni index` maps C11 files, outlines, routes, shaders, and visible UI labels straight from disk in under 15 ms with no cache or background daemon. Scope it to a subdirectory, or use `outline` and `find` to jump straight to a symbol or label without scanning an entire repository.",
-                .shell_cmd = "igni index outline examples/flagship_site/site_view_home.h --json",
+                .title     = "Instant Indexing & 5 `<igni/short.h>` Blueprints (`index`, `init`)",
+                .body      = "`igni index` maps C11 files, outlines, routes, shaders, and visible UI labels in under 15 ms with no cache or daemon. `igni init` defaults to crisp `<igni/short.h>` syntax (`--canonical` for `<igni/igni.h>`) and scaffolds 5 full production blueprints (`ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, `ai-workstation`) also readable offline via `igni doc show blueprint/<name>`.",
+                .shell_cmd = "igni init my-app --blueprint ide-inspector && igni index my-app --json",
             },
             {
                 .num       = "02",
@@ -1599,11 +1596,11 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "03",
-                .title      = "Live Workbench, Shaders & Side-by-Side A/B (`workbench`, `shader`)",
-                .body       = "Launch `igni workbench` with `--live` to rebuild and hot-reload compiled views in place in under 2 ms, with responsive breakpoints, Element Inspector (`Ctrl+Shift+I`), inline review pins (`Ctrl+Shift+C`), and side-by-side A/B diffs (`Ctrl+Shift+A` via `ig_ab_register()`). Author one GLSL 450 fragment shader and let `igni build` or `igni shader` generate SPIR-V, WGSL, and WebGL2 automatically.",
+                .title      = "Detached Live Workbench, Shaders & Side-by-Side A/B (`workbench`, `shader`)",
+                .body       = "Launch `igni workbench <app> --live` (or non-blocking `--detach --json` so AI agents spawn a live window and get its ready `--ctl-sock` and PID immediately) to hot-reload compiled views in under 2 ms with Breakpoints, Element Inspector (`Ctrl+Shift+I`), inline review pins (`Ctrl+Shift+C`), and A/B diffs (`Ctrl+Shift+A` via `ig_ab_register()`). Author one GLSL 450 fragment shader and let `igni build` or `igni shader` generate SPIR-V, WGSL, and WebGL2 automatically.",
                 .code_title = "my_view_mod.c",
                 .code       =
-                    "/* Build & run live: igni workbench my_app --live */\n"
+                    "/* Non-blocking detached studio: igni workbench my_app --detach --json */\n"
                     "static const ig_workbench_module_t k_mod = {\n"
                     "    .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
                     "    .state_size  = sizeof(my_state_t),\n"
@@ -1616,15 +1613,15 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "04",
-                .title     = "One-Command Verification & Text Stress Testing (`check`, `verify`, `audit`)",
-                .body      = "`igni check` runs compilation, strict lint rules, layout and text-stress verification, and multi-route overlay exploration in a single command, producing structured JSON and one labeled contact sheet. Instead of writing custom screenshot scripts, inspect that single contact sheet while text-stress mode catches overflowing URLs and uncapped overlays locally in milliseconds.",
+                .title     = "One-Command Check, 1152 ms Live-Tick Gate & `--ref` Visual Diff (`check`)",
+                .body      = "`igni check` chains compilation, strict & anti-off-road lint, `--stress-text`, a `1152 ms` dynamic live-tick phase that pumps ticks/frames during active hover and in-flight clicks (hard-failing `IG_AUDIT_TICK_REMOUNT` and `IG_AUDIT_CLICK_CANCELLED`), rendered-pixel shader/vector contrast auditing, `igni audit --explore` overlay capture, and optional `--ref <png-or-dir>` 3-column `[Reference | Current | Diff Heatmap]` contact-sheet stitching.",
                 .shell_cmd = "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json",
             },
             {
                 .num       = "05",
-                .title     = "Code Hygiene & Offline Reference (`lint`, `ctl`, `doc`, `schema`, `doctor`)",
-                .body      = "Enable strict hygiene in `igni lint` to keep view files under 1,000 lines, `mount_*` functions under 220 lines, and dynamic text explicitly bounded while preserving fast incremental builds. Pair it with `igni ctl` for live window automation, `igni doc` and `igni schema` for offline API lookup in under 3 ms, and `igni doctor` for project health checks.",
-                .shell_cmd = "igni lint --strict-hygiene --json examples/flagship_site/site_view_home.h",
+                .title     = "Anti-Off-Road Lint, Offline Reference & Zero-Drift Doctor (`lint`, `doc`, `doctor`)",
+                .body      = "`igni lint --strict-hygiene` enforces `<= 1,000`-line files (with feature-preserving split guidance), `<= 220`-line `mount_*` functions, `DYNAMIC_TEXT_UNBOUNDED`, and anti-off-road rules (`RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`, `COARSE_REACTIVE_SLOT`). `igni doctor --check-drift` mechanically guards component catalog, API docs, `IgShaderUbo` comments, handbook links, compiled CLI doc blobs, and WASM chunk contracts.",
+                .shell_cmd = "igni lint --strict-hygiene --json examples/flagship_site/*.h && igni doctor --check-drift --json",
             },
             {
                 .num       = "06",

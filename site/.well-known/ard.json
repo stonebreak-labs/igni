@@ -12,7 +12,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-craft",
       "displayName": "Igni Craft",
-      "description": "Primary pure-C11 UI engineering gate for Igni covering igni workbench live hot-reload co-development, DOD retained scene graph and typed signals, CSS rem responsive design, universal portal-root containment, WCAG 2.2 AA+ accessibility, OLED 4-phase CIE L* typography, and the pure-C11 CLI verification loop.",
+      "description": "Primary pure-C11 UI engineering gate for Igni v0.5.0 covering <igni/short.h> default authoring, 5 production blueprints, igni workbench --detach live hot-reload co-development, DOD retained scene graph and typed signals, CSS rem responsive design, universal portal-root containment, WCAG 2.2 AA+ accessibility, OLED 4-phase CIE L* editorial typography (IG_ALIGN_BASELINE, tabular_nums, ARC_TEXT, Color Emoji), and the pure-C11 CLI verification loop.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-craft/SKILL.md",
       "representativeQueries": [
@@ -25,7 +25,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-components",
       "displayName": "Igni Components",
-      "description": "Composition playbook for Igni's retained pure-C11 component library including layout containers, controls, IG_PROSE, IG_TEXTAREA, IG_CODE_EDITOR, IG_ROUTER, IG_VLIST, overlays, IG_SHADER_PLAYGROUND, signal bindings, scope ownership safety, and WCAG/keyboard contracts.",
+      "description": "Composition playbook for all 64 retained pure-C11 Igni components and 65 built-in vector icons including IG_ARC_TEXT, IG_CANVAS_2D, IG_VGRID, IG_LIST_ITEM, IG_INLINE_EDIT, IG_DATA_GRID, IG_PROSE, IG_TEXTAREA, IG_CODE_EDITOR, IG_ROUTER, IG_VLIST, overlays, IG_SHADER_PLAYGROUND, AI & Agent chat primitives, signal bindings, scope ownership safety, and WCAG/keyboard contracts.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-components/SKILL.md",
       "representativeQueries": [
@@ -51,7 +51,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-testing",
       "displayName": "Igni Testing",
-      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook centering on igni workbench, igni lint, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl automation, igni learn, and igni doctor --check-drift.",
+      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook centering on one-shot igni check (1152 ms dynamic live-tick remount/click-cancelled gate, --ref 3-column visual diff, rendered-pixel shader/vector contrast audit, --stress-text & Contact-Sheet PNG), igni workbench --detach, anti-off-road igni lint, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl automation, igni learn, and igni doctor --check-drift.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-testing/SKILL.md",
       "representativeQueries": [
@@ -64,7 +64,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-backends",
       "displayName": "Igni Backends",
-      "description": "Systems engineering guide for Igni platform and GPU backends covering the Thin-Host / Core-First Law, ig_backend_vtable_t, ig_render_plan_t, 4x MSAA linear RGBA16F compositing, OLED 4-phase physical-pixel typography parity, Wayland+Vulkan, freestanding WASM, and porting to new platforms.",
+      "description": "Systems engineering guide for Igni v0.5.0 platform and GPU backends covering the Thin-Host / Core-First Law, ig_backend_vtable_t, ig_render_plan_t, 4x MSAA linear RGBA16F compositing, OLED 4-phase physical-pixel typography parity, multi-font fallback & RGBA8 Color Emoji, Wayland zwp_text_input_v3 IME, vblank-locked pacing, fit_content_h/w auto-sizing popouts, ig_gesture.h, ig_asset_load.h, freestanding WASM, and porting to new platforms.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-backends/SKILL.md",
       "representativeQueries": [

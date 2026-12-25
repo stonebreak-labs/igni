@@ -50,7 +50,7 @@ typedef struct ig_backend_vtable {
 } ig_backend_vtable_t;
 ```
 
-- **Exact-Weight Measurement:** Implement `measure_text_w` so layout wrapping, caret hit-testing, and `ig_audit_window()` text-overflow checks match rendered glyph widths identically across regular, medium, semibold, and bold weights.
+- **Exact-Weight & Editorial Measurement:** Implement `measure_text_w`, `ig_layout_set_measurer_ex()` (OpenType `tnum` tabular numerals + `letter_spacing_em`), and `ig_layout_set_font_metrics()` (ascent/descent ratios for `IG_ALIGN_BASELINE`) so layout wrapping, `IG_ARC_TEXT`, caret hit-testing, and `ig_audit_window()` text-overflow checks match rendered glyph widths identically across regular, medium, semibold, and bold weights.
 - **Unified Entry Point (`include/igni/core/ig_app.h`):** Export `int ig_app_run(const ig_app_desc_t *desc, int argc, char **argv);` from your backend archive so user applications compile unmodified across every platform with zero `#ifdef` guards.
 
 ---
@@ -97,11 +97,11 @@ If `compiled == false`, nothing in `win` is paint- or layout-dirty — skip GPU 
 Forward platform events directly into the retained scene graph (which executes live-geometry Capture → Target → Bubble routing and native touch/fling physics):
 - `ig_win_resize(ctx, win, logical_w, logical_h, dpi_scale)`
 - `ig_input_pointer_move(ctx, win, lx, ly, now_ms)`
-- `ig_input_pointer_down(ctx, win, lx, ly, btn, now_ms)` / `ig_input_pointer_up(...)` (`0` = left, `1` = middle, `2` = right)
+- `ig_input_pointer_down(ctx, win, lx, ly, btn, now_ms)` / `ig_input_pointer_up(...)` (`0` = left, `1` = middle, `2` = right) / `ig_input_pointer_cancel(ctx, win)`
 - `ig_input_touch_down(ctx, win, touch_id, lx, ly, now_ms)` / `ig_input_touch_move(...)` / `ig_input_touch_up(...)` / `ig_input_touch_cancel(ctx, win, touch_id, now_ms)`
-- `ig_input_wheel(ctx, win, lx, ly, dx, dy, now_ms)`
-- `ig_input_key(ctx, win, key, mods, pressed, now_ms)`
-- `ig_input_text(ctx, win, utf8, now_ms)` / `ig_input_ime_preedit(ctx, win, utf8, cursor, now_ms)`
+- `ig_input_wheel(ctx, win, lx, ly, dx, dy, now_ms)` / `ig_input_wheel_v120(...)` (Wayland `axis_value120` discrete notches + smooth touchpad pixels feeding `ev->wheel_steps` & `ig_gesture.h`)
+- `ig_input_key(ctx, win, key, mods, pressed, now_ms)` / `ig_input_key_ex(..., utf8_text, now_ms)` (`IG_KEY_CHAR` normalization)
+- `ig_input_text(ctx, win, utf8, now_ms)` / `ig_input_ime_preedit(ctx, win, utf8, cursor, now_ms)` / `ig_input_ime_delete_surrounding(ctx, win, before, after, now_ms)` (anchored live to `ig_win_focused_ime_rect()`)
 
 Each wake iteration drains async/timer/animation and display-rate custom-shader work:
 ```c
@@ -146,7 +146,8 @@ Igni ships a pure-C11 declarative router (`IG_ROUTER` / `<igni/short.h>` `ROUTER
 
 Beyond standard `xdg_toplevel` windows and `xdg_popup` menus, the native Linux Wayland backend exposes two optional compositor-protocol surface roles (zero core/WASM footprint, zero desktop/PAM coupling):
 
-- **`wlr-layer-shell-unstable-v1` (bars, panels, overlays, dismiss backdrops):** Query `ig_wl_backend_has_layer_shell(be)`, create multi-monitor anchored layer windows via `ig_wl_layer_create(be, &desc)` (`IG_WL_LAYER_BACKGROUND..OVERLAY`, `IG_WL_ANCHOR_*`, `IG_WL_KB_*`, opt-in `.transparent = true`), update geometry live (`ig_wl_layer_set_size/anchor/margin/exclusive_zone/keyboard_interactivity`), or allocate 0-VRAM click-outside dismiss backdrops (`ig_wl_dismiss_backdrop_create`).
+- **`wlr-layer-shell-unstable-v1` (bars, panels, overlays, dismiss backdrops) & `fit_content_h`/`fit_content_w`:** Query `ig_wl_backend_has_layer_shell(be)`, create multi-monitor anchored layer windows via `ig_wl_layer_create(be, &desc)` (`IG_WL_LAYER_BACKGROUND..OVERLAY`, `IG_WL_ANCHOR_*`, `IG_WL_KB_*`, opt-in `.transparent = true`, and `.fit_content_w`/`.fit_content_h` deriving snug sizes via `ig_layout_measure_win_content()` before presenting), update geometry live (`ig_wl_layer_set_size/anchor/margin/exclusive_zone/keyboard_interactivity`), or allocate 0-VRAM click-outside dismiss backdrops (`ig_wl_dismiss_backdrop_create`).
+- **Opt-In Native Asset & Font Probing (`include/igni/backends/ig_asset_load.h`):** Outside `libigni_core` (`0 B` when unused), provides theme-aware SVG rasterization (`ig_svg_load_file`/`mem` with `IG_SVG_COLOR_THEME_ADAPT`) and Fontconfig PUA glyph-coverage probing (`ig_font_pick_covering_family`).
 - **`ext-session-lock-v1` (multi-monitor secure session lock):**
   - Query support via `ig_wl_backend_has_session_lock(be)`.
   - Acquire a lock with `ig_wl_session_lock_acquire(be, &desc)` (`on_locked`, `on_finished`, `on_surface_created`, `on_surface_destroyed`). The backend immediately binds one opaque `ext_session_lock_surface_v1` + `ig_win_t` (with `wp_viewport` + `wp_fractional_scale_v1`) per active `wl_output`, defers buffer presentation until after the first `configure` + `ack_configure` (never violating `commit_before_first_ack` or `null_buffer`), and drives all lock windows cleanly from `ig_wl_backend_run(be, IG_WIN_NULL)` at `0%` idle CPU.

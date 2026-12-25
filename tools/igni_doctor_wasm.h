@@ -261,11 +261,12 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
 #else
         const size_t k_elf_page_pad = 0u;
 #endif
-        check_file_size_cap(root, "bin/release/igni-hello",  364u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-sysmon", 380u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-notes",  396u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1568u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/musl/igni",           655360u + k_elf_page_pad,       "BINARY_SIZE_CAP");
+        /* Native release caps (includes v0.5.0 M3 Wayland zwp_text_input_v3 IME, multi-font fallback, Color Emoji, vblank pacing & fit_content_w/h) */
+        check_file_size_cap(root, "bin/release/igni-hello",  408u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-sysmon", 436u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-notes",  468u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1624u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/musl/igni",           672u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
     }
 
     char site_wasm_p[512];
@@ -283,8 +284,8 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
         return;
     }
 
-    /* 2. Initial Home shell raw byte cap (<= 588 KB = 602,112 B; includes Black Hole + Browser Compat + Ctrl+F Find + v0.5.0 M1+M2 core icons/sliders/buttons/dual-image/sticky/FLIP) */
-    const size_t k_site_cap = 588u * 1024u;
+    /* 2. Initial Home shell raw byte cap (<= 604 KB = 618,496 B; includes Black Hole + Browser Compat + Ctrl+F Find + v0.5.0 M1-M4 core icons/sliders/buttons/dual-image/sticky/FLIP/baseline/tabular_nums/emoji/IME/wheel_v120) */
+    const size_t k_site_cap = 604u * 1024u;
     if (site_len > k_site_cap) {
         char msg[512];
         snprintf(msg, sizeof(msg),

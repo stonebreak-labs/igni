@@ -27,7 +27,9 @@ static void cw_mount_playground(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bo
         case 2u:  cw_mount_pg_selection(ctx, app, compact);         break;
         case 3u:  cw_mount_pg_sliders(ctx, app, compact);           break;
         case 4u:  cw_mount_pg_text_inputs(ctx, app, compact);       break;
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_V5_COMP)
         case 5u:  cw_mount_pg_prose(ctx, app, compact);             break;
+#endif
         case 6u:  cw_mount_pg_textarea(ctx, app, compact);          break;
         case 7u:  cw_mount_pg_layout_nav(ctx, app, compact);        break;
         case 8u:  cw_mount_pg_data_views(ctx, app, compact);        break;

@@ -244,7 +244,26 @@ static void cw_ed_on_copy(ig_ev_t *ev, void *ud) {
     ig_str_buf_free(&tmp);
 }
 
-/* ── Page 5 (Prose): Clickable Inline Code Chips ── */
+/* ── Page 5 (Prose & Editorial Typography): Clickable Inline Code Chips & ARC_TEXT ── */
+static void cw_arc_compute_readout(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    float r = ig_sig_get_f32(ctx, app->cw_arc_rise);
+    const char *mode = (r > 0.08f) ? "Upward Arch" : ((r < -0.08f) ? "Downward Smile" : "Flat Baseline");
+    ig_str_fmt(out, "rise_rem = %+.2f rem  |  %s  |  exact rotated-glyph AABB + WCAG audit",
+               (double)r, mode);
+}
+
+static void cw_tnum_compute_text(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t c = ig_sig_get_i32(ctx, app->cw_tnum_counter);
+    int32_t sec = 10 + (c % 50);
+    int32_t ms  = (c * 137) % 1000;
+    int32_t fps_d = 1400 + ((c * 29) % 48);
+    ig_str_fmt(out, "09:42:%02d.%03d  |  %d.%d FPS  |  #%04d",
+               (int)sec, (int)ms, (int)(fps_d / 10), (int)(fps_d % 10), (int)(c % 10000));
+}
+
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_V5_COMP)
 static uint32_t cw_prose_resolve(const char *sym, uint32_t len, void *ud) {
     (void)ud;
     if (len == 16u && memcmp(sym, "ig_scope_alloc()", 16u) == 0) return 1u;
@@ -261,7 +280,7 @@ static void cw_prose_on_link(ig_ctx_t *ctx, ig_node_t node, uint32_t link_id, vo
         "Click any highlighted inline code chip above to inspect its signature.",
         "void *ig_scope_alloc(ig_ctx_t *ctx, size_t size) — auto-freed on scope disposal.",
         "IG_BATCH(ctx) { ... } — coalesces multi-signal writes into one diamond-free flush.",
-        "bool ig_audit_window(ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) — 15 WCAG & layout rules.",
+        "bool ig_audit_window(ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) — 20 WCAG & layout rules.",
     };
     uint32_t idx = (link_id < 4u) ? link_id : 0u;
     ig_sig_set_str(ctx, app->cw_prose_status, k_msgs[idx]);
@@ -269,6 +288,37 @@ static void cw_prose_on_link(ig_ctx_t *ctx, ig_node_t node, uint32_t link_id, vo
         ig_toast_push(app->toasts, "Resolved inline code chip link", IG_TONE_ACCENT, 1500u);
     }
 }
+
+static void cw_arc_set_flat(ig_ev_t *ev, void *ud)  { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise,  0.00f); }
+static void cw_arc_set_arch(ig_ev_t *ev, void *ud)  { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise,  1.25f); }
+static void cw_arc_set_smile(ig_ev_t *ev, void *ud) { ig_sig_set_f32(ev->ctx, ((site_app_t *)ud)->cw_arc_rise, -1.05f); }
+
+static void cw_tnum_on_step(ig_ev_t *ev, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t next = ig_sig_get_i32(ev->ctx, app->cw_tnum_counter) + 137;
+    ig_sig_set_i32(ev->ctx, app->cw_tnum_counter, next);
+}
+
+static void cw_tnum_mount_on(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT_BIND(app->cw_tnum_text, &(ig_text_t){
+            .role = IG_TYPE_H2, .fg_tok = IG_TOK_ACCENT_FG,
+            .weight = IG_WEIGHT_SEMIBOLD, .tabular_nums = true, .wrap = true,
+        });
+    }
+}
+
+static void cw_tnum_mount_off(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    IG_MOUNT(ctx, parent) {
+        IG_TEXT_BIND(app->cw_tnum_text, &(ig_text_t){
+            .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY,
+            .weight = IG_WEIGHT_SEMIBOLD, .tabular_nums = false, .wrap = true,
+        });
+    }
+}
+#endif /* !IG_WASM_CHUNK || IG_WASM_CHUNK_V5_COMP */
 
 /* ── Page 6 (TextArea): Live Soft-Wrap Multi-Line Metrics ── */
 static void cw_ta_compute_stats(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {

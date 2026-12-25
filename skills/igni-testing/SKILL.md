@@ -2,16 +2,18 @@
 name: igni-testing
 description: >-
   Complete zero-browser, zero-Python pure-C11 developer & agent testing playbook for
-  Igni. Leads with one-command igni check (--stress-text, --strict-hygiene, automatic
+  Igni v0.5.0. Leads with one-command igni check (--stress-text, --strict-hygiene &
+  anti-off-road lint, 1152 ms dynamic live-tick remount/click-cancelled gate, --ref
+  3-column visual diff, rendered-pixel shader/vector contrast audit, automatic
   opened-overlay capture, semantic defect paths & single Contact-Sheet PNG), backed by
-  igni index, sub-second -O0 igni build, zero-config igni workbench <app> --live,
+  igni index, sub-second -O0 igni build, zero-config igni workbench <app> --live/--detach,
   igni lint --strict-hygiene, multi-DPI igni verify (--dpi, --stress-text, --wasm),
   igni audit --explore, Playwright-grade igni ctl, igni learn, and igni doctor --check-drift.
 ---
 
 # Igni Testing Playbook
 
-Every indexing, build, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `562 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
+Every indexing, build, hot-reload, shader, and verification tool in Igni ships inside **one compiled pure-C11 binary (`bin/igni`, plus `638 KB` static `bin/musl/igni` for CI)** with machine-readable `--json` output — **zero browser, zero Node, and zero Python**.
 
 > **Hard Boundary (`igni` vs. `make`):** `make` is strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and core unit tests (`make check`). **Every app build, `.so` hot-reload, WASM bundle, lint, and verification pass goes through `igni` (`igni index` -> `igni build` / `igni workbench <app> --live` -> `igni check`).**
 >
@@ -28,18 +30,20 @@ Never write ad-hoc bash/`ctl` screenshot scripts or inspect 15 separate PNGs. Ru
 ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
 # -> Inspect ONE image: read_file("/tmp/chk/contact_sheet.png")
 
-# Optional: restrict routes or include pre-release Native-vs-Browser WASM parity
+# Optional: restrict routes, stitch 3-column [Reference | Current | Diff Heatmap], or check WASM parity
 ./bin/igni check examples/flagship_site --routes "/,#/components,#/docs" \
   --stress-text --screenshots-dir /tmp/chk --json
+./bin/igni check examples/my-app --ref ./refs/baseline.png --screenshots-dir /tmp/diff --json
 ./bin/igni check examples/my-app --wasm ./site --stress-text --screenshots-dir /tmp/chk --json
 ```
 
 What `igni check` automates in one call:
 1. **Incremental `-O0` Build (`igni build`):** Compiles changed sources (`.d` depfiles, auto `shaders/*.frag`, `< 1 s`) unless you pass an already-built binary. Pass `--release` only for final sign-off.
-2. **Strict Hygiene & Design-System Lint (`igni lint --strict-hygiene`):** Enforces token/rem discipline, core isolation, file size (`<= 1,000` lines), function size (`<= 220` lines), and bounded dynamic text (`DYNAMIC_TEXT_UNBOUNDED`).
+2. **Strict Hygiene & Anti-Off-Road Lint (`igni lint --strict-hygiene`):** Enforces token/rem discipline, core isolation, anti-off-road rules (`RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`, `COARSE_REACTIVE_SLOT`), file size (`<= 1,000` lines), function size (`<= 220` lines), and bounded dynamic text (`DYNAMIC_TEXT_UNBOUNDED`).
 3. **Hostile Dynamic-Text & Overlay Stress (`igni verify --stress-text`):** Injects hostile unbroken strings (long paths, hashes, CJK/wide glyphs, multi-sentence labels) across viewports/fonts/themes to verify core `overflow-wrap: break-word`, `.max_lines` clamping, and uncapped floating overlay containment (`OVERFLOW_X`, `CHILD_OVERFLOW_X`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`).
-4. **Stateful Exploration & Automatic Opened-Overlay Capture (`igni audit --explore`):** Crawls every route, clicks every interactive control and overlay trigger (modals, drawers, popovers, selects, menus), asserts `0.0000%` Dark↔Light roundtrip and `0` steady-cursor flicker, captures screenshots of **all opened overlays**, and reports semantic defect **`"path"`** diagnostics (e.g. `window > header > toolbar > button("Export")`) so you can jump straight to the offending node with `igni index find`.
-5. **Single Labeled Contact Sheet (`contact_sheet.png`):** Composites all route + overlay captures into one labeled grid PNG (override path via `--contact-sheet <path.png>`) so an AI agent or reviewer inspects everything in **1 image read**.
+4. **Dynamic Live-Tick Remount & Dropped-Click Gate (`1152 ms`):** Pumps `on_tick`, active timers, `on_frame`, and viewport resizes across live frames while holding simulated hover and an in-flight `POINTER_DOWN -> POINTER_UP` click — hard-failing `IG_AUDIT_TICK_REMOUNT`, `IG_AUDIT_CLICK_CANCELLED`, or layout-pass thrash.
+5. **Stateful Exploration, Rendered-Pixel Shader/Vector Audit & Opened Overlays (`igni audit --explore`):** Crawls every route, clicks every interactive control and overlay trigger (modals, drawers, popovers, selects, menus), samples rendered framebuffer pixels over live `IG_SHADER_CANVAS`/`IG_IMAGE` backdrops and `IG_NODE_VECTOR` nodes across Dark & Light presets, asserts `0.0000%` Dark↔Light roundtrip and `0` steady-cursor flicker, captures screenshots of **all opened overlays**, and reports semantic defect **`"path"`** diagnostics.
+6. **Single Labeled Contact Sheet & Optional `--ref` 3-Column Visual Diff (`contact_sheet.png`):** Composites all route + overlay captures (or `[Reference | Current | Diff Heatmap]` with perceptual diff metrics when `--ref <png-or-dir>` is passed) into one labeled PNG so an AI agent or reviewer inspects everything in **1 image read**.
 
 ---
 
