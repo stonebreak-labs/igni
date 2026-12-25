@@ -3250,6 +3250,266 @@ static void test_ctl_async_wait_and_stale_native_sdk(void) {
     }
 }
 
+static void test_m12_shader_include_order_and_ctl_rclick_parity(void) {
+    char cwd[512];
+    if (!getcwd(cwd, sizeof(cwd))) return;
+
+    /* 1. App-local build/shaders/<name>.h MUST win over <sdk_root>/build/shaders/<name>.h (in-SDK & external) */
+    {
+        char f_sdk[] = "/tmp/ig_m12_sdk_XXXXXX";
+        char ext_dir[] = "/tmp/ig_m12_ext_XXXXXX";
+        if (mkdtemp(f_sdk) && mkdtemp(ext_dir)) {
+            char p[768], src_p[768], app_dir[640], app_sh_dir[700], app_frag[768], app_main[768], app_mod[768];
+            snprintf(p, sizeof(p), "%s/include", f_sdk);
+            snprintf(src_p, sizeof(src_p), "%s/include", cwd);
+            (void)symlink(src_p, p);
+
+            snprintf(p, sizeof(p), "%s/build", f_sdk); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/build/shaders", f_sdk); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/build/libigni_core.a", f_sdk);
+            snprintf(src_p, sizeof(src_p), "%s/build/libigni_core.a", cwd);
+            (void)symlink(src_p, p);
+            snprintf(p, sizeof(p), "%s/build/libigni_native.a", f_sdk);
+            snprintf(src_p, sizeof(src_p), "%s/build/libigni_native.a", cwd);
+            (void)symlink(src_p, p);
+            snprintf(p, sizeof(p), "%s/build/wasm", f_sdk);
+            snprintf(src_p, sizeof(src_p), "%s/build/wasm", cwd);
+            (void)symlink(src_p, p);
+            snprintf(p, sizeof(p), "%s/src", f_sdk); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/backends", f_sdk); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/backends/wasm", f_sdk); (void)mkdir(p, 0755);
+            snprintf(p, sizeof(p), "%s/src/backends/wasm/wasm_libc", f_sdk);
+            snprintf(src_p, sizeof(src_p), "%s/src/backends/wasm/wasm_libc", cwd);
+            (void)symlink(src_p, p);
+
+            /* Poison <sdk_root>/build/shaders/shadow_fx.h so shadowing causes an immediate compile error */
+            char sdk_poison[768];
+            snprintf(sdk_poison, sizeof(sdk_poison), "%s/build/shaders/shadow_fx.h", f_sdk);
+            FILE *pf = fopen(sdk_poison, "wb");
+            if (pf) { fputs("#error \"SDK build/shaders/shadow_fx.h shadowed app-local build/shaders/shadow_fx.h\"\n", pf); fclose(pf); }
+
+            struct timespec ts_old[2], ts_new[2];
+            clock_gettime(CLOCK_REALTIME, &ts_old[0]);
+            ts_old[0].tv_sec -= 60; ts_old[1] = ts_old[0];
+            clock_gettime(CLOCK_REALTIME, &ts_new[0]);
+            ts_new[0].tv_sec += 10; ts_new[1] = ts_new[0];
+            (void)utimensat(AT_FDCWD, sdk_poison, ts_old, 0);
+
+            /* 1a. In-SDK app whose shaders/shadow_fx.frag is newer than poisoned SDK header */
+            snprintf(p, sizeof(p), "%s/examples", f_sdk); (void)mkdir(p, 0755);
+            snprintf(app_dir, sizeof(app_dir), "%s/examples/shapp", f_sdk); (void)mkdir(app_dir, 0755);
+            snprintf(app_sh_dir, sizeof(app_sh_dir), "%s/shaders", app_dir); (void)mkdir(app_sh_dir, 0755);
+            snprintf(app_frag, sizeof(app_frag), "%s/shadow_fx.frag", app_sh_dir);
+            snprintf(app_main, sizeof(app_main), "%s/main.c", app_dir);
+            snprintf(app_mod, sizeof(app_mod), "%s/shapp_mod.c", app_dir);
+
+            const char *valid_frag =
+                "#version 450\n"
+                "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+                "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+                "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+                "};\n"
+                "layout(location = 0) in vec2 v_uv;\n"
+                "layout(location = 1) in vec2 v_local_px;\n"
+                "layout(location = 2) in vec2 v_screen_px;\n"
+                "layout(location = 0) out vec4 out_color;\n"
+                "void main() { out_color = vec4(v_uv.x, v_uv.y, 0.25, 1.0); }\n";
+            const char *valid_main =
+                "#include <igni/igni.h>\n"
+                "#include \"shaders/shadow_fx.h\"\n"
+                "static void on_m(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+                "    (void)ud;\n"
+                "    ig_shader_desc_t d = ig_shader_desc_shadow_fx(\"shadow_fx\");\n"
+                "    ig_shader_t sh = ig_shader_register(ctx, &d);\n"
+                "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+                "        IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){ .shader = sh, .w = ig_rem(6.0f), .h = ig_rem(4.0f) });\n"
+                "    }\n"
+                "}\n"
+                "int main(int argc, char **argv) {\n"
+                "    ig_app_desc_t a = { .title = \"ShApp\", .default_w = 320.0f, .default_h = 240.0f, .on_mount = on_m };\n"
+                "    return ig_app_run(&a, argc, argv);\n"
+                "}\n";
+            const char *valid_mod =
+                "#include <igni/igni.h>\n"
+                "#include \"shaders/shadow_fx.h\"\n"
+                "void ig_workbench_entry(ig_ctx_t *ctx, ig_node_t root) {\n"
+                "    ig_shader_desc_t d = ig_shader_desc_shadow_fx(\"shadow_fx\");\n"
+                "    ig_shader_t sh = ig_shader_register(ctx, &d);\n"
+                "    IG_MOUNT(ctx, root) {\n"
+                "        IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){ .shader = sh, .w = ig_rem(6.0f), .h = ig_rem(4.0f) });\n"
+                "    }\n"
+                "}\n";
+
+            FILE *f = fopen(app_frag, "wb"); if (f) { fputs(valid_frag, f); fclose(f); }
+            (void)utimensat(AT_FDCWD, app_frag, ts_new, 0);
+            f = fopen(app_main, "wb"); if (f) { fputs(valid_main, f); fclose(f); }
+            f = fopen(app_mod,  "wb"); if (f) { fputs(valid_mod,  f); fclose(f); }
+
+            char app_inc_flag[700], sdk_inc_flag[700];
+            snprintf(app_inc_flag, sizeof(app_inc_flag), "-I%s/build", app_dir);
+            snprintf(sdk_inc_flag, sizeof(sdk_inc_flag), "-I%s/build", f_sdk);
+
+            {
+                char *av[] = { "./bin/igni", "build", app_dir, "--sdk", f_sdk, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                const char *p_app = r.out ? strstr(r.out, app_inc_flag) : NULL;
+                const char *p_sdk = r.out ? strstr(r.out, sdk_inc_flag) : NULL;
+                CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL &&
+                      strstr(r.out, "\"shaders_compiled\":1") != NULL &&
+                      p_app != NULL && p_sdk != NULL && p_app < p_sdk,
+                      "igni build native places -I<app_dir>/build before -I<sdk_root>/build so app shader headers win");
+                if (r.rc != 0 && r.out) fprintf(stderr, "in-sdk native build out:\n%s\n", r.out);
+                proc_free(&r);
+            }
+            {
+                char *av[] = { "./bin/igni", "build", app_dir, "--mod", "--sdk", f_sdk, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                const char *p_app = r.out ? strstr(r.out, app_inc_flag) : NULL;
+                const char *p_sdk = r.out ? strstr(r.out, sdk_inc_flag) : NULL;
+                CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL &&
+                      p_app != NULL && p_sdk != NULL && p_app < p_sdk,
+                      "igni build --mod places -I<app_dir>/build before -I<sdk_root>/build so app shader headers win");
+                if (r.rc != 0 && r.out) fprintf(stderr, "in-sdk mod build out:\n%s\n", r.out);
+                proc_free(&r);
+            }
+            if (file_exists("build/wasm/sdk/wasm_core_unity.o")) {
+                char ch_dir[700], ch_src[768];
+                snprintf(ch_dir, sizeof(ch_dir), "%s/chunks", app_dir); (void)mkdir(ch_dir, 0755);
+                snprintf(ch_src, sizeof(ch_src), "%s/chunk_sh.c", ch_dir);
+                f = fopen(ch_src, "wb");
+                if (f) {
+                    fputs("#include <igni/igni.h>\n"
+                          "#include \"shaders/shadow_fx.h\"\n"
+                          "__attribute__((visibility(\"default\")))\n"
+                          "void ig_chunk_sh_mount(ig_ctx_t *ctx) {\n"
+                          "    ig_shader_desc_t d = ig_shader_desc_shadow_fx(\"chunk_sh\");\n"
+                          "    (void)ig_shader_register(ctx, &d);\n"
+                          "}\n", f);
+                    fclose(f);
+                }
+                char *av[] = { "./bin/igni", "build", app_dir, "--wasm", "--sdk", f_sdk, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL &&
+                      strstr(r.out, "\"chunks_built\":1") != NULL,
+                      "igni build --wasm + chunks/*.c resolves app-local build/shaders/*.h ahead of SDK build");
+                if (r.rc != 0 && r.out) fprintf(stderr, "in-sdk wasm build out:\n%s\n", r.out);
+                proc_free(&r);
+            }
+
+            /* 1b. External app with shaders/shadow_fx.frag OLDER than poisoned SDK header still compiles locally */
+            (void)utimensat(AT_FDCWD, sdk_poison, ts_new, 0);
+            char ext_sh[700], ext_frag[768], ext_main[768];
+            snprintf(ext_sh, sizeof(ext_sh), "%s/shaders", ext_dir); (void)mkdir(ext_sh, 0755);
+            snprintf(ext_frag, sizeof(ext_frag), "%s/shadow_fx.frag", ext_sh);
+            snprintf(ext_main, sizeof(ext_main), "%s/main.c", ext_dir);
+            f = fopen(ext_frag, "wb"); if (f) { fputs(valid_frag, f); fclose(f); }
+            (void)utimensat(AT_FDCWD, ext_frag, ts_old, 0);
+            f = fopen(ext_main, "wb"); if (f) { fputs(valid_main, f); fclose(f); }
+            {
+                char ext_inc_flag[700];
+                snprintf(ext_inc_flag, sizeof(ext_inc_flag), "-I%s/build", ext_dir);
+                char *av[] = { "./bin/igni", "build", ext_dir, "--sdk", f_sdk, "--json", NULL };
+                proc_res_t r = run_exec(av);
+                const char *p_app = r.out ? strstr(r.out, ext_inc_flag) : NULL;
+                const char *p_sdk = r.out ? strstr(r.out, sdk_inc_flag) : NULL;
+                CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL &&
+                      strstr(r.out, "\"shaders_compiled\":1") != NULL &&
+                      p_app != NULL && p_sdk != NULL && p_app < p_sdk,
+                      "external app always compiles its own shaders/*.frag and prioritizes -I<app>/build over SDK");
+                if (r.rc != 0 && r.out) fprintf(stderr, "ext native build out:\n%s\n", r.out);
+                proc_free(&r);
+            }
+
+            char *rm_av[] = { "rm", "-rf", f_sdk, ext_dir, NULL };
+            proc_res_t rr = run_exec(rm_av);
+            proc_free(&rr);
+        }
+    }
+
+    /* 2. igni ctl rclick & rclick-label dispatch IG_EV_CONTEXT_MENU identically to real right-click (once!) */
+    {
+        char rc_dir[] = "/tmp/ig_m12_rclick_XXXXXX";
+        if (mkdtemp(rc_dir)) {
+            char main_c[512], app_bin[512];
+            snprintf(main_c, sizeof(main_c), "%s/main.c", rc_dir);
+            snprintf(app_bin, sizeof(app_bin), "%s/rc_app", rc_dir);
+            FILE *f = fopen(main_c, "wb");
+            if (f) {
+                fputs("#include <igni/igni.h>\n"
+                      "#include <igni/short.h>\n"
+                      "typedef struct { ig_sig_str_t status; int count; } rc_st_t;\n"
+                      "static void on_rc(ig_ev_t *ev, void *ud) {\n"
+                      "    (void)ev;\n"
+                      "    rc_st_t *s = (rc_st_t *)ud;\n"
+                      "    s->count++;\n"
+                      "    ig_tsig_fmt(ev->ctx, s->status, \"rclick=%d\", s->count);\n"
+                      "}\n"
+                      "static void on_noop(ig_ctx_t *ctx, void *ud) { (void)ctx; (void)ud; }\n"
+                      "static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+                      "    (void)ud;\n"
+                      "    rc_st_t *s = STATE(ctx, rc_st_t);\n"
+                      "    s->status = ig_tsig_str(ctx, \"rclick=0\");\n"
+                      "    static const ig_menu_item_t k_menu[2] = {\n"
+                      "        { .label = \"Rename Layer\", .on_select = on_noop },\n"
+                      "        { .label = \"Delete Layer\", .on_select = on_noop },\n"
+                      "    };\n"
+                      "    MOUNT_WIN(ctx, win) {\n"
+                      "        COL(.pad = pad_rem(1.0f), .gap = rem(0.75f), .w = pct(100.0f), .h = pct(100.0f)) {\n"
+                      "            BOX(.layout = { .w = rem(14.0f), .h = rem(4.0f), .pad = pad_rem(0.75f) },\n"
+                      "                .style = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f },\n"
+                      "                .a11y_label = \"Context Target\", .interactive = true,\n"
+                      "                .on_right_click = on_rc, .ud = s,\n"
+                      "                .menu_items = k_menu, .menu_count = 2u) {\n"
+                      "                TEXT(\"Context Target\", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY);\n"
+                      "            }\n"
+                      "            IG_TEXT_BIND(s->status.sig, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .overflow = IG_TEXT_ELLIPSIS });\n"
+                      "        }\n"
+                      "    }\n"
+                      "}\n"
+                      "int main(int argc, char **argv) {\n"
+                      "    ig_app_desc_t a = { .title = \"RClickTest\", .default_w = 640.0f, .default_h = 420.0f, .on_mount = on_mount };\n"
+                      "    return ig_app_run(&a, argc, argv);\n"
+                      "}\n", f);
+                fclose(f);
+            }
+
+            char *bav[] = { "./bin/igni", "build", rc_dir, "--out", app_bin, "--json", NULL };
+            proc_res_t br = run_exec(bav);
+            CHECK(br.rc == 0 && file_exists(app_bin), "m12 rclick test app builds cleanly");
+            if (br.rc != 0 && br.out) fprintf(stderr, "rclick app build out:\n%s\n", br.out);
+            proc_free(&br);
+
+            if (file_exists(app_bin)) {
+                char *cav[] = {
+                    "./bin/igni", "ctl", "run",
+                    "--bin", app_bin,
+                    "--size", "640x420",
+                    "--cmd",
+                    "assert-visible \"rclick=0\"; "
+                    "rclick-label \"Context Target\"; "
+                    "assert-visible \"Rename Layer\"; "
+                    "assert-visible \"rclick=1\"; "
+                    "key Escape; "
+                    "assert-not-visible \"Rename Layer\"; "
+                    "rclick 80 48; "
+                    "assert-visible \"Rename Layer\"; "
+                    "assert-visible \"rclick=2\"",
+                    NULL
+                };
+                proc_res_t cr = run_exec(cav);
+                CHECK(cr.rc == 0 && cr.out && strstr(cr.out, "\"failures\":0") != NULL,
+                      "igni ctl rclick-label & rclick dispatch IG_EV_CONTEXT_MENU once and open context menu");
+                if (cr.rc != 0 && cr.out) fprintf(stderr, "ctl rclick journey out:\n%s\n", cr.out);
+                proc_free(&cr);
+            }
+
+            char *rm_av[] = { "rm", "-rf", rc_dir, NULL };
+            proc_res_t rr = run_exec(rm_av);
+            proc_free(&rr);
+        }
+    }
+}
+
 int main(void) {
     printf("=== Igni " IGNI_VERSION_TAG " M10 Unified `igni` CLI Toolchain & SDK Packaging Suite ===\n");
     test_igni_unified_dispatch();
@@ -3263,6 +3523,7 @@ int main(void) {
     test_igni_shader_cli();
     test_ctl_cli();
     test_ctl_async_wait_and_stale_native_sdk();
+    test_m12_shader_include_order_and_ctl_rclick_parity();
     test_schema_cli();
     test_verify_and_workbench();
     test_sdk_install();

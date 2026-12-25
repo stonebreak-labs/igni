@@ -35,6 +35,29 @@ static void tick_ms(ig_ctx_t *ctx, float ms) {
     }
 }
 
+static ig_node_t find_ghost_in_portal(const ig_ctx_t *ctx, ig_node_t portal_root) {
+    for (ig_node_t c = ig_node_first_child(ctx, portal_root);
+         !ig_node_is_null(c); c = ig_node_next_sibling(ctx, c)) {
+        const ig_style_t *st = ig_node_get_style(ctx, c);
+        if (st && st->z_index == 900 && st->pointer_events == IG_PE_NONE) return c;
+    }
+    return IG_NODE_NULL;
+}
+
+static uint32_t count_render_cmds_in_subtree(const ig_ctx_t *ctx, const ig_render_plan_t *plan,
+                                             ig_node_t root) {
+    uint32_t hits = 0u;
+    if (!ctx || !plan || ig_node_is_null(root)) return 0u;
+    for (uint32_t i = 0u; i < plan->cmd_count; i++) {
+        ig_node_t cur = plan->cmds[i].node;
+        while (!ig_node_is_null(cur)) {
+            if (ig_node_eq(cur, root)) { hits++; break; }
+            cur = ig_node_parent(ctx, cur);
+        }
+    }
+    return hits;
+}
+
 static bool audit_zero(ig_ctx_t *ctx, ig_win_t win, const char *tag) {
     ig_audit_report_t rep;
     ig_audit_report_init(&rep, ig_alloc_default());
@@ -92,6 +115,14 @@ static void test_legacy_string_dnd_compat(void) {
     ig_layout_solve(ctx, win);
     ig_render_plan_compile(ctx, win, &plan, true);
     CHECK(audit_zero(ctx, win, "legacy_idle"), "legacy IG_DND_LIST passes audit at rest");
+    {
+        ig_node_t lg = find_ghost_in_portal(ctx, ig_win_root(ctx, win));
+        const ig_style_t *lgst = ig_node_get_style(ctx, lg);
+        CHECK(!ig_node_is_null(lg) && lgst && lgst->opacity == 0.0f &&
+              lgst->pointer_events == IG_PE_NONE &&
+              count_render_cmds_in_subtree(ctx, &plan, lg) == 0u,
+              "legacy IG_DND_LIST ghost has opacity == 0.0f, IG_PE_NONE, and 0 rendered commands on mount");
+    }
 
     uint64_t lp0 = ig_layout_pass_count(ctx);
     ig_node_t r0 = nth_child(ctx, dnd, 0u);
@@ -257,15 +288,6 @@ static const char *make_stress_label_300(char *buf, size_t cap) {
     return buf;
 }
 
-static ig_node_t find_ghost_in_portal(const ig_ctx_t *ctx, ig_node_t portal_root) {
-    for (ig_node_t c = ig_node_first_child(ctx, portal_root);
-         !ig_node_is_null(c); c = ig_node_next_sibling(ctx, c)) {
-        const ig_style_t *st = ig_node_get_style(ctx, c);
-        if (st && st->z_index == 900 && st->pointer_events == IG_PE_NONE) return c;
-    }
-    return IG_NODE_NULL;
-}
-
 static void test_custom_variable_height_portal_and_cancel(void) {
     ig_ctx_t *ctx = ig_ctx_create();
     ig_theme_set_base_font(ctx, 16.0f); /* 1rem == 16px: 3rem == 48px, 5.25rem == 84px, 0.5rem == 8px */
@@ -326,6 +348,15 @@ static void test_custom_variable_height_portal_and_cancel(void) {
     CHECK(app.mount_count == 4 && audit_zero(ctx, win, "custom_idle"),
           "4 variable-height custom cards mounted and pass audit at rest");
 
+    ig_node_t ghost = find_ghost_in_portal(ctx, stage);
+    {
+        const ig_style_t *gst0 = ig_node_get_style(ctx, ghost);
+        CHECK(!ig_node_is_null(ghost) && gst0 && gst0->opacity == 0.0f &&
+              gst0->pointer_events == IG_PE_NONE &&
+              count_render_cmds_in_subtree(ctx, &plan, ghost) == 0u,
+              "custom IG_DND_LIST ghost has opacity == 0.0f, IG_PE_NONE, and 0 rendered quads/text on mount");
+    }
+
     ig_node_t row0 = nth_child(ctx, dnd, 0u);
     ig_node_t row1 = nth_child(ctx, dnd, 1u);
     ig_node_t row2 = nth_child(ctx, dnd, 2u);
@@ -348,7 +379,6 @@ static void test_custom_variable_height_portal_and_cancel(void) {
           "child IG_ICON_BUTTON click fires child callback with 0 DnD reorder calls");
 
     /* 2b. Drag row 0 (48px + 8px gap = 56px pitch) across rows 1..3 and extreme corner (-50, 999) */
-    ig_node_t ghost = find_ghost_in_portal(ctx, stage);
     CHECK(!ig_node_is_null(ghost), "floating drag-preview pill is mounted inside enclosing portal_root");
 
     float grab_x = r0.x + 20.0f;
@@ -390,8 +420,9 @@ static void test_custom_variable_height_portal_and_cancel(void) {
         grect.w, grect.h,
     };
     CHECK(gst && gst->opacity > 0.8f && gst->bg_tok == IG_TOK_SURFACE_POPOVER && gst->elev == IG_ELEV_2 &&
+          count_render_cmds_in_subtree(ctx, &plan, ghost) > 0u &&
           grect.w <= 18.0f * 16.0f + 0.5f && grect.w <= sr.w - 15.5f && rect_inside(gvis, sr),
-          "300-char drag-preview pill is bounded (<=18rem, <=portal_w-16) and clamped strictly inside 320x400 portal_root at (-50, 999)");
+          "300-char drag-preview pill is visible, bounded (<=18rem, <=portal_w-16), and clamped strictly inside 320x400 portal_root at (-50, 999)");
     CHECK(audit_zero(ctx, win, "custom_drag_extreme_corner"),
           "ig_audit_window reports 0 issues mid-drag at extreme corner (-50, 999) with 300-char label");
 
@@ -410,8 +441,12 @@ static void test_custom_variable_height_portal_and_cancel(void) {
           "index_sig updates reactively on reordered keyed rows");
     s0 = ig_node_get_style(ctx, row0);
     gst = ig_node_get_style(ctx, ghost);
-    CHECK(s0 && s0->opacity > 0.99f && !s0->has_transform && gst && gst->opacity < 0.01f,
-          "drop clears source dim, temporary transforms, and hides drag preview");
+    ig_layout_solve(ctx, win);
+    ig_render_plan_compile(ctx, win, &plan, false);
+    CHECK(s0 && s0->opacity > 0.99f && !s0->has_transform &&
+          gst && gst->opacity == 0.0f && gst->pointer_events == IG_PE_NONE &&
+          count_render_cmds_in_subtree(ctx, &plan, ghost) == 0u,
+          "drop clears source dim, temporary transforms, and hides drag preview with 0 rendered commands");
 
     /* 2c. Drag tall 84px card (index 3, pitch = 92px) upward to index 0, then cancel with Escape */
     ig_layout_solve(ctx, win);
@@ -433,9 +468,13 @@ static void test_custom_variable_height_portal_and_cancel(void) {
     tick_ms(ctx, 160.0f);
     ig_input_pointer_up(ctx, win, tr.x + 20.0f, top_r.y + top_r.h * 0.5f, IG_MOUSE_LEFT, 120u);
     st_top = ig_node_get_style(ctx, top_row);
+    gst = ig_node_get_style(ctx, ghost);
+    ig_render_plan_compile(ctx, win, &plan, false);
     CHECK(!ig_is_dragging(ctx) && app.move_calls == 1 &&
-          st_top && (!st_top->has_transform || fabsf(st_top->transform.ty) < 0.01f),
-          "Escape mid-drag cancels with 0 callbacks and resets neighbor transforms to 0");
+          st_top && (!st_top->has_transform || fabsf(st_top->transform.ty) < 0.01f) &&
+          gst && gst->opacity == 0.0f && gst->pointer_events == IG_PE_NONE &&
+          count_render_cmds_in_subtree(ctx, &plan, ghost) == 0u,
+          "Escape mid-drag cancels with 0 callbacks, resets neighbor transforms, and hides ghost with 0 rendered commands");
 
     /* 2d. External capture loss & calm_motion 0ms snap */
     ig_set_calm_motion(ctx, true);
