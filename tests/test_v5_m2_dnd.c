@@ -606,11 +606,198 @@ static void test_scope_disposal_inside_on_move_item(void) {
     }
 }
 
+/* ── 5. Overlay Escape Isolation Inside IG_MODAL & IG_DRAWER (Pointer Drag & Space Grab) ── */
+
+static void test_modal_drawer_escape_isolation(void) {
+    for (int is_drawer = 0; is_drawer < 2; is_drawer++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "DnD Overlay", 640.0f, 520.0f, 1.0f);
+        ig_sig_bool_t open_sig = ig_tsig_bool(ctx, true);
+
+        custom_dnd_app_t app;
+        memset(&app, 0, sizeof(app));
+        app.count = 3u;
+        app.items[0] = (custom_card_t){ 2001u, 3.0f, "Alpha" };
+        app.items[1] = (custom_card_t){ 2002u, 3.0f, "Beta"  };
+        app.items[2] = (custom_card_t){ 2003u, 3.0f, "Gamma" };
+        app.ver_sig = ig_tsig_i32(ctx, 0);
+
+        ig_node_t dnd = IG_NODE_NULL;
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            if (!is_drawer) {
+                IG_MODAL(&(ig_modal_t){ .title = "Reorder Modal", .open = open_sig.sig }) {
+                    dnd = IG_DND_LIST(&(ig_dnd_list_t){
+                        .list_sig = app.ver_sig.sig, .count_fn = custom_count_fn,
+                        .key_fn = custom_key_fn, .label_fn = custom_label_fn,
+                        .mount_row = mount_custom_card, .on_move_item = on_custom_move_item, .ud = &app,
+                    });
+                }
+            } else {
+                IG_DRAWER(&(ig_drawer_t){ .title = "Reorder Drawer", .open = open_sig.sig }) {
+                    dnd = IG_DND_LIST(&(ig_dnd_list_t){
+                        .list_sig = app.ver_sig.sig, .count_fn = custom_count_fn,
+                        .key_fn = custom_key_fn, .label_fn = custom_label_fn,
+                        .mount_row = mount_custom_card, .on_move_item = on_custom_move_item, .ud = &app,
+                    });
+                }
+            }
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Active pointer drag: 1st Escape cancels drag only; 2nd Escape closes overlay */
+        ig_node_t row0 = nth_child(ctx, dnd, 0u);
+        ig_node_t row2 = nth_child(ctx, dnd, 2u);
+        ig_rect_t r0 = ig_node_rect(ctx, row0);
+        ig_rect_t r2 = ig_node_rect(ctx, row2);
+        ig_input_pointer_down(ctx, win, r0.x + 20.0f, r0.y + r0.h * 0.5f, IG_MOUSE_LEFT, 10u);
+        ig_input_pointer_move(ctx, win, r0.x + 20.0f, r2.y + r2.h * 0.5f, 20u);
+        CHECK(ig_is_dragging(ctx) && ig_get(ctx, open_sig), "overlay DnD active pointer drag starts");
+
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 30u);
+        CHECK(!ig_is_dragging(ctx) && ig_get(ctx, open_sig) && app.move_calls == 0,
+              "1st Escape cancels active pointer drag without closing IG_MODAL/IG_DRAWER");
+        ig_input_pointer_up(ctx, win, r0.x + 20.0f, r2.y + r2.h * 0.5f, IG_MOUSE_LEFT, 40u);
+
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 50u);
+        CHECK(!ig_get(ctx, open_sig), "2nd Escape closes IG_MODAL/IG_DRAWER after drag cancel");
+
+        /* Re-open overlay and verify Space keyboard-grab Escape isolation */
+        ig_set(ctx, open_sig, true);
+        ig_layout_solve(ctx, win);
+        row0 = nth_child(ctx, dnd, 0u);
+        ig_focus_set(ctx, row0);
+        ig_input_key(ctx, win, IG_KEY_SPACE, 0u, true, 60u);
+        CHECK(ig_get(ctx, open_sig), "overlay stays open after Space keyboard-grab");
+
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 70u);
+        CHECK(ig_get(ctx, open_sig) && app.move_calls == 0,
+              "1st Escape releases Space keyboard-grab without closing IG_MODAL/IG_DRAWER");
+
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 80u);
+        CHECK(!ig_get(ctx, open_sig), "2nd Escape closes IG_MODAL/IG_DRAWER after Space grab release");
+        ig_ctx_destroy(ctx);
+    }
+}
+
+/* ── 6. Mid-Drag ig_node_destroy Cleanup (Ghost & IG_OVL_SELECT Release) ── */
+
+static void test_destroy_mid_drag_cleans_ghost_and_ovl(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "DnD Destroy Mid-Drag", 640.0f, 520.0f, 1.0f);
+    ig_sig_bool_t open_sig = ig_tsig_bool(ctx, true);
+
+    const char *items[3] = { "One", "Two", "Three" };
+    ig_node_t dnd = IG_NODE_NULL;
+    MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_MODAL(&(ig_modal_t){ .title = "Destroy Modal", .open = open_sig.sig }) {
+            dnd = IG_DND_LIST(&(ig_dnd_list_t){ .items = items, .count = 3u });
+        }
+    }
+    ig_layout_solve(ctx, win);
+
+    ig_node_t row0 = nth_child(ctx, dnd, 0u);
+    ig_node_t row2 = nth_child(ctx, dnd, 2u);
+    ig_rect_t r0 = ig_node_rect(ctx, row0);
+    ig_rect_t r2 = ig_node_rect(ctx, row2);
+    ig_input_pointer_down(ctx, win, r0.x + 20.0f, r0.y + r0.h * 0.5f, IG_MOUSE_LEFT, 10u);
+    ig_input_pointer_move(ctx, win, r0.x + 20.0f, r2.y + r2.h * 0.5f, 20u);
+    ig_node_t ghost = find_ghost_in_portal(ctx, ig_win_root(ctx, win));
+    CHECK(ig_is_dragging(ctx) && !ig_node_is_null(ghost) && ig_node_is_alive(ctx, ghost),
+          "mid-drag destroy: active drag has live visible ghost in portal_root");
+
+    /* Destroy DnD list directly mid-drag */
+    ig_node_destroy(ctx, dnd);
+    CHECK(!ig_node_is_alive(ctx, ghost) && !ig_is_dragging(ctx) &&
+          ig_node_is_null(ig_pointer_captured_node(ctx)),
+          "ig_node_destroy(dnd) mid-drag destroys portal ghost and releases capture");
+
+    /* Next Escape must immediately close IG_MODAL (no leaked IG_OVL_SELECT count) */
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 30u);
+    CHECK(!ig_get(ctx, open_sig),
+          "ig_node_destroy(dnd) mid-drag clears IG_OVL_SELECT so IG_MODAL closes on next Escape");
+    ig_ctx_destroy(ctx);
+}
+
+/* ── 7. WCAG 2.5.8 10px Font Floor & Zero-Based 64-Bit Key Focus Restoration ── */
+
+static void mount_zero_key_card(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
+                                ig_node_t drag_handle, void *ud) {
+    (void)index_sig;
+    custom_dnd_app_t *app = (custom_dnd_app_t *)ud;
+    const char *lbl = (key < app->count) ? app->items[key].label : "Row";
+    ig_node_t card = ig_build_box(ctx, &(ig_box_t){
+        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
+                    .pad = ig_pad_xy_rem(0.5f, 0.35f), .w = ig_pct(100.0f) },
+        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.50f, .inner_rim = 0.14f },
+    });
+    IG_MOUNT(ctx, card) {
+        ig_node_append(ctx, card, drag_handle);
+        if (key < 4u) app->handles[key] = drag_handle;
+        IG_TEXT(lbl, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
+    }
+}
+
+static void test_wcag_10px_and_zero_key_focus(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_theme_set_base_font(ctx, 10.0f);
+    ig_win_t  win = ig_win_create(ctx, "DnD 10px & Key 0", 480.0f, 520.0f, 1.0f);
+
+    const char *leg_items[2] = { "Short A", "Short B" };
+    custom_dnd_app_t app;
+    memset(&app, 0, sizeof(app));
+    app.count = 3u;
+    app.items[0] = (custom_card_t){ 0u, 3.0f, "Zero Key Row" };
+    app.items[1] = (custom_card_t){ 1u, 3.0f, "One Key Row"  };
+    app.items[2] = (custom_card_t){ 2u, 3.0f, "Two Key Row"  };
+    app.ver_sig = ig_tsig_i32(ctx, 0);
+
+    ig_node_t leg_dnd = IG_NODE_NULL, cust_dnd = IG_NODE_NULL;
+    MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){
+            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f) },
+        }) {
+            leg_dnd  = IG_DND_LIST(&(ig_dnd_list_t){ .items = leg_items, .count = 2u });
+            cust_dnd = IG_DND_LIST(&(ig_dnd_list_t){
+                .list_sig = app.ver_sig.sig, .count_fn = custom_count_fn,
+                .key_fn = custom_key_fn, .label_fn = custom_label_fn,
+                .mount_row = mount_zero_key_card, .on_move_item = on_custom_move_item,
+                .handle_only = true, .ud = &app,
+            });
+        }
+    }
+    ig_layout_solve(ctx, win);
+
+    ig_rect_t lr0 = ig_node_rect(ctx, nth_child(ctx, leg_dnd, 0u));
+    ig_rect_t h0  = ig_node_rect(ctx, app.handles[0]);
+    CHECK(lr0.h >= 24.0f && h0.w >= 24.0f && h0.h >= 24.0f,
+          "10px base font enforces >= 24px WCAG 2.5.8 floor on legacy rows and drag_handle");
+    CHECK(audit_zero(ctx, win, "wcag_10px"),
+          "10px base font passes ig_audit_window() with 0 HIT_TARGET_SMALL issues");
+
+    /* Focus row 0 (key == 0) and verify Alt+Down & Alt+Up preserve focus on key 0 */
+    ig_node_t row_k0 = nth_child(ctx, cust_dnd, 0u);
+    ig_focus_set(ctx, row_k0);
+    ig_input_key(ctx, win, IG_KEY_DOWN, IG_MOD_ALT, true, 10u);
+    CHECK(app.items[0].key == 1u && app.items[1].key == 0u &&
+          ig_node_eq(ig_focus_get(ctx), nth_child(ctx, cust_dnd, 1u)),
+          "key == 0 preserves keyboard focus after Alt+Down");
+
+    ig_input_key(ctx, win, IG_KEY_UP, IG_MOD_ALT, true, 20u);
+    CHECK(app.items[0].key == 0u && app.items[1].key == 1u &&
+          ig_node_eq(ig_focus_get(ctx), nth_child(ctx, cust_dnd, 0u)),
+          "key == 0 preserves keyboard focus after Alt+Up");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_legacy_string_dnd_compat();
     test_custom_variable_height_portal_and_cancel();
     test_keyboard_reorder_and_handle_only();
     test_scope_disposal_inside_on_move_item();
+    test_modal_drawer_escape_isolation();
+    test_destroy_mid_drag_cleans_ghost_and_ovl();
+    test_wcag_10px_and_zero_key_focus();
 
     printf("test_v5_m2_dnd: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
