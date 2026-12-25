@@ -10,8 +10,8 @@
  */
 
 #define SITE_NAV_COUNT         7u
-#define SITE_COMP_COUNT        16u
-#define SITE_COMP_CATALOG_MAX  59u
+#define SITE_COMP_COUNT        18u
+#define SITE_COMP_CATALOG_MAX  63u
 #define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         17u
 #define SITE_STUDIO_FILE_COUNT 5u
@@ -59,6 +59,8 @@ static const site_slug_meta_t k_site_comp_meta[SITE_COMP_COUNT] = {
     { "forms-pickers",     "Forms & Pickers",                              "Forms & Pickers"   },
     { "desktop-media",     "Desktop Chrome, Media & Charts",               "Desktop & Media"   },
     { "ai-chat",           "AI & Agent",                                   "AI & Agent"        },
+    { "lists-collections", "List Items, Inline Edit & 2D Virtual Grid",    "Lists & VGrid"     },
+    { "canvas-2d",         "Canvas2D Painter & Pan/Zoom Viewport",         "Canvas2D"          },
 };
 
 static const site_slug_meta_t k_site_ex_meta[SITE_EX_COUNT] = {
@@ -86,6 +88,8 @@ static inline uint32_t site_find_comp_slug(const char *slug) {
     else if (strcmp(slug, "forms") == 0)      eff = "forms-pickers";
     else if (strcmp(slug, "media") == 0 || strcmp(slug, "charts") == 0) eff = "desktop-media";
     else if (strcmp(slug, "ai") == 0 || strcmp(slug, "agent") == 0 || strcmp(slug, "chat") == 0) eff = "ai-chat";
+    else if (strcmp(slug, "vgrid") == 0 || strcmp(slug, "list-item") == 0 || strcmp(slug, "inline-edit") == 0) eff = "lists-collections";
+    else if (strcmp(slug, "canvas") == 0) eff = "canvas-2d";
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         if (strcmp(k_site_comp_meta[i].slug, eff) == 0) return i;
     }

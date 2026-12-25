@@ -374,16 +374,6 @@ static void cw_dv_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
     }
 }
 
-static void cw_dv_on_dnd(ig_ctx_t *ctx, uint32_t from_idx, uint32_t to_idx, void *ud) {
-    (void)ctx;
-    site_app_t *app = (site_app_t *)ud;
-    if (app->toasts) {
-        char msg[80];
-        snprintf(msg, sizeof(msg), "Reordered item %u -> %u", from_idx + 1u, to_idx + 1u);
-        ig_toast_push(app->toasts, msg, IG_TONE_ACCENT, 1500u);
-    }
-}
-
 /* ── Page 7 (Overlays & Universal Nav): Live Triggers ── */
 static void cw_ov_modal_open(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
