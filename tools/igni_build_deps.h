@@ -312,6 +312,8 @@ static bool bld_check_inrepo_wasm_sdk_fresh(const bld_sdk_t *sdk, const char *wa
     if (m > be_newest) be_newest = m;
     m = bld_mtime_ns(ig_wasm_c);
     if (m > be_newest) be_newest = m;
+    m = bld_max_ext_mtime(wasm_src_dir, ".h");
+    if (m > be_newest) be_newest = m;
 
     char core_obj[BLD_PATH_CAP], be_obj[BLD_PATH_CAP];
     snprintf(core_obj, sizeof(core_obj), "%.900s/wasm_core_unity.o", wasm_obj_dir);
