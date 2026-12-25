@@ -236,10 +236,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "signals",
         .section      = "Core Engine",
         .title        = "Signals, Memos & Effects",
-        .subtitle     = "Automatic dependency tracking, diamond-glitch-free memos, typed vs. untyped signals, and atomic batches.",
+        .subtitle     = "Automatic dependency tracking, diamond-glitch-free memos, ig_sig_fmt(), persistent ig_psig_* preferences, and atomic batches.",
         .badge        = "Ch. 05",
         .lead         = "A signal holds one changing value: a boolean, integer, float, string, color, or pointer. Whenever a memo or effect reads a signal, Igni records that dependency on an internal observer stack so you never write manual subscribe or unsubscribe calls.",
-        .body_a       = "When a value changes, downstream memos evaluate in topological order so derived values never expose half-updated intermediate state, and equal outputs short-circuit before touching the UI.",
+        .body_a       = "When a value changes, downstream memos evaluate in topological order so derived values never expose half-updated intermediate state, and equal outputs short-circuit before touching the UI. For live readouts and saved user settings, use `ig_tsig_fmt()` (`ig_sig_fmt()`) and 1-line persistent `ig_psig_*()` signals backed by `ig_prefs_t`.",
         .heading_b    = "A Reactive Cart With Memos & `BATCH`",
         .body_b       = "Watch how `mount_cart()` wires `ig_tmemo_i32()` and `ig_tmemo_str()` straight to `TEXT_BIND`, while `apply_bundle()` groups two writes inside `BATCH` so both memos recompute once.",
         .code_title   = "core/signals_and_memos.c",
@@ -290,10 +290,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "control-flow",
         .section      = "Core Engine",
         .title        = "Conditional Views, Lists & Virtualization",
-        .subtitle     = "Swap branches, tabs, 64-bit keyed lists, and 100,000-row virtualized viewports with exact callback signatures.",
+        .subtitle     = "Swap branches, tabs, keyed FOR_SLICE lists with FLIP motion, multi-selection (ig_selection_t), and 100k-item VLIST/VGRID viewports.",
         .badge        = "Ch. 06",
-        .lead         = "Because `on_mount()` runs once at startup, an ordinary C `if` statement or `for` loop only decides initial structure. To add, swap, or reorder widgets when signals change later, Igni provides five scope-owned structural primitives.",
-        .body_a       = "Pick the narrowest tool for the job: `SHOW` for booleans, `SWITCH` for tabs and routes, `REACTIVE_SLOT` for compact remounting slices, keyed `FOR` for dynamic lists, and `VLIST` for thousands of rows.",
+        .lead         = "Because `on_mount()` runs once at startup, an ordinary C `if` statement or `for` loop only decides initial structure. To add, swap, or reorder widgets when signals change later, Igni provides scope-owned structural primitives that preserve sibling identity and animate reorders via GPU FLIP transforms.",
+        .body_a       = "Pick the narrowest tool for the job: `SHOW` for booleans, `SWITCH` for tabs and routes, `REACTIVE_SLOT` for compact remounting slices, keyed `FOR` / `FOR_SLICE` for dynamic lists (with zero-layout FLIP reorder glides), `VLIST` for 100k rows, `VGRID` for 2D responsive card grids, and `ig_selection_t` for desktop multi-selection.",
         .heading_b    = "Exact Callback Signatures for `FOR` & `VLIST`",
         .body_b       = "Notice the difference: `FOR` passes a reactive `index_sig` to each keyed row so moving a row never remounts it, while `VLIST` passes `(uint32_t index, uint64_t key)` directly for only the visible viewport slice.",
         .code_title   = "core/control_flow.c",
@@ -339,10 +339,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "layout",
         .section      = "Layout & Graphics",
         .title        = "Layout, Flexbox, Grid & rem",
-        .subtitle     = "Constraint-based Flexbox, Flex-Wrap, CSS Grid, bounded scrolling, and rem breakpoints from 310px to ultrawide.",
+        .subtitle     = "Constraint-based Flexbox, Flex-Wrap, CSS Grid, declarative .pos/.inset & IG_POS_STICKY scroll headers, and rem breakpoints from 310px to ultrawide.",
         .badge        = "Ch. 07",
-        .lead         = "Reliable UI layout describes constraints rather than guessing pixel coordinates. Igni includes its own Flexbox, multi-line Flex-Wrap, and CSS Grid solver with first-class `rem` units so one layout scales cleanly from 310px tiles to 200% font zoom.",
-        .body_a       = "Every node caches its measurement for `(avail_w, avail_h, rem_px)`. Editing one label inside a 100,000-node tree re-measures only its ancestor chain (" IG_BENCH_SUBTREE_VISITS_STR " visits in " IG_BENCH_SUBTREE_MS_STR ") while clean branches return in O(1).",
+        .lead         = "Reliable UI layout describes constraints rather than guessing pixel coordinates. Igni includes its own Flexbox, multi-line Flex-Wrap, CSS Grid solver, and declarative `.pos` (`IG_POS_RELATIVE`, `IG_POS_ABSOLUTE`, `IG_POS_STICKY`) + `.inset` + `.aspect_ratio` layout specs with first-class `rem` units.",
+        .body_a       = "Every node caches its measurement for `(avail_w, avail_h, rem_px)`. Editing one label inside a 100,000-node tree re-measures only its ancestor chain (" IG_BENCH_SUBTREE_VISITS_STR " visits in " IG_BENCH_SUBTREE_MS_STR ") while clean branches return in O(1), and `IG_POS_STICKY` scroll headers resolve in render-plan compilation with 0 extra layout passes.",
         .heading_b    = "Responsive Grid, Breakpoint Stacking & Bounded Scroll",
         .body_b       = "Combine `GRID` with `.stack_below_bp` and `.show_from_bp` for adaptive layouts, and always place `SCROLL` inside a bounded height (like `.h = rem(14.0f)` or a `.fill = true` parent) so it has a viewport to scroll against.",
         .code_title   = "layout/responsive_grid.c",
@@ -374,10 +374,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "rendering",
         .section      = "Layout & Graphics",
         .title        = "Themes, Surfaces & Custom GPU Shaders",
-        .subtitle     = "Semantic themes, frosted surfaces, vector graphics, and single-source GPU shaders.",
+        .subtitle     = "Semantic themes, frosted surfaces, 65 icons + IG_STROKE_VIEWBOX, immediate CANVAS_2D painter, and dual-texture custom GPU shaders.",
         .badge        = "Ch. 08",
         .lead         = "Native Vulkan and browser WebGPU/WebGL2 render the exact same scene plan in linear light. Text renders at rounded physical pixel sizes so fractional DPI scales (`1.25x`, `1.5x`) and OLED panels stay sharp.",
-        .body_a       = "Bind UI colors to semantic tokens for instant Dark and Light switching, layer depth with analytical shadows and frosted glass, draw crisp vectors with `ig_path_t`, embed custom fragment shaders with `SHADER_CANVAS`, or drop in a live in-app GLSL editor with `SHADER_PLAYGROUND`.",
+        .body_a       = "Bind UI colors to semantic tokens for instant Dark and Light switching, layer depth with analytical shadows and frosted glass, draw crisp viewBox-scaled vectors (`IG_STROKE_VIEWBOX`) or frame-arena 2D graphs with `CANVAS_2D` + `ig_viewport_2d_t`, and embed single-source single/dual-texture (`u_image` + `u_image_b`) shaders with `SHADER_CANVAS` and `SHADER_PLAYGROUND`.",
         .heading_b    = "Registering a Custom Shader",
         .body_b       = "Include the header emitted by `igni shader compile`, register the descriptor once with `ig_shader_register()`, and mount a `SHADER_CANVAS`. Push per-frame floats into `u_params` inside `ig_on_frame()` with zero layout passes.",
         .code_title   = "render/single_source_shader.c",
@@ -466,10 +466,10 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "components",
         .section      = "Building Real Apps",
         .title        = "Components, Events & Overlays",
-        .subtitle     = "Event routing, writing reusable custom C11 components, scope-owned timers, and lazy per-window overlays.",
+        .subtitle     = "Declarative interactive states, ig_keymap_t shortcuts, LIST_ITEM/INLINE_EDIT, slim sliders, circle icon buttons, custom-row DND_LIST, and overlays.",
         .badge        = "Ch. 10",
         .lead         = "All " IG_BENCH_COMPONENT_COUNT_STR " built-in components are ordinary mount-once C functions built on the same nodes, signals, and scopes available in your own code. Browse interactive playgrounds and full prop tables for every widget in the Component Wiki (`#/components`).",
-        .body_a       = "Pointer and keyboard events hit-test the live layout, descend during Capture, fire on the Target, and Bubble upward until a handler sets `ev->stop_propagation = true` on `ig_ev_t`.",
+        .body_a       = "Pointer and keyboard events hit-test the live layout, descend during Capture, fire on the Target, and Bubble upward until a handler sets `ev->stop_propagation = true`. Use declarative `.interactive`, `.show_on_parent_hover`, `.menu_items`, and scope-owned `ig_keymap_t` commands to wire hover states, context menus, and shortcuts with zero boilerplate.",
         .heading_b    = "Combining Controls, Listeners & Lazy Overlays",
         .body_b       = "Capture the current container with `ig_builder_parent()` to attach scope-owned listeners via `ig_node_on()`, and grab per-window toasts (`ig_win_toasts()`), menus (`ig_win_menu()`), and palettes (`ig_win_palette()`) on demand with zero manual teardown.",
         .code_title   = "components/overlays_and_events.c",
@@ -954,8 +954,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "05. Signals & Memos",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Typed Signals, Memos, Effects & Untracking",
-        .step_count    = 4u,
+        .steps_heading = "Typed Signals, Memos, Formatting, Persistence & Effects",
+        .step_count    = 5u,
         .steps = {
             {
                 .num        = "01",
@@ -998,6 +998,20 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "/* Inside on_mount(): */\n"
                     "ig_effect_create(ctx, sync_badge, c);",
             },
+            {
+                .num        = "05",
+                .title      = "Zero-ceremony `ig_tsig_fmt()` & persistent `ig_psig_*()` signals",
+                .body       = "Skip `char buf[64]; snprintf(); ig_set()` boilerplate with `ig_tsig_fmt()` (or `ig_sig_fmt()` for untyped `ig_sig_t`): it formats on the stack (`<= 256 B`) and short-circuits with zero dirty propagation when the string is unchanged. For user settings persisted across restarts (`$XDG_CONFIG_HOME` on Linux, `localStorage` on WASM), create bidirectional `ig_psig_bool()`, `ig_psig_i32()`, `ig_psig_f32()`, or `ig_psig_str()` signals directly over `ig_prefs_t`.",
+                .code_title = "fmt_and_psig.c",
+                .code       =
+                    "/* Stack-first printf straight into a string signal (0 work if unchanged) */\n"
+                    "ig_tsig_fmt(ctx, app->status_txt, \"FPS: %d  |  %u items\", fps, count);\n"
+                    "\n"
+                    "/* 1-line persistent preference signals (auto-loaded, flushed only on change) */\n"
+                    "ig_prefs_t   *prefs   = ig_prefs_open(ctx, \"com.stonebreak.myapp\");\n"
+                    "ig_sig_bool_t compact = ig_psig_bool(ctx, prefs, \"compact_mode\", false);\n"
+                    "ig_sig_f32_t  split   = ig_psig_f32(ctx,  prefs, \"sidebar_ratio\", 0.28f);",
+            },
         },
         .gotcha_title = "Watch for effect loops and unintended text re-layout",
         .gotcha_body  = "Writing to a signal inside an `ig_effect_create()` callback that also reads that same signal can loop unless guarded by equality or `UNTRACK`. Also note that `TEXT_BIND` triggers layout whenever text length changes unless you set `.fixed_box = true` on fast-changing counters.",
@@ -1010,7 +1024,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Choosing the Right Structural Primitive",
-        .step_count    = 4u,
+        .step_count    = 5u,
         .steps = {
             {
                 .num   = "01",
@@ -1044,8 +1058,27 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "04",
-                .title = "Virtualize massive datasets with `VLIST`",
-                .body  = "Mounting 100,000 rows up front wastes memory when only ~25 fit on screen. `VLIST` mounts only the visible viewport plus overscan (~" IG_BENCH_VSCROLL_MOUNTED_STR " live nodes, " IG_BENCH_VSCROLL_US_STR " per scroll frame) with full wheel and keyboard navigation.",
+                .title = "Virtualize massive datasets with `VLIST` & 2D `VGRID`",
+                .body  = "Mounting 100,000 rows up front wastes memory when only ~25 fit on screen. `VLIST` mounts only the visible viewport plus overscan (~" IG_BENCH_VSCROLL_MOUNTED_STR " live nodes, " IG_BENCH_VSCROLL_US_STR " per scroll frame), and `VGRID` brings the same `O(visible)` pooled-scope recycling to responsive auto-fit 2D card grids (`min_col_rem`, `row_height_rem`, 2D arrow-key navigation, and `ig_vgrid_scroll_to_index()`).",
+            },
+            {
+                .num        = "05",
+                .title      = "Struct slices (`FOR_SLICE`), multi-selection (`ig_selection_t`) & FLIP glides",
+                .body       = "Use `FOR_SLICE` to reconcile plain C struct arrays by 64-bit key offset with zero sibling teardown — keyed reorders and inserts glide smoothly via paint-only GPU FLIP transforms (and snap in 0 ms under `prefers-reduced-motion`). Pair `FOR_SLICE`, `VLIST`, `VGRID`, or `DATA_GRID` with a scope-owned `ig_selection_t` for standard desktop click, `Ctrl+Click`, `Shift+Click` range, and `Ctrl+A` selection.",
+                .code_title = "for_slice_vgrid_sel.c",
+                .code       =
+                    "ig_selection_t *sel = ig_selection_create(ctx, IG_SEL_MULTI);\n"
+                    "\n"
+                    "/* Keyed C struct slice with safe live lookup via SLICE_AT() */\n"
+                    "FOR_SLICE(.list_sig = app->ver.sig, .items_fn = get_tracks,\n"
+                    "          .elem_stride = sizeof(track_t), .key_offset = offsetof(track_t, id),\n"
+                    "          .mount_item = mount_track_row, .ud = app);\n"
+                    "\n"
+                    "/* Responsive O(visible) 2D virtualized card grid wired to ig_selection_t */\n"
+                    "VGRID(.total_count = app->asset_count.sig, .selection = sel,\n"
+                    "      .min_col_rem = 11.5f, .row_height_rem = 9.5f, .gap_rem = 0.75f,\n"
+                    "      .mount_cell = mount_asset_card, .ud = app,\n"
+                    "      .h = rem(20.0f), .a11y_label = \"Asset catalog\");",
             },
         },
         .gotcha_title = "Never return the array index as your `FOR` key",
@@ -1059,7 +1092,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Responsive Layout From 310px to Ultrawide",
-        .step_count    = 4u,
+        .step_count    = 5u,
         .steps = {
             {
                 .num        = "01",
@@ -1089,6 +1122,26 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                 .title = "Bound scroll containers and cap line length on wide monitors",
                 .body  = "`SCROLL` needs a bounded height (an explicit `rem()` height or a `.fill = true` ancestor chain) to compute overflow, and reserves its scrollbar gutter automatically. On wide screens, cap prose width via `.max_w` with `rem()` centered inside a full-bleed base surface.",
             },
+            {
+                .num        = "05",
+                .title      = "Declarative `.pos`, `.inset`, `.aspect_ratio` & `IG_POS_STICKY` headers",
+                .body       = "Skip post-mount `ig_node_set_layout()` calls by setting `.pos` (`IG_POS_RELATIVE`, `IG_POS_ABSOLUTE`, or `IG_POS_STICKY`), `.inset`, `.aspect_ratio`, `.pointer_events`, `.role`, and `.heading_level` straight on `BOX`, `ROW`, `COL`, and `IMAGE`. Inside `SCROLL`, `IG_POS_STICKY` pins section headers to `.inset.top` during render-plan compilation with 0 extra scroll layout passes.",
+                .code_title = "sticky_and_inset.c",
+                .code       =
+                    "SCROLL(.scroll_y = true, .w = pct(100.0f), .h = rem(18.0f)) {\n"
+                    "    /* Pinned section header: 0 extra layout passes while scrolling */\n"
+                    "    BOX(.layout = { .pos = IG_POS_STICKY, .inset = { .top = rem(0.0f) },\n"
+                    "                    .w = pct(100.0f), .pad = pad_xy_rem(0.75f, 0.4f) },\n"
+                    "        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .z_index = 2 },\n"
+                    "        .heading_level = 3) {\n"
+                    "        TEXT(\"Pinned Section\", .role = IG_TYPE_SMALL);\n"
+                    "    }\n"
+                    "    /* Full-bleed decorative backdrop overlay via ABSOLUTE + inset */\n"
+                    "    IMAGE(cover, .pos = IG_POS_ABSOLUTE, .inset = pad_rem(0.0f),\n"
+                    "          .fit = IG_FIT_COVER, .aspect_ratio = 16.0f / 9.0f,\n"
+                    "          .pointer_events = IG_PE_NONE, .decorative = true);\n"
+                    "}",
+            },
         },
         .gotcha_title = "Bound every dynamic string with `.wrap`, `.max_lines`, or `IG_TEXT_ELLIPSIS`",
         .gotcha_body  = "A 310px phone or narrow tile is only about 19 `rem` wide. When `.wrap = true` is set, core layout breaks long unbroken strings like URLs, hashes, and file paths at character boundaries so layouts never overflow horizontally. Pair `.wrap = true` with `.max_lines` on card previews (or `.overflow = IG_TEXT_ELLIPSIS` on single-line labels) to clamp cleanly and automatically attach a hover and focus tooltip showing the full text whenever it is truncated.",
@@ -1101,7 +1154,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Core Concepts",
-        .step_count    = 6u,
+        .step_count    = 7u,
         .steps = {
             {
                 .num        = "01",
@@ -1122,8 +1175,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "02",
-                .title = "Add depth with shadows, glass, and vectors",
-                .body  = "Set `.elev` (`IG_ELEV_1` to `IG_ELEV_3`) for smooth single-pass drop shadows, and `.backdrop_blur` for frosted floating chrome. For custom shapes or diagrams, build resolution-independent paths with `ig_path_t`.",
+                .title = "Add depth with shadows, glass, 65 icons & `IG_STROKE_VIEWBOX`",
+                .body  = "Set `.elev` (`IG_ELEV_1` to `IG_ELEV_3`) for smooth single-pass drop shadows, and `.backdrop_blur` for frosted floating chrome. Igni ships 65 built-in 24x24 vector icons (`IG_ICON_*`), supports custom 24x24 icon callbacks via `.on_paint_vec`, and defaults viewBox `IG_NODE_VECTOR` paths to `IG_STROKE_VIEWBOX` (scaling strokes cleanly with a `1.05 px` optical floor so icons stay razor-sharp at 12-16 px).",
             },
             {
                 .num       = "03",
@@ -1133,8 +1186,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "04",
-                .title = "Keep custom shaders portable",
-                .body  = "Start from `igni shader init` to get the shared 512-byte uniform block (rect, clip, time, DPI, theme colors, and 96 custom floats) plus premultiplied linear `out_color`. Use explicit float literals (`1.0`, not `1`), keep screen-space derivatives like `fwidth` outside non-uniform branches, and stick to pure procedural math without samplers or `#define` macros.",
+                .title = "Keep custom shaders portable (including dual-texture `u_image_b`)",
+                .body  = "Start from `igni shader init` to get the shared 512-byte uniform block (rect, clip, time, DPI, theme colors, and 96 custom floats) plus premultiplied linear `out_color`. Bind up to two GPU textures via `.image` / `.image_b` (or paint-only `ig_shader_canvas_set_image()` and `ig_shader_canvas_set_image_b()`) sampled as `u_image` (`binding = 1`) and `u_image_b` (`binding = 2`) for crossfades, displacement maps, and LUTs. Use explicit float literals (`1.0`, not `1`) and keep derivatives like `fwidth` outside non-uniform branches.",
             },
             {
                 .num   = "05",
@@ -1162,6 +1215,31 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "    .persist_shader_on_unmount = true,\n"
                     "    .h                         = grow(1.0f),\n"
                     ");",
+            },
+            {
+                .num        = "07",
+                .title      = "Immediate-inside-retained `CANVAS_2D` painter & pan/zoom viewport",
+                .body       = "When building node graphs, audio timelines, maps, or custom plots, mount one `CANVAS_2D` node instead of hundreds of vector nodes. Inside `.on_paint`, draw lines, dashed curves, cubic Beziers, arcs, gradients, text, GPU images, and immediate hit regions (`ig_paint_hit_rect()`, `ig_paint_hit_circle()`) straight into the render plan with 0 steady-state heap allocations, paired with an optional `ig_viewport_2d_t` camera for cursor-anchored wheel zoom and pan.",
+                .code_title = "canvas_2d_graph.c",
+                .code       =
+                    "static void paint_graph(ig_ctx_t *ctx, ig_painter_t *p, ig_rect_t r, void *ud) {\n"
+                    "    (void)r;\n"
+                    "    graph_t *g = (graph_t *)ud;\n"
+                    "    const ig_tokens_t *tok = ig_ctx_tokens(ctx);\n"
+                    "    ig_paint_save(p);\n"
+                    "    ig_paint_apply_viewport(p, &g->vp);\n"
+                    "    ig_paint_cubic_bezier(p, g->a, g->c1, g->c2, g->b, 2.0f, tok->accent);\n"
+                    "    ig_paint_circle(p, g->b.x, g->b.y, 12.0f, tok->surface_elevated, 2.0f, tok->accent);\n"
+                    "    ig_paint_hit_circle(p, 1u, g->b.x, g->b.y, 14.0f, IG_CURSOR_POINTER, \"Output GPU\");\n"
+                    "    ig_paint_restore(p);\n"
+                    "}\n"
+                    "\n"
+                    "/* Mount once; triggers paint-only redraw when watch_sig or viewport changes */\n"
+                    "ig_viewport_2d_init(&g->vp, 0.25f, 8.0f);\n"
+                    "CANVAS_2D(.w = pct(100.0f), .h = rem(14.0f), .radius_rem = 0.5f,\n"
+                    "          .viewport = &g->vp, .watch_sig = g->ver.sig,\n"
+                    "          .on_paint = paint_graph, .on_hit = on_node_hit, .ud = g,\n"
+                    "          .a11y_label = \"Routing topology canvas\");",
             },
         },
         .gotcha_title = "Reserve backdrop blur for floating chrome",
@@ -1221,8 +1299,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "10. Components",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Events, Custom Components, Timers & Overlays",
-        .step_count    = 4u,
+        .steps_heading = "Interactive States, Keymaps, Rich Controls & Overlays",
+        .step_count    = 6u,
         .steps = {
             {
                 .num   = "01",
@@ -1257,8 +1335,49 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num   = "04",
-                .title = "Rely on one Escape stack, focus traps & portal containment",
-                .body  = "Pressing `Escape` closes the topmost floating layer in predictable order: Hints or Command Palette -> Context Menu -> `MODAL` -> `DRAWER` -> `POPOVER`. Modals trap `Tab` and restore focus on close, and every overlay clamps inside its nearest `.portal_root` container.",
+                .title = "Built-in overlay springs, Escape stack, focus traps & portal containment",
+                .body  = "Overlays (`MODAL`, `DRAWER`, `POPOVER`, toasts), gliding `TABS` / `SEGMENTED` indicators, and `ACCORDION` panels animate smoothly at 144 Hz out of the box (snapping in 0 ms under `prefers-reduced-motion`). Pressing `Escape` dismisses layers in order (Hints/Palette -> Context Menu -> `MODAL` -> `DRAWER` -> `POPOVER`), modals trap `Tab`, and every overlay clamps inside its nearest `.portal_root`.",
+            },
+            {
+                .num        = "05",
+                .title      = "Declarative `.interactive`, `.show_on_parent_hover` & `ig_keymap_t`",
+                .body       = "Replace manual enter/leave/down/up/key handlers with `.interactive = true`, `.on_click`, `.on_double_click`, `.menu_items`, `.active_sig`, and `.show_on_parent_hover = true` (which reveals trailing row buttons on hover or focus-within with 0 layout shift). Register chords once in `ig_win_keymap()` to drive hotkeys, `ig_keymap_format_tooltip()`, right-click `ig_keymap_build_menu()`, and the `Ctrl+K` Command Palette from one source of truth.",
+                .code_title = "interactive_and_keymap.c",
+                .code       =
+                    "ig_keymap_t *km = ig_win_keymap(ctx, win);\n"
+                    "ig_keymap_add(km, &(ig_cmd_spec_t){\n"
+                    "    .id = CMD_SAVE, .category = \"File\", .label = \"Save\",\n"
+                    "    .chord = \"Ctrl+S\", .icon = IG_ICON_CHECK, .on_exec = on_cmd, .ud = app,\n"
+                    "});\n"
+                    "ig_keymap_sync_palette(km);\n"
+                    "\n"
+                    "ROW(.w = pct(100.0f), .pad = pad_xy_rem(0.65f, 0.45f), .interactive = true,\n"
+                    "    .active_sig = row_sel.sig, .on_click = on_pick, .on_double_click = on_open,\n"
+                    "    .menu_items = items, .menu_count = 3u, .ud = app) {\n"
+                    "    TEXT(\"workspace.c\", .overflow = IG_TEXT_ELLIPSIS);\n"
+                    "    SPACER();\n"
+                    "    ICON_BUTTON(.icon = IG_ICON_PIN, .a11y_label = \"Pin file\",\n"
+                    "                .show_on_parent_hover = true, .on_click = on_pin, .ud = app);\n"
+                    "}",
+            },
+            {
+                .num        = "06",
+                .title      = "`LIST_ITEM`, `INLINE_EDIT`, custom-row `DND_LIST`, slim sliders & circle buttons",
+                .body       = "Compose queues, sidebars, and media bars with zero boilerplate: `LIST_ITEM` packages leading icon/image, auto-ellipsized title/subtitle, hover-reveal trailing actions, and `ig_selection_t`; `INLINE_EDIT` renames on double-click/`Enter`/`F2` and reverts on `Esc`; `DND_LIST` accepts 64-bit keyed custom `.mount_row` callbacks with `Alt+Up`/`Alt+Down` keyboard reorder; `SLIDER` adds `.variant = IG_SLIDER_SLIM`, `.buffered_sig`, decoupled `.a11y_label`, and user-only `.on_input`/`.on_commit`; and `ICON_BUTTON` adds `.shape = IG_BTN_CIRCLE`, `.size_rem`, `.icon_rem`, and 65 built-in icons.",
+                .code_title = "m2_rich_controls.c",
+                .code       =
+                    "LIST_ITEM(.leading_icon = IG_ICON_RADIO, .title = \"Nocturne\", .subtitle = \"48 kHz FLAC\",\n"
+                    "          .meta = \"3:42\", .selection = app->sel, .item_key = 42u,\n"
+                    "          .trailing_on_hover = true, .mount_trailing = mount_track_actions, .ud = app);\n"
+                    "INLINE_EDIT(.value_sig = app->playlist_name.sig, .a11y_label = \"Rename playlist\",\n"
+                    "            .on_commit = on_rename_playlist, .ud = app);\n"
+                    "ROW(.w = pct(100.0f), .gap = rem(0.6f), .align_y = IG_CENTER) {\n"
+                    "    ICON_BUTTON(.icon = IG_ICON_PLAY, .shape = IG_BTN_CIRCLE, .size_rem = 2.4f,\n"
+                    "                .variant = IG_BTN_SOLID, .a11y_label = \"Play\", .on_click = on_play, .ud = app);\n"
+                    "    SLIDER(.a11y_label = \"Playback seek\", .variant = IG_SLIDER_SLIM, .w = grow(1.0f),\n"
+                    "           .value = app->pos.sig, .buffered_sig = app->buf.sig,\n"
+                    "           .on_input = on_scrub, .on_commit = on_seek_commit, .ud = app);\n"
+                    "}",
             },
         },
         .gotcha_title = "Label every `ICON_BUTTON` & keep tooltips useful",

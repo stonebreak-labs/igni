@@ -38,9 +38,9 @@ description: >-
 - `IG_CMD_SHADOW` (single-quad analytical `erf` rounded-box Gaussian shadow)
 - `IG_CMD_TEXT` (multi-span rich text, inline pill-backed spans via `ig_span_font_px` / `ig_span_pill_insets`, 4-phase horizontal subpixel glyphs)
 - `IG_CMD_ICON` / `IG_CMD_IMAGE`
-- `IG_CMD_VECTOR_PATH` (pre-tessellated triangles in `plan->vec_mesh` at `<= 0.12 px` flatness tolerance)
+- `IG_CMD_VECTOR_PATH` (pre-tessellated triangles in `plan->vec_mesh` at `<= 0.12 px` flatness tolerance, including viewBox-scaled `IG_STROKE_VIEWBOX` icons and immediate `IG_CANVAS_2D` painter geometry)
 - `IG_CMD_BACKDROP_BLUR` (pooled half/quarter-res Dual Kawase blur pass + optional Carved Thick-Crystal Glass)
-- `IG_CMD_SHADER` (custom fragment shader quad bound with a locked 512-byte `std140` UBO across SPIR-V, WGSL, and GLSL ES 3.00)
+- `IG_CMD_SHADER` (custom fragment shader quad bound with a locked 512-byte `std140` UBO + dual `u_image` / `u_image_b` GPU textures across SPIR-V, WGSL, and GLSL ES 3.00)
 - `IG_CMD_CLIP_PUSH` / `IG_CMD_CLIP_POP` (anti-aliased rounded-rect clipping)
 - `IG_CMD_LAYER_PUSH` / `IG_CMD_LAYER_POP` (2D affine transform + group opacity layer)
 

@@ -415,6 +415,234 @@ static void site_topbar_wide_labels_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+static void site_register_palette_cmds(site_app_t *app) {
+    /* Clear any prior commands on hot-reload before indexing routes, examples, components, docs & theme presets */
+    ig_palette_clear_cmds(app->palette);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IG_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Agentic UI Studio",          "#/studio",     site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
+    for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
+        ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);
+    }
+    for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
+        ig_palette_add_cmd(app->palette, 300u + i, "Components", k_site_comp_meta[i].title, k_site_comp_meta[i].slug, site_on_palette_cmd, app);
+    }
+    for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+        ig_palette_add_cmd(app->palette, 100u + i, "Docs", k_site_doc_meta[i].title, k_site_doc_meta[i].slug, site_on_palette_cmd, app);
+    }
+    ig_palette_add_cmd(app->palette, 200u, "Theme", "Toggle Dark / Light Theme",        "T",            site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 201u, "Theme", "Preset: Stonebreak Dark",          "Stonebreak",   site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 202u, "Theme", "Preset: Studio Indigo (Dark)",     "Indigo",       site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 203u, "Theme", "Preset: Stonebreak Light",         "Light",        site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 204u, "Theme", "Preset: Warm Paper (Light)",       "Paper",        site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 210u, "Zoom",  "Font Scale 100%",                  "Ctrl+0",       site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 211u, "Zoom",  "Font Scale 125%",                  "125%",         site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 224u, "Search",   "Find in Page",                  "Ctrl+F",       site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",               "GitHub",         site_on_palette_cmd, app);
+    ig_palette_add_cmd(app->palette, 223u, "Links",    "Open Stonebreak Labs (stonebreak.dev)", "stonebreak.dev", site_on_palette_cmd, app);
+}
+
+static void site_mount_topbar(ig_ctx_t *ctx, site_app_t *app, const ig_nav_item_t *nav_items) {
+    ig_ctx_t *_ig_ctx = ctx;
+    /* ── Ultra-Clean Frosted Translucent Header (1:1 Stonebreak Core Stitch) ── */
+    IG_BOX(&(ig_box_t){
+        .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                    .gap = ig_rem(0.22f),
+                    .pad = ig_pad_xy_rem(0.42f, 0.36f),
+                    .w = ig_pct(100.0f), .no_shrink = true },
+        .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
+                    .border_w = 0.0f, .elev = IG_ELEV_0, .backdrop_blur = 20.0f,
+                    .glass_crystal = false, .z_index = 20 },
+        .role   = IG_A11Y_ROLE_BANNER, .a11y_label = "Primary Navigation",
+    }) {
+        app->topbar_node = ig_builder_parent(ctx);
+        site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
+        if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
+
+        /* Left: Clickable Unboxed Stonebreak Crest + Igni + Quiet Cyan version tag (Navigates Home) */
+        ig_node_t brand_link = ig_build_box(ctx, &(ig_box_t){
+            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
+                        .pad = ig_pad_xy_rem(0.35f, 0.22f), .min_w = ig_px(0.0f), .min_h = ig_rem(2.05f),
+                        .cursor = IG_CURSOR_POINTER },
+            .style  = { .radius_rem = 0.40f },
+            .role   = IG_A11Y_ROLE_LINK, .a11y_label = "Igni Home",
+        });
+        IG_INTO(brand_link) {
+            site_build_brand_emblem(ctx, 1.55f, false);
+            ig_node_t bt = IG_TEXT("Igni", &(ig_text_t){
+                .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
+            });
+            ig_node_t vb = IG_TEXT(IGNI_VERSION_TAG, &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
+                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
+            });
+            if (tbrt) {
+                tbrt->brand_text = bt;
+                tbrt->ver_badge  = vb;
+            }
+        }
+        ig_a11y_set_href(ctx, brand_link, "#/");
+        ig_a11y_set_states(ctx, brand_link, IG_A11Y_STATE_FOCUSABLE, true);
+        ig_node_on(ctx, brand_link, IG_EV_CLICK,         false, nav_on_home,        app);
+        ig_node_on(ctx, brand_link, IG_EV_POINTER_ENTER, false, nav_on_brand_enter, NULL);
+        ig_node_on(ctx, brand_link, IG_EV_POINTER_LEAVE, false, nav_on_brand_leave, NULL);
+
+        /* Center: Clean Quiet Rounded Tonal Pill Nav Menu */
+        IG_NAV_MENU(&(ig_nav_menu_spec_t){
+            .items            = nav_items,
+            .item_count       = SITE_NAV_COUNT,
+            .active_sig       = app->route_sig,
+            .collapse_rem     = 66.5f,
+            .menu_label       = "Navigation menu",
+            .show_active_pill = true,
+        });
+
+        /* Right: Ultra-Minimal Translucent Glass Utility Pills (Zero 4-sided borders!) */
+        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER }) {
+            ig_node_t sb = IG_BUTTON(&(ig_btn_t){
+                .icon = IG_ICON_SEARCH,
+                .a11y_label = "Search docs, components and commands (Ctrl+K)",
+                .variant = IG_BTN_SURFACE, .on_click = nav_on_search, .ud = app,
+            });
+            site_style_topbar_pill(ctx, sb, 0.55f, 0.30f, 0.32f);
+            IG_INTO(sb) {
+                ig_node_t shint = IG_TEXT("Ctrl+K", &(ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
+                    .monospace = true, .non_selectable = true, .no_shrink = true,
+                });
+                if (tbrt) tbrt->search_hint = shint;
+            }
+            ig_tooltip_attach(app->tooltips, sb, "Open Command Palette (Ctrl+K)");
+
+            app->theme_picker_anchor = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                .icon = IG_ICON_SPARKLES, .a11y_label = "Theme preset picker",
+                .tooltip = "Switch among 4 built-in color palettes",
+                .variant = IG_BTN_SURFACE, .on_click = nav_on_theme_picker_toggle, .ud = app,
+                .show_from_bp = IG_FROM_BP(IG_BP_MD),
+            });
+            site_style_topbar_pill(ctx, app->theme_picker_anchor, 0.36f, 0.36f, 0.0f);
+            if (tbrt) (void)ig_effect_create(ctx, site_topbar_wide_labels_effect, tbrt);
+            ig_tooltip_attach(app->tooltips, app->theme_picker_anchor,
+                               "Switch among 4 built-in color palettes");
+
+            ig_node_t tb = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                .icon = IG_ICON_SUN_MOON, .a11y_label = "Toggle Dark or Light theme",
+                .tooltip = "Toggle Dark / Light theme", .variant = IG_BTN_SURFACE,
+                .on_click = nav_on_theme_toggle, .ud = app,
+            });
+            site_style_topbar_pill(ctx, tb, 0.36f, 0.36f, 0.0f);
+            ig_tooltip_attach(app->tooltips, tb, "Switch between Dark and Light themes");
+
+            ig_node_t zb = IG_BUTTON(&(ig_btn_t){
+                .label = "Aa", .a11y_label = "Cycle font scale 100% 125% 150%",
+                .variant = IG_BTN_SURFACE, .on_click = nav_on_zoom_cycle, .ud = app,
+                .show_from_bp = IG_FROM_BP(IG_BP_MD),
+            });
+            site_style_topbar_pill(ctx, zb, 0.45f, 0.30f, 0.0f);
+            ig_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
+
+            ig_node_t gh = IG_BUTTON(&(ig_btn_t){
+                .a11y_label   = "View Igni on GitHub",
+                .href         = "https://github.com/stonebreak-labs/igni",
+                .variant      = IG_BTN_SURFACE,
+                .on_click     = nav_on_github,
+                .ud           = app,
+                .show_from_bp = IG_FROM_BP(IG_BP_MD),
+            });
+            site_style_topbar_pill(ctx, gh, 0.36f, 0.36f, 0.0f);
+            IG_INTO(gh) {
+                ig_node_t gvec = ig_node_create(ctx, IG_NODE_VECTOR);
+                if (!ig_node_is_null(gvec)) {
+                    ig_node_append(ctx, gh, gvec);
+                    ig_layout_in_t vli = ig_layout_in_default();
+                    vli.width       = ig_rem(1.12f);
+                    vli.height      = ig_rem(1.12f);
+                    vli.flex_shrink = 0.0f;
+                    ig_node_set_layout(ctx, gvec, &vli);
+                    ig_node_set_pointer_events(ctx, gvec, IG_PE_NONE);
+                    app->github_icon_node = gvec;
+                }
+            }
+            ig_tooltip_attach(app->tooltips, gh, "Open stonebreak-labs/igni on GitHub");
+        }
+    }
+}
+
+static void site_mount_theme_popover(ig_ctx_t *ctx, site_app_t *app) {
+    ig_ctx_t *_ig_ctx = ctx;
+    /* ── Live Theme Preset Picker Popover (4 Curated Palettes, 0 Layout Passes!) ── */
+    IG_POPOVER(&(ig_popover_t){
+        .open       = app->theme_popover_open,
+        .anchor     = app->theme_picker_anchor,
+        .side       = IG_SIDE_BOTTOM,
+        .max_w      = ig_rem(19.5f),
+        .a11y_label = "Theme preset menu",
+    }) {
+        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+            IG_TEXT("THEME PRESETS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
+            static const char *const k_pr_descs[4] = {
+                "Dark - Basalt + Cyan", "Dark - Graphite + Indigo",
+                "Light - Alabaster + Cyan", "Light - Ivory + Terracotta"
+            };
+            for (uint32_t p = 0u; p < 4u; p++) {
+                const char *pr_name = ig_theme_preset_name((ig_theme_preset_t)p);
+                ig_theme_t pth;
+                ig_theme_init_preset(&pth, (ig_theme_preset_t)p);
+                g_nav_preset_uds[p].app    = app;
+                g_nav_preset_uds[p].preset = (ig_theme_preset_t)p;
+
+                ig_node_t pr_row = ig_build_box(ctx, &(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(0.55f, 0.40f),
+                                .w = ig_pct(100.0f), .min_h = ig_rem(2.50f) },
+                    .style  = { .radius_rem = 0.35f },
+                    .role   = IG_A11Y_ROLE_MENUITEM, .a11y_label = pr_name,
+                });
+                IG_INTO(pr_row) {
+                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER }) {
+                        /* Single-source-of-truth preview swatch derived from ig_theme_init_preset() */
+                        ig_node_t sw = ig_build_box(ctx, &(ig_box_t){
+                            .layout = { .w = ig_rem(1.45f), .h = ig_rem(1.45f),
+                                        .align_x = IG_CENTER, .align_y = IG_CENTER },
+                            .style  = { .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f,
+                                        .radius_rem = 0.28f },
+                        });
+                        ig_node_set_bg_color(ctx, sw, pth.bg_card);
+                        IG_INTO(sw) {
+                            ig_node_t dot = ig_build_box(ctx, &(ig_box_t){
+                                .layout = { .w = ig_rem(0.65f), .h = ig_rem(0.65f) },
+                                .style  = { .radius_rem = 0.35f },
+                            });
+                            ig_node_set_bg_color(ctx, dot, pth.accent);
+                        }
+
+                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.05f) }) {
+                            IG_TEXT(pr_name, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
+                            IG_TEXT(k_pr_descs[p], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS });
+                        }
+                    }
+                    app->theme_preset_checks[p] = IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
+                        .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG,
+                    });
+                }
+                ig_style_t r_st = *ig_node_get_style(ctx, pr_row);
+                r_st.cursor = IG_CURSOR_POINTER;
+                ig_node_set_style(ctx, pr_row, &r_st);
+                ig_a11y_set_states(ctx, pr_row, IG_A11Y_STATE_FOCUSABLE, true);
+                ig_node_on(ctx, pr_row, IG_EV_CLICK, false, nav_on_select_preset, &g_nav_preset_uds[p]);
+                app->theme_preset_rows[p] = pr_row;
+            }
+        }
+    }
+}
+
 static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_root, site_app_t *app) {
     char saved_init_route[128];
     snprintf(saved_init_route, sizeof(saved_init_route), "%s", app->initial_route);
@@ -499,37 +727,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         app->inspector = ig_win_inspector(ctx, win);
         app->find      = ig_win_find(ctx, win);
 
-        /* Clear any prior commands on hot-reload before indexing routes, examples, components, docs & theme presets */
-        ig_palette_clear_cmds(app->palette);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_HOME,       "Navigate", "Home — Overview",            "#/",           site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_MANIFESTO,  "Navigate", "Engineering Manifesto",      "#/manifesto",  site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_COMPONENTS, "Navigate", "Component Wiki (" IG_BENCH_COMPONENT_COUNT_STR ")", "#/components", site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_DOCS,       "Navigate", "Documentation Wiki",         "#/docs",       site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_BENCHMARKS, "Navigate", "Live Benchmarks & Stress",   "#/benchmarks", site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_STUDIO,     "Navigate", "Agentic UI Studio",          "#/studio",     site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, (uint32_t)SITE_ROUTE_EXAMPLES,   "Navigate", "Real App Examples (2)",      "#/examples",   site_on_palette_cmd, app);
-        for (uint32_t i = 0u; i < SITE_EX_COUNT; i++) {
-            ig_palette_add_cmd(app->palette, 400u + i, "Examples", k_site_ex_meta[i].short_label, k_site_ex_meta[i].slug, site_on_palette_cmd, app);
-        }
-        for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
-            ig_palette_add_cmd(app->palette, 300u + i, "Components", k_site_comp_meta[i].title, k_site_comp_meta[i].slug, site_on_palette_cmd, app);
-        }
-        for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
-            ig_palette_add_cmd(app->palette, 100u + i, "Docs", k_site_doc_meta[i].title, k_site_doc_meta[i].slug, site_on_palette_cmd, app);
-        }
-        ig_palette_add_cmd(app->palette, 200u, "Theme", "Toggle Dark / Light Theme",        "T",            site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 201u, "Theme", "Preset: Stonebreak Dark",          "Stonebreak",   site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 202u, "Theme", "Preset: Studio Indigo (Dark)",     "Indigo",       site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 203u, "Theme", "Preset: Stonebreak Light",         "Light",        site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 204u, "Theme", "Preset: Warm Paper (Light)",       "Paper",        site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 210u, "Zoom",  "Font Scale 100%",                  "Ctrl+0",       site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 211u, "Zoom",  "Font Scale 125%",                  "125%",         site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 212u, "Zoom",  "Font Scale 150%",                  "150%",         site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 220u, "DevTools", "Toggle Vimium Hints",           "Ctrl+J",       site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 221u, "DevTools", "Toggle Element Inspector",      "Ctrl+Shift+I", site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 224u, "Search",   "Find in Page",                  "Ctrl+F",       site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 222u, "Links",    "Open GitHub Repository",               "GitHub",         site_on_palette_cmd, app);
-        ig_palette_add_cmd(app->palette, 223u, "Links",    "Open Stonebreak Labs (stonebreak.dev)", "stonebreak.dev", site_on_palette_cmd, app);
+        site_register_palette_cmds(app);
 
         IG_BOX(&(ig_box_t){
             .layout = { .dir = IG_DIR_COL, .fill = true },
@@ -558,128 +756,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                 ig_shader_canvas_set_params(ctx, app->bg_canvas_node, bp, 8u);
             }
 
-            /* ── Ultra-Clean Frosted Translucent Header (1:1 Stonebreak Core Stitch) ── */
-            IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                            .gap = ig_rem(0.22f),
-                            .pad = ig_pad_xy_rem(0.42f, 0.36f),
-                            .w = ig_pct(100.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
-                            .border_w = 0.0f, .elev = IG_ELEV_0, .backdrop_blur = 20.0f,
-                            .glass_crystal = false, .z_index = 20 },
-                .role   = IG_A11Y_ROLE_BANNER, .a11y_label = "Primary Navigation",
-            }) {
-                app->topbar_node = ig_builder_parent(ctx);
-                site_topbar_lbl_rt_t *tbrt = (site_topbar_lbl_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(site_topbar_lbl_rt_t));
-                if (tbrt) { tbrt->app = app; tbrt->topbar = app->topbar_node; }
-
-                /* Left: Clickable Unboxed Stonebreak Crest + Igni + Quiet Cyan version tag (Navigates Home) */
-                ig_node_t brand_link = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
-                                .pad = ig_pad_xy_rem(0.35f, 0.22f), .min_w = ig_px(0.0f), .min_h = ig_rem(2.05f),
-                                .cursor = IG_CURSOR_POINTER },
-                    .style  = { .radius_rem = 0.40f },
-                    .role   = IG_A11Y_ROLE_LINK, .a11y_label = "Igni Home",
-                });
-                IG_INTO(brand_link) {
-                    site_build_brand_emblem(ctx, 1.55f, false);
-                    ig_node_t bt = IG_TEXT("Igni", &(ig_text_t){
-                        .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .no_shrink = true, .non_selectable = true,
-                    });
-                    ig_node_t vb = IG_TEXT(IGNI_VERSION_TAG, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .non_selectable = true,
-                    });
-                    if (tbrt) {
-                        tbrt->brand_text = bt;
-                        tbrt->ver_badge  = vb;
-                    }
-                }
-                ig_a11y_set_href(ctx, brand_link, "#/");
-                ig_a11y_set_states(ctx, brand_link, IG_A11Y_STATE_FOCUSABLE, true);
-                ig_node_on(ctx, brand_link, IG_EV_CLICK,         false, nav_on_home,        app);
-                ig_node_on(ctx, brand_link, IG_EV_POINTER_ENTER, false, nav_on_brand_enter, NULL);
-                ig_node_on(ctx, brand_link, IG_EV_POINTER_LEAVE, false, nav_on_brand_leave, NULL);
-
-                /* Center: Clean Quiet Rounded Tonal Pill Nav Menu */
-                IG_NAV_MENU(&(ig_nav_menu_spec_t){
-                    .items            = nav_items,
-                    .item_count       = SITE_NAV_COUNT,
-                    .active_sig       = app->route_sig,
-                    .collapse_rem     = 66.5f,
-                    .menu_label       = "Navigation menu",
-                    .show_active_pill = true,
-                });
-
-                /* Right: Ultra-Minimal Translucent Glass Utility Pills (Zero 4-sided borders!) */
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER }) {
-                    ig_node_t sb = IG_BUTTON(&(ig_btn_t){
-                        .icon = IG_ICON_SEARCH,
-                        .a11y_label = "Search docs, components and commands (Ctrl+K)",
-                        .variant = IG_BTN_SURFACE, .on_click = nav_on_search, .ud = app,
-                    });
-                    site_style_topbar_pill(ctx, sb, 0.55f, 0.30f, 0.32f);
-                    IG_INTO(sb) {
-                        ig_node_t shint = IG_TEXT("Ctrl+K", &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                            .monospace = true, .non_selectable = true, .no_shrink = true,
-                        });
-                        if (tbrt) tbrt->search_hint = shint;
-                    }
-                    ig_tooltip_attach(app->tooltips, sb, "Open Command Palette (Ctrl+K)");
-
-                    app->theme_picker_anchor = IG_ICON_BUTTON(&(ig_icon_btn_t){
-                        .icon = IG_ICON_SPARKLES, .a11y_label = "Theme preset picker",
-                        .tooltip = "Switch among 4 built-in color palettes",
-                        .variant = IG_BTN_SURFACE, .on_click = nav_on_theme_picker_toggle, .ud = app,
-                        .show_from_bp = IG_FROM_BP(IG_BP_MD),
-                    });
-                    site_style_topbar_pill(ctx, app->theme_picker_anchor, 0.36f, 0.36f, 0.0f);
-                    if (tbrt) (void)ig_effect_create(ctx, site_topbar_wide_labels_effect, tbrt);
-                    ig_tooltip_attach(app->tooltips, app->theme_picker_anchor,
-                                       "Switch among 4 built-in color palettes");
-
-                    ig_node_t tb = IG_ICON_BUTTON(&(ig_icon_btn_t){
-                        .icon = IG_ICON_SUN_MOON, .a11y_label = "Toggle Dark or Light theme",
-                        .tooltip = "Toggle Dark / Light theme", .variant = IG_BTN_SURFACE,
-                        .on_click = nav_on_theme_toggle, .ud = app,
-                    });
-                    site_style_topbar_pill(ctx, tb, 0.36f, 0.36f, 0.0f);
-                    ig_tooltip_attach(app->tooltips, tb, "Switch between Dark and Light themes");
-
-                    ig_node_t zb = IG_BUTTON(&(ig_btn_t){
-                        .label = "Aa", .a11y_label = "Cycle font scale 100% 125% 150%",
-                        .variant = IG_BTN_SURFACE, .on_click = nav_on_zoom_cycle, .ud = app,
-                        .show_from_bp = IG_FROM_BP(IG_BP_MD),
-                    });
-                    site_style_topbar_pill(ctx, zb, 0.45f, 0.30f, 0.0f);
-                    ig_tooltip_attach(app->tooltips, zb, "Cycle text scale (100% / 125% / 150%)");
-
-                    ig_node_t gh = IG_BUTTON(&(ig_btn_t){
-                        .a11y_label   = "View Igni on GitHub",
-                        .href         = "https://github.com/stonebreak-labs/igni",
-                        .variant      = IG_BTN_SURFACE,
-                        .on_click     = nav_on_github,
-                        .ud           = app,
-                        .show_from_bp = IG_FROM_BP(IG_BP_MD),
-                    });
-                    site_style_topbar_pill(ctx, gh, 0.36f, 0.36f, 0.0f);
-                    IG_INTO(gh) {
-                        ig_node_t gvec = ig_node_create(ctx, IG_NODE_VECTOR);
-                        if (!ig_node_is_null(gvec)) {
-                            ig_node_append(ctx, gh, gvec);
-                            ig_layout_in_t vli = ig_layout_in_default();
-                            vli.width       = ig_rem(1.12f);
-                            vli.height      = ig_rem(1.12f);
-                            vli.flex_shrink = 0.0f;
-                            ig_node_set_layout(ctx, gvec, &vli);
-                            ig_node_set_pointer_events(ctx, gvec, IG_PE_NONE);
-                            app->github_icon_node = gvec;
-                        }
-                    }
-                    ig_tooltip_attach(app->tooltips, gh, "Open stonebreak-labs/igni on GitHub");
-                }
-            }
+            site_mount_topbar(ctx, app, nav_items);
 
             /* Single whisper-quiet 1px bottom hairline beneath the frosted header */
             IG_BOX(&(ig_box_t){
@@ -687,70 +764,7 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                 .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .z_index = 20 },
             }) {}
 
-            /* ── Live Theme Preset Picker Popover (4 Curated Palettes, 0 Layout Passes!) ── */
-            IG_POPOVER(&(ig_popover_t){
-                .open       = app->theme_popover_open,
-                .anchor     = app->theme_picker_anchor,
-                .side       = IG_SIDE_BOTTOM,
-                .max_w      = ig_rem(19.5f),
-                .a11y_label = "Theme preset menu",
-            }) {
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
-                    IG_TEXT("THEME PRESETS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
-                    static const char *const k_pr_descs[4] = {
-                        "Dark - Basalt + Cyan", "Dark - Graphite + Indigo",
-                        "Light - Alabaster + Cyan", "Light - Ivory + Terracotta"
-                    };
-                    for (uint32_t p = 0u; p < 4u; p++) {
-                        const char *pr_name = ig_theme_preset_name((ig_theme_preset_t)p);
-                        ig_theme_t pth;
-                        ig_theme_init_preset(&pth, (ig_theme_preset_t)p);
-                        g_nav_preset_uds[p].app    = app;
-                        g_nav_preset_uds[p].preset = (ig_theme_preset_t)p;
-
-                        ig_node_t pr_row = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                                        .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(0.55f, 0.40f),
-                                        .w = ig_pct(100.0f), .min_h = ig_rem(2.50f) },
-                            .style  = { .radius_rem = 0.35f },
-                            .role   = IG_A11Y_ROLE_MENUITEM, .a11y_label = pr_name,
-                        });
-                        IG_INTO(pr_row) {
-                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER }) {
-                                /* Single-source-of-truth preview swatch derived from ig_theme_init_preset() */
-                                ig_node_t sw = ig_build_box(ctx, &(ig_box_t){
-                                    .layout = { .w = ig_rem(1.45f), .h = ig_rem(1.45f),
-                                                .align_x = IG_CENTER, .align_y = IG_CENTER },
-                                    .style  = { .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f,
-                                                .radius_rem = 0.28f },
-                                });
-                                ig_node_set_bg_color(ctx, sw, pth.bg_card);
-                                IG_INTO(sw) {
-                                    ig_node_t dot = ig_build_box(ctx, &(ig_box_t){
-                                        .layout = { .w = ig_rem(0.65f), .h = ig_rem(0.65f) },
-                                        .style  = { .radius_rem = 0.35f },
-                                    });
-                                    ig_node_set_bg_color(ctx, dot, pth.accent);
-                                }
-
-                                IG_COL(&(ig_col_t){ .gap = ig_rem(0.05f) }) {
-                                    IG_TEXT(pr_name, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
-                                    IG_TEXT(k_pr_descs[p], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS });
-                                }
-                            }
-                            app->theme_preset_checks[p] = IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
-                                .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG,
-                            });
-                        }
-                        ig_style_t r_st = *ig_node_get_style(ctx, pr_row);
-                        r_st.cursor = IG_CURSOR_POINTER;
-                        ig_node_set_style(ctx, pr_row, &r_st);
-                        ig_a11y_set_states(ctx, pr_row, IG_A11Y_STATE_FOCUSABLE, true);
-                        ig_node_on(ctx, pr_row, IG_EV_CLICK, false, nav_on_select_preset, &g_nav_preset_uds[p]);
-                        app->theme_preset_rows[p] = pr_row;
-                    }
-                }
-            }
+            site_mount_theme_popover(ctx, app);
 
             /* ── Main Routed Content Viewport (First-Class IG_ROUTER + Lazy WASM Chunks) ── */
             IG_BOX(&(ig_box_t){

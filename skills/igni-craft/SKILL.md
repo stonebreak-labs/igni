@@ -51,17 +51,21 @@ Igni is **mount-once, never an immediate-mode render loop**. Components construc
 
 1. **Unified Entry Point (`ig_app_run`) & Optional Struct-Free Short Names (`<igni/short.h>`):** Write ONE `main()` with `#include <igni/igni.h>` (collision-free `IG_*`/`ig_*` canonical ABI) and `ig_app_run(&desc, argc, argv)` — zero `#ifdef __wasm__` boilerplate, zero backend headers in app code. View `.c` files may optionally include `<igni/short.h>` (or `#define IG_SHORT_NAMES` before `<igni/igni.h>`) for crisp struct-free declarative syntax (`STATE(ctx, T)`, `MOUNT_WIN(ctx, win)`, `BOX(.layout = ..., .style = ...)`, `ROW(.gap = rem(0.5f))`, `COL()`, `TEXT("Hi")`, `DIVIDER()`, `BUTTON(.label = "Go", .on_click = on_go)`, `SLIDER(...)`, `APP_MAIN(...)`, `rem()`, `pad_rem()`).
 2. **Scope-Owned State (`ig_scope_alloc` / `ig_scope_calloc`):** Allocate per-window or per-view state inside `on_mount()` with `ig_scope_alloc(ctx, sizeof(app_state_t))` (never stack variables inside `main()`, which go out of scope when WASM returns to the browser event loop). When a scope disposes, all child nodes, signals, memos, effects, timers, scope-owned event listeners, and `ig_scope_alloc` blocks are reclaimed automatically in $O(k)$ with zero leaks under ASan+LSan.
-3. **Compile-Time Type-Safe Signals (`ig_tsig_*` + `ig_get` / `ig_set`):**
+3. **Compile-Time Type-Safe, Formatted & Persistent Signals (`ig_tsig_*`, `ig_sig_fmt`, `ig_psig_*`):**
    - Prefer `ig_tsig_bool`, `ig_tsig_i32`, `ig_tsig_f32`, `ig_tsig_str`, `ig_tsig_rgba` and `ig_tmemo_*` with C11 `_Generic` `ig_get(ctx, s)` / `ig_set(ctx, s, val)`.
+   - Use stack-first `ig_tsig_fmt(ctx, str_sig, fmt, ...)` (or `ig_sig_fmt`) for live readouts instead of `char buf[]; snprintf(); ig_set()` (0 dirty propagation if output matches).
+   - Use 1-line `ig_psig_bool/i32/f32/str(ctx, prefs, "key", default_val)` for settings backed by `ig_prefs_t` (`$XDG_CONFIG_HOME` on native, `localStorage` on WASM).
    - Pass `.sig` to widget specs (`.value = s->gain.sig`, `.label_sig = s->txt.sig`, `.tone_sig = s->tone.sig`, `.bg_sig`, `.fg_sig`, `.opacity_sig`, `.visible_sig`, `.disabled_sig`).
    - Coalesce multi-signal writes inside `IG_BATCH(ctx) { ... }` so downstream memos flush once with zero diamond glitches.
-4. **Zero-Layout Paint-Only Updates:** Updating colors, opacity, transforms, progress fills, hover/press states, scroll offsets, or toggling themes sets ONLY `IG_DIRTY_PAINT` (`layout_passes_delta == 0`). Never tear down and remount subtrees just to change a label, badge tone, or color.
-5. **Declarative Control Flow:**
-   - `IG_SHOW(cond_sig, mount_then, mount_else, ud)` for boolean branches.
-   - `IG_SWITCH(key_sig) { IG_MATCH(val, fn, ud); ... }` for routed views/tabs.
-   - `IG_REACTIVE_SLOT(dep_sig, mount_fn, ud)` when a compact subtree genuinely depends on a signal recomposition.
-   - `IG_FOR(list_sig, count_fn, key_fn, mount_row, ud)` for 64-bit keyed reconciliation and `IG_VLIST(...)` for `O(visible)` 100k-row lists.
-6. **Lazy Per-Window Services:** Obtain built-in overlays on demand via `ig_win_toasts(ctx, win)`, `ig_win_tooltips(ctx, win)`, `ig_win_palette(ctx, win)`, `ig_win_menu(ctx, win)`, `ig_win_hints(ctx, win)`, and `ig_win_inspector(ctx, win)` — zero manual lifecycle teardown.
+4. **Zero-Layout Paint-Only Updates, Declarative Interactivity & Keymaps:**
+   - Updating colors, opacity, transforms, progress fills, hover/press states, scroll offsets, or toggling themes sets ONLY `IG_DIRTY_PAINT` (`layout_passes_delta == 0`). Never tear down and remount subtrees just to change a label, badge tone, or color.
+   - Use declarative `.interactive = true`, `.on_click`, `.on_double_click`, `.on_right_click`, `.tooltip`, `.active_sig`, `.hover_bg_tok`, `.press_bg_tok`, `.menu_items`, and `.show_on_parent_hover = true` (zero-layout-shift hover/focus-within reveal) on `BOX`/`ROW`/`COL`/`CARD` instead of hand-rolling 4-callback hover structs.
+   - Declare portable keyboard chords (`"Ctrl+S"`, `"Alt+Up"`, `"F2"`) once in a scope-owned `ig_keymap_t` (`ig_win_keymap(ctx, win)`) to auto-populate hotkeys, `ig_keymap_format_tooltip()`, `ig_keymap_build_menu()`, and the `Ctrl+K` Command Palette (`ig_keymap_sync_palette()`).
+5. **Declarative Layout Positioning, Sticky Headers & Control Flow:**
+   - Set `.pos` (`IG_POS_RELATIVE`, `IG_POS_ABSOLUTE`, `IG_POS_STICKY`), `.inset`, `.aspect_ratio`, `.pointer_events`, `.role`, and `.heading_level` directly on container/media specs (`IG_POS_STICKY` pins scroll section headers in render-plan compilation with `0` extra layout passes).
+   - `IG_SHOW(cond_sig, mount_then, mount_else, ud)` for boolean branches; `IG_SWITCH(key_sig) { IG_MATCH(val, fn, ud); ... }` for routed views/tabs; `IG_REACTIVE_SLOT(dep_sig, mount_fn, ud)` only for compact remounting slices.
+   - Keyed `IG_FOR(...)` / `IG_FOR_SLICE(...)` (with `IG_SLICE_AT` and automatic GPU FLIP reorder glides), `O(visible)` `IG_VLIST(...)` & 2D responsive `IG_VGRID(...)`, and `ig_selection_t` for multi-selection (`Ctrl+Click`, `Shift+Click`, `Ctrl+A`).
+6. **Lazy Per-Window Services:** Obtain built-in overlays on demand via `ig_win_keymap(ctx, win)`, `ig_win_toasts(ctx, win)`, `ig_win_tooltips(ctx, win)`, `ig_win_palette(ctx, win)`, `ig_win_menu(ctx, win)`, `ig_win_hints(ctx, win)`, `ig_win_inspector(ctx, win)`, and `ig_win_find(ctx, win)` — zero manual lifecycle teardown.
 
 ---
 

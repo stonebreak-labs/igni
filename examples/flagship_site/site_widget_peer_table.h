@@ -25,12 +25,8 @@ static const site_peer_meta_t k_site_peer_meta[SITE_PEER_COUNT] = {
     { "SolidJS", "SolidJS (JS)",           "Compare Igni against SolidJS" },
 };
 
-static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    int32_t peer = ig_sig_get_i32(ctx, app->bench_peer_idx);
-    if (peer < 0 || (uint32_t)peer >= SITE_PEER_COUNT) peer = 0;
-
-    static const char *const k_rows_gpui[7 * 3] = {
+static const char *const k_site_peer_rows[SITE_PEER_COUNT][7 * 3] = {
+    { /* GPUI */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_HELLO_LINUX_STR " native Linux hello (" IG_BENCH_SITE_LINUX_STR " full site), " IG_BENCH_HELLO_WASM_RAW_STR " browser WASM",
         "Rust native binary (~15-25+ MB stripped release binary)",
@@ -58,8 +54,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where GPUI is ahead",
         IGNI_VERSION_TAG " is Linux + WASM only so far; macOS and Windows come next",
         "Ships on macOS and Windows today with Rust's type system and Zed battle-testing",
-    };
-    static const char *const k_rows_qt[7 * 3] = {
+    },
+    { /* Qt 6 */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_HELLO_LINUX_STR " native Linux hello, " IG_BENCH_HELLO_WASM_RAW_STR " browser WASM, no code generator",
         "C++ with moc preprocessor and QML JavaScript engine (25+ MB runtime)",
@@ -87,8 +83,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where Qt 6 is ahead",
         "Early " IGNI_VERSION_TAG " focused on lean desktop tools and small web builds",
         "Decades of widgets, mobile platforms, internationalization, and multimedia",
-    };
-    static const char *const k_rows_gtk4[7 * 3] = {
+    },
+    { /* GTK 4 */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_HELLO_LINUX_STR " native Linux hello (" IG_BENCH_SITE_LINUX_STR " full site), " IG_BENCH_HELLO_WASM_RAW_STR " browser WASM",
         "C with GObject/GLib, Pango, Cairo, Graphene, and GSK (~20-40 MB shared-library runtime stack)",
@@ -116,8 +112,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where GTK 4 is ahead",
         IGNI_VERSION_TAG " is young and focused on standalone tools rather than a full desktop suite",
         "Decades of Linux desktop maturity, GNOME/libadwaita integration, Pango text shaping, and language bindings",
-    };
-    static const char *const k_rows_cosmic[7 * 3] = {
+    },
+    { /* COSMIC / Iced */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_HELLO_LINUX_STR " native Linux hello, " IG_BENCH_HELLO_WASM_RAW_STR " browser WASM; sub-second C rebuilds",
         "Rust + Iced (libcosmic) with wgpu/tiny-skia (~15-30 MB native binaries and multi-second Rust rebuilds)",
@@ -145,8 +141,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where COSMIC / Iced is ahead",
         IGNI_VERSION_TAG " is a standalone UI library rather than a full desktop environment",
         "Full System76 desktop ecosystem, Rust memory safety, native cosmic-text shaping, and cross-OS wgpu reach",
-    };
-    static const char *const k_rows_tauri[7 * 3] = {
+    },
+    { /* Tauri */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_HELLO_LINUX_STR " native Linux hello, " IG_BENCH_HELLO_WASM_RAW_STR " WASM \xE2\x80\x94 zero browser engine or JS runtime",
         "Rust backend + OS WebView (WebKitGTK / WebView2 / WKWebView) + HTML/CSS/JS (~3-8 MB on disk, but still pays WebView RAM and startup)",
@@ -174,8 +170,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where Tauri is ahead",
         IGNI_VERSION_TAG " targets native GPU desktop and WASM without an HTML/DOM stack",
         "Instant access to the web/npm ecosystem, small cross-platform installers, and Rust OS plugins",
-    };
-    static const char *const k_rows_flutter[7 * 3] = {
+    },
+    { /* Flutter */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_HELLO_LINUX_STR " native Linux hello, " IG_BENCH_HELLO_WASM_BR_STR " Brotli (" IG_BENCH_HELLO_WASM_RAW_STR " raw) browser WASM",
         "Dart VM/GC + Impeller/Skia GPU engine (~15-25 MB native binaries and ~2-4 MB CanvasKit/SkWasm web payloads)",
@@ -203,8 +199,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where Flutter is ahead",
         IGNI_VERSION_TAG " focuses on lean native desktop tools and tiny WASM apps in pure C",
         "Mature mobile + desktop + web reach, rich pub.dev widget ecosystem, and built-in internationalization",
-    };
-    static const char *const k_rows_react[7 * 3] = {
+    },
+    { /* React */
         "Language & footprint",
         "Pure ISO C11 compiling to " IG_BENCH_HELLO_LINUX_STR " native Linux or " IG_BENCH_HELLO_WASM_RAW_STR " browser WASM",
         "JavaScript / TypeScript running inside a browser or Electron (~150 MB)",
@@ -232,8 +228,8 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where React is ahead",
         "Focused on native-speed apps and self-contained tools in C",
         "Massive ecosystem, server rendering, rich web APIs, and instant hiring pool",
-    };
-    static const char *const k_rows_solid[7 * 3] = {
+    },
+    { /* SolidJS */
         "Language & footprint",
         "Pure ISO C11, " IG_BENCH_CORE_WASM_RAW_STR " core WASM (" IG_BENCH_CORE_WASM_BR_STR " Brotli), compiles native & web",
         "JavaScript / TypeScript (~7 KB runtime) running on the browser DOM",
@@ -261,13 +257,15 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Where SolidJS is ahead",
         "Trades the browser DOM for native GPU rendering and tiny C binaries",
         "Direct HTML/CSS/ARIA compatibility, JSX ergonomics, and zero WASM boundary",
-    };
+    },
+};
 
-    const char *const *k_all_rows[SITE_PEER_COUNT] = {
-        k_rows_gpui, k_rows_qt, k_rows_gtk4, k_rows_cosmic,
-        k_rows_tauri, k_rows_flutter, k_rows_react, k_rows_solid,
-    };
-    const char *const *cells = k_all_rows[peer];
+static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    int32_t peer = ig_sig_get_i32(ctx, app->bench_peer_idx);
+    if (peer < 0 || (uint32_t)peer >= SITE_PEER_COUNT) peer = 0;
+
+    const char *const *cells = k_site_peer_rows[peer];
 
     ig_table_col_t cols[3] = {
         { "Capability",                    0.90f, false },

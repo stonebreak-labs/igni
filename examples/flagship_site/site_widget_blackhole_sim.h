@@ -382,76 +382,10 @@ static void site_bh_apply_gravity(ig_ctx_t *ctx, ig_node_t node,
     ig_a11y_set_states(ctx, node, IG_A11Y_STATE_HIDDEN, op < 0.05f);
 }
 
-static void site_bh_sync_visuals(ig_ctx_t *ctx, site_bh_rt_t *rt, float t) {
-    if (!ctx || !rt) return;
-    const ig_theme_t  *th  = ig_ctx_theme(ctx);
-    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
-    if (!th || !tok) return;
-
-    t = ig_clampf(t, 0.0f, 1.0f);
-    const bool reduced = ig_theme_reduced_motion(ctx);
-
-    ig_rect_t st_rect = { 0.0f, 0.0f, 1280.0f, 700.0f };
-    if (ig_node_is_alive(ctx, rt->stage_box)) {
-        const ig_layout_out_t *stlo = ig_node_get_rect_out(ctx, rt->stage_box);
-        if (stlo && stlo->rect.w > 40.0f && stlo->rect.h > 40.0f) {
-            st_rect = stlo->rect;
-        }
-    }
-    const float W = st_rect.w;
-    const float H = st_rect.h;
-    const float min_dim = (W < H) ? W : H;
-    const bool  narrow  = (ig_breakpoint(tok, W) <= IG_BP_SM);
-    const float tw = (rt->track_w >= 100.0f) ? rt->track_w : fmaxf(W - 48.0f, 160.0f);
-    const float view_mb = site_bh_view_mb(t);
-
-    const float bh_uv_x   = narrow ? 0.50f : 0.57f;
-    const float bh_uv_y   = narrow ? 0.44f : 0.48f;
-    const float elec_uv_x = narrow ? 0.50f : 0.55f;
-    const float elec_uv_y = narrow ? 0.66f : 0.69f;
-    const float bh_x      = st_rect.x + bh_uv_x * W;
-    const float bh_y      = st_rect.y + bh_uv_y * H;
-    const float elec_x    = st_rect.x + elec_uv_x * W;
-    const float elec_y    = st_rect.y + elec_uv_y * H;
-
-    const float nat_vis  = site_bh_smooth(0.24f, 0.36f, t);
-    const float elec_vis = site_bh_smooth(0.54f, 0.65f, t);
-    const float sag_k    = site_bh_smooth(0.58f, 0.76f, t) * (1.0f - site_bh_smooth(0.78f, 0.88f, t));
-
-    float u_disp     = ig_clampf(rt->u_display, 0.0f, 1.0f);
-    float app_disp   = ig_clampf(rt->approach_display, 0.0f, 1.0f);
-    float grid_alpha = 0.18f + 0.82f * site_bh_smooth(0.0f, 1.0f, app_disp);
-    float exit_ease  = site_bh_smooth(0.94f, 1.00f, u_disp);
-    float exit_dim   = 1.0f - 0.28f * exit_ease;
-
-    if (ig_node_is_alive(ctx, rt->canvas_node)) {
-        float params[SITE_BH_PARAM_FLOATS];
-        site_scale_blackhole_pack_params(ctx, t, rt->swirl_time,
-                                         bh_uv_x, bh_uv_y, elec_uv_x, elec_uv_y,
-                                         grid_alpha, exit_dim, params);
-        ig_shader_canvas_set_params(ctx, rt->canvas_node, params, SITE_BH_PARAM_FLOATS);
-    }
-
-    if (ig_node_is_alive(ctx, rt->content_col)) {
-        if (!reduced && u_disp < 0.005f) {
-            ig_affine2d_t ctf = ig_affine_identity();
-            ctf.ty = (1.0f - site_bh_smooth(0.0f, 1.0f, app_disp)) * 16.0f;
-            ig_node_set_transform(ctx, rt->content_col, ctf);
-        } else {
-            ig_node_set_transform(ctx, rt->content_col, ig_affine_identity());
-        }
-    }
-
-    int32_t theme_gen = ig_sig_get_i32(ctx, ig_theme_signal(ctx));
-    bool theme_changed = (theme_gen != rt->last_theme_gen);
-    if (theme_changed) {
-        rt->last_theme_gen = theme_gen;
-        ig_rgba_t glass_bg = ig_rgba_a(tok->surface_card, th->is_dark ? 0.88f : 0.94f);
-        if (ig_node_is_alive(ctx, rt->dock_box))      ig_node_set_bg_color(ctx, rt->dock_box, glass_bg);
-        if (ig_node_is_alive(ctx, rt->hdr_stat_pill)) ig_node_set_bg_color(ctx, rt->hdr_stat_pill, glass_bg);
-        if (ig_node_is_alive(ctx, rt->refuge_pill))   ig_node_set_bg_color(ctx, rt->refuge_pill, glass_bg);
-        if (ig_node_is_alive(ctx, rt->epilogue_card)) ig_node_set_bg_color(ctx, rt->epilogue_card, glass_bg);
-    }
+static void site_bh_sync_dock_and_beat(ig_ctx_t *ctx, site_bh_rt_t *rt,
+                                       const ig_theme_t *th, const ig_tokens_t *tok,
+                                       float t, float u_disp, float app_disp, float exit_ease,
+                                       bool narrow, bool reduced, bool theme_changed) {
     if (ig_node_is_alive(ctx, rt->dock_box)) {
         float dock_op = 1.0f - 0.24f * exit_ease;
         ig_node_set_opacity(ctx, rt->dock_box, dock_op);
@@ -551,106 +485,102 @@ static void site_bh_sync_visuals(ig_ctx_t *ctx, site_bh_rt_t *rt, float t) {
             ig_node_set_text(ctx, rt->hdr_stat_txt, sbuf);
         }
     }
+}
 
-    float t1 = 0.5f, t2 = 1.0f;
-    site_bh_pick_ticks(view_mb, &t1, &t2);
-    float f1 = t1 / view_mb;
-    float f2 = t2 / view_mb;
+static void site_bh_sync_ruler_and_bars(ig_ctx_t *ctx, site_bh_rt_t *rt,
+                                        const ig_theme_t *th, const ig_tokens_t *tok,
+                                        float view_mb, float tw, float t1, float t2,
+                                        float f1, float f2, bool narrow, bool theme_changed) {
+    rt->last_view_mb = view_mb;
+    rt->last_bar_tw  = tw;
 
-    bool bars_need_update = (t < 0.96f) &&
-                            (theme_changed ||
-                             fabsf(view_mb - rt->last_view_mb) > view_mb * 0.002f ||
-                             fabsf(tw - rt->last_bar_tw) > 0.5f);
-    if (bars_need_update) {
-        rt->last_view_mb = view_mb;
-        rt->last_bar_tw  = tw;
-
-        char tbufs[4][24];
-        snprintf(tbufs[0], sizeof(tbufs[0]), "0");
-        site_bh_fmt_tick(narrow ? (view_mb * 0.5f) : t1, tbufs[1], sizeof(tbufs[1]));
-        site_bh_fmt_tick(t2,      tbufs[2], sizeof(tbufs[2]));
-        site_bh_fmt_tick(view_mb, tbufs[3], sizeof(tbufs[3]));
-        for (int ri = 0; ri < 4; ri++) {
-            if (ig_node_is_alive(ctx, rt->ruler_lbls[ri]) &&
-                (theme_changed || strcmp(rt->last_ruler_str[ri], tbufs[ri]) != 0)) {
-                memcpy(rt->last_ruler_str[ri], tbufs[ri], sizeof(rt->last_ruler_str[ri]));
-                rt->last_ruler_str[ri][sizeof(rt->last_ruler_str[ri]) - 1u] = '\0';
-                ig_node_set_text_paint_only(ctx, rt->ruler_lbls[ri], tbufs[ri]);
-            }
-        }
-
-        const ig_rgba_t none = { 0.0f, 0.0f, 0.0f, 0.0f };
-        if (ig_node_is_alive(ctx, rt->ruler_vec)) {
-            ig_path_t rp;
-            ig_path_init(&rp, ig_alloc_default());
-            ig_path_move_to(&rp, 0.5f, 8.5f);
-            ig_path_line_to(&rp, tw - 0.5f, 8.5f);
-            ig_path_move_to(&rp, 0.75f, 1.5f);     ig_path_line_to(&rp, 0.75f, 8.5f);
-            ig_path_move_to(&rp, tw - 0.75f, 1.5f); ig_path_line_to(&rp, tw - 0.75f, 8.5f);
-            if (narrow) {
-                float xm = tw * 0.5f;
-                ig_path_move_to(&rp, xm, 1.5f); ig_path_line_to(&rp, xm, 8.5f);
-            } else {
-                float x1 = f1 * (tw - 1.5f) + 0.75f;
-                float x2 = f2 * (tw - 1.5f) + 0.75f;
-                ig_path_move_to(&rp, x1, 1.5f); ig_path_line_to(&rp, x1, 8.5f);
-                ig_path_move_to(&rp, x2, 1.5f); ig_path_line_to(&rp, x2, 8.5f);
-            }
-            ig_node_set_vector(ctx, rt->ruler_vec, rp.cmds, rp.count,
-                               none, ig_rgba_a(tok->fg_tertiary, th->is_dark ? 0.42f : 0.48f), 1.0f);
-            ig_node_set_vector_viewbox(ctx, rt->ruler_vec, tw, 9.5f);
-            ig_path_free(&rp);
-        }
-
-        const float bar_h = 12.0f;
-        const ig_rgba_t peer_col = ig_rgba_mix(tok->fg_secondary, tok->surface_elevated, th->is_dark ? 0.34f : 0.22f);
-        const ig_rgba_t elec_col = ig_rgba_mix(tok->fg_primary, tok->surface_base, th->is_dark ? 0.28f : 0.16f);
-
-        for (int i = 0; i < SITE_BH_ROW_COUNT; i++) {
-            float app_mb = (float)(k_bh_fp_bytes[i] / (1024.0 * 1024.0));
-            float ratio  = app_mb / view_mb;
-            bool  over   = (ratio > 1.005f);
-
-            ig_rgba_t bcol;
-            if (i == 0 || i == 2)      bcol = tok->accent;
-            else if (i == 1 || i == 3) bcol = tok->warning_fg;
-            else if (i == 6)           bcol = elec_col;
-            else                       bcol = peer_col;
-
-            if (ig_node_is_alive(ctx, rt->row_bar_vecs[i])) {
-                ig_path_t bp;
-                ig_path_init(&bp, ig_alloc_default());
-                float draw_w = over ? tw : (ratio * tw);
-                if (draw_w < 2.5f) draw_w = 2.5f;
-                if (draw_w > tw)   draw_w = tw;
-                float r = fminf(3.5f, draw_w * 0.48f);
-                ig_path_rounded_rect(&bp, 0.0f, 0.0f, draw_w, bar_h, r);
-                ig_node_set_vector(ctx, rt->row_bar_vecs[i], bp.cmds, bp.count, bcol, none, 0.0f);
-                ig_node_set_vector_viewbox(ctx, rt->row_bar_vecs[i], tw, bar_h);
-                ig_path_free(&bp);
-            }
-
-            if (ig_node_is_alive(ctx, rt->row_hi_vecs[i])) {
-                ig_path_t hp;
-                ig_path_init(&hp, ig_alloc_default());
-                float raw_px = ratio * tw;
-                if (!over && raw_px < 5.5f && i < 4) {
-                    float sw = fmaxf(raw_px, 2.5f);
-                    ig_path_rounded_rect(&hp, 0.0f, 0.0f, sw + 5.5f, bar_h, 2.2f);
-                    ig_node_set_vector(ctx, rt->row_hi_vecs[i], hp.cmds, hp.count,
-                                       ig_rgba_a(bcol, th->is_dark ? 0.34f : 0.24f), none, 0.0f);
-                } else {
-                    ig_node_set_vector(ctx, rt->row_hi_vecs[i], NULL, 0u, none, none, 0.0f);
-                }
-                ig_node_set_vector_viewbox(ctx, rt->row_hi_vecs[i], tw, bar_h);
-                ig_path_free(&hp);
-            }
+    char tbufs[4][24];
+    snprintf(tbufs[0], sizeof(tbufs[0]), "0");
+    site_bh_fmt_tick(narrow ? (view_mb * 0.5f) : t1, tbufs[1], sizeof(tbufs[1]));
+    site_bh_fmt_tick(t2,      tbufs[2], sizeof(tbufs[2]));
+    site_bh_fmt_tick(view_mb, tbufs[3], sizeof(tbufs[3]));
+    for (int ri = 0; ri < 4; ri++) {
+        if (ig_node_is_alive(ctx, rt->ruler_lbls[ri]) &&
+            (theme_changed || strcmp(rt->last_ruler_str[ri], tbufs[ri]) != 0)) {
+            memcpy(rt->last_ruler_str[ri], tbufs[ri], sizeof(rt->last_ruler_str[ri]));
+            rt->last_ruler_str[ri][sizeof(rt->last_ruler_str[ri]) - 1u] = '\0';
+            ig_node_set_text_paint_only(ctx, rt->ruler_lbls[ri], tbufs[ri]);
         }
     }
 
-    float gx = elec_x + (bh_x - elec_x) * site_bh_smooth(0.75f, 0.88f, t);
-    float gy = elec_y + (bh_y - elec_y) * site_bh_smooth(0.75f, 0.88f, t);
+    const ig_rgba_t none = { 0.0f, 0.0f, 0.0f, 0.0f };
+    if (ig_node_is_alive(ctx, rt->ruler_vec)) {
+        ig_path_t rp;
+        ig_path_init(&rp, ig_alloc_default());
+        ig_path_move_to(&rp, 0.5f, 8.5f);
+        ig_path_line_to(&rp, tw - 0.5f, 8.5f);
+        ig_path_move_to(&rp, 0.75f, 1.5f);     ig_path_line_to(&rp, 0.75f, 8.5f);
+        ig_path_move_to(&rp, tw - 0.75f, 1.5f); ig_path_line_to(&rp, tw - 0.75f, 8.5f);
+        if (narrow) {
+            float xm = tw * 0.5f;
+            ig_path_move_to(&rp, xm, 1.5f); ig_path_line_to(&rp, xm, 8.5f);
+        } else {
+            float x1 = f1 * (tw - 1.5f) + 0.75f;
+            float x2 = f2 * (tw - 1.5f) + 0.75f;
+            ig_path_move_to(&rp, x1, 1.5f); ig_path_line_to(&rp, x1, 8.5f);
+            ig_path_move_to(&rp, x2, 1.5f); ig_path_line_to(&rp, x2, 8.5f);
+        }
+        ig_node_set_vector(ctx, rt->ruler_vec, rp.cmds, rp.count,
+                           none, ig_rgba_a(tok->fg_tertiary, th->is_dark ? 0.42f : 0.48f), 1.0f);
+        ig_node_set_vector_viewbox(ctx, rt->ruler_vec, tw, 9.5f);
+        ig_path_free(&rp);
+    }
 
+    const float bar_h = 12.0f;
+    const ig_rgba_t peer_col = ig_rgba_mix(tok->fg_secondary, tok->surface_elevated, th->is_dark ? 0.34f : 0.22f);
+    const ig_rgba_t elec_col = ig_rgba_mix(tok->fg_primary, tok->surface_base, th->is_dark ? 0.28f : 0.16f);
+
+    for (int i = 0; i < SITE_BH_ROW_COUNT; i++) {
+        float app_mb = (float)(k_bh_fp_bytes[i] / (1024.0 * 1024.0));
+        float ratio  = app_mb / view_mb;
+        bool  over   = (ratio > 1.005f);
+
+        ig_rgba_t bcol;
+        if (i == 0 || i == 2)      bcol = tok->accent;
+        else if (i == 1 || i == 3) bcol = tok->warning_fg;
+        else if (i == 6)           bcol = elec_col;
+        else                       bcol = peer_col;
+
+        if (ig_node_is_alive(ctx, rt->row_bar_vecs[i])) {
+            ig_path_t bp;
+            ig_path_init(&bp, ig_alloc_default());
+            float draw_w = over ? tw : (ratio * tw);
+            if (draw_w < 2.5f) draw_w = 2.5f;
+            if (draw_w > tw)   draw_w = tw;
+            float r = fminf(3.5f, draw_w * 0.48f);
+            ig_path_rounded_rect(&bp, 0.0f, 0.0f, draw_w, bar_h, r);
+            ig_node_set_vector(ctx, rt->row_bar_vecs[i], bp.cmds, bp.count, bcol, none, 0.0f);
+            ig_node_set_vector_viewbox(ctx, rt->row_bar_vecs[i], tw, bar_h);
+            ig_path_free(&bp);
+        }
+
+        if (ig_node_is_alive(ctx, rt->row_hi_vecs[i])) {
+            ig_path_t hp;
+            ig_path_init(&hp, ig_alloc_default());
+            float raw_px = ratio * tw;
+            if (!over && raw_px < 5.5f && i < 4) {
+                float sw = fmaxf(raw_px, 2.5f);
+                ig_path_rounded_rect(&hp, 0.0f, 0.0f, sw + 5.5f, bar_h, 2.2f);
+                ig_node_set_vector(ctx, rt->row_hi_vecs[i], hp.cmds, hp.count,
+                                   ig_rgba_a(bcol, th->is_dark ? 0.34f : 0.24f), none, 0.0f);
+            } else {
+                ig_node_set_vector(ctx, rt->row_hi_vecs[i], NULL, 0u, none, none, 0.0f);
+            }
+            ig_node_set_vector_viewbox(ctx, rt->row_hi_vecs[i], tw, bar_h);
+            ig_path_free(&hp);
+        }
+    }
+}
+
+static void site_bh_sync_gravity_and_debris(ig_ctx_t *ctx, site_bh_rt_t *rt, float t,
+                                            float bh_x, float bh_y, float gx, float gy,
+                                            float min_dim, float sag_k, float nat_vis, float elec_vis,
+                                            float tw, float f1, float f2, bool narrow, bool reduced) {
     site_bh_apply_gravity(ctx, rt->hdr_eyebrow,   gx, gy, min_dim, sag_k * 0.35f, site_bh_smooth(0.82f, 1.00f, t), 0.42f,  1.0f,  0.22f, 1.0f, true, reduced);
     site_bh_apply_gravity(ctx, rt->hdr_title,     gx, gy, min_dim, sag_k * 0.45f, site_bh_smooth(0.80f, 1.00f, t), 0.46f,  1.0f,  0.18f, 1.0f, true, reduced);
     site_bh_apply_gravity(ctx, rt->hdr_sub,       gx, gy, min_dim, sag_k * 0.65f, site_bh_smooth(0.78f, 0.99f, t), 0.62f,  1.0f,  0.28f, 1.0f, true, reduced);
@@ -732,6 +662,99 @@ static void site_bh_sync_visuals(ig_ctx_t *ctx, site_bh_rt_t *rt, float t) {
         }
         ig_node_set_opacity(ctx, rt->epilogue_card, epi_op);
     }
+}
+
+static void site_bh_sync_visuals(ig_ctx_t *ctx, site_bh_rt_t *rt, float t) {
+    if (!ctx || !rt) return;
+    const ig_theme_t  *th  = ig_ctx_theme(ctx);
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    if (!th || !tok) return;
+
+    t = ig_clampf(t, 0.0f, 1.0f);
+    const bool reduced = ig_theme_reduced_motion(ctx);
+
+    ig_rect_t st_rect = { 0.0f, 0.0f, 1280.0f, 700.0f };
+    if (ig_node_is_alive(ctx, rt->stage_box)) {
+        const ig_layout_out_t *stlo = ig_node_get_rect_out(ctx, rt->stage_box);
+        if (stlo && stlo->rect.w > 40.0f && stlo->rect.h > 40.0f) {
+            st_rect = stlo->rect;
+        }
+    }
+    const float W = st_rect.w;
+    const float H = st_rect.h;
+    const float min_dim = (W < H) ? W : H;
+    const bool  narrow  = (ig_breakpoint(tok, W) <= IG_BP_SM);
+    const float tw = (rt->track_w >= 100.0f) ? rt->track_w : fmaxf(W - 48.0f, 160.0f);
+    const float view_mb = site_bh_view_mb(t);
+
+    const float bh_uv_x   = narrow ? 0.50f : 0.57f;
+    const float bh_uv_y   = narrow ? 0.44f : 0.48f;
+    const float elec_uv_x = narrow ? 0.50f : 0.55f;
+    const float elec_uv_y = narrow ? 0.66f : 0.69f;
+    const float bh_x      = st_rect.x + bh_uv_x * W;
+    const float bh_y      = st_rect.y + bh_uv_y * H;
+    const float elec_x    = st_rect.x + elec_uv_x * W;
+    const float elec_y    = st_rect.y + elec_uv_y * H;
+
+    const float nat_vis  = site_bh_smooth(0.24f, 0.36f, t);
+    const float elec_vis = site_bh_smooth(0.54f, 0.65f, t);
+    const float sag_k    = site_bh_smooth(0.58f, 0.76f, t) * (1.0f - site_bh_smooth(0.78f, 0.88f, t));
+
+    float u_disp     = ig_clampf(rt->u_display, 0.0f, 1.0f);
+    float app_disp   = ig_clampf(rt->approach_display, 0.0f, 1.0f);
+    float grid_alpha = 0.18f + 0.82f * site_bh_smooth(0.0f, 1.0f, app_disp);
+    float exit_ease  = site_bh_smooth(0.94f, 1.00f, u_disp);
+    float exit_dim   = 1.0f - 0.28f * exit_ease;
+
+    if (ig_node_is_alive(ctx, rt->canvas_node)) {
+        float params[SITE_BH_PARAM_FLOATS];
+        site_scale_blackhole_pack_params(ctx, t, rt->swirl_time,
+                                         bh_uv_x, bh_uv_y, elec_uv_x, elec_uv_y,
+                                         grid_alpha, exit_dim, params);
+        ig_shader_canvas_set_params(ctx, rt->canvas_node, params, SITE_BH_PARAM_FLOATS);
+    }
+
+    if (ig_node_is_alive(ctx, rt->content_col)) {
+        if (!reduced && u_disp < 0.005f) {
+            ig_affine2d_t ctf = ig_affine_identity();
+            ctf.ty = (1.0f - site_bh_smooth(0.0f, 1.0f, app_disp)) * 16.0f;
+            ig_node_set_transform(ctx, rt->content_col, ctf);
+        } else {
+            ig_node_set_transform(ctx, rt->content_col, ig_affine_identity());
+        }
+    }
+
+    int32_t theme_gen = ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    bool theme_changed = (theme_gen != rt->last_theme_gen);
+    if (theme_changed) {
+        rt->last_theme_gen = theme_gen;
+        ig_rgba_t glass_bg = ig_rgba_a(tok->surface_card, th->is_dark ? 0.88f : 0.94f);
+        if (ig_node_is_alive(ctx, rt->dock_box))      ig_node_set_bg_color(ctx, rt->dock_box, glass_bg);
+        if (ig_node_is_alive(ctx, rt->hdr_stat_pill)) ig_node_set_bg_color(ctx, rt->hdr_stat_pill, glass_bg);
+        if (ig_node_is_alive(ctx, rt->refuge_pill))   ig_node_set_bg_color(ctx, rt->refuge_pill, glass_bg);
+        if (ig_node_is_alive(ctx, rt->epilogue_card)) ig_node_set_bg_color(ctx, rt->epilogue_card, glass_bg);
+    }
+    site_bh_sync_dock_and_beat(ctx, rt, th, tok, t, u_disp, app_disp, exit_ease,
+                               narrow, reduced, theme_changed);
+
+    float t1 = 0.5f, t2 = 1.0f;
+    site_bh_pick_ticks(view_mb, &t1, &t2);
+    float f1 = t1 / view_mb;
+    float f2 = t2 / view_mb;
+
+    bool bars_need_update = (t < 0.96f) &&
+                            (theme_changed ||
+                             fabsf(view_mb - rt->last_view_mb) > view_mb * 0.002f ||
+                             fabsf(tw - rt->last_bar_tw) > 0.5f);
+    if (bars_need_update) {
+        site_bh_sync_ruler_and_bars(ctx, rt, th, tok, view_mb, tw, t1, t2, f1, f2, narrow, theme_changed);
+    }
+
+    float gx = elec_x + (bh_x - elec_x) * site_bh_smooth(0.75f, 0.88f, t);
+    float gy = elec_y + (bh_y - elec_y) * site_bh_smooth(0.75f, 0.88f, t);
+
+    site_bh_sync_gravity_and_debris(ctx, rt, t, bh_x, bh_y, gx, gy, min_dim,
+                                    sag_k, nat_vis, elec_vis, tw, f1, f2, narrow, reduced);
 }
 
 static void site_bh_apply_sticky_pin(ig_ctx_t *ctx, site_bh_rt_t *rt, bool from_user_scroll) {
