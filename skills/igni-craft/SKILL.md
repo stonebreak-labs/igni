@@ -69,13 +69,17 @@ Igni is **mount-once, never an immediate-mode render loop**. Components construc
 
 ---
 
-## 2. Clean-Code Hygiene Law (`igni lint --strict-hygiene`)
+## 2. Clean-Code Hygiene & Anti-Off-Road Law (`igni lint --strict-hygiene`)
 
-Giant monolithic view files and 500-line `mount_*` functions wreck both human review and agent context windows. `igni lint --strict-hygiene` (run automatically inside `igni check`) enforces three structural laws:
+Giant monolithic view files, 500-line `mount_*` functions, and hand-rolled raw-box controls wreck human review, agent context windows, and runtime UX. `igni lint --strict-hygiene` (run automatically inside `igni check`) enforces both structural hygiene and anti-off-road craft laws:
 
-1. **File Size Limit (`FILE_TOO_LARGE`, `<= 1,000` lines):** Split large views, sections, and data tables into focused `#include`d sub-headers (`view_header.h`, `view_inspector.h`, `view_table.h`) while keeping the fast `-O0` single-TU unity build (`< 1 s`) intact!
-2. **Mount Function Limit (`FUNCTION_TOO_LARGE`, `<= 220` lines):** Keep every `mount_*` function focused on one coherent region and extract logical sub-panels into `static void mount_<part>(...)` helpers.
-3. **Bounded Dynamic Text (`DYNAMIC_TEXT_UNBOUNDED`):** Every dynamic text binding (`IG_TEXT_BIND`, reactive `.text_sig` / `.label_sig`) MUST explicitly declare its overflow contract: `.wrap = true` (paired with `.max_lines` when clamping card/list previews) OR `.overflow = IG_TEXT_ELLIPSIS` (single-line ellipsis + automatic tooltip). Never mount unbounded dynamic strings inside flex rows, pills, or cards.
+1. **Feature-Preserving Modular Split Law (`FILE_TOO_LARGE` `<= 1,000` lines, `FUNCTION_TOO_LARGE` `<= 220` lines):** **NEVER delete features, tabs, or controls to shrink line count!** Split logical sections into focused `#include`d `<app>_<section>.h` sub-headers (or `chunks/<route>.c` lazy route modules) and extract sub-panels into `static void mount_<section>(...)` helpers while keeping the fast `-O0` single-TU unity build (`< 1 s`) intact.
+2. **Bounded Dynamic Text (`DYNAMIC_TEXT_UNBOUNDED`):** Every dynamic text binding (`IG_TEXT_BIND`, reactive `.text_sig` / `.label_sig`) MUST explicitly declare its overflow contract: `.wrap = true` (paired with `.max_lines` when clamping card/list previews) OR `.overflow = IG_TEXT_ELLIPSIS` (single-line ellipsis + automatic tooltip). Never mount unbounded dynamic strings inside flex rows, pills, or cards.
+3. **Anti-Off-Road Component Rules (Always Prefer First-Party Primitives):**
+   - **`RAW_BOX_SLIDER`:** Never hand-roll raw `IG_BOX`/`IG_ROW`/`IG_COL` pointer-drag scrubbers (`IG_EV_POINTER_DOWN` + `IG_EV_POINTER_MOVE`) or manual `(ev->x - rect.x) / rect.w` / `paint_w_frac` track math — use `IG_SLIDER` / `SLIDER(.variant = IG_SLIDER_SLIM, .a11y_label = ..., .on_input = ..., .on_commit = ...)`. (Legitimate `IG_CANVAS_2D` `.on_hit`/`.on_pointer`/`.on_paint` handlers are automatically exempt.)
+   - **`VECTOR_RAW_PX_STROKE`:** Never use unscaled `IG_STROKE_RAW_PX` / `IG_STROKE_LOCAL_PX` in app code or `> 2.5f` stroke widths in `<= 24×24` viewBoxes without `IG_STROKE_VIEWBOX` — use `IG_STROKE_VIEWBOX` (`~1.05 px` optical hairline floor) or `.on_paint_vec` on `IG_ICON_BUTTON` / `ICON_BUTTON`.
+   - **`MANUAL_HOVER_BOILERPLATE`:** Never attach 3+ imperative `ig_node_on()` pointer-state listeners (`ENTER` + `LEAVE` + `DOWN`/`UP`) to fake hover/press states — use declarative `.interactive = true`, `.on_click`, `.hover_bg_tok`, `.press_bg_tok`, `.active_sig`, and `.show_on_parent_hover = true` on `IG_BOX`/`IG_ROW`/`IG_COL`/`IG_CARD`.
+   - **`COARSE_REACTIVE_SLOT`:** Never wrap whole views or heavy panels (`> 60` lines, `>= 8` interactive widgets, or heavy widgets like `IG_SCROLL`, `IG_ROUTER`, `IG_DATA_GRID`, `IG_VLIST`, `IG_VGRID`, `IG_CANVAS_2D`, `IG_SHADER_CANVAS`) inside `IG_REACTIVE_SLOT` — remounting cancels in-flight clicks and thrashes layout. Mount once and drive changes via fine-grained signals (`.label_sig`, `.bg_sig`, `.visible_sig`, `IG_SHOW`, `IG_FOR_SLICE`).
 
 ---
 

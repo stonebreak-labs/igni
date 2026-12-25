@@ -79,9 +79,9 @@ Headless workbench verification works identically through `igni ctl run`:
 
 ---
 
-## 3. Static Design-System, Hygiene & Core-Isolation Lint (`igni lint`)
+## 3. Static Design-System, Anti-Off-Road, Hygiene & Core-Isolation Lint (`igni lint`)
 
-Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `CARD_RAW_BORDER`, `PIPE_CARET`, `SNPRINTF_SELF`, `ICON_BTN_NO_A11Y`, plus **`--strict-hygiene`** rules (`DYNAMIC_TEXT_UNBOUNDED`, `FILE_TOO_LARGE`, `FUNCTION_TOO_LARGE`):
+Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `RAW_PIXEL_BP`, `RAW_FIXED_PX`, `RAW_COLOR_LIT`, `DIM_FG_MUTED`, `CARD_RAW_BORDER`, `PIPE_CARET`, `SNPRINTF_SELF`, `ICON_BTN_NO_A11Y`, anti-off-road rules (`RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`), plus **`--strict-hygiene`** rules (`DYNAMIC_TEXT_UNBOUNDED`, `COARSE_REACTIVE_SLOT`, `FILE_TOO_LARGE`, `FUNCTION_TOO_LARGE`):
 
 ```bash
 ./bin/igni lint --strict-hygiene --json examples/my-app/*.c examples/my-app/*.h
@@ -89,9 +89,11 @@ Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `R
 ./bin/igni lint --strict-hygiene --max-file-lines 1000 --max-fn-lines 220 --json src/app/*.c
 ```
 
-- Ignores comments and string literals automatically (zero false positives).
+- Ignores comments and string literals automatically (zero false positives) and auto-detects `<igni/short.h>` across modular `<app>_<section>.h` sub-headers.
+- Flags `RAW_BOX_SLIDER` (raw `IG_BOX`/`IG_ROW`/`IG_COL` pointer-drag scrubbers or manual `(ev->x - rect.x) / rect.w` / `paint_w_frac` math; exempts legitimate `IG_CANVAS_2D` `.on_hit`/`.on_pointer`/`.on_paint` handlers), `VECTOR_RAW_PX_STROKE` (`IG_STROKE_RAW_PX` / `IG_STROKE_LOCAL_PX` or `> 2.5f` stroke width in `<= 24×24` viewBox without `IG_STROKE_VIEWBOX`), and `MANUAL_HOVER_BOILERPLATE` (3+ imperative `ig_node_on()` pointer-state listeners instead of declarative `.interactive`).
+- Flags `COARSE_REACTIVE_SLOT` (warning by default, error under `--strict-hygiene`) when an `IG_REACTIVE_SLOT` / `REACTIVE_SLOT` callback exceeds `60` lines, mounts `>= 8` interactive widgets, or remounts heavy entire-view widgets (`IG_SCROLL`, `IG_ROUTER`, `IG_DATA_GRID`, `IG_VLIST`, `IG_VGRID`, `IG_CANVAS_2D`, `IG_SHADER_CANVAS`).
 - Flags `DYNAMIC_TEXT_UNBOUNDED` when reactive text (`IG_TEXT_BIND` / `.text_sig` / `.label_sig`) lacks `.wrap = true` (with optional `.max_lines`) or `.overflow = IG_TEXT_ELLIPSIS`.
-- Flags `FILE_TOO_LARGE` (`> 1,000` lines) and `FUNCTION_TOO_LARGE` (`> 220` lines) so views stay split into clean `#include`d sub-headers inside a fast single-TU unity build.
+- Flags `FILE_TOO_LARGE` (`> 1,000` lines) and `FUNCTION_TOO_LARGE` (`> 220` lines) with **feature-preserving modular split guidance**: NEVER delete features or controls to shrink line count — split logical sections into `#include`d `<app>_<section>.h` sub-headers, `chunks/<route>.c` route modules, or `static void mount_<section>(...)` helpers inside the fast single-TU unity build.
 - Documented optical escape hatch (hardware/optical constants only): `/* ig-lint-ok: <reason> */`.
 
 ---
