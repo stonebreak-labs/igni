@@ -39,42 +39,33 @@ static bool ig_scopes_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     return true;
 }
 
-static bool ig_grow_ptr_table(const ig_alloc_t *a, void ***ptrs, const uint8_t *sz,
-                              uint32_t count, uint32_t ocap, uint32_t ncap) {
-    for (uint32_t k = 0u; k < count; k++) {
-        void *np = ig_grow_array_raw(a, *ptrs[k], ocap, ncap, (size_t)sz[k]);
-        if (!np) return false;
-        *ptrs[k] = np;
-    }
-    return true;
-}
-
 static bool ig_sigs_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     ig_sigs_soa_t *g = &ctx->sigs;
     if (min_cap <= g->cap) return true;
     uint32_t ncap = g->cap ? g->cap * 2u : 128u;
     while (ncap < min_cap) ncap *= 2u;
     if (ncap > IG_HANDLE_MAX_SLOTS) return false;
-    void **ptrs[19] = {
-        (void **)&g->alive,      (void **)&g->generation, (void **)&g->kind,
-        (void **)&g->is_memo,    (void **)&g->state,      (void **)&g->version,
-        (void **)&g->depth,      (void **)&g->owner_scope,(void **)&g->scope_next,
-        (void **)&g->val_bool,   (void **)&g->val_i32,    (void **)&g->val_f32,
-        (void **)&g->val_rgba,   (void **)&g->val_str,    (void **)&g->val_ptr,
-        (void **)&g->memo_fn,    (void **)&g->memo_ud,    (void **)&g->subs,
-        (void **)&g->deps
-    };
-    static const uint8_t k_sz[19] = {
-        (uint8_t)sizeof(uint8_t),      (uint8_t)sizeof(uint16_t),   (uint8_t)sizeof(ig_val_kind_t),
-        (uint8_t)sizeof(uint8_t),      (uint8_t)sizeof(uint8_t),    (uint8_t)sizeof(uint64_t),
-        (uint8_t)sizeof(uint32_t),     (uint8_t)sizeof(uint32_t),   (uint8_t)sizeof(uint32_t),
-        (uint8_t)sizeof(uint8_t),      (uint8_t)sizeof(int32_t),    (uint8_t)sizeof(float),
-        (uint8_t)sizeof(ig_rgba_t),    (uint8_t)sizeof(ig_str_buf_t),(uint8_t)sizeof(void *),
-        (uint8_t)sizeof(ig_memo_fn_u), (uint8_t)sizeof(void *),     (uint8_t)sizeof(ig_u32_vec_t),
-        (uint8_t)sizeof(ig_dep_vec_t)
-    };
+    const ig_alloc_t *a = &ctx->alloc;
     uint32_t ocap = g->cap;
-    if (!ig_grow_ptr_table(&ctx->alloc, ptrs, k_sz, 19u, ocap, ncap)) return false;
+    IG_SIG_GROW(a, g->alive,       ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, g->generation,  ocap, ncap, uint16_t);
+    IG_SIG_GROW(a, g->kind,        ocap, ncap, ig_val_kind_t);
+    IG_SIG_GROW(a, g->is_memo,     ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, g->state,       ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, g->version,     ocap, ncap, uint64_t);
+    IG_SIG_GROW(a, g->depth,       ocap, ncap, uint32_t);
+    IG_SIG_GROW(a, g->owner_scope, ocap, ncap, uint32_t);
+    IG_SIG_GROW(a, g->scope_next,  ocap, ncap, uint32_t);
+    IG_SIG_GROW(a, g->val_bool,    ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, g->val_i32,     ocap, ncap, int32_t);
+    IG_SIG_GROW(a, g->val_f32,     ocap, ncap, float);
+    IG_SIG_GROW(a, g->val_rgba,    ocap, ncap, ig_rgba_t);
+    IG_SIG_GROW(a, g->val_str,     ocap, ncap, ig_str_buf_t);
+    IG_SIG_GROW(a, g->val_ptr,     ocap, ncap, void *);
+    IG_SIG_GROW(a, g->memo_fn,     ocap, ncap, ig_memo_fn_u);
+    IG_SIG_GROW(a, g->memo_ud,     ocap, ncap, void *);
+    IG_SIG_GROW(a, g->subs,        ocap, ncap, ig_u32_vec_t);
+    IG_SIG_GROW(a, g->deps,        ocap, ncap, ig_dep_vec_t);
     for (uint32_t i = ocap; i < ncap; i++) {
         g->generation[i]  = 1u;
         g->owner_scope[i] = IG_INVALID_IDX;
@@ -90,20 +81,19 @@ static bool ig_effs_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     uint32_t ncap = e->cap ? e->cap * 2u : 64u;
     while (ncap < min_cap) ncap *= 2u;
     if (ncap > IG_HANDLE_MAX_SLOTS) return false;
-    void **ptrs[11] = {
-        (void **)&e->alive,      (void **)&e->generation, (void **)&e->state,
-        (void **)&e->queued,     (void **)&e->depth,      (void **)&e->fn,
-        (void **)&e->ud,         (void **)&e->owner_scope,(void **)&e->inner_scope,
-        (void **)&e->scope_next, (void **)&e->deps
-    };
-    static const uint8_t k_sz[11] = {
-        (uint8_t)sizeof(uint8_t),     (uint8_t)sizeof(uint16_t),   (uint8_t)sizeof(uint8_t),
-        (uint8_t)sizeof(uint8_t),     (uint8_t)sizeof(uint32_t),   (uint8_t)sizeof(ig_effect_fn),
-        (uint8_t)sizeof(void *),      (uint8_t)sizeof(uint32_t),   (uint8_t)sizeof(ig_scope_t),
-        (uint8_t)sizeof(uint32_t),    (uint8_t)sizeof(ig_dep_vec_t)
-    };
+    const ig_alloc_t *a = &ctx->alloc;
     uint32_t ocap = e->cap;
-    if (!ig_grow_ptr_table(&ctx->alloc, ptrs, k_sz, 11u, ocap, ncap)) return false;
+    IG_SIG_GROW(a, e->alive,       ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, e->generation,  ocap, ncap, uint16_t);
+    IG_SIG_GROW(a, e->state,       ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, e->queued,      ocap, ncap, uint8_t);
+    IG_SIG_GROW(a, e->depth,       ocap, ncap, uint32_t);
+    IG_SIG_GROW(a, e->fn,          ocap, ncap, ig_effect_fn);
+    IG_SIG_GROW(a, e->ud,          ocap, ncap, void *);
+    IG_SIG_GROW(a, e->owner_scope, ocap, ncap, uint32_t);
+    IG_SIG_GROW(a, e->inner_scope, ocap, ncap, ig_scope_t);
+    IG_SIG_GROW(a, e->scope_next,  ocap, ncap, uint32_t);
+    IG_SIG_GROW(a, e->deps,        ocap, ncap, ig_dep_vec_t);
     for (uint32_t i = ocap; i < ncap; i++) {
         e->generation[i]  = 1u;
         e->owner_scope[i] = IG_INVALID_IDX;

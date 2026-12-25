@@ -236,6 +236,7 @@ static void ig_sort_z_children(ig_z_child_t *arr, uint32_t n) {
 
 static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
                              float sticky_dx, float sticky_dy,
+                             ig_rect_t parent_clip, bool use_parent_clip,
                              ig_node_t exclude_subtree, ig_node_t *out_hit,
                              ig_vec2_t *out_local) {
     const ig_nodes_soa_t *n = &ctx->nodes;
@@ -250,13 +251,17 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
     /* Skip hover-reveal children from pointer hit-test while faded out (still reachable by Tab!) */
     if ((st->flags & IG_SH_HOVER_REVEAL) && st->opacity < 0.05f) return false;
 
-    /* Clip test in parent's coordinate space */
-    if (!ig_rect_contains(lo->clip_rect, pt.x, pt.y)) return false;
+    /* Clip test in parent's effective coordinate space (sticky-aware) */
+    ig_rect_t cur_clip = use_parent_clip ? parent_clip : lo->clip_rect;
+    if (!ig_rect_contains(cur_clip, pt.x, pt.y)) return false;
 
     float sdx = 0.0f, sdy = 0.0f;
     if (n->layout_hot[idx].pos == (uint8_t)IG_POS_STICKY) {
         ig_node_sticky_offset(ctx, idx, &sdx, &sdy);
     }
+    bool in_sticky = use_parent_clip ||
+                     (n->layout_hot[idx].pos == (uint8_t)IG_POS_STICKY &&
+                      (fabsf(sdx) > 0.001f || fabsf(sdy) > 0.001f));
     float next_sdx = sticky_dx + sdx;
     float next_sdy = sticky_dy + sdy;
     ig_rect_t eff_rect = { lo->rect.x + next_sdx, lo->rect.y + next_sdy, lo->rect.w, lo->rect.h };
@@ -271,6 +276,7 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
 
     /* If this node clips its own overflow/scroll, skip children when outside self */
     bool clips_children = (n->layout_hot[idx].flags & (IG_LH_SCROLL_X | IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW)) != 0u;
+    ig_rect_t next_clip = clips_children ? ig_rect_intersect(cur_clip, eff_rect) : cur_clip;
 
     if (st->pointer_events != (uint8_t)IG_PE_BOX_ONLY && (!clips_children || inside_self) &&
         n->first_child[idx] != IG_INVALID_IDX) {
@@ -284,7 +290,8 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
         if (!need_z_sort) {
             /* Fast path (99% of containers): O(C), 0 allocations — walk reverse DOM order (topmost first) */
             for (uint32_t c = n->last_child[idx]; c != IG_INVALID_IDX; c = n->prev_sib[c]) {
-                if (ig_hit_test_rec(ctx, c, local_pt, next_sdx, next_sdy, exclude_subtree, out_hit, out_local)) {
+                if (ig_hit_test_rec(ctx, c, local_pt, next_sdx, next_sdy, next_clip, in_sticky,
+                                    exclude_subtree, out_hit, out_local)) {
                     return true;
                 }
             }
@@ -306,7 +313,8 @@ static bool ig_hit_test_rec(const ig_ctx_t *ctx, uint32_t idx, ig_vec2_t pt,
                 }
                 ig_sort_z_children(arr, k);
                 for (uint32_t i = 0; i < k; i++) {
-                    if (ig_hit_test_rec(ctx, arr[i].idx, local_pt, next_sdx, next_sdy, exclude_subtree, out_hit, out_local)) {
+                    if (ig_hit_test_rec(ctx, arr[i].idx, local_pt, next_sdx, next_sdy, next_clip, in_sticky,
+                                        exclude_subtree, out_hit, out_local)) {
                         if (arr != stack_buf) ig_mem_free(&ctx->alloc, arr);
                         return true;
                     }
@@ -334,7 +342,8 @@ static ig_node_t ig_hit_test_ex(const ig_ctx_t *ctx, ig_win_t win, float x, floa
     if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return IG_NODE_NULL;
     ig_node_t hit = IG_NODE_NULL;
     ig_vec2_t pt  = { x, y };
-    if (ig_hit_test_rec(ctx, ridx, pt, 0.0f, 0.0f, exclude_subtree, &hit, out_local_pt)) return hit;
+    if (ig_hit_test_rec(ctx, ridx, pt, 0.0f, 0.0f, ctx->nodes.layout_out[ridx].clip_rect, false,
+                        exclude_subtree, &hit, out_local_pt)) return hit;
     return IG_NODE_NULL;
 }
 

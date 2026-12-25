@@ -3,17 +3,12 @@
 #include <math.h>
 #include <string.h>
 
-static bool ig_anim_grow_buf(const ig_alloc_t *alloc, void **ptr,
-                             uint32_t old_cap, uint32_t new_cap, size_t elem_sz) {
-    void *np = ig_mem_realloc(alloc, *ptr, (size_t)new_cap * elem_sz);
-    if (!np) return false;
-    if (new_cap > old_cap) {
-        memset((uint8_t *)np + (size_t)old_cap * elem_sz, 0,
-               (size_t)(new_cap - old_cap) * elem_sz);
-    }
-    *ptr = np;
-    return true;
-}
+#define IG_ANIM_GROW(alloc, ptr, old_cap, new_cap, type) \
+    do { \
+        type *_np = (type *)ig_grow_array_raw((alloc), (ptr), (old_cap), (new_cap), sizeof(type)); \
+        if (!_np) return false; \
+        (ptr) = _np; \
+    } while (0)
 
 static bool ig_anims_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     ig_anims_soa_t *m = &ctx->anims;
@@ -22,25 +17,22 @@ static bool ig_anims_grow(ig_ctx_t *ctx, uint32_t min_cap) {
     while (ncap < min_cap) ncap *= 2u;
     const ig_alloc_t *a = &ctx->alloc;
     uint32_t ocap = m->cap;
-    void **ptrs[16] = {
-        (void **)&m->alive,       (void **)&m->generation, (void **)&m->is_spring,
-        (void **)&m->prop,        (void **)&m->node,       (void **)&m->sig,
-        (void **)&m->val,         (void **)&m->vel,        (void **)&m->start_val,
-        (void **)&m->target_val,  (void **)&m->start_rgba, (void **)&m->target_rgba,
-        (void **)&m->elapsed,     (void **)&m->duration,   (void **)&m->ease,
-        (void **)&m->cfg
-    };
-    static const uint8_t k_sz[16] = {
-        (uint8_t)sizeof(uint8_t),     (uint8_t)sizeof(uint16_t),   (uint8_t)sizeof(uint8_t),
-        (uint8_t)sizeof(ig_anim_prop_t), (uint8_t)sizeof(ig_node_t), (uint8_t)sizeof(ig_sig_t),
-        (uint8_t)sizeof(float),       (uint8_t)sizeof(float),      (uint8_t)sizeof(float),
-        (uint8_t)sizeof(float),       (uint8_t)sizeof(ig_rgba_t),  (uint8_t)sizeof(ig_rgba_t),
-        (uint8_t)sizeof(float),       (uint8_t)sizeof(float),      (uint8_t)sizeof(ig_ease_t),
-        (uint8_t)sizeof(ig_spring_cfg_t)
-    };
-    for (uint32_t k = 0u; k < 16u; k++) {
-        if (!ig_anim_grow_buf(a, ptrs[k], ocap, ncap, (size_t)k_sz[k])) return false;
-    }
+    IG_ANIM_GROW(a, m->alive,       ocap, ncap, uint8_t);
+    IG_ANIM_GROW(a, m->generation,  ocap, ncap, uint16_t);
+    IG_ANIM_GROW(a, m->is_spring,   ocap, ncap, uint8_t);
+    IG_ANIM_GROW(a, m->prop,        ocap, ncap, ig_anim_prop_t);
+    IG_ANIM_GROW(a, m->node,        ocap, ncap, ig_node_t);
+    IG_ANIM_GROW(a, m->sig,         ocap, ncap, ig_sig_t);
+    IG_ANIM_GROW(a, m->val,         ocap, ncap, float);
+    IG_ANIM_GROW(a, m->vel,         ocap, ncap, float);
+    IG_ANIM_GROW(a, m->start_val,   ocap, ncap, float);
+    IG_ANIM_GROW(a, m->target_val,  ocap, ncap, float);
+    IG_ANIM_GROW(a, m->start_rgba,  ocap, ncap, ig_rgba_t);
+    IG_ANIM_GROW(a, m->target_rgba, ocap, ncap, ig_rgba_t);
+    IG_ANIM_GROW(a, m->elapsed,     ocap, ncap, float);
+    IG_ANIM_GROW(a, m->duration,    ocap, ncap, float);
+    IG_ANIM_GROW(a, m->ease,        ocap, ncap, ig_ease_t);
+    IG_ANIM_GROW(a, m->cfg,         ocap, ncap, ig_spring_cfg_t);
     for (uint32_t i = ocap; i < ncap; i++) m->generation[i] = 1u;
     m->cap = ncap;
     return true;
@@ -126,6 +118,17 @@ static ig_flip_batch_t *ig_flip_find_batch(ig_ctx_t *ctx, ig_node_t parent, bool
     return b;
 }
 
+static void ig_anim_free_idx(ig_ctx_t *ctx, uint32_t idx);
+
+static void ig_anim_cancel_node_prop(ig_ctx_t *ctx, ig_node_t node, ig_anim_prop_t prop) {
+    if (!ctx || ctx->anims.active_count == 0u || ig_node_is_null(node)) return;
+    for (uint32_t i = 0u; i < ctx->anims.count; i++) {
+        if (ctx->anims.alive[i] && ctx->anims.prop[i] == prop && ig_node_eq(ctx->anims.node[i], node)) {
+            ig_anim_free_idx(ctx, i);
+        }
+    }
+}
+
 static void ig_flip_apply_batch(ig_ctx_t *ctx, ig_flip_batch_t *b) {
     if (!ctx || !b || !b->active) return;
     uint32_t pidx = 0u;
@@ -138,18 +141,37 @@ static void ig_flip_apply_batch(ig_ctx_t *ctx, ig_flip_batch_t *b) {
             if (!ctx->nodes.layout_out[cidx].place_valid) continue;
             float dx = b->items[i].old_x - ctx->nodes.layout_out[cidx].rect.x;
             float dy = b->items[i].old_y - ctx->nodes.layout_out[cidx].rect.y;
-            if (fabsf(dx) <= 0.5f && fabsf(dy) <= 0.5f) continue;
+            bool move_x = fabsf(dx) > 0.5f;
+            bool move_y = fabsf(dy) > 0.5f;
 
             const ig_style_ext_t *ext = ig_node_style_ext_ro(ctx, cidx);
+            if (!move_x) ig_anim_cancel_node_prop(ctx, b->items[i].node, IG_ANIM_PROP_TX);
+            if (!move_y) ig_anim_cancel_node_prop(ctx, b->items[i].node, IG_ANIM_PROP_TY);
+            if (!move_x && !move_y) {
+                if (ext && ext->has_transform &&
+                    (fabsf(ext->transform.tx) > 1e-4f || fabsf(ext->transform.ty) > 1e-4f)) {
+                    ig_affine2d_t tf = ext->transform;
+                    tf.tx = 0.0f;
+                    tf.ty = 0.0f;
+                    ig_node_set_transform(ctx, b->items[i].node, tf);
+                    ig_style_ext_t *mext = ig_node_style_ext_mut_if(ctx, cidx);
+                    if (mext && fabsf(tf.sx - 1.0f) < 1e-4f && fabsf(tf.sy - 1.0f) < 1e-4f &&
+                        fabsf(tf.rot_rad) < 1e-4f) {
+                        mext->has_transform = false;
+                    }
+                }
+                continue;
+            }
+
             ig_affine2d_t tf = (ext && ext->has_transform) ? ext->transform : ig_affine_identity();
-            tf.tx = dx;
-            tf.ty = dy;
+            tf.tx = move_x ? dx : 0.0f;
+            tf.ty = move_y ? dy : 0.0f;
             ig_node_set_transform(ctx, b->items[i].node, tf);
-            if (fabsf(dx) > 0.5f) {
+            if (move_x) {
                 (void)ig_transition_node(ctx, b->items[i].node, IG_ANIM_PROP_TX,
                                          0.0f, b->duration_sec, b->ease);
             }
-            if (fabsf(dy) > 0.5f) {
+            if (move_y) {
                 (void)ig_transition_node(ctx, b->items[i].node, IG_ANIM_PROP_TY,
                                          0.0f, b->duration_sec, b->ease);
             }

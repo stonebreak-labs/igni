@@ -1014,7 +1014,7 @@ static ig_vec2_t ig_measure_node(ig_solve_env_t *env, uint32_t idx, float avail_
         out_h = (li->flags & IG_LH_SCROLL_Y) ? avail_h : fmaxf(out_h, avail_h);
     }
 
-    if (lx && lx->aspect_ratio > 0.001f) {
+    if (lx && isfinite(lx->aspect_ratio) && lx->aspect_ratio > 0.001f) {
         bool w_known = has_w || (li->width_u == (uint8_t)IG_LEN_GROW && avail_w > 0.0f);
         bool h_known = has_h || (li->height_u == (uint8_t)IG_LEN_GROW && avail_h > 0.0f);
         if (w_known && !h_known) {
@@ -1304,7 +1304,7 @@ static void ig_layout_flex_children(ig_solve_env_t *env, uint32_t idx,
 
             float c_size = it->cross_size;
             const ig_layout_ext_t *clx_ar = ig_node_layout_ext_ro(ctx, it->idx);
-            bool has_ar = (clx_ar && clx_ar->aspect_ratio > 0.001f);
+            bool has_ar = (clx_ar && isfinite(clx_ar->aspect_ratio) && clx_ar->aspect_ratio > 0.001f);
             bool cross_def = is_row
                            ? (ig_unit_is_definite(cli->height_u) || (has_ar && ig_unit_is_definite(cli->width_u)))
                            : (ig_unit_is_definite(cli->width_u)  || (has_ar && ig_unit_is_definite(cli->height_u)));
@@ -1560,7 +1560,7 @@ static void ig_layout_abs_child(ig_solve_env_t *env, uint32_t idx, uint32_t c,
     ig_vec2_t cs = ig_measure_node(env, c, meas_aw, meas_ah);
     float cw = ig_abs_axis_size(stretch_w, meas_aw, cli->width_val,  cli->width_u,  cs.x, w, clx, true,  env->rem_px);
     float ch = ig_abs_axis_size(stretch_h, meas_ah, cli->height_val, cli->height_u, cs.y, h, clx, false, env->rem_px);
-    if (clx && clx->aspect_ratio > 0.001f) {
+    if (clx && isfinite(clx->aspect_ratio) && clx->aspect_ratio > 0.001f) {
         if (stretch_w && !stretch_h && !ig_unit_is_definite(cli->height_u)) {
             ch = ig_clamp_axis_ext(cw / clx->aspect_ratio, clx, false, h, env->rem_px);
         } else if (stretch_h && !stretch_w && !ig_unit_is_definite(cli->width_u)) {

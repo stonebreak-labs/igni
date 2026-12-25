@@ -175,8 +175,6 @@ static void ig_inter_on_up(ig_ev_t *ev, void *ud) {
     if (ev->button == IG_MOUSE_LEFT && rt->pressed) {
         rt->pressed = false;
         ig_inter_apply_bg(ev->ctx, rt, true);
-    } else if (ev->button == IG_MOUSE_RIGHT && rt->on_right_click) {
-        rt->on_right_click(ev, rt->ud);
     }
 }
 
@@ -200,10 +198,56 @@ static void ig_inter_on_context_menu(ig_ev_t *ev, void *ud) {
 }
 
 typedef struct {
-    ig_node_t                  node;
-    const struct ig_menu_item *items;
-    uint32_t                   count;
+    ig_alloc_t      alloc;
+    ig_node_t       node;
+    ig_menu_item_t *items;
+    uint32_t        count;
 } ig_menu_bind_rt_t;
+
+static void ig_menu_bind_free_items(const ig_alloc_t *alloc, ig_menu_item_t *items, uint32_t count) {
+    if (!items) return;
+    for (uint32_t i = 0u; i < count; i++) {
+        ig_mem_free(alloc, (void *)(uintptr_t)items[i].label);
+        ig_mem_free(alloc, (void *)(uintptr_t)items[i].shortcut);
+        if (items[i].children && items[i].child_count > 0u) {
+            ig_menu_bind_free_items(alloc, (ig_menu_item_t *)(uintptr_t)items[i].children,
+                                    items[i].child_count);
+        }
+    }
+    ig_mem_free(alloc, items);
+}
+
+static ig_menu_item_t *ig_menu_bind_clone_items(const ig_alloc_t *alloc,
+                                                const ig_menu_item_t *src, uint32_t count,
+                                                uint32_t depth) {
+    if (!src || count == 0u || depth >= 8u) return NULL;
+    ig_menu_item_t *dst = (ig_menu_item_t *)ig_mem_calloc(alloc, count, sizeof(ig_menu_item_t));
+    if (!dst) return NULL;
+    for (uint32_t i = 0u; i < count; i++) {
+        dst[i]          = src[i];
+        dst[i].label    = src[i].label    ? ig_strdup_alloc(alloc, src[i].label)    : NULL;
+        dst[i].shortcut = src[i].shortcut ? ig_strdup_alloc(alloc, src[i].shortcut) : NULL;
+        dst[i].children = NULL;
+        dst[i].child_count = 0u;
+        if (src[i].children && src[i].child_count > 0u && depth + 1u < 8u) {
+            ig_menu_item_t *sub = ig_menu_bind_clone_items(alloc, src[i].children,
+                                                           src[i].child_count, depth + 1u);
+            if (sub) {
+                dst[i].children    = sub;
+                dst[i].child_count = src[i].child_count;
+            }
+        }
+    }
+    return dst;
+}
+
+static void ig_menu_bind_cleanup(void *ud) {
+    ig_menu_bind_rt_t *mb = (ig_menu_bind_rt_t *)ud;
+    if (!mb) return;
+    ig_menu_bind_free_items(&mb->alloc, mb->items, mb->count);
+    mb->items = NULL;
+    mb->count = 0u;
+}
 
 static void ig_menu_bind_on_ctx_menu(ig_ev_t *ev, void *ud) {
     ig_menu_bind_rt_t *mb = (ig_menu_bind_rt_t *)ud;
@@ -235,9 +279,12 @@ void ig_build_attach_menu_(ig_ctx_t *ctx, ig_node_t node,
     if (!ctx || !items || count == 0u || !ig_node_is_alive(ctx, node)) return;
     ig_menu_bind_rt_t *mb = (ig_menu_bind_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_menu_bind_rt_t));
     if (!mb) return;
+    mb->alloc = ctx->alloc;
     mb->node  = node;
-    mb->items = items;
+    mb->items = ig_menu_bind_clone_items(&ctx->alloc, items, count, 0u);
+    if (!mb->items) return;
     mb->count = count;
+    ig_on_cleanup(ctx, ig_menu_bind_cleanup, mb);
     ig_node_on(ctx, node, IG_EV_CONTEXT_MENU, false, ig_menu_bind_on_ctx_menu, mb);
 }
 

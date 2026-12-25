@@ -636,11 +636,298 @@ static void test_flip_and_component_motion(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== 5. Adversarial M1B Regression Tests (Defects #1..#8) ==================== */
+
+static void on_sticky_btn_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    (*(int *)ud)++;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static ig_node_t mount_stack_menu_and_tip_row(ig_ctx_t *ctx, ig_node_t parent, int *rc_hits) {
+    char tip_buf[48];
+    snprintf(tip_buf, sizeof(tip_buf), "Ephemeral stack tooltip");
+    char lbl_sub[24];
+    snprintf(lbl_sub, sizeof(lbl_sub), "Nested Action");
+    ig_menu_item_t sub[1] = {
+        { .label = lbl_sub, .shortcut = "Ctrl+E", .on_select = NULL, .ud = NULL },
+    };
+    ig_menu_item_t items[2] = {
+        { .label = "Stack Item 1", .shortcut = "Ctrl+1", .children = sub, .child_count = 1u },
+        { .label = "Stack Item 2", .shortcut = "Ctrl+2" },
+    };
+    ig_node_t row = IG_NODE_NULL;
+    IG_MOUNT(ctx, parent) {
+        IG_ROW(&(ig_row_t){
+            .w = ig_pct(100.0f), .h = ig_rem(2.5f),
+            .tooltip = tip_buf,
+            .menu_items = items, .menu_count = 2u,
+            .on_right_click = on_sticky_btn_click, .ud = rc_hits,
+        }) {
+            row = ig_builder_parent(ctx);
+            IG_TEXT("Stack Menu Row", &(ig_text_t){ .role = IG_TYPE_BODY });
+        }
+    }
+    /* Poison stack buffers before returning so any uncloned pointer fails immediately */
+    memset(tip_buf, 0x5A, sizeof(tip_buf));
+    memset(lbl_sub, 0x5A, sizeof(lbl_sub));
+    memset(sub,     0x5A, sizeof(sub));
+    memset(items,   0x5A, sizeof(items));
+    return row;
+}
+
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
+static void clobber_stack_frame(void) {
+    volatile uint8_t junk[512];
+    for (size_t i = 0u; i < sizeof(junk); i++) junk[i] = (uint8_t)(i ^ 0xA5u);
+}
+
+static void test_m1b_regressions_menu_sticky_aspect(void) {
+    /* 1. Defect #1 & #5: Deep-cloned stack compound-literal menu + single .on_right_click */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "reg-menu", 640.0f, 480.0f, 1.0f);
+        int rc_hits = 0;
+        ig_node_t row = mount_stack_menu_and_tip_row(ctx, ig_win_root(ctx, win), &rc_hits);
+        clobber_stack_frame();
+        ig_layout_solve(ctx, win);
+
+        ig_rect_t rr = ig_node_rect(ctx, row);
+        float rx = rr.x + rr.w * 0.5f, ry = rr.y + rr.h * 0.5f;
+        /* Full realistic right-click sequence: down -> context_menu -> up must fire once */
+        ig_input_pointer_down(ctx, win, rx, ry, IG_MOUSE_RIGHT, 100u);
+        (void)ig_input_context_menu(ctx, win, rx, ry, 0u, 105u);
+        ig_input_pointer_up(ctx, win, rx, ry, IG_MOUSE_RIGHT, 110u);
+        CHECK(rc_hits == 1, "reg#5: pointer_down(RIGHT) -> context_menu -> pointer_up(RIGHT) fires once");
+        CHECK(ig_context_menu_is_open(ig_win_menu(ctx, win)),
+              "reg#1: stack compound-literal menu_items deep-cloned and opens cleanly");
+
+        /* Close & reopen via Shift+F10 keyboard trigger */
+        ig_context_menu_close(ig_win_menu(ctx, win));
+        ig_focus_set(ctx, row);
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, true, 120u);
+        CHECK(ig_context_menu_is_open(ig_win_menu(ctx, win)),
+              "reg#1: Shift+F10 opens deep-cloned stack menu cleanly");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Defect #3: Fresh ig_ctx_t sticky on IG_ROW, IG_COL, and IG_IMAGE (0 sticky IG_BOX) */
+    for (int kind = 0; kind < 3; kind++) {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "reg-sticky-kind", 400.0f, 300.0f, 1.0f);
+        ig_node_t sc = IG_NODE_NULL, st = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_SCROLL(&(ig_scroll_t){ .w = ig_pct(100.0f), .h = ig_px(200.0f), .scroll_y = true }) { /* ig-lint-ok: test viewport */
+                sc = ig_builder_parent(ctx);
+                if (kind == 0) {
+                    IG_ROW(&(ig_row_t){ .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                                        .w = ig_pct(100.0f), .h = ig_px(32.0f) }) { /* ig-lint-ok: sticky height */
+                        st = ig_builder_parent(ctx);
+                    }
+                } else if (kind == 1) {
+                    IG_COL(&(ig_col_t){ .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                                        .w = ig_pct(100.0f), .h = ig_px(32.0f) }) { /* ig-lint-ok: sticky height */
+                        st = ig_builder_parent(ctx);
+                    }
+                } else {
+                    st = IG_IMAGE(1u, &(ig_image_spec_t){
+                        .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                        .w = ig_px(64.0f), .h = ig_px(32.0f), .decorative = true, /* ig-lint-ok: test image */
+                    });
+                }
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(600.0f) } }) {} /* ig-lint-ok: scroll body */
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_node_set_scroll(ctx, sc, 0.0f, 120.0f);
+        ig_rect_t sr = ig_node_rect(ctx, st);
+        CHECK(nearf(sr.y, 0.0f, 0.5f),
+              kind == 0 ? "reg#3: IG_ROW sticky works in fresh ctx"
+                        : (kind == 1 ? "reg#3: IG_COL sticky works in fresh ctx"
+                                     : "reg#3: IG_IMAGE sticky works in fresh ctx"));
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Defect #4: Clipped sticky header + IG_BUTTON + ellipsized text scrolled 120px */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "reg-clipped-sticky", 480.0f, 320.0f, 1.0f);
+        ig_node_t sc = IG_NODE_NULL, hdr = IG_NODE_NULL, btn = IG_NODE_NULL, txt = IG_NODE_NULL;
+        int btn_hits = 0;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_SCROLL(&(ig_scroll_t){ .w = ig_pct(100.0f), .h = ig_px(200.0f), .scroll_y = true }) { /* ig-lint-ok: test viewport */
+                sc = ig_builder_parent(ctx);
+                IG_BOX(&(ig_box_t){
+                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
+                                .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                                .w = ig_pct(100.0f), .h = ig_px(56.0f), .clip_overflow = true }, /* ig-lint-ok: header height */
+                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                }) {
+                    hdr = ig_builder_parent(ctx);
+                    btn = IG_BUTTON(&(ig_btn_t){
+                        .label = "Pin", .on_click = on_sticky_btn_click, .ud = &btn_hits,
+                    });
+                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f), .min_w = ig_px(0.0f) } }) {
+                        txt = IG_TEXT("Very long sticky section header title that should ellipsize cleanly", &(ig_text_t){
+                            .role = IG_TYPE_BODY, .overflow = IG_TEXT_ELLIPSIS,
+                        });
+                    }
+                }
+                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(600.0f) } }) {} /* ig-lint-ok: scroll body */
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_node_set_scroll(ctx, sc, 0.0f, 120.0f);
+
+        ig_render_plan_t plan;
+        ig_render_plan_init(&plan, ig_alloc_default());
+        (void)ig_render_plan_compile(ctx, win, &plan, true);
+        bool saw_hdr = false, saw_btn = false, saw_txt = false;
+        for (uint32_t i = 0u; i < plan.cmd_count; i++) {
+            if (ig_node_eq(plan.cmds[i].node, hdr) && plan.cmds[i].kind == IG_CMD_RECT) saw_hdr = true;
+            if (ig_node_eq(plan.cmds[i].node, btn) && plan.cmds[i].kind == IG_CMD_RECT) saw_btn = true;
+            if (ig_node_eq(plan.cmds[i].node, txt) && plan.cmds[i].kind == IG_CMD_TEXT) saw_txt = true;
+        }
+        CHECK(saw_hdr && saw_btn && saw_txt,
+              "reg#4: clipped sticky header, child button, and ellipsized text all emit render cmds at scroll=120");
+        ig_render_plan_free(&plan);
+
+        ig_rect_t br = ig_node_rect(ctx, btn);
+        CHECK(br.y >= 0.0f && br.y + br.h <= 57.0f, "reg#4: sticky child button rect stays pinned inside [0..56]");
+        float bx = br.x + br.w * 0.5f, by = br.y + br.h * 0.5f;
+        ig_input_pointer_down(ctx, win, bx, by, IG_MOUSE_LEFT, 200u);
+        ig_input_pointer_up(ctx, win, bx, by, IG_MOUSE_LEFT, 210u);
+        CHECK(btn_hits == 1, "reg#4: clicking button inside clipped sticky header at scroll=120 registers click");
+
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        bool audit_ok = ig_audit_window(ctx, win, &rep);
+        CHECK(audit_ok, "reg#4: scrolled clipped sticky header passes ig_audit_window cleanly");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. Defect #8: Non-finite aspect_ratio (INFINITY / NAN) guarded safely */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "reg-ar-nan", 400.0f, 300.0f, 1.0f);
+        ig_node_t b_inf = IG_NODE_NULL, b_nan = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_px(100.0f), .h = ig_px(40.0f), .aspect_ratio = (float)INFINITY }, /* ig-lint-ok: test size */
+            }) { b_inf = ig_builder_parent(ctx); }
+            IG_BOX(&(ig_box_t){
+                .layout = { .w = ig_px(100.0f), .h = ig_px(40.0f), .aspect_ratio = (float)NAN }, /* ig-lint-ok: test size */
+            }) { b_nan = ig_builder_parent(ctx); }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t ri = ig_node_rect(ctx, b_inf);
+        ig_rect_t rn = ig_node_rect(ctx, b_nan);
+        CHECK(isfinite(ri.w) && isfinite(ri.h) && ri.w > 0.0f && ri.h > 0.0f,
+              "reg#8: aspect_ratio=INFINITY produces finite valid rect");
+        CHECK(isfinite(rn.w) && isfinite(rn.h) && rn.w > 0.0f && rn.h > 0.0f,
+              "reg#8: aspect_ratio=NAN produces finite valid rect");
+        ig_ctx_destroy(ctx);
+    }
+}
+
+static void test_m1b_regressions_flip_and_modal_settle(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "reg-flip-modal", 640.0f, 480.0f, 1.0f);
+
+    flip_list_t fl;
+    memset(&fl, 0, sizeof(fl));
+    fl.count = 3u;
+    fl.keys[0] = 1u; fl.keys[1] = 2u; fl.keys[2] = 3u;
+    ig_sig_t list_sig   = ig_sig_ptr(ctx, &fl);
+    ig_sig_t modal_open = ig_sig_bool(ctx, false);
+    ig_node_t modal_dlg = IG_NODE_NULL;
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f) } }) {
+            ig_for(ctx, ig_builder_parent(ctx), list_sig, flip_count_fn, flip_key_fn, flip_mount_row, &fl);
+        }
+        IG_MODAL(&(ig_modal_t){ .title = "Settle Test", .open = modal_open }) {
+            modal_dlg = ig_node_parent(ctx, ig_builder_parent(ctx));
+            IG_BUTTON(&(ig_btn_t){ .label = "Done" });
+        }
+    }
+    ig_layout_solve(ctx, win);
+
+    /* Defect #6: Rapid mid-flight reorder [1,2,3] -> [3,2,1] -> tick 33ms -> [3,1,2] */
+    fl.keys[0] = 3u; fl.keys[1] = 2u; fl.keys[2] = 1u;
+    ig_sig_notify(ctx, list_sig);
+    ig_layout_solve(ctx, win);
+
+    (void)ig_anim_tick(ctx, 0.033f);
+    uint32_t r1_idx = 0u, r3_idx = 0u;
+    CHECK(ig_node_resolve(ctx, fl.row_nodes[0], &r1_idx) &&
+          ig_node_resolve(ctx, fl.row_nodes[2], &r3_idx), "reg#6: row handles valid mid-flight");
+    const ig_style_ext_t *e1_pre = ig_node_style_ext_ro(ctx, r1_idx);
+    const ig_style_ext_t *e3_pre = ig_node_style_ext_ro(ctx, r3_idx);
+    float vis1_before = ctx->nodes.layout_out[r1_idx].rect.y + ((e1_pre && e1_pre->has_transform) ? e1_pre->transform.ty : 0.0f);
+    float vis3_before = ctx->nodes.layout_out[r3_idx].rect.y + ((e3_pre && e3_pre->has_transform) ? e3_pre->transform.ty : 0.0f);
+
+    /* Second reorder while still mid-flight */
+    fl.keys[0] = 3u; fl.keys[1] = 1u; fl.keys[2] = 2u;
+    ig_sig_notify(ctx, list_sig);
+    ig_layout_solve(ctx, win);
+
+    const ig_style_ext_t *e1_post = ig_node_style_ext_ro(ctx, r1_idx);
+    const ig_style_ext_t *e3_post = ig_node_style_ext_ro(ctx, r3_idx);
+    float vis1_after = ctx->nodes.layout_out[r1_idx].rect.y + ((e1_post && e1_post->has_transform) ? e1_post->transform.ty : 0.0f);
+    float vis3_after = ctx->nodes.layout_out[r3_idx].rect.y + ((e3_post && e3_post->has_transform) ? e3_post->transform.ty : 0.0f);
+    CHECK(fabsf(vis1_after - vis1_before) < 1.0f,
+          "reg#6: mid-flight reorder preserves continuous visual y on moved item 1 (0 teleport)");
+    CHECK(fabsf(vis3_after - vis3_before) < 1.0f,
+          "reg#6: mid-flight reorder preserves continuous visual y on item 3 (0 teleport)");
+
+    /* Also test exact zero-delta return to resting visual slot while ty anim is still active */
+    float cur_r1_y = ctx->nodes.layout_out[r1_idx].rect.y;
+    float cur_r3_y = ctx->nodes.layout_out[r3_idx].rect.y;
+    float exact_step = cur_r1_y - cur_r3_y; /* row 1 is at slot 1, row 3 at slot 0 */
+    ig_affine2d_t fake_tf = ig_affine_identity();
+    fake_tf.ty = -exact_step;
+    ig_node_set_transform(ctx, fl.row_nodes[0], fake_tf);
+    (void)ig_transition_node(ctx, fl.row_nodes[0], IG_ANIM_PROP_TY, 0.0f, 0.2f, IG_EASE_OUT_CUBIC);
+    /* Re-record with visual y == cur_r3_y, then reorder row 1 to slot 0 -> dy == 0 */
+    fl.keys[0] = 1u; fl.keys[1] = 3u; fl.keys[2] = 2u;
+    ig_sig_notify(ctx, list_sig);
+    ig_layout_solve(ctx, win);
+    e1_post = ig_node_style_ext_ro(ctx, r1_idx);
+    float ty_zero_delta = (e1_post && e1_post->has_transform) ? e1_post->transform.ty : 0.0f;
+    CHECK(fabsf(ty_zero_delta) < 0.5f,
+          "reg#6: zero-delta FLIP cancels stale IG_ANIM_PROP_TY and clears residual ty");
+    tick_to_rest(ctx);
+
+    /* Defect #7: Opening IG_MODAL after frame 0 drains cleanly to opacity=1.0 & 0 active anims */
+    ig_sig_set_bool(ctx, modal_open, true);
+    CHECK(ig_anim_active_count(ctx) > 0u, "reg#7: opening IG_MODAL after frame 0 starts entrance anim");
+    for (int i = 0; i < 32; i++) {
+        bool had = ig_anim_active_count(ctx) > 0u;
+        bool more = ig_anim_tick(ctx, 0.016f);
+        ig_layout_solve(ctx, win);
+        if (i >= 3 && !had && !more) break;
+    }
+    uint32_t midx = 0u;
+    CHECK(ig_node_resolve(ctx, modal_dlg, &midx) && nearf(ctx->nodes.style_hot[midx].opacity, 1.0f, 0.001f),
+          "reg#7: 32-step settle drain brings opened IG_MODAL to full opacity=1.0");
+    CHECK(ig_anim_active_count(ctx) == 0u, "reg#7: 32-step settle drain leaves 0 active animations");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_declarative_positioning_and_hot_slab();
     test_sticky_scroll_headers();
     test_interactive_and_hover_reveal();
     test_flip_and_component_motion();
+    test_m1b_regressions_menu_sticky_aspect();
+    test_m1b_regressions_flip_and_modal_settle();
 
     printf("test_v5_m1b: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

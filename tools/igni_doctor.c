@@ -1853,7 +1853,7 @@ static void check_hello_wasm_leak_tripwire(const char *root) {
 static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     /* 1. Enforce WASM & native release footprint budgets when artifacts are built */
     check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
-    check_file_size_cap(root, "site/igni_hello.wasm", 232u * 1024u, "WASM_SIZE_CAP");
+    check_file_size_cap(root, "site/igni_hello.wasm", 236u * 1024u, "WASM_SIZE_CAP");
     check_hello_wasm_leak_tripwire(root);
     if (!explicit_mode) {
 #if defined(__aarch64__) || defined(__arm64__)

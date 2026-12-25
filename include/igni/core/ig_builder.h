@@ -384,7 +384,9 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_(ig_ctx_t *ctx, const ig_row_t
     const struct ig_menu_item *mi = spec ? spec->menu_items : NULL;
     uint32_t mc      = spec ? spec->menu_count : 0u;
     bool has_rev     = spec && spec->show_on_parent_hover;
+    bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
     ig_node_t node   = ig_build_row_plain_(ctx, spec);
+    if (is_sticky)     ig_sticky_register_(ctx);
     if (has_inter)     ig_build_attach_row_inter_(ctx, node, spec);
     if (tip)           ig_build_attach_tooltip_(ctx, node, tip);
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);
@@ -401,7 +403,9 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_(ig_ctx_t *ctx, const ig_col_t
     const struct ig_menu_item *mi = spec ? spec->menu_items : NULL;
     uint32_t mc      = spec ? spec->menu_count : 0u;
     bool has_rev     = spec && spec->show_on_parent_hover;
+    bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
     ig_node_t node   = ig_build_col_plain_(ctx, spec);
+    if (is_sticky)     ig_sticky_register_(ctx);
     if (has_inter)     ig_build_attach_col_inter_(ctx, node, spec);
     if (tip)           ig_build_attach_tooltip_(ctx, node, tip);
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);
@@ -443,6 +447,14 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_bt
 ig_node_t ig_build_slider(ig_ctx_t *ctx, const ig_slider_t *spec);
 ig_node_t ig_build_icon(ig_ctx_t *ctx, ig_icon_t icon, const ig_icon_spec_t *spec);
 ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec);
+ig_node_t ig_build_image_plain_(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec);
+IG_ALWAYS_INLINE_ ig_node_t ig_build_image_dispatch_(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec) {
+    bool is_sticky = spec && spec->pos == IG_POS_STICKY;
+    ig_node_t node = ig_build_image_plain_(ctx, img_id, spec);
+    if (is_sticky) ig_sticky_register_(ctx);
+    return node;
+}
+#define ig_build_image(ctx, id, ...) ig_build_image_dispatch_((ctx), (id), __VA_ARGS__)
 ig_node_t ig_build_spacer(ig_ctx_t *ctx);
 
 /* Switch builder helpers for IG_SWITCH / IG_MATCH ergonomics */
@@ -484,7 +496,7 @@ void       ig_builder_switch_end(ig_ctx_t *ctx);
 #define IG_BUTTON(...)             ig_build_button_dispatch_(_ig_ctx, (__VA_ARGS__))
 #define IG_SLIDER(...)             ig_build_slider(_ig_ctx, (__VA_ARGS__))
 #define IG_ICON(ic, ...)           ig_build_icon(_ig_ctx, (ic), (__VA_ARGS__))
-#define IG_IMAGE(id, ...)          ig_build_image(_ig_ctx, (id), (__VA_ARGS__))
+#define IG_IMAGE(id, ...)          ig_build_image_dispatch_(_ig_ctx, (id), (__VA_ARGS__))
 #define IG_SPACER()                ig_build_spacer(_ig_ctx)
 
 #define IG_SHOW(cond_sig, mount_then, mount_else, ud) \

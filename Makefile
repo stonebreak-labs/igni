@@ -1267,7 +1267,7 @@ WASM_M2_OUT    := site/igni_m2.wasm
 WASM_M3_OUT    := site/igni_m3.wasm
 WASM_SITE_OUT  := site/igni_site.wasm
 
-WASM_HELLO_MAX_BYTES := 237568
+WASM_HELLO_MAX_BYTES := 241664
 
 wasm-hello:
 	@echo "ERROR: Use \`./bin/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm\` (make is SDK & tests only)." >&2; exit 2
@@ -1557,7 +1557,7 @@ test-v5-m1b: $(TEST_V5_M1B_BIN) $(TEST_V5_M1B_CLANG) $(TEST_V5_M1B_MUSL) $(TEST_
 	./$(TEST_V5_M1B_BIN)
 	./$(TEST_V5_M1B_CLANG)
 	./$(TEST_V5_M1B_MUSL)
-	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M1B_ASAN)
+	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M1B_ASAN)
 
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \

@@ -338,7 +338,7 @@ static void ig_vec_cache_store(ig_ctx_t *ctx, ig_node_content_t *cn,
 }
 
 static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan, bool in_xform,
-                            float slide_dx, float slide_dy) {
+                            float slide_dx, float slide_dy, ig_rect_t parent_clip, bool use_parent_clip) {
     ig_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx]) return;
     if (ig_node_is_display_hidden(ctx, idx)) {
@@ -393,12 +393,15 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     }
 
     /* 1. Optional 2D Affine Transform / Group Opacity Layer */
-    bool has_tf       = (stx != NULL && stx->has_transform);
-    bool child_xform  = in_xform || has_tf;
-    bool self_vis     = child_xform || ig_rects_overlap_pad(eff_rect, lo->clip_rect, 4.0f);
-    bool push_clip    = (li->flags & (IG_LH_SCROLL_X | IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW)) != 0u;
+    ig_rect_t cur_clip = use_parent_clip ? parent_clip : lo->clip_rect;
+    bool in_sticky     = use_parent_clip ||
+                         (li->pos == (uint8_t)IG_POS_STICKY && (fabsf(sdx) > 0.001f || fabsf(sdy) > 0.001f));
+    bool has_tf        = (stx != NULL && stx->has_transform);
+    bool child_xform   = in_xform || has_tf;
+    bool self_vis      = child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, 4.0f);
+    bool push_clip     = (li->flags & (IG_LH_SCROLL_X | IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW)) != 0u;
     if (!child_xform && push_clip) {
-        ig_rect_t pre_clipped = ig_rect_intersect(lo->clip_rect, eff_rect);
+        ig_rect_t pre_clipped = ig_rect_intersect(cur_clip, eff_rect);
         if (pre_clipped.w <= 0.0f || pre_clipped.h <= 0.0f) {
             /* Entire clipped container & its children are outside viewport/ancestor clip */
             bool has_sh = (stx && stx->shadow.enabled) || (st->elev != (uint8_t)IG_ELEV_0);
@@ -665,7 +668,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
     /* 5. Leaf Content Primitives (culled cleanly when completely outside clip_rect) */
     if (cn && n->kind[idx] == IG_NODE_TEXT && cn->text_len > 0u &&
-        (child_xform || ig_rects_overlap_pad(eff_rect, lo->clip_rect, 8.0f))) {
+        (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, 8.0f))) {
         float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
         bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
 
@@ -907,7 +910,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             }
         }
     } else if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u &&
-               (child_xform || ig_rects_overlap_pad(eff_rect, lo->clip_rect, cn->vec_stroke_w + 4.0f))) {
+               (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, cn->vec_stroke_w + 4.0f))) {
         ig_render_cmd_t *vc = ig_plan_push_cmd(plan, IG_CMD_VECTOR_PATH, h);
         if (vc) {
             vc->rect           = eff_rect;
@@ -979,6 +982,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     /* 6. Balanced Clip Scissor & Z-Sorted Children */
     bool clip_empty = false;
     bool did_clip   = false;
+    ig_rect_t next_clip = cur_clip;
     if (push_clip) {
         ig_rect_t  clip_box = eff_rect;
         ig_radii_t clip_rad = eff_rad;
@@ -993,7 +997,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             clip_rad.br = eff_rad.br > bw ? (eff_rad.br - bw) : 0.0f;
             clip_rad.bl = eff_rad.bl > bw ? (eff_rad.bl - bw) : 0.0f;
         }
-        ig_rect_t clipped = child_xform ? clip_box : ig_rect_intersect(lo->clip_rect, clip_box);
+        ig_rect_t clipped = child_xform ? clip_box : ig_rect_intersect(cur_clip, clip_box);
+        next_clip = clipped;
         clip_empty = (!child_xform && (clipped.w <= 0.0f || clipped.h <= 0.0f));
         if (!clip_empty) {
             ig_render_cmd_t *cp = ig_plan_push_cmd(plan, IG_CMD_CLIP_PUSH, h);
@@ -1023,7 +1028,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         if (!need_z_sort) {
             /* Fast path (99% of containers): O(C), 0 allocations — direct forward DOM order */
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
-                ig_compile_node(ctx, c, plan, child_xform, child_dx, child_dy);
+                ig_compile_node(ctx, c, plan, child_xform, child_dx, child_dy, next_clip, in_sticky);
             }
         } else {
             uint32_t cc = n->child_count[idx];
@@ -1043,7 +1048,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 }
                 ig_sort_paint_children(arr, k);
                 for (uint32_t i = 0; i < k; i++) {
-                    ig_compile_node(ctx, arr[i].idx, plan, child_xform, child_dx, child_dy);
+                    ig_compile_node(ctx, arr[i].idx, plan, child_xform, child_dx, child_dy, next_clip, in_sticky);
                 }
                 if (arr != stack_buf) ig_mem_free(&ctx->alloc, arr);
             }
@@ -1099,10 +1104,10 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         ig_render_cmd_t *fr = ig_plan_push_cmd(plan, IG_CMD_RECT, h);
         if (fr) {
             bool outset_clipped =
-                (eff_rect.x - 2.0f < lo->clip_rect.x - 0.25f) ||
-                (eff_rect.y - 2.0f < lo->clip_rect.y - 0.25f) ||
-                (eff_rect.x + eff_rect.w + 2.0f > lo->clip_rect.x + lo->clip_rect.w + 0.25f) ||
-                (eff_rect.y + eff_rect.h + 2.0f > lo->clip_rect.y + lo->clip_rect.h + 0.25f);
+                (eff_rect.x - 2.0f < cur_clip.x - 0.25f) ||
+                (eff_rect.y - 2.0f < cur_clip.y - 0.25f) ||
+                (eff_rect.x + eff_rect.w + 2.0f > cur_clip.x + cur_clip.w + 0.25f) ||
+                (eff_rect.y + eff_rect.h + 2.0f > cur_clip.y + cur_clip.h + 0.25f);
             if (outset_clipped) {
                 float ins = (eff_rect.w > 8.0f && eff_rect.h > 8.0f) ? 1.0f : 0.0f;
                 fr->rect   = (ig_rect_t){ eff_rect.x + ins, eff_rect.y + ins,
@@ -1160,7 +1165,7 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
         ctx->find_pre_compile(ctx, win);
     }
 
-    ig_compile_node(ctx, ridx, plan, false, 0.0f, 0.0f);
+    ig_compile_node(ctx, ridx, plan, false, 0.0f, 0.0f, ctx->nodes.layout_out[ridx].clip_rect, false);
 
     /* Lightweight paint-only bottom-left hover URL preview pill (0 nodes, 0 layout passes) */
     if (!ig_node_is_null(ctx->hover_href_node) && ig_node_is_alive(ctx, ctx->hover_href_node) &&
