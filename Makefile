@@ -781,7 +781,7 @@ $(IGNI_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(IGNI_OBJ
 $(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) tools/ig_minipng.h $(INIT_BLOB_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -I$(BUILD_DIR) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_build.o: tools/igni_build.c tools/igni_build_mod_wrap.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
@@ -887,7 +887,7 @@ $(MUSL_TOOL_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(MUS
 $(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) tools/ig_minipng.h $(INIT_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_build.o: tools/igni_build.c tools/igni_build_mod_wrap.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_lint.o: tools/igni_lint.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)

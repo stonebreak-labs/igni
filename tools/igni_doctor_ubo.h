@@ -151,17 +151,16 @@ static bool sh_parse_header_contract(const char *hdr_txt,
     return all_found;
 }
 
-static void sh_check_transpiler_ubo(const char *root,
-                                    const sh_ubo_field_t *hdr_fields,
-                                    uint32_t field_count) {
-    char path[512];
-    snprintf(path, sizeof(path), "%s/src/core/ig_shader_transpile.c", root);
-    char *txt = read_file_text(path);
-    if (!txt) return;
+static void sh_check_transpiler_table(const char *txt,
+                                      const char *table_name,
+                                      const sh_ubo_field_t *hdr_fields,
+                                      uint32_t field_count) {
+    char pat[64];
+    snprintf(pat, sizeof(pat), "%s[", table_name);
 
     const char *p = txt;
     int tables = 0;
-    while ((p = strstr(p, "k_ubo_fields[")) != NULL) {
+    while ((p = strstr(p, pat)) != NULL) {
         int lno = line_number_at(txt, p);
         const char *rb = strchr(p, ']');
         if (!rb) break;
@@ -173,7 +172,14 @@ static void sh_check_transpiler_ubo(const char *root,
         }
         const char *brace = strchr(eq, '{');
         const char *end   = brace ? strchr(brace, '}') : NULL;
-        if (!brace || !end) break;
+        if (!brace || !end) {
+            char msg[256];
+            snprintf(msg, sizeof(msg),
+                     "Transpiler %s[] initializer is missing closing '}'", table_name);
+            add_drift("src/core/ig_shader_transpile.c", lno, "SHADER_UBO_DRIFT", msg);
+            tables++;
+            break;
+        }
         tables++;
 
         uint32_t got = 0u;
@@ -191,8 +197,8 @@ static void sh_check_transpiler_ubo(const char *root,
             if (got < field_count && strcmp(name, hdr_fields[got].name) != 0) {
                 char msg[256];
                 snprintf(msg, sizeof(msg),
-                         "Transpiler k_ubo_fields[%u] = '%.60s' drifts from ig_shader.h ('%.60s')",
-                         (unsigned)got, name, hdr_fields[got].name);
+                         "Transpiler %s[%u] = '%.60s' drifts from ig_shader.h ('%.60s')",
+                         table_name, (unsigned)got, name, hdr_fields[got].name);
                 add_drift("src/core/ig_shader_transpile.c", lno, "SHADER_UBO_DRIFT", msg);
             }
             got++;
@@ -201,17 +207,32 @@ static void sh_check_transpiler_ubo(const char *root,
         if (got != field_count) {
             char msg[256];
             snprintf(msg, sizeof(msg),
-                     "Transpiler k_ubo_fields count (%u) != ig_shader.h (%u)",
-                     (unsigned)got, (unsigned)field_count);
+                     "Transpiler %s count (%u) != ig_shader.h (%u)",
+                     table_name, (unsigned)got, (unsigned)field_count);
             add_drift("src/core/ig_shader_transpile.c", lno, "SHADER_UBO_DRIFT", msg);
         }
         p = end + 1;
     }
 
     if (tables == 0) {
-        add_drift("src/core/ig_shader_transpile.c", 0, "SHADER_UBO_DRIFT",
-                  "Transpiler missing k_ubo_fields[] IgShaderUbo table");
+        char msg[256];
+        snprintf(msg, sizeof(msg),
+                 "Transpiler missing %s[] IgShaderUbo table", table_name);
+        add_drift("src/core/ig_shader_transpile.c", 0, "SHADER_UBO_DRIFT", msg);
     }
+}
+
+static void sh_check_transpiler_ubo(const char *root,
+                                    const sh_ubo_field_t *hdr_fields,
+                                    uint32_t field_count) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/src/core/ig_shader_transpile.c", root);
+    char *txt = read_file_text(path);
+    if (!txt) return;
+
+    sh_check_transpiler_table(txt, "k_ubo_fields", hdr_fields, field_count);
+    sh_check_transpiler_table(txt, "k_ubo_names",  hdr_fields, field_count);
+
     if (strstr(txt, "\"u_image\"") == NULL || strstr(txt, "\"u_image_b\"") == NULL) {
         add_drift("src/core/ig_shader_transpile.c", 0, "SHADER_UBO_DRIFT",
                   "Transpiler missing u_image / u_image_b dual-sampler declarations");
@@ -237,6 +258,8 @@ static void sh_check_cli_template_ubo(const char *root,
     }
     const char *end = strstr(ubo, "};");
     if (!end) {
+        add_drift("tools/igni_shader.c", line_number_at(txt, ubo), "SHADER_UBO_DRIFT",
+                  "k_shader_template `uniform IgShaderUbo {` is missing closing `};`");
         free(txt);
         return;
     }

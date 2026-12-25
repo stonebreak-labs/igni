@@ -5,6 +5,7 @@
 #include <igni/backends/wayland/ig_wayland.h>
 
 #include <ctype.h>
+#include <dirent.h>
 #include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>

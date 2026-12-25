@@ -425,6 +425,250 @@ static void test_workbench_detach_mod_dir(void) {
     rmdir(tmp_dir);
 }
 
+/* ==================== 4c. Foreign UNIX Socket Protection ==================== */
+
+static pid_t spawn_foreign_unix_listener(const char *sock_path, bool spoof_wb_json) {
+    int lfd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (lfd < 0) return -1;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%.107s", sock_path);
+    if (bind(lfd, (struct sockaddr *)&addr, sizeof(addr)) != 0 || listen(lfd, 8) != 0) {
+        close(lfd);
+        return -1;
+    }
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(lfd);
+        return -1;
+    }
+    if (pid == 0) {
+        for (;;) {
+            int cfd = accept(lfd, NULL, NULL);
+            if (cfd < 0) {
+                if (errno == EINTR) continue;
+                break;
+            }
+            if (spoof_wb_json) {
+                char req[128];
+                ssize_t nr = read(cfd, req, sizeof(req));
+                (void)nr;
+                static const char k_spoof[] = "{\"ok\":true,\"reload_gen\":1}\n";
+                ssize_t nw = write(cfd, k_spoof, sizeof(k_spoof) - 1u);
+                (void)nw;
+            } else {
+                sleep_ms(50);
+            }
+            close(cfd);
+        }
+        close(lfd);
+        _exit(0);
+    }
+    close(lfd);
+    return pid;
+}
+
+static void stop_child_pid(pid_t pid) {
+    if (pid <= 1) return;
+    (void)kill(pid, SIGTERM);
+    for (int i = 0; i < 40; i++) {
+        if (waitpid(pid, NULL, WNOHANG) == pid) return;
+        sleep_ms(15);
+    }
+    (void)kill(pid, SIGKILL);
+    while (waitpid(pid, NULL, 0) < 0 && errno == EINTR) {}
+}
+
+static bool can_connect_unix_sock(const char *sock_path) {
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    if (fd < 0) return false;
+    struct sockaddr_un addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sun_family = AF_UNIX;
+    snprintf(addr.sun_path, sizeof(addr.sun_path), "%.107s", sock_path);
+    bool ok = (connect(fd, (struct sockaddr *)&addr, sizeof(addr)) == 0);
+    close(fd);
+    return ok;
+}
+
+static void test_workbench_detach_refuses_foreign_socket(void) {
+    char tmp_dir[] = "/tmp/ig_v5_m4_for_XXXXXX";
+    if (!mkdtemp(tmp_dir)) {
+        CHECK(false, "mkdtemp for foreign socket protection test");
+        return;
+    }
+    char sock1[320], sock2[320], logp[320];
+    snprintf(sock1, sizeof(sock1), "%s/foreign.sock", tmp_dir);
+    snprintf(sock2, sizeof(sock2), "%s/spoof.sock",   tmp_dir);
+    snprintf(logp,  sizeof(logp),  "%s/wb.log",       tmp_dir);
+
+    /* Case A: live non-workbench listener (e.g., compositor / tmux / ssh-agent) */
+    pid_t fpid = spawn_foreign_unix_listener(sock1, false);
+    CHECK(fpid > 1, "spawned live foreign UNIX socket listener");
+    if (fpid > 1) {
+        char *argv[] = {
+            "./bin/igni", "workbench", "examples/hello_app",
+            "--detach", "--headless", "--ctl-sock", sock1, "--log", logp, "--json", NULL
+        };
+        proc_res_t r = run_exec(argv);
+        struct stat st;
+        CHECK(r.rc != 0 && r.out && strstr(r.out, "\"ok\":false") != NULL,
+              "igni workbench --detach refuses live foreign UNIX socket with non-zero error");
+        CHECK(kill(fpid, 0) == 0,
+              "foreign UNIX socket listener PID remains alive (never signaled)");
+        CHECK(lstat(sock1, &st) == 0 && S_ISSOCK(st.st_mode) && can_connect_unix_sock(sock1),
+              "foreign UNIX socket file remains intact and accepting connections");
+        proc_free(&r);
+        stop_child_pid(fpid);
+    }
+
+    /* Case B: live foreign listener spoofing workbench JSON without igni workbench cmdline */
+    pid_t spid = spawn_foreign_unix_listener(sock2, true);
+    CHECK(spid > 1, "spawned spoofed-JSON foreign UNIX socket listener");
+    if (spid > 1) {
+        char *argv[] = {
+            "./bin/igni", "workbench", "examples/hello_app",
+            "--detach", "--headless", "--ctl-sock", sock2, "--log", logp, "--json", NULL
+        };
+        proc_res_t r = run_exec(argv);
+        struct stat st;
+        CHECK(r.rc != 0 && r.out && strstr(r.out, "\"ok\":false") != NULL,
+              "igni workbench --detach refuses spoofed JSON listener failing /proc cmdline check");
+        CHECK(kill(spid, 0) == 0,
+              "spoofed foreign listener PID remains alive (never signaled)");
+        CHECK(lstat(sock2, &st) == 0 && S_ISSOCK(st.st_mode) && can_connect_unix_sock(sock2),
+              "spoofed foreign UNIX socket file remains intact");
+        proc_free(&r);
+        stop_child_pid(spid);
+    }
+
+    unlink(sock1);
+    unlink(sock2);
+    unlink(logp);
+    rmdir(tmp_dir);
+}
+
+/* ==================== 4d. int main(void) + project shaders + struct { int main; } + multi-TU ==================== */
+
+static void test_workbench_detach_main_void_shaders_and_struct_main(void) {
+    char tmp_dir[] = "/tmp/ig_v5_m4_shapp_XXXXXX";
+    if (!mkdtemp(tmp_dir)) {
+        CHECK(false, "mkdtemp for main(void) + shader app test");
+        return;
+    }
+    char sh_dir[340], src_dir[340], bld_dir[340], bsh_dir[360];
+    char frag[380], gen_h[400], main_c[380], helper_c[380], sock[360], logp[360];
+    snprintf(sh_dir,   sizeof(sh_dir),   "%s/shaders",       tmp_dir);
+    snprintf(src_dir,  sizeof(src_dir),  "%s/src",           tmp_dir);
+    snprintf(bld_dir,  sizeof(bld_dir),  "%s/build",         tmp_dir);
+    snprintf(bsh_dir,  sizeof(bsh_dir),  "%s/build/shaders", tmp_dir);
+    snprintf(frag,     sizeof(frag),     "%s/demo.frag",     sh_dir);
+    snprintf(gen_h,    sizeof(gen_h),    "%s/demo.h",        bsh_dir);
+    snprintf(main_c,   sizeof(main_c),   "%s/main.c",        tmp_dir);
+    snprintf(helper_c, sizeof(helper_c), "%s/helper.c",      src_dir);
+    snprintf(sock,     sizeof(sock),     "%s/wb.sock",       tmp_dir);
+    snprintf(logp,     sizeof(logp),     "%s/wb.log",        tmp_dir);
+    mkdir(sh_dir, 0755);
+    mkdir(src_dir, 0755);
+
+    char *init_av[] = { "./bin/igni", "shader", "init", frag, NULL };
+    proc_res_t ir = run_exec(init_av);
+    CHECK(ir.rc == 0 && access(frag, R_OK) == 0, "created shaders/demo.frag via igni shader init");
+    proc_free(&ir);
+
+    write_text_file(helper_c,
+                    "#include <igni/igni.h>\n"
+                    "void app_mount_helper_badge(ig_ctx_t *ctx, int val) {\n"
+                    "    (void)val;\n"
+                    "    (void)ig_build_badge(ctx, &(ig_badge_t){ .text = \"Multi-TU Ready\", .tone = IG_TONE_ACCENT });\n"
+                    "}\n");
+
+    write_text_file(main_c,
+                    "#include <igni/igni.h>\n"
+                    "#include \"shaders/demo.h\"\n"
+                    "typedef struct { int main; } app_cfg_t;\n"
+                    "extern void app_mount_helper_badge(ig_ctx_t *ctx, int val);\n"
+                    "static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+                    "    (void)ud;\n"
+                    "    app_cfg_t cfg = { .main = 42 };\n"
+                    "    ig_shader_desc_t sd = ig_shader_desc_demo(\"app.demo\");\n"
+                    "    ig_shader_t sh = ig_shader_register(ctx, &sd);\n"
+                    "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+                    "        IG_BOX(&(ig_box_t){\n"
+                    "            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f),\n"
+                    "                        .pad = ig_pad_rem(1.0f), .scroll_y = true, .auto_gutter = true },\n"
+                    "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
+                    "        }) {\n"
+                    "            app_mount_helper_badge(ctx, cfg.main);\n"
+                    "            IG_TEXT(\"Void Main Shader App\", &(ig_text_t){ .role = IG_TYPE_H3, .wrap = true });\n"
+                    "            (void)IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){\n"
+                    "                .shader = sh, .w = ig_pct(100.0f), .h = ig_rem(8.0f),\n"
+                    "                .radius_rem = 0.5f, .a11y_label = \"Demo shader canvas\",\n"
+                    "            });\n"
+                    "        }\n"
+                    "    }\n"
+                    "}\n"
+                    "int main(void) {\n"
+                    "    app_cfg_t cfg = { .main = 1 };\n"
+                    "    ig_app_desc_t desc = {\n"
+                    "        .title     = \"Void Main Shader App\",\n"
+                    "        .app_id    = \"void-main-shader-app\",\n"
+                    "        .default_w = 640.0f,\n"
+                    "        .default_h = 480.0f,\n"
+                    "        .on_mount  = on_mount,\n"
+                    "    };\n"
+                    "    return cfg.main ? ig_app_run(&desc, 0, NULL) : 1;\n"
+                    "}\n");
+
+    char *start_av[] = {
+        "./bin/igni", "workbench", tmp_dir,
+        "--detach", "--headless", "--ctl-sock", sock, "--log", logp, "--json", NULL
+    };
+    proc_res_t sr = run_exec(start_av);
+    long pid = parse_json_pid(sr.out);
+    CHECK(sr.rc == 0 && pid > 1 && sr.out && strstr(sr.out, "\"detached\":true") != NULL,
+          "igni workbench --detach builds & launches int main(void) + shaders/demo.frag + struct { int main; } + src/helper.c");
+    if (sr.rc != 0 || pid <= 1) {
+        fprintf(stderr, "shader app detach output (rc=%d):\n%s\n", sr.rc, sr.out ? sr.out : "");
+    }
+    proc_free(&sr);
+
+    CHECK(access(gen_h, R_OK) == 0,
+          "igni build --mod preserved real proj_dir and auto-compiled build/shaders/demo.h");
+
+    if (pid > 1) {
+        char *st_av[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+        proc_res_t st = run_exec(st_av);
+        CHECK(st.rc == 0 && st.out &&
+              strstr(st.out, "\"ok\":true") != NULL &&
+              strstr(st.out, "\"has_error\":false") != NULL &&
+              strstr(st.out, "Void Main Shader App") != NULL,
+              "detached int main(void) + shader app reports Void Main Shader App with has_error:false");
+        proc_free(&st);
+
+        char *au_av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-audit", NULL };
+        proc_res_t au = run_exec(au_av);
+        CHECK(au.rc == 0 && au.out && strstr(au.out, "\"ok\":true") != NULL,
+              "igni ctl assert-audit passes on detached int main(void) + shader app");
+        proc_free(&au);
+
+        char *qt_av[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        proc_res_t qt = run_exec(qt_av);
+        proc_free(&qt);
+        bool gone = wait_pid_gone((pid_t)pid, 3000);
+        if (!gone) (void)kill((pid_t)pid, SIGKILL);
+        CHECK(gone && wait_file_gone(sock, 1000),
+              "detached int main(void) + shader app exits cleanly and unlinks socket on quit");
+    }
+
+    unlink(gen_h); rmdir(bsh_dir); rmdir(bld_dir);
+    unlink(frag); rmdir(sh_dir);
+    unlink(helper_c); rmdir(src_dir);
+    unlink(main_c); unlink(sock); unlink(logp);
+    rmdir(tmp_dir);
+}
+
 /* ==================== 5. SHADER_UBO_DRIFT Positive & Negative Gate ==================== */
 
 static const char *const k_valid_shader_h =
@@ -479,8 +723,8 @@ static void test_shader_ubo_drift_gate(void) {
         CHECK(false, "mkdtemp for SHADER_UBO_DRIFT tests");
         return;
     }
-    char d_inc[320], d_igni[340], d_core[360], d_sk[320], d_shsk[360], d_src[320], d_sc[360];
-    char p_hdr[400], p_skill[400], p_tr[400];
+    char d_inc[320], d_igni[340], d_core[360], d_sk[320], d_shsk[360], d_src[320], d_sc[360], d_tools[320];
+    char p_hdr[400], p_skill[400], p_tr[400], p_shcli[400];
     snprintf(d_inc,   sizeof(d_inc),   "%s/include", tmp_root);
     snprintf(d_igni,  sizeof(d_igni),  "%s/include/igni", tmp_root);
     snprintf(d_core,  sizeof(d_core),  "%s/include/igni/core", tmp_root);
@@ -488,13 +732,16 @@ static void test_shader_ubo_drift_gate(void) {
     snprintf(d_shsk,  sizeof(d_shsk),  "%s/skills/igni-shaders", tmp_root);
     snprintf(d_src,   sizeof(d_src),   "%s/src", tmp_root);
     snprintf(d_sc,    sizeof(d_sc),    "%s/src/core", tmp_root);
+    snprintf(d_tools, sizeof(d_tools), "%s/tools", tmp_root);
     snprintf(p_hdr,   sizeof(p_hdr),   "%s/ig_shader.h", d_core);
     snprintf(p_skill, sizeof(p_skill), "%s/SKILL.md", d_shsk);
     snprintf(p_tr,    sizeof(p_tr),    "%s/ig_shader_transpile.c", d_sc);
+    snprintf(p_shcli, sizeof(p_shcli), "%s/igni_shader.c", d_tools);
 
     mkdir(d_inc, 0755); mkdir(d_igni, 0755); mkdir(d_core, 0755);
     mkdir(d_sk,  0755); mkdir(d_shsk, 0755);
     mkdir(d_src, 0755); mkdir(d_sc,   0755);
+    mkdir(d_tools, 0755);
 
     char *doc_argv[] = { "./bin/igni", "doctor", "--check-drift", "--root", tmp_root, "--json", NULL };
 
@@ -553,17 +800,52 @@ static void test_shader_ubo_drift_gate(void) {
                     "  \"u_rect_px\", \"u_clip_rect\", \"u_clip_radii\", \"u_radii\",\n"
                     "  \"u_time_dpi\", \"u_mouse\", \"u_theme_bg\", \"u_theme_accent\", \"u_params\"\n"
                     "};\n"
+                    "static const char *const k_ubo_names[9] = {\n"
+                    "  \"u_rect_px\", \"u_clip_rect\", \"u_clip_radii\", \"u_radii\",\n"
+                    "  \"u_time_dpi\", \"u_flags\", \"u_theme_bg\", \"u_theme_accent\", \"u_params\"\n"
+                    "};\n"
                     "const char *s1 = \"u_image\"; const char *s2 = \"u_image_b\";\n");
     proc_res_t neg_t = run_exec(doc_argv);
     CHECK(neg_t.rc != 0 && neg_t.out &&
           strstr(neg_t.out, "\"kind\":\"SHADER_UBO_DRIFT\"") != NULL &&
           strstr(neg_t.out, "ig_shader_transpile.c") != NULL &&
+          strstr(neg_t.out, "k_ubo_fields") != NULL &&
           strstr(neg_t.out, "u_mouse") != NULL,
           "igni doctor --check-drift flags SHADER_UBO_DRIFT when transpiler k_ubo_fields drifts");
     proc_free(&neg_t);
 
-    /* 7. Negative case E: ig_shader.h breaks locked 512-byte contract */
+    /* 6b. Negative case F: transpiler k_ubo_names drifts from ig_shader.h */
+    write_text_file(p_tr,
+                    "static const char *const k_ubo_fields[9] = {\n"
+                    "  \"u_rect_px\", \"u_clip_rect\", \"u_clip_radii\", \"u_radii\",\n"
+                    "  \"u_time_dpi\", \"u_flags\", \"u_theme_bg\", \"u_theme_accent\", \"u_params\"\n"
+                    "};\n"
+                    "static const char *const k_ubo_names[9] = {\n"
+                    "  \"u_rect_px\", \"u_clip_rect\", \"u_clip_radii\", \"u_radii\",\n"
+                    "  \"u_time_dpi\", \"u_drifted_sema\", \"u_theme_bg\", \"u_theme_accent\", \"u_params\"\n"
+                    "};\n"
+                    "const char *s1 = \"u_image\"; const char *s2 = \"u_image_b\";\n");
+    proc_res_t neg_tn = run_exec(doc_argv);
+    CHECK(neg_tn.rc != 0 && neg_tn.out &&
+          strstr(neg_tn.out, "\"kind\":\"SHADER_UBO_DRIFT\"") != NULL &&
+          strstr(neg_tn.out, "ig_shader_transpile.c") != NULL &&
+          strstr(neg_tn.out, "k_ubo_names") != NULL &&
+          strstr(neg_tn.out, "u_drifted_sema") != NULL,
+          "igni doctor --check-drift flags SHADER_UBO_DRIFT when transpiler k_ubo_names drifts");
+    proc_free(&neg_tn);
+
+    /* 6c. Negative case G: igni_shader.c uniform IgShaderUbo { missing closing }; */
     unlink(p_tr);
+    write_text_file(p_shcli, "const char *k = \"uniform IgShaderUbo { vec4 u_rect_px; \";\n");
+    proc_res_t neg_unclosed = run_exec(doc_argv);
+    CHECK(neg_unclosed.rc != 0 && neg_unclosed.out &&
+          strstr(neg_unclosed.out, "\"kind\":\"SHADER_UBO_DRIFT\"") != NULL &&
+          strstr(neg_unclosed.out, "tools/igni_shader.c") != NULL,
+          "igni doctor --check-drift flags SHADER_UBO_DRIFT when uniform IgShaderUbo lacks closing };");
+    proc_free(&neg_unclosed);
+    unlink(p_shcli);
+
+    /* 7. Negative case E: ig_shader.h breaks locked 512-byte contract */
     write_text_file(p_hdr,
                     "#define IG_SHADER_STD_VEC4S   8u\n"
                     "#define IG_SHADER_PARAM_VEC4S 16u\n"
@@ -576,9 +858,11 @@ static void test_shader_ubo_drift_gate(void) {
           "igni doctor --check-drift flags SHADER_UBO_DRIFT when ig_shader.h breaks 512-byte contract");
     proc_free(&neg_h);
 
+    unlink(p_shcli);
     unlink(p_tr);
     unlink(p_skill);
     unlink(p_hdr);
+    rmdir(d_tools);
     rmdir(d_sc); rmdir(d_src);
     rmdir(d_shsk); rmdir(d_sk);
     rmdir(d_core); rmdir(d_igni); rmdir(d_inc);
@@ -591,6 +875,8 @@ int main(void) {
     test_workbench_detach_broken_c();
     test_workbench_detach_shader();
     test_workbench_detach_mod_dir();
+    test_workbench_detach_refuses_foreign_socket();
+    test_workbench_detach_main_void_shaders_and_struct_main();
     test_shader_ubo_drift_gate();
 
     printf("test_v5_m4_wb: %d passed, %d failed\n", g_pass, g_fail);

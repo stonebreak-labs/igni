@@ -47,6 +47,22 @@ static void wb_cleanup_stage_files(wb_cli_t *cli) {
         cli->so_path[0] = '\0';
     }
     if (cli->stage_dir[0]) {
+        DIR *dp = opendir(cli->stage_dir);
+        if (dp) {
+            struct dirent *ent;
+            while ((ent = readdir(dp)) != NULL) {
+                if (strcmp(ent->d_name, ".") == 0 || strcmp(ent->d_name, "..") == 0) continue;
+                char p[512];
+                int wn = snprintf(p, sizeof(p), "%.250s/%.250s", cli->stage_dir, ent->d_name);
+                if (wn > 0 && (size_t)wn < sizeof(p)) {
+                    struct stat st;
+                    if (lstat(p, &st) == 0 && S_ISREG(st.st_mode)) {
+                        (void)unlink(p);
+                    }
+                }
+            }
+            closedir(dp);
+        }
         (void)rmdir(cli->stage_dir);
         cli->stage_dir[0] = '\0';
     }
@@ -139,151 +155,20 @@ static void wb_update_status(wb_cli_t *cli) {
     }
 }
 
-static bool wb_file_has_str(const char *path, const char *needle) {
-    size_t len = 0u;
-    char *txt = wb_read_file_all(path, 2u * 1024u * 1024u, &len);
-    if (!txt) return false;
-    bool found = (strstr(txt, needle) != NULL);
-    free(txt);
-    return found;
-}
-
-static bool wb_dir_has_mod_entry(const char *dir) {
-    char p[576];
-    snprintf(p, sizeof(p), "%.510s/flagship_mod.c", dir);
-    if (access(p, R_OK) == 0) return true;
-    snprintf(p, sizeof(p), "%.510s/demo_mod.c", dir);
-    if (access(p, R_OK) == 0) return true;
-    snprintf(p, sizeof(p), "%.510s/main.c", dir);
-    if (access(p, R_OK) == 0 && wb_file_has_str(p, "ig_workbench_entry")) return true;
-    return false;
-}
-
-static bool wb_maybe_make_app_wrapper(const wb_build_req_t *req, char *wrap_out, size_t wrap_cap) {
-    wrap_out[0] = '\0';
-    if (!req || !req->auto_build_path[0]) return false;
-
-    char main_c[576] = "";
-    struct stat st;
-    if (stat(req->auto_build_path, &st) != 0) return false;
-    if (S_ISDIR(st.st_mode)) {
-        if (wb_dir_has_mod_entry(req->auto_build_path)) return false;
-        snprintf(main_c, sizeof(main_c), "%.540s/main.c", req->auto_build_path);
-        if (access(main_c, R_OK) != 0) return false;
-    } else if (S_ISREG(st.st_mode)) {
-        snprintf(main_c, sizeof(main_c), "%s", req->auto_build_path);
-    } else {
-        return false;
-    }
-
-    if (wb_file_has_str(main_c, "ig_workbench_entry")) return false;
-    if (!wb_file_has_str(main_c, "ig_app_run") && !wb_file_has_str(main_c, "APP_MAIN")) {
-        return false;
-    }
-
-    char abs_main[PATH_MAX];
-    if (!realpath(main_c, abs_main)) return false;
-    bool wants_short = wb_file_has_str(main_c, "IG_SHORT_NAMES");
-
-    char dir[512];
-    snprintf(dir, sizeof(dir), "%s", req->so_path);
-    char *sl = strrchr(dir, '/');
-    if (sl && sl > dir) *sl = '\0';
-    else snprintf(dir, sizeof(dir), "/tmp");
-
-    int wn = snprintf(wrap_out, wrap_cap, "%.460s/wb_app_wrap_%ld.c", dir, (long)getpid());
-    if (wn <= 0 || (size_t)wn >= wrap_cap) { wrap_out[0] = '\0'; return false; }
-
-    FILE *fp = fopen(wrap_out, "wb");
-    if (!fp) { wrap_out[0] = '\0'; return false; }
-    fprintf(fp,
-            "#define _POSIX_C_SOURCE 200809L\n"
-            "%s"
-            "#include <igni/igni.h>\n"
-            "#include <igni/core/ig_workbench.h>\n"
-            "static ig_app_desc_t s_ig_wb_app_desc;\n"
-            "static bool s_ig_wb_app_captured = false;\n"
-            "static ig_node_t s_ig_wb_stage_root = { 0u };\n"
-            "static int ig_wb_capture_app_run(const ig_app_desc_t *d, int ac, char **av) {\n"
-            "    (void)ac; (void)av;\n"
-            "    if (d) { s_ig_wb_app_desc = *d; s_ig_wb_app_captured = true; }\n"
-            "    return 0;\n"
-            "}\n"
-            "static ig_node_t ig_wb_real_win_root(const ig_ctx_t *c, ig_win_t w) {\n"
-            "    return ig_win_root(c, w);\n"
-            "}\n"
-            "static ig_node_t ig_wb_wrapped_win_root(const ig_ctx_t *c, ig_win_t w) {\n"
-            "    if (!ig_node_is_null(s_ig_wb_stage_root)) return s_ig_wb_stage_root;\n"
-            "    return ig_wb_real_win_root(c, w);\n"
-            "}\n"
-            "#define ig_app_run ig_wb_capture_app_run\n"
-            "#define ig_win_root ig_wb_wrapped_win_root\n"
-            "#define main ig_wb_wrapped_main\n"
-            "#include \"%s\"\n"
-            "#undef main\n"
-            "#undef ig_win_root\n"
-            "#undef ig_app_run\n"
-            "static void ig_wb_wrap_mount(ig_ctx_t *c, ig_node_t root, void *st) {\n"
-            "    (void)st;\n"
-            "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_mount) return;\n"
-            "    s_ig_wb_stage_root = root;\n"
-            "    s_ig_wb_app_desc.on_mount(c, ig_node_window(c, root), s_ig_wb_app_desc.ud);\n"
-            "    s_ig_wb_stage_root = IG_NODE_NULL;\n"
-            "}\n"
-            "static bool ig_wb_wrap_tick(ig_ctx_t *c, float dt, void *st) {\n"
-            "    (void)st;\n"
-            "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_tick) return false;\n"
-            "    return s_ig_wb_app_desc.on_tick(c, dt, s_ig_wb_app_desc.ud);\n"
-            "}\n"
-            "static void ig_wb_wrap_route(ig_ctx_t *c, const char *h, void *st) {\n"
-            "    (void)st;\n"
-            "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_route) return;\n"
-            "    s_ig_wb_app_desc.on_route(c, h, s_ig_wb_app_desc.ud);\n"
-            "}\n"
-            "static ig_workbench_module_t s_ig_wb_wrap_mod = {\n"
-            "    .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
-            "    .state_size  = 0u,\n"
-            "    .title       = \"Igni App\",\n"
-            "    .on_mount    = ig_wb_wrap_mount,\n"
-            "    .on_tick     = ig_wb_wrap_tick,\n"
-            "    .on_route    = ig_wb_wrap_route,\n"
-            "};\n"
-            "IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) {\n"
-            "    if (!s_ig_wb_app_captured) {\n"
-            "        char *av[2] = { (char *)\"igni-workbench\", NULL };\n"
-            "        (void)ig_wb_wrapped_main(1, av);\n"
-            "        if (s_ig_wb_app_captured && s_ig_wb_app_desc.title) {\n"
-            "            s_ig_wb_wrap_mod.title = s_ig_wb_app_desc.title;\n"
-            "        }\n"
-            "    }\n"
-            "    return &s_ig_wb_wrap_mod;\n"
-            "}\n",
-            wants_short ? "#define IG_SHORT_NAMES\n" : "",
-            abs_main);
-    bool ok = (fclose(fp) == 0);
-    if (!ok) { unlink(wrap_out); wrap_out[0] = '\0'; }
-    return ok;
-}
-
 static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_cap) {
     if (err_out && err_cap > 0u) err_out[0] = '\0';
     if (!req || (!req->build_cmd[0] && !req->auto_build_path[0])) return true;
 
     char cmd_copy[512];
-    char wrap_path[512] = "";
     char *argv[32];
     if (req->build_cmd[0]) {
         snprintf(cmd_copy, sizeof(cmd_copy), "%s", req->build_cmd);
         if (split_cmd_words(cmd_copy, argv, 32) == 0) return true;
     } else {
-        const char *target_path = req->auto_build_path;
-        if (wb_maybe_make_app_wrapper(req, wrap_path, sizeof(wrap_path))) {
-            target_path = wrap_path;
-        }
         int k = 0;
         argv[k++] = (char *)(req->self_exe[0] ? req->self_exe : "igni");
         argv[k++] = (char *)"build";
-        argv[k++] = (char *)target_path;
+        argv[k++] = (char *)req->auto_build_path;
         argv[k++] = (char *)"--mod";
         argv[k++] = (char *)"--out";
         argv[k++] = (char *)req->so_path;
@@ -293,7 +178,6 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
 
     int pfd[2];
     if (pipe2(pfd, O_CLOEXEC) != 0) {
-        if (wrap_path[0]) unlink(wrap_path);
         if (err_out && err_cap > 0u) snprintf(err_out, err_cap, "Compile failed: pipe2() error");
         return false;
     }
@@ -301,7 +185,6 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
     if (pid < 0) {
         close(pfd[0]);
         close(pfd[1]);
-        if (wrap_path[0]) unlink(wrap_path);
         if (err_out && err_cap > 0u) snprintf(err_out, err_cap, "Compile failed: fork() error");
         return false;
     }
@@ -335,7 +218,6 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
 
     int st = 0;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
-    if (wrap_path[0]) unlink(wrap_path);
     int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
     if (rc != 0) {
         for (size_t i = 0u; out[i]; i++) {
