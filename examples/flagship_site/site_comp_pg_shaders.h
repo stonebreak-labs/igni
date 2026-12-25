@@ -6,43 +6,8 @@
  *   Page 11 (shader-playground) : Live Editable GLSL 450 Shader Playground (Chunk-Local WASM)
  */
 
-#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT)
-static const char k_cw_dual_tex_glsl[] =
-    "#version 450\n"
-    "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
-    "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
-    "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent;\n"
-    "    vec4 u_params[24];\n"
-    "};\n"
-    "layout(set = 0, binding = 1) uniform sampler2D u_image;\n"
-    "layout(set = 0, binding = 2) uniform sampler2D u_image_b;\n"
-    "layout(location = 0) in vec2 v_uv;\n"
-    "layout(location = 1) in vec2 v_local_px;\n"
-    "layout(location = 2) in vec2 v_screen_px;\n"
-    "layout(location = 0) out vec4 out_color;\n"
-    "float rrect_sdf(vec2 p, vec2 hs, vec4 r) {\n"
-    "    vec2 rr = (p.x > 0.0) ? r.yz : r.xw;\n"
-    "    float rad = (p.y > 0.0) ? rr.y : rr.x;\n"
-    "    vec2 q = abs(p) - hs + vec2(rad, rad);\n"
-    "    return min(max(q.x, q.y), 0.0) + length(max(q, vec2(0.0, 0.0))) - rad;\n"
-    "}\n"
-    "void main() {\n"
-    "    vec2 hs = 0.5 * u_rect_px.zw;\n"
-    "    float d_own = rrect_sdf(v_local_px - hs, hs, u_radii);\n"
-    "    float mask = 1.0 - smoothstep(-0.75, 0.75, d_own);\n"
-    "    vec2 chs = 0.5 * (u_clip_rect.zw - u_clip_rect.xy);\n"
-    "    vec2 cc  = 0.5 * (u_clip_rect.xy + u_clip_rect.zw);\n"
-    "    float d_clip = rrect_sdf(v_screen_px - cc, chs, u_clip_radii);\n"
-    "    mask *= 1.0 - smoothstep(-0.75, 0.75, d_clip);\n"
-    "    vec4 a = texture(u_image, v_uv);\n"
-    "    vec4 b = texture(u_image_b, v_uv);\n"
-    "    float mix_t = clamp(u_params[0].x, 0.0, 1.0);\n"
-    "    float sweep = smoothstep(mix_t - 0.18, mix_t + 0.18, 1.0 - v_uv.x);\n"
-    "    float w = clamp(mix(mix_t, sweep, 0.45), 0.0, 1.0);\n"
-    "    vec3 rgb = mix(a.rgb, b.rgb, w);\n"
-    "    float alpha = clamp(u_flags.x, 0.0, 1.0) * mask;\n"
-    "    out_color = vec4(rgb * alpha, alpha);\n"
-    "}\n";
+#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT) && !defined(IG_WASM_CHUNK_V5_COMP)
+#include "shaders/dual_crossfade.h"
 
 typedef struct {
     ig_node_t  canvas;
@@ -56,32 +21,8 @@ typedef struct {
 static ig_shader_t cw_register_dual_tex_shader(ig_ctx_t *ctx) {
     ig_shader_t existing = ig_shader_find(ctx, "site.cw.dual_tex_xfade");
     if (!ig_shader_is_null(existing)) return existing;
-
-    ig_shader_desc_t desc;
-    memset(&desc, 0, sizeof(desc));
-    desc.name        = "site.cw.dual_tex_xfade";
-    desc.glsl450_src = k_cw_dual_tex_glsl;
-#if !defined(__wasm__)
-    uint32_t *spv_words = NULL;
-    uint32_t  spv_count = 0u;
-    const ig_backend_vtable_t *be = ig_ctx_backend(ctx);
-    if (be && be->compile_glsl_spv) {
-        char err[256];
-        if (be->compile_glsl_spv(be->ud, k_cw_dual_tex_glsl, strlen(k_cw_dual_tex_glsl),
-                                 &spv_words, &spv_count, err, sizeof(err))) {
-            desc.spirv_words      = spv_words;
-            desc.spirv_word_count = spv_count;
-        }
-    }
-#endif
-    ig_shader_t sh = ig_shader_register_glsl(ctx, &desc, NULL, 0u);
-#if !defined(__wasm__)
-    if (spv_words) {
-        ig_alloc_t a = ig_alloc_default();
-        ig_mem_free(&a, spv_words);
-    }
-#endif
-    return sh;
+    ig_shader_desc_t desc = ig_shader_desc_dual_crossfade("site.cw.dual_tex_xfade");
+    return ig_shader_register(ctx, &desc);
 }
 
 static void cw_dual_tex_sync(ig_ctx_t *ctx, void *ud) {
@@ -283,8 +224,10 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
         }
     }
 
-#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT)
+#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT) && !defined(IG_WASM_CHUNK_V5_COMP)
     cw_mount_pg_dual_tex_card(ctx, compact);
+#else
+    (void)compact;
 #endif
 }
 

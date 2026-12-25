@@ -34,9 +34,9 @@ typedef struct {
 } cw_v5_canvas_rt_t;
 
 static const cw_cv_node_t k_cw_cv_nodes[CW_CV_NODE_COUNT] = {
-    { 1u, "Signal Source", "ig_tsig_f32()",  "35.5 ns",    24.0f,  92.0f, 152.0f, 76.0f, IG_TONE_ACCENT  },
-    { 2u, "Memo Graph",    "3-State DAG",    "0 glitches", 232.0f,  24.0f, 152.0f, 76.0f, IG_TONE_SUCCESS },
-    { 3u, "Layout Solver", "Flex + Grid",    "0.08 ms",    232.0f, 156.0f, 152.0f, 76.0f, IG_TONE_WARNING },
+    { 1u, "Signal Source", "ig_tsig_f32()",  IG_BENCH_PAINT_NS_STR,   24.0f,  92.0f, 152.0f, 76.0f, IG_TONE_ACCENT  },
+    { 2u, "Memo Graph",    "3-State DAG",    "0 glitches",           232.0f,  24.0f, 152.0f, 76.0f, IG_TONE_SUCCESS },
+    { 3u, "Layout Solver", "Flex + Grid",    IG_BENCH_SUBTREE_MS_STR,232.0f, 156.0f, 152.0f, 76.0f, IG_TONE_WARNING },
     { 4u, "Render Plan",   "Flat SoA Cmds",  "0 allocs",   442.0f,  24.0f, 154.0f, 76.0f, IG_TONE_ACCENT  },
     { 5u, "GPU Backend",   "VK / WebGPU",    "144 Hz",     442.0f, 156.0f, 154.0f, 76.0f, IG_TONE_SUCCESS },
 };
@@ -248,7 +248,7 @@ static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool c
     rt->app         = app;
     rt->selected_id = 1u;
     rt->watch_sig   = ig_sig_i32(ctx, 1);
-    rt->status_sig  = ig_sig_str(ctx, "Selected: Signal Source (35.5 ns)  |  Zoom: 100%  |  Pan: (0, 0)  |  Nodes: 5");
+    rt->status_sig  = ig_sig_str(ctx, "Selected: Signal Source (" IG_BENCH_PAINT_NS_STR ")  |  Zoom: 100%  |  Pan: (0, 0)  |  Nodes: 5");
     ig_viewport_2d_init(&rt->vp, 0.35f, 3.0f);
     ig_viewport_2d_set_change_sig(&rt->vp, rt->watch_sig);
 

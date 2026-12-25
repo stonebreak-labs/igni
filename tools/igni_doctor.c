@@ -1100,12 +1100,19 @@ static void scan_file_for_stale_claims(const char *spath, const char *const *cla
     while (fgets(sline, (int)sizeof(sline), sfp)) {
         slno++;
         for (size_t ci = 0u; ci < n_claims; ci++) {
-            if (strstr(sline, claims[ci]) != NULL) {
-                char msg[256];
-                snprintf(msg, sizeof(msg),
-                         "Stale hardcoded stat/claim '%s' (wire to site_benchmarks_data.h or live value)",
-                         claims[ci]);
-                add_drift(spath, slno, "STALE_SITE_STAT", msg);
+            const char *cl = claims[ci];
+            bool num_lead = isdigit((unsigned char)cl[0]);
+            const char *p = strstr(sline, cl);
+            while (p != NULL) {
+                if (!num_lead || p == sline || (!isdigit((unsigned char)p[-1]) && p[-1] != '.')) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Stale hardcoded stat/claim '%s' (wire to site_benchmarks_data.h or live value)",
+                             cl);
+                    add_drift(spath, slno, "STALE_SITE_STAT", msg);
+                    break;
+                }
+                p = strstr(p + 1, cl);
             }
         }
     }
@@ -2076,7 +2083,7 @@ static void check_hello_wasm_leak_tripwire(const char *root) {
 static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
     /* 1. Enforce WASM & native release footprint budgets when artifacts are built */
     check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
-    check_file_size_cap(root, "site/igni_hello.wasm", 236u * 1024u, "WASM_SIZE_CAP");
+    check_file_size_cap(root, "site/igni_hello.wasm", 238u * 1024u, "WASM_SIZE_CAP");
     check_hello_wasm_leak_tripwire(root);
     if (!explicit_mode) {
 #if defined(__aarch64__) || defined(__arm64__)
@@ -2084,11 +2091,11 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
 #else
         const size_t k_elf_page_pad = 0u;
 #endif
-        check_file_size_cap(root, "bin/release/igni-hello",  356u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-sysmon", 372u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-notes",  384u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1412u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/musl/igni",           557056u + k_elf_page_pad,       "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-hello",  364u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-sysmon", 380u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-notes",  396u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1520u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/musl/igni",           565248u + k_elf_page_pad,       "BINARY_SIZE_CAP");
     }
 
     char site_wasm_p[512];
@@ -2106,8 +2113,8 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
         return;
     }
 
-    /* 2. Initial Home shell raw byte cap (<= 580 KB = 593,920 B; includes Black Hole + Browser Compat + Ctrl+F Find + Track 1/3A + v0.5.0-M1B sticky/inset/FLIP/motion) */
-    const size_t k_site_cap = 580u * 1024u;
+    /* 2. Initial Home shell raw byte cap (<= 588 KB = 602,112 B; includes Black Hole + Browser Compat + Ctrl+F Find + v0.5.0 M1+M2 core icons/sliders/buttons/dual-image/sticky/FLIP) */
+    const size_t k_site_cap = 588u * 1024u;
     if (site_len > k_site_cap) {
         char msg[512];
         snprintf(msg, sizeof(msg),

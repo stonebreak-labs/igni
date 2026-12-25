@@ -438,11 +438,11 @@ static void cw_mount_playground_lists_collections(ig_ctx_t *ctx, site_app_t *app
     rt->grid_sel = ig_selection_create(ctx, IG_SEL_MULTI);
 
     static const struct { ig_icon_t ic; const char *t; const char *sub; const char *m; } k_init[CW_V5_LIST_N] = {
-        { IG_ICON_LAYERS,   "ig_scene.c",  "SoA generational scene graph & scopes",  "64 B slab" },
-        { IG_ICON_SLIDERS,  "ig_layout.c", "Flexbox, Flex-Wrap & W3C CSS Grid",      "0.08 ms"   },
-        { IG_ICON_ZAP,      "ig_signal.c", "3-state diamond-glitch-free signals",    "35.5 ns"   },
-        { IG_ICON_SPARKLES, "ig_canvas.c", "Zero-alloc 2D painter & pan/zoom",       "144 Hz"    },
-        { IG_ICON_CPU,      "ig_vgrid.c",  "O(visible) 100k 2D virtualized grid",    "2.7 us"    },
+        { IG_ICON_LAYERS,   "ig_scene.c",  "SoA generational scene graph & scopes",  "64 B slab"             },
+        { IG_ICON_SLIDERS,  "ig_layout.c", "Flexbox, Flex-Wrap & W3C CSS Grid",      IG_BENCH_SUBTREE_MS_STR },
+        { IG_ICON_ZAP,      "ig_signal.c", "3-state diamond-glitch-free signals",    IG_BENCH_PAINT_NS_STR   },
+        { IG_ICON_SPARKLES, "ig_canvas.c", "Zero-alloc 2D painter & pan/zoom",       "144 Hz"                },
+        { IG_ICON_CPU,      "ig_vgrid.c",  "O(visible) 100k 2D virtualized grid",    IG_BENCH_VSCROLL_US_STR },
     };
     for (uint32_t i = 0u; i < CW_V5_LIST_N; i++) {
         rt->items[i].key           = 201u + (uint64_t)i;

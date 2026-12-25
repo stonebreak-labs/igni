@@ -5,6 +5,14 @@
 
 uint32_t g_ig_canvas_hooks_registered = 0u;
 
+void ig_canvas_hook_retain_(void) {
+    g_ig_canvas_hooks_registered++;
+}
+
+void ig_canvas_hook_release_(void) {
+    if (g_ig_canvas_hooks_registered > 0u) g_ig_canvas_hooks_registered--;
+}
+
 void ig_render_plan_init(ig_render_plan_t *plan, ig_alloc_t alloc) {
     if (!plan) return;
     memset(plan, 0, sizeof(*plan));

@@ -1484,7 +1484,7 @@ export async function mountIgni(canvas, opts = {}) {
         } else if (imp.module === "GOT.mem") {
           const g = wasm[imp.name];
           if (g instanceof WebAssembly.Global) {
-            gotMem[imp.name] = g;
+            gotMem[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, g.value | 0);
           } else if (typeof g === "number") {
             gotMem[imp.name] = new WebAssembly.Global({ value: "i32", mutable: true }, g);
           } else {

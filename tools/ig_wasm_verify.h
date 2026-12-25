@@ -544,20 +544,20 @@ static void wv_compare_geometry(const wv_node_list_t *native_nodes,
         const wv_node_t *nn = &native_nodes->nodes[i];
         if (!nn->in_viewport || !nn->label[0]) continue;
 
-        /* Find matching occurrence in DOM */
+        /* 1. Exact (role, label, occurrence) match on unused DOM nodes */
         int seen = 0;
         int match_idx = -1;
         for (int j = 0; j < snap->nodes.count; j++) {
             const wv_node_t *dn = &snap->nodes.nodes[j];
-            if (!wv_roles_compatible(nn->role, dn->role)) continue;
+            if (strcmp(nn->role, dn->role) != 0) continue;
             if (strcmp(nn->label, dn->label) != 0) continue;
             if (seen == nn->occurrence) {
-                match_idx = j;
+                if (!dom_used || !dom_used[j]) match_idx = j;
                 break;
             }
             seen++;
         }
-        /* Fallback if AriaBridge reordered a duplicate: pick closest unused identical (role, label) */
+        /* 2. Fallback for ARIA-normalized compatible roles or reordered duplicates: closest unused match */
         if (match_idx < 0 && dom_used) {
             double best_d = 1e9;
             for (int j = 0; j < snap->nodes.count; j++) {

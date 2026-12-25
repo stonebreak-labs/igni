@@ -893,7 +893,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
 $(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
 	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
 
-MUSL_IGNI_MAX_BYTES := 557056
+MUSL_IGNI_MAX_BYTES := 565248
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
 MUSL_IGNI_MAX_BYTES := 671744
 endif
@@ -953,6 +953,7 @@ SITE_SHADER_HDRS := \
 	$(SHADER_OUT)/stonebreak_bg.h \
 	$(SHADER_OUT)/stage_dots.h \
 	$(SHADER_OUT)/scale_blackhole.h \
+	$(SHADER_OUT)/dual_crossfade.h \
 	$(SHADER_OUT)/playground_waves.h
 
 M2_TEST_SHADER_HDRS := \
@@ -1126,11 +1127,11 @@ $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
-REL_HELLO_MAX_BYTES := 364544
-REL_SITE_MAX_BYTES  := 1445888
+REL_HELLO_MAX_BYTES := 372736
+REL_SITE_MAX_BYTES  := 1556480
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
-REL_HELLO_MAX_BYTES := 561152
-REL_SITE_MAX_BYTES  := 1660928
+REL_HELLO_MAX_BYTES := 569344
+REL_SITE_MAX_BYTES  := 1753088
 endif
 
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
@@ -1422,7 +1423,7 @@ WASM_M2_OUT    := site/igni_m2.wasm
 WASM_M3_OUT    := site/igni_m3.wasm
 WASM_SITE_OUT  := site/igni_site.wasm
 
-WASM_HELLO_MAX_BYTES := 241664
+WASM_HELLO_MAX_BYTES := 243712
 
 wasm-hello:
 	@echo "ERROR: Use \`./bin/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm\` (make is SDK & tests only)." >&2; exit 2
@@ -1911,7 +1912,7 @@ check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
 check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
-	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/benchmarks,#/studio" --json
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 

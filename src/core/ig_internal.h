@@ -1462,6 +1462,8 @@ extern uint32_t g_ig_image_hooks_registered;
 extern uint32_t g_ig_shader_hooks_registered;
 /* Optional Immediate-Inside-Retained 2D Canvas LTO dead-code-strip gate */
 extern uint32_t g_ig_canvas_hooks_registered;
+void  ig_canvas_hook_retain_(void);
+void  ig_canvas_hook_release_(void);
 void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
                                          ig_rect_t rect, float radius,
                                          ig_rgba_t fill, float border_w, ig_rgba_t border);

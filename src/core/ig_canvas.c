@@ -692,7 +692,7 @@ static void canvas_rt_cleanup(void *ud) {
             ctx->canvas_touch_hook   = NULL;
         }
     }
-    if (g_ig_canvas_hooks_registered > 0u) g_ig_canvas_hooks_registered--;
+    ig_canvas_hook_release_();
     ig_mem_free(&rt->alloc, rt->hits);
     ig_mem_free(&rt->alloc, rt->tip_arena);
     ig_mem_free(&rt->alloc, rt->scratch_pts);
@@ -787,7 +787,7 @@ ig_node_t ig_build_canvas_2d(ig_ctx_t *ctx, const ig_canvas_2d_t *spec) {
     if (spec->viewport) {
         ctx->canvas_touch_hook = ig_canvas_viewport_touch_hook_;
     }
-    g_ig_canvas_hooks_registered++;
+    ig_canvas_hook_retain_();
     ig_on_cleanup(ctx, canvas_rt_cleanup, rt);
 
     if (!ig_sig_is_null(rt->watch_sig) || !ig_sig_is_null(rt->vp_change_sig)) {

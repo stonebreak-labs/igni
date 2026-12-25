@@ -1203,6 +1203,7 @@ int main(int argc, char **argv) {
             "--routes", "/,#/manifesto,#/components,#/components/buttons,#/components/selection,"
                         "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
                         "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
+                        "#/components/lists-collections,#/components/canvas-2d,"
                         "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio",
             "--json", NULL
         };

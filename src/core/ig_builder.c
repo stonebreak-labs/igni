@@ -511,9 +511,9 @@ static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem, bool optical_fl
     if (out_stroke) *out_stroke = vs;
 }
 
-static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool disabled,
+static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool active, bool disabled,
                                     ig_elev_t *out_elev, float *out_rim, bool *out_sheen) {
-    if (disabled || var == IG_BTN_GHOST || var == IG_BTN_OUTLINE) {
+    if (disabled || ((var == IG_BTN_GHOST || var == IG_BTN_OUTLINE) && !active)) {
         *out_elev  = IG_ELEV_0;
         *out_rim   = 0.0f;
         *out_sheen = false;
@@ -521,7 +521,7 @@ static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool disabled,
         *out_elev  = IG_ELEV_1;
         *out_rim   = 0.19f;
         *out_sheen = true;
-    } else if (var == IG_BTN_TINTED) {
+    } else if (var == IG_BTN_TINTED || var == IG_BTN_GHOST || var == IG_BTN_OUTLINE) {
         *out_elev  = IG_ELEV_1;
         *out_rim   = 0.18f;
         *out_sheen = true;
@@ -540,13 +540,14 @@ static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool disabled,
 
 static void ig_btn_sync_disabled(ig_ctx_t *ctx, void *ud) {
     ig_btn_rt_t *rt = (ig_btn_rt_t *)ud;
-    bool dis = ig_sig_get_bool(ctx, rt->disabled_sig);
+    bool dis    = ig_sig_get_bool(ctx, rt->disabled_sig);
+    bool active = !ig_sig_is_null(rt->active_sig) && ig_sig_get_bool(ctx, rt->active_sig);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, rt->btn, &idx)) {
         ig_elev_t elev;
         float rim;
         bool sheen;
-        ig_btn_resolve_tactile(rt->variant, dis, &elev, &rim, &sheen);
+        ig_btn_resolve_tactile(rt->variant, active, dis, &elev, &rim, &sheen);
         ctx->nodes.style_hot[idx].opacity     = dis ? 0.55f : 1.0f;
         ctx->nodes.style_hot[idx].cursor      = (uint8_t)(dis ? IG_CURSOR_NOT_ALLOWED : IG_CURSOR_POINTER);
         ctx->nodes.style_hot[idx].elev        = (uint8_t)elev;
@@ -566,16 +567,28 @@ static void ig_btn_sync_visual(ig_ctx_t *ctx, void *ud) {
     ig_tone_t tone = !ig_sig_is_null(rt->tone_sig)
                    ? (ig_tone_t)ig_sig_get_i32(ctx, rt->tone_sig) : rt->base_tone;
     bool active    = !ig_sig_is_null(rt->active_sig) && ig_sig_get_bool(ctx, rt->active_sig);
+    bool dis       = (!ig_sig_is_null(rt->disabled_sig) && ig_sig_get_bool(ctx, rt->disabled_sig));
     ig_bg_kind_t bgk;
     ig_color_tok_t bgt, bdt, fgt;
     float bdw;
     ig_btn_resolve_effective_visual_(rt->variant, tone, active, &bgk, &bgt, &bdw, &bdt, &fgt);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, rt->btn, &idx)) {
-        ctx->nodes.style_hot[idx].bg_kind    = (uint8_t)bgk;
-        ctx->nodes.style_hot[idx].bg_tok     = (uint8_t)bgt;
-        ctx->nodes.style_hot[idx].border_w   = bdw;
-        ctx->nodes.style_hot[idx].border_tok = (uint8_t)bdt;
+        dis = dis || ((ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_DISABLED) != 0u);
+        ig_elev_t elev;
+        float rim;
+        bool sheen;
+        ig_btn_resolve_tactile(rt->variant, active, dis, &elev, &rim, &sheen);
+        ctx->nodes.style_hot[idx].bg_kind     = (uint8_t)bgk;
+        ctx->nodes.style_hot[idx].bg_tok      = (uint8_t)bgt;
+        ctx->nodes.style_hot[idx].border_w    = bdw;
+        ctx->nodes.style_hot[idx].border_tok  = (uint8_t)bdt;
+        ctx->nodes.style_hot[idx].elev        = (uint8_t)elev;
+        ctx->nodes.style_hot[idx].inner_rim_q = (rim > 0.0f)
+                                              ? (uint8_t)(ig_clampf(rim, 0.0f, 1.0f) * 255.0f + 0.5f)
+                                              : 0u;
+        if (sheen) ctx->nodes.style_hot[idx].flags |= IG_SH_TACTILE_SHEEN;
+        else       ctx->nodes.style_hot[idx].flags &= (uint8_t)~IG_SH_TACTILE_SHEEN;
         ig_node_mark_dirty(ctx, rt->btn, IG_DIRTY_PAINT);
     }
     if (!ig_sig_is_null(rt->active_sig)) {
@@ -649,7 +662,7 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_color_tok_t fg_tok = IG_TOK_FG_PRIMARY;
     ig_btn_resolve_effective_visual_(var, init_tone, init_active, &st.bg_kind, &st.bg_tok,
                                      &st.border_w, &st.border_tok, &fg_tok);
-    ig_btn_resolve_tactile(var, init_disabled, &st.elev, &st.inner_rim, &st.tactile_sheen);
+    ig_btn_resolve_tactile(var, init_active, init_disabled, &st.elev, &st.inner_rim, &st.tactile_sheen);
     ig_node_set_style(ctx, node, &st);
 
     bool has_href = (spec && spec->href && spec->href[0]);
