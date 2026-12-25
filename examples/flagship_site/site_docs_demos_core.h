@@ -591,16 +591,16 @@ static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_cli_rt_t *rt = (doc_cli_rt_t *)ud;
     int32_t m = ig_get(ctx, rt->mode);
     static const char *const k_cmds[4] = {
-        "igni init dashboard my_app && igni index my_app --json",
+        "igni init my_app --blueprint ide-inspector && igni index my_app --json",
         "igni build my_app && igni build my_app --wasm --release",
-        "igni workbench my_app --live",
-        "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",
+        "igni workbench my_app --detach --json",
+        "igni check my_app --stress-text --ref ./refs --screenshots-dir /tmp/chk --json",
     };
     static const char *const k_descs[4] = {
-        "Scaffolds a standalone pure-C11 app and maps source files, routes, shaders, and visible UI labels straight from disk in under 15 ms. Static musl binary: " IG_BENCH_IGNI_MUSL_STR ".",
-        "Compiles native Linux apps and freestanding WebAssembly in under a second, discovering lazy route chunks and custom shaders automatically with no Makefile.",
-        "Launches Live Studio and hot-reloads compiled views on save in under 2 ms, with responsive breakpoints, Element Inspector, review pins, and side-by-side A/B diffs.",
-        "Runs build, lint (" IG_BENCH_LINT_MS_STR "), text-stress tests, and multi-route WCAG audits in one command, returning structured JSON and a single labeled contact sheet.",
+        "Scaffolds a production <igni/short.h> blueprint and maps files, routes, shaders, and visible UI labels straight from disk in under 15 ms. Static musl binary: " IG_BENCH_IGNI_MUSL_STR ".",
+        "Compiles native Linux binaries and freestanding WebAssembly in under a second, transpiling custom shaders and splitting lazy route chunks automatically with no Makefile.",
+        "Spawns a non-blocking live Workbench window that hot-reloads compiled views in under 2 ms, with responsive breakpoints, Element Inspector, review pins, and side-by-side A/B diffs.",
+        "Runs build, strict lint (" IG_BENCH_LINT_MS_STR "), hostile text wrapping, live-tick click stability, shader contrast checks, and three-column visual diffs in one pass, writing a single contact sheet.",
     };
     static const char *const k_badges[4] = {
         "< 15 ms index",

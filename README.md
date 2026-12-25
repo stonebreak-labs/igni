@@ -83,9 +83,9 @@ make -j all examples
 make install PREFIX="$HOME/.local"
 
 # 2. Scaffold, build (< 1s -O0), run, and verify a pure-C11 app via `igni`
-igni init hello my-app
+igni init my-app             # or: igni init my-app --blueprint ide-inspector
 igni run my-app              # Native Wayland+Vulkan (or: igni run my-app --wasm)
-igni workbench my-app --live # Zero-config sub-second .so hot-reload studio
+igni workbench my-app --live # Zero-config < 2 ms .so hot-reload studio (or: --detach --json)
 igni check my-app --stress-text --screenshots-dir /tmp/chk --json
 
 # 3. Or compile a single .c file directly via pkg-config
@@ -166,10 +166,10 @@ igni index find "Settings" examples/my-app --json
 # 2. Build (< 1 s -O0) & hot-reload live in Workbench (auto shaders/*.frag & WASM chunks/*.c)
 igni build examples/my-app --mod
 igni build examples/my-app --wasm
-igni workbench examples/my-app --live
+igni workbench examples/my-app --live   # or: --detach --json for non-blocking agent sessions
 
 # 3. Verify in 1 shot + inspect 1 labeled contact_sheet.png
-#    Chains build + lint (--strict-hygiene) + verify (--stress-text) + audit --explore (all overlays)
+#    Chains build + lint (--strict-hygiene) + verify (--stress-text) + live-tick stability + audit --explore
 igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 ```
 
@@ -199,7 +199,7 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`756d5d4`, `2026-12-25`).
+Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-benchmarks` (`6396566`, `2026-12-25`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |

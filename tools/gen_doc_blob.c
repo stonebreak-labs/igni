@@ -116,15 +116,15 @@ static const site_doc_page_t k_extra_docs[3] = {
         .slug         = "testing",
         .section      = "Quality & Tooling",
         .title        = "Zero-Browser Pure-C11 Verification & Testing",
-        .subtitle     = "One-command igni check (live-tick remount gate, --ref visual diff, rendered-pixel shader/vector audit), anti-off-road igni lint, multi-DPI/WASM igni verify, igni ctl, and igni doctor --check-drift.",
+        .subtitle     = "One-command igni check (live-tick click stability, --ref visual diffs, shader contrast), strict igni lint, multi-DPI/WASM igni verify, igni ctl, and igni doctor --check-drift.",
         .badge        = "Testing",
-        .lead         = "Every test, layout/WCAG matrix, live-tick motion stress check, visual reference diff, touch gesture, and Native-vs-Browser WASM parity check runs inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero Node and zero Python.",
-        .body_a       = "`igni check <app> --stress-text --screenshots-dir /tmp/chk --json` chains fast `-O0` build, `igni lint --strict-hygiene` (including anti-off-road rules `RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`, `COARSE_REACTIVE_SLOT`), `igni verify --stress-text`, a `1152 ms` dynamic live-tick remount/click-cancelled gate (`IG_AUDIT_TICK_REMOUNT`, `IG_AUDIT_CLICK_CANCELLED`), rendered-pixel shader/vector contrast auditing, `igni audit --explore` with opened-overlay capture, and optional `--ref <png-or-dir>` 3-column `[Reference | Current | Diff Heatmap]` contact-sheet stitching. Add `--wasm <site_dir>` to `igni verify` to prove Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG MAE, and zero-error WebGL2/WebGPU/Zen runtime.",
+        .lead         = "Every test, layout and WCAG matrix, live-tick motion check, visual reference diff, touch gesture, and Native-vs-Browser WASM parity check runs inside one compiled pure-C11 binary (`bin/igni`, plus static `bin/musl/igni`) with zero Node and zero Python.",
+        .body_a       = "`igni check <app> --stress-text --screenshots-dir /tmp/chk --json` chains fast `-O0` builds, `igni lint --strict-hygiene` (enforcing file/function limits, bounded dynamic text, and first-party sliders, vector strokes, hover states, and reactive slots), hostile text wrapping (`--stress-text`), a live-tick phase that pumps timers and resizes during hover and clicks so background updates never drop clicks mid-flight, rendered-pixel shader and vector contrast sampling, full route and opened-overlay exploration, and optional `--ref <png-or-dir>` three-column `[Reference | Current | Diff Heatmap]` contact-sheet stitching. Add `--wasm <site_dir>` to `igni verify` to prove Native Vulkan vs. Browser WASM geometry lockstep, 5800x3200@0.375x zoom-out DPR clamping, in-RAM PNG MAE, and zero-error WebGL2, WebGPU, and Zen Browser parity.",
         .heading_b    = "One-Shot Mechanical Safety Net & Zero-Drift Gates",
-        .body_b       = "Run `igni check` around your detached `igni workbench` session and gate releases with `igni doctor --check-drift` (component catalog, API docs, `IgShaderUbo` comments, handbook links, CLI doc blobs & WASM chunk contracts).",
+        .body_b       = "Run `igni check` around your detached `igni workbench` session and gate releases with `igni doctor --check-drift` to keep the component catalog, API docs, shader uniform layouts, handbook links, compiled CLI doc blobs, and WASM chunk contracts in sync.",
         .code_title   = "verify_loop.sh",
         .code_snippet =
-            "# 1. One-shot check: build + strict/anti-off-road lint + stress-text + 1152ms live-tick gate + contact sheet\n"
+            "# 1. One-shot check: build + strict lint + stress-text + live-tick stability + contact sheet\n"
             "./bin/igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json\n"
             "\n"
             "# 2. Optional 3-column [Reference | Current | Diff Heatmap] visual diff\n"

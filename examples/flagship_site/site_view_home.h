@@ -405,16 +405,16 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
                     const char *body;
                 } k_cli_loops[3] = {
                     {
-                        "Instant Indexing",
-                        "`igni index` maps source files, routes, shaders, and visible UI labels straight from disk with no daemon or cache, so humans and agents jump straight to the right code.",
+                        "Blueprints & Instant Indexing",
+                        "`igni init --blueprint` scaffolds ready-to-run `<igni/short.h>` apps, while `igni index` maps source files, routes, shaders, and UI labels straight from disk in under 15 ms.",
                     },
                     {
-                        "Fast Builds & Live Studio",
-                        "`igni build` compiles native apps and freestanding WebAssembly in under a second, while `igni workbench` hot-reloads views in place with live breakpoints, review pins, and A/B diffs.",
+                        "Fast Builds & Detached Studio",
+                        "`igni build` compiles native Linux and freestanding WebAssembly in under a second, while `igni workbench --detach` hot-reloads views in under 2 ms with live breakpoints, review pins, and A/B diffs.",
                     },
                     {
                         "One-Command Verification",
-                        "`igni check` runs build, lint, text-stress tests, and multi-route WCAG audits in one command, returning structured JSON and a single labeled contact sheet.",
+                        "`igni check` runs build, strict lint, hostile text wrapping, live-tick click stability, `--ref` visual diffs, and multi-route WCAG audits in one pass, returning JSON and a single contact sheet.",
                     },
                 };
                 for (uint32_t li = 0u; li < 3u; li++) {
@@ -444,9 +444,9 @@ static void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app, home_bp_rt_t 
             }
 
             site_build_code_card_lang(ctx, app, "Quickstart",
-                "igni init dashboard my_app && igni index my_app --json\n"
-                "igni workbench my_app --live\n"
-                "igni check my_app --stress-text --screenshots-dir /tmp/chk",
+                "igni init my_app --blueprint ide-inspector && igni index my_app --json\n"
+                "igni workbench my_app --detach --json\n"
+                "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",
                 "sh");
 
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.65f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
