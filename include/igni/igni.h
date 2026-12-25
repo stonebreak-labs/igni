@@ -15,6 +15,7 @@
 #include "core/ig_vector.h"
 #include "core/ig_image.h"
 #include "core/ig_canvas.h"
+#include "core/ig_arctext.h"
 #include "core/ig_temporal.h"
 #include "core/ig_shader.h"
 #include "core/ig_shader_transpile.h"
