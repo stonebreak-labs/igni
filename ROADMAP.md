@@ -78,11 +78,11 @@
     - *Problem Solved:* Eliminates manual load/save glue for user toggles, split ratios, sidebar widths, and format preferences.
     - *Architecture Fit:* Composes `ig_signal.h` + `ig_os.h` with `0` OS headers in core.
 
-### Track 4 — Editorial Typography, OLED Clarity, Multi-Script & Color Emoji (`v0.5.0-M3`)
-15. **Unparalleled Native & OLED Text Clarity Pass:**
-    - *Feature:* DPI/PPI-aware horizontal stem alignment and 4-phase fractional-X tuning for `1.0×` and `1.25×` desktop displays (~110 PPI 1440p OLED/LCD) while keeping `2×+` HiDPI crisp, paired with live Workbench A/B recalibration of the Dark/Light CIE $L^*$ coverage curve.
-    - *Problem Solved:* Eliminates soft horizontal stem shoulders on standard `1.0×`/`1.25×` desktop monitors.
-    - *Architecture Fit:* Preserves `<= 2 LSB` zero QD-OLED/WOLED RGB subpixel fringing and exact Vulkan/WASM physical-pixel layout parity.
+### Track 4 — Editorial Typography, Subpixel/OLED Clarity, Multi-Script & Color Emoji (`v0.5.0-M3`)
+15. **Spacing-Locked 4-Phase Typography & Auto Per-Monitor LCD/OLED Subpixel Engine (`ig_subpixel_policy_t`):**
+    - *Feature:* Unified vertical-only Y stem hinting (`FT_LOAD_TARGET_LIGHT` / `FT_LOAD_TARGET_LCD`) + 4-phase (`0.25 px`) horizontal positioning + screen-pixel texel locking inside translated layers (`0.0000 px` kerning/layout distortion, `0` layout passes on switch) + unified DPI/size-calibrated linear-light CIE $L^*$ coverage curve across Vulkan, WebGPU WGSL, and WebGL2. Defaults to `IG_SUBPIXEL_AUTO` via Wayland `wl_output` + `wl_surface` enter/leave: enables 3× horizontal linear-light RGB/BGR LCD subpixel AA (`FT_LCD_FILTER_DEFAULT` + Vulkan `dualSrcBlend`) on opaque standard-DPI (`< 2.0×`, `< 175 PPI`) unrotated stripe LCDs, and renders pure `0 LSB` grayscale on OLEDs (`WL_OUTPUT_SUBPIXEL_NONE` / `"OLED"`), `2×+` HiDPI, rotated displays, rotated/arched text (`IG_ARC_TEXT`), translucent layer-shell surfaces, and Browser WASM, with explicit `IG_SUBPIXEL_GRAYSCALE` / `IG_SUBPIXEL_RGB` / `IG_SUBPIXEL_BGR` overrides via `ig_theme_set_subpixel_policy()`.
+    - *Problem Solved:* Delivers razor-sharp horizontal resolution on standard-DPI desktop LCDs without horizontal kerning wobble or colored fringing on QD-OLED / WOLED / HiDPI / translucent surfaces.
+    - *Architecture Fit:* Preserves `0 LSB` chroma on OLEDs, `0.0000 px` layout drift across policies, and exact Vulkan/WASM physical-pixel layout parity.
 16. **Cross-Axis Typographic Baseline Alignment (`IG_ALIGN_BASELINE`):**
     - *Feature:* `IG_ALIGN_BASELINE` on `IG_ROW` and flex containers aligning mixed-size text runs, badges, and baseline icons along their typographic ascent baseline.
     - *Problem Solved:* Prevents mixed-scale headers (`"9:55"` + `"PM"`, `52 px` hero date + icon, title + metadata) from floating awkwardly under `IG_CENTER`.
@@ -154,7 +154,7 @@
 | :--- | :--- | :--- |
 | **`v0.5.0-M1` — Declarative Core, Reactivity & Collections** | Items `1–4`, `11–14` | `0 B` `hot_slab` growth, `100k`-node mount `< 15 ms`, sticky + interactive states + keymap + FLIP + `FOR`/`VGRID`/`psig` suites green under `gcc`/`clang`/`musl`/`wasm32`/ASan+LSan. |
 | **`v0.5.0-M2` — Component, Vector & `CANVAS_2D` Craft** | Items `5–10` | Slim sliders, ~64 icons + `STROKE_VIEWBOX`, `LIST_ITEM`, `INLINE_EDIT`, custom-row `DND_LIST`, `CANVAS_2D` + pan/zoom, and dual-image shaders verified across Vulkan, WebGPU & WebGL2 (`0 B` leak in `igni_hello.wasm`). |
-| **`v0.5.0-M3` — Typography, OLED Clarity, Emoji & Desktop Pacing** | Items `15–24` | Live Workbench A/B sign-off on `1.0×`/`1.25×` text clarity, `ALIGN_BASELINE` + `tabular_nums` + `ARC_TEXT` + Color Emoji + `zwp_text_input_v3`, vblank-locked shader pacing, and `fit_content_h` auto-sizing popouts verified. |
+| **`v0.5.0-M3` — Typography, LCD/OLED Subpixel, Emoji & Desktop Pacing** | Items `15–24` | Spacing-locked 4-phase vertical-hinted OLED `0 LSB` grayscale + auto per-monitor Wayland 3× LCD RGB/BGR subpixel (`ig_subpixel_policy_t`), `ALIGN_BASELINE` + `tabular_nums` + `ARC_TEXT` + Color Emoji + `zwp_text_input_v3`, vblank-locked shader pacing, and `fit_content_h` auto-sizing popouts verified. |
 | **`v0.5.0-M4` — First-Shot Agent CLI, Motion Gates & Dogfooding** | Items `25–30` | `igni check` live-tick remount gate + `--ref` visual diff + rendered-pixel shader audit, `igni lint` anti-off-road rules, 5 `<igni/short.h>` blueprints, `--detach` Workbench, modularized `src/`/`tools/`, and upgraded `notes`/`sysmon`/`flagship_site` passing full native + browser parity. |
 
 ---

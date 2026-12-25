@@ -351,7 +351,7 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                     }
                 }
                 IG_TEXT(
-                    "Four-phase grayscale glyphs avoid the colored fringes subpixel text leaves on OLED monitors, while keeping stroke weight and wrapping identical across dark, light, and fractional-DPI displays.",
+                    "Spacing-locked four-phase glyphs automatically choose 3x linear-light RGB/BGR subpixel AA on standard-DPI LCDs and pure 0-LSB grayscale on OLED, HiDPI, and translucent surfaces with identical wrapping and stroke weight.",
                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
             }
 

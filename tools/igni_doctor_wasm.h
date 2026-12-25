@@ -261,10 +261,10 @@ static void check_wasm_chunk_contract(const char *root, bool explicit_mode) {
 #else
         const size_t k_elf_page_pad = 0u;
 #endif
-        /* Native release caps (includes v0.5.0 M3 Wayland zwp_text_input_v3 IME, multi-font fallback, Color Emoji, vblank pacing & fit_content_w/h) */
-        check_file_size_cap(root, "bin/release/igni-hello",  408u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-sysmon", 436u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-notes",  468u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        /* Native release caps (includes v0.5.0 M3 Wayland zwp_text_input_v3 IME, multi-font fallback, Color Emoji, vblank pacing, fit_content_w/h & per-monitor 3x LCD subpixel dualSrcBlend/nodual SPIR-V) */
+        check_file_size_cap(root, "bin/release/igni-hello",  424u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-sysmon", 452u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-notes",  484u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-site",   1624u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/musl/igni",           672u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
     }

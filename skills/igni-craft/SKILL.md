@@ -8,7 +8,8 @@ description: >-
   ig_scope_alloc, _Generic typed signals, IG_REACTIVE_SLOT, ig_app_run), Responsive Design
   101 in CSS rem, core overflow-wrap: break-word + .max_lines auto-tooltip + IG_ICON_BUTTON
   tooltips, Universal Portal-Root Containment, WCAG 2.2 AA+ contrast & keyboard nav, and
-  OLED 4-phase CIE L* physical-pixel text parity & inline code chips (IG_PROSE).
+  spacing-locked 4-phase CIE L* typography (auto per-monitor LCD RGB/BGR subpixel & OLED
+  0-LSB grayscale) + inline code chips (IG_PROSE).
 ---
 
 # Igni Craft Skill
@@ -130,10 +131,10 @@ Express **every** layout size, gap, padding, and column cap in CSS `rem` (`ig_re
 
 ---
 
-## 5. OLED-Ideal 4-Phase CIE $L^*$ Typography & Optical Surfaces
+## 5. Spacing-Locked 4-Phase CIE $L^*$ Typography, Auto LCD/OLED Subpixel & Optical Surfaces
 
 Igni renders across native Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00 in **linear-light `RGBA16F`** with **4× hardware MSAA**:
-- **OLED-Safe Grayscale Text (`ig_theme_set_text_clarity`):** Pure 8-bit grayscale rasterization with FreeType stem darkening and runtime-switchable clarity modes (`IG_TEXT_CLARITY_BALANCED` default: DPI-aware integer-snapped horizontal/vertical stem grid-fitting at `1.0×`/`1.25×` `<= 20 px` and smooth 4-phase at `2×+` HiDPI; `IG_TEXT_CLARITY_CRISP_STEMS` integer-snapped stems + high-acuity CIE $L^*$; `IG_TEXT_CLARITY_SOFT_EDITORIAL` unhinted-X 4-phase `FT_LOAD_TARGET_LIGHT`) — `0` layout passes and zero RGB subpixel fringing on QD-OLED / WOLED panels (`0 LSB`, well within `<= 2 LSB`).
+- **Spacing-Locked 4-Phase Vertical-Hinted Typography (`ig_theme_set_subpixel_policy`):** Always uses vertical-only Y stem hinting (`FT_LOAD_TARGET_LIGHT` / `FT_LOAD_TARGET_LCD`) + 4-phase (`0.25 px`) subpixel X positioning + screen-pixel texel locking inside translated layers (`0.0000 px` horizontal kerning/layout distortion, `0` layout passes on switch) + unified DPI/size-calibrated linear-light CIE $L^*$ coverage curve across Vulkan, WebGPU WGSL, and WebGL2 GLSL ES 3.00. Defaults to `IG_SUBPIXEL_AUTO` via Wayland `wl_output` + `wl_surface` enter/leave: uses 3× horizontal linear-light RGB/BGR subpixel AA (`FT_LCD_FILTER_DEFAULT` + Vulkan `dualSrcBlend`) on opaque standard-DPI (`< 2.0×`, `< 175 PPI`) unrotated stripe LCD monitors, and automatically renders pure `0 LSB` grayscale on OLEDs (`WL_OUTPUT_SUBPIXEL_NONE` / `"OLED"`), `2×+` HiDPI, rotated displays, rotated/arched text (`IG_ARC_TEXT`), translucent layer-shell surfaces, and Browser WASM. Explicit runtime overrides: `IG_SUBPIXEL_GRAYSCALE`, `IG_SUBPIXEL_RGB`, `IG_SUBPIXEL_BGR` (`ig_theme_subpixel_policy()`).
 - **Physical-Pixel Text Parity Law:** Every backend (Vulkan and WASM `GlyphAtlas`) MUST measure and rasterize text at the exact same rounded physical pixel size (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25×`, `1.5×`) wrap, hit-test, and render identically with zero right-edge clipping.
 - **Inline Code-Chip Craft (`IG_PROSE`):** Inline monospace spans inside proportional prose render optically at `88%` of the base body font size (`ig_span_font_px`), reserve clean inner pill padding plus an outer breathing gap (`ig_span_pill_insets`) so adjacent `(`, `)`, and `,` punctuation never collides with pill edges, and are mechanically checked for WCAG AA contrast against their pill background by `ig_audit_window()`.
 - **Luminance-Calibrated Coverage:** Continuous CIE $L^*$ dual-envelope coverage curve preserves uniform perceived stroke weight across white, `#100f0f`, muted gray, and saturated syntax/accent hues in both Dark and Light themes.

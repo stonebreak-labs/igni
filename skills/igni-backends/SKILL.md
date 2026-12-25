@@ -3,7 +3,7 @@ name: igni-backends
 description: >-
   Systems engineering guide for Igni platform & GPU backends: Thin-Host / Core-First
   Law, ig_backend_vtable_t, ig_render_plan_t, linear RGBA16F compositing, 4x MSAA,
-  Physical-Pixel Text Parity & OLED 4-phase CIE L* shaders, custom IG_CMD_SHADER
+  Physical-Pixel Text Parity & spacing-locked 4-phase CIE L* LCD/OLED subpixel shaders, custom IG_CMD_SHADER
   pipelines, runtime GPU tiering, native route history, Wayland+Vulkan, Freestanding WASM
   (WebGPU/WebGL2 + Mobile Web Shell contract), and porting to macOS (Metal) or Windows (D3D12/Vulkan).
 ---
@@ -47,9 +47,10 @@ description: >-
 ### Non-Negotiable Optical & Color-Space Laws
 1. **Linear-Light `RGBA16F` Offscreen + 4× MSAA:** Blend all UI geometry, gradients, shadows, vectors, and glyphs in linear light (`VK_FORMAT_R16G16B16A16_SFLOAT` + `VK_SAMPLE_COUNT_4_BIT` resolve on Vulkan; matching linear conversion in WebGPU WGSL & WebGL2 GLSL ES 3.00) using premultiplied alpha (`ONE, ONE_MINUS_SRC_ALPHA`).
 2. **Physical-Pixel Text Parity Law:** Every backend (Vulkan `ig_text_atlas.c` and WASM `GlyphAtlas`) MUST measure and rasterize text at the exact same rounded physical pixel size (`phys_px = max(8, round(logical_px * scale))`) with dynamic overhang padding so fractional DPI scales (`1.25×`, `1.5×`) wrap, hit-test, and rasterize identically with zero glyph clipping. Inline monospace spans inside `IG_PROSE` use `ig_span_font_px()` (`88%` optical scale) and `ig_span_pill_insets()` identically across layout, hit-testing, Vulkan, and WASM.
-3. **OLED-Ideal Grayscale Glyphs & Calibrated CIE $L^*$ Coverage (`ig_theme_set_text_clarity`):**
-   - Rasterize glyphs in pure 8-bit grayscale (`0` RGB subpixel channels -> `0 LSB` QD-OLED/WOLED fringing) with FreeType stem darkening, selecting DPI/PPI-aware horizontal stem alignment per `plan->text_clarity` (`IG_TEXT_CLARITY_BALANCED` default: integer-snapped `FT_LOAD_TARGET_NORMAL` at `1.0×`/`1.25×` `<= 20 px` and `FT_LOAD_TARGET_LIGHT` 4-phase at `2×+` HiDPI; `IG_TEXT_CLARITY_CRISP_STEMS`: integer-snapped stems up to `1.60×`/`24 px` + high-acuity CIE $L^*$; `IG_TEXT_CLARITY_SOFT_EDITORIAL`: unhinted-X 4-phase `FT_LOAD_TARGET_LIGHT`).
-   - Apply the continuous CIE $L^*$ dual-envelope foreground-luminance curve modulated by `UiQuad.params.y` (`sharp` in `[0..1]`, `exp_dark = mix(1.95, 2.18, sharp)`, `exp_light = mix(1.48, 1.16, sharp)`) identically across GLSL 450, WGSL, and GLSL ES 3.00 so stroke weight stays crisp at `1.0×`/`1.25×` and uniform across Dark, Light, and syntax colors.
+3. **Spacing-Locked 4-Phase Vertical-Hinted Typography & Auto Per-Monitor Subpixel Engine (`ig_theme_set_subpixel_policy`):**
+   - Always rasterize glyphs with vertical-only Y stem hinting (`FT_LOAD_TARGET_LIGHT` / `FT_LOAD_TARGET_LCD`) + FreeType stem darkening + 4-phase (`0.25 px`) subpixel X positioning + screen-pixel texel locking inside translated layers (`0.0000 px` horizontal kerning/layout distortion, `0` layout passes on policy switch).
+   - Resolve `plan->subpixel_policy` (`IG_SUBPIXEL_AUTO` default) per monitor via Wayland `wl_output` + `wl_surface` enter/leave: enable 3× horizontal linear-light RGB/BGR subpixel AA (`FT_LCD_FILTER_DEFAULT` + Vulkan `dualSrcBlend`) on opaque standard-DPI (`< 2.0×`, `< 175 PPI`) unrotated stripe LCD monitors, and automatically render pure `0 LSB` 8-bit grayscale on OLEDs (`WL_OUTPUT_SUBPIXEL_NONE` / `"OLED"`), `2×+` HiDPI, rotated displays, rotated/arched text (`IG_ARC_TEXT`), translucent layer-shell surfaces, and Browser WASM (explicit overrides: `IG_SUBPIXEL_GRAYSCALE`, `IG_SUBPIXEL_RGB`, `IG_SUBPIXEL_BGR`).
+   - Apply the unified DPI/size-calibrated continuous CIE $L^*$ dual-envelope foreground-luminance curve modulated by `UiQuad.params.y` (`sharp` in `[0..1]`, `exp_dark = mix(1.95, 2.18, sharp)`, `exp_light = mix(1.48, 1.16, sharp)`) identically across GLSL 450 (both grayscale `kind == 1` and 3× LCD `kind == 6`), WGSL, and GLSL ES 3.00 so stroke weight stays crisp and uniform across Dark, Light, and syntax colors.
 4. **True `0%` Idle CPU, `0 MiB` Idle dGPU VRAM & Runtime GPU Tiering:** Sleep indefinitely in `poll()` / browser RAF when `ig_anim_tick()`, timers, `ig_ctx_has_active_frame_cbs()`, and `on_tick` return `false`. Classify the active adapter via `ig_ctx_set_gpu_tier(ctx, IG_GPU_TIER_SOFTWARE | LOW_POWER | FULL)` (with a sustained frame-time watchdog) so software and low-power GPUs automatically scale optical passes cleanly without blur thrash.
 
 ---

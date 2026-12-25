@@ -12,7 +12,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-craft",
       "displayName": "Igni Craft",
-      "description": "Primary pure-C11 UI engineering gate for Igni v0.5.0 covering <igni/short.h> default authoring, 5 production blueprints, igni workbench --detach live hot-reload co-development, DOD retained scene graph and typed signals, CSS rem responsive design, universal portal-root containment, WCAG 2.2 AA+ accessibility, OLED 4-phase CIE L* editorial typography (IG_ALIGN_BASELINE, tabular_nums, ARC_TEXT, Color Emoji), and the pure-C11 CLI verification loop.",
+      "description": "Primary pure-C11 UI engineering gate for Igni v0.5.0 covering <igni/short.h> default authoring, 5 production blueprints, igni workbench --detach live hot-reload co-development, DOD retained scene graph and typed signals, CSS rem responsive design, universal portal-root containment, WCAG 2.2 AA+ accessibility, spacing-locked 4-phase CIE L* editorial typography with auto per-monitor LCD RGB/BGR subpixel & OLED 0-LSB grayscale (ig_theme_set_subpixel_policy, IG_ALIGN_BASELINE, tabular_nums, ARC_TEXT, Color Emoji), and the pure-C11 CLI verification loop.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-craft/SKILL.md",
       "representativeQueries": [
@@ -64,7 +64,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-backends",
       "displayName": "Igni Backends",
-      "description": "Systems engineering guide for Igni v0.5.0 platform and GPU backends covering the Thin-Host / Core-First Law, ig_backend_vtable_t, ig_render_plan_t, 4x MSAA linear RGBA16F compositing, OLED 4-phase physical-pixel typography parity, multi-font fallback & RGBA8 Color Emoji, Wayland zwp_text_input_v3 IME, vblank-locked pacing, fit_content_h/w auto-sizing popouts, ig_gesture.h, ig_asset_load.h, freestanding WASM, and porting to new platforms.",
+      "description": "Systems engineering guide for Igni v0.5.0 platform and GPU backends covering the Thin-Host / Core-First Law, ig_backend_vtable_t, ig_render_plan_t, 4x MSAA linear RGBA16F compositing, spacing-locked 4-phase physical-pixel typography parity with auto per-monitor Wayland LCD RGB/BGR dualSrcBlend & OLED 0-LSB grayscale (ig_subpixel_policy_t), multi-font fallback & RGBA8 Color Emoji, Wayland zwp_text_input_v3 IME, vblank-locked pacing, fit_content_h/w auto-sizing popouts, ig_gesture.h, ig_asset_load.h, freestanding WASM, and porting to new platforms.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-backends/SKILL.md",
       "representativeQueries": [
