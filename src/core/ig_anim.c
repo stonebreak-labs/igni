@@ -584,6 +584,12 @@ uint32_t ig_anim_active_count(const ig_ctx_t *ctx) {
     return ctx ? ctx->anims.active_count : 0u;
 }
 
+bool ig_anim_has_active(const ig_ctx_t *ctx) {
+    return ctx != NULL && (ctx->anims.active_count > 0u ||
+                           ctx->active_scroll_anims > 0u ||
+                           ctx->touch_mom_active);
+}
+
 static float ig_eval_ease(ig_ease_t ease, float t) {
     t = ig_clampf(t, 0.0f, 1.0f);
     switch (ease) {
@@ -603,10 +609,12 @@ static float ig_eval_ease(ig_ease_t ease, float t) {
 
 bool ig_anim_tick(ig_ctx_t *ctx, float dt_sec) {
     if (!ctx) return false;
+    if (dt_sec <= 0.0f && !ctx->calm_motion) {
+        return ig_anim_has_active(ctx);
+    }
     bool scroll_active = ig_scroll_tick_all(ctx, dt_sec);
     bool touch_active  = ig_touch_momentum_tick(ctx, dt_sec);
     if (ctx->anims.active_count == 0u) return scroll_active || touch_active;
-    if (dt_sec <= 0.0f) return true;
     if (dt_sec > 0.1f) dt_sec = 0.1f;
 
     ig_anims_soa_t *m = &ctx->anims;

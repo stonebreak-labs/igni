@@ -117,6 +117,12 @@ typedef struct {
     bool            transparent;            /* default false (opaque) */
     void          (*on_closed)(ig_wl_backend_t *be, ig_win_t win, void *ud);
     void           *on_closed_ud;
+    bool            fit_content_w;          /* derive logical width from unconstrained root content width */
+    bool            fit_content_h;          /* derive logical height from unconstrained root content height */
+    uint32_t        min_width;              /* 0 = default floor */
+    uint32_t        max_width;              /* 0 = auto clamp to output workarea minus horizontal margins */
+    uint32_t        min_height;             /* 0 = default floor */
+    uint32_t        max_height;             /* 0 = auto clamp to output workarea minus vertical margins */
 } ig_wl_layer_desc_t;
 
 /* ==================== Optional ext-session-lock-v1 ==================== */
@@ -188,6 +194,31 @@ typedef struct {
     struct wp_viewport                *viewport;
     struct wp_fractional_scale_v1 *frac_scale;
     struct wl_callback            *frame_cb;
+    uint64_t                       frame_cb_armed_ms;
+
+    uint32_t                       target_output_global;
+    bool                           fit_content_w;
+    bool                           fit_content_h;
+    bool                           fit_dirty;
+    uint32_t                       fit_min_w;
+    uint32_t                       fit_max_w;
+    uint32_t                       fit_min_h;
+    uint32_t                       fit_max_h;
+    uint32_t                       fit_last_req_w;
+    uint32_t                       fit_last_req_h;
+    uint32_t                       fit_clamp_w;
+    uint32_t                       fit_clamp_h;
+    bool                           fit_req_pending_w;
+    bool                           fit_req_pending_h;
+    ig_rect_t                      popup_anchor;
+    uint32_t                       popup_reposition_token;
+    uint32_t                       popup_repositioned_token;
+    bool                           popup_reposition_pending;
+    bool                           popup_has_cfg;
+    uint32_t                       popup_pending_w;
+    uint32_t                       popup_pending_h;
+    int32_t                        popup_cfg_w;
+    int32_t                        popup_cfg_h;
 
     uint32_t                       layer_req_w;
     uint32_t                       layer_req_h;
@@ -232,6 +263,7 @@ struct ig_wl_backend {
     struct wl_pointer                     *ptr;
     struct wl_keyboard                    *kbd;
     struct xdg_wm_base                    *xdg_base;
+    uint32_t                               xdg_base_ver;
     struct zxdg_decoration_manager_v1     *xdg_dec_mgr;
     struct zwlr_layer_shell_v1            *layer_shell;
     uint32_t                               layer_shell_ver;
@@ -331,10 +363,21 @@ struct ig_wl_backend {
     uint32_t                               ptr_enter_serial;
     uint32_t                               cur_cursor_shape;
 
-    /* Timing & Runtime GPU Frame-Time Watchdog */
+    /* Timing, Vblank-Locked Pacing & Runtime GPU Frame-Time Watchdog */
     uint64_t                               start_ms;
     uint64_t                               last_frame_ms;
     double                                 last_anim_present_ms;
+    bool                                   frame_cb_has_time;
+    uint32_t                               frame_cb_time_ms;
+    uint32_t                               last_vblank_cb_ms;
+    bool                                   has_last_vblank_cb_ms;
+    double                                 vblank_clock_ms;
+    bool                                   vblank_clock_inited;
+    double                                 last_step_ms_f64;
+    bool                                   last_tick_wants;
+    ig_win_t                               pacing_win;
+    bool                                   pacing_active;
+    bool                                   vk_headless_fallback;
     bool                                   gpu_tier_locked;
     uint32_t                               slow_frame_streak;
 
@@ -448,6 +491,9 @@ bool ig_wl_layer_set_margin(ig_wl_backend_t *be, ig_win_t win,
                             int32_t top, int32_t right, int32_t bottom, int32_t left);
 bool ig_wl_layer_set_exclusive_zone(ig_wl_backend_t *be, ig_win_t win, int32_t zone);
 bool ig_wl_layer_set_keyboard_interactivity(ig_wl_backend_t *be, ig_win_t win, ig_wl_kb_mode_t mode);
+bool ig_wl_win_set_fit_content(ig_wl_backend_t *be, ig_win_t win,
+                               bool fit_w, bool fit_h,
+                               uint32_t max_w, uint32_t max_h);
 
 /* Zero-VRAM 1x1 transparent wl_shm click-outside dismiss backdrop (0 B Vulkan/dGPU VRAM) */
 ig_wl_dismiss_backdrop_t *ig_wl_dismiss_backdrop_create(ig_wl_backend_t *be,
