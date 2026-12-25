@@ -1246,8 +1246,8 @@ update-benchmarks: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(IGNI_BIN) $(MUSL_IGNI_BIN)
                    core-wasm _wasm-hello-internal _wasm-site-internal release $(HELLO_APP_BIN) $(SITE_APP_BIN)
 	./$(GEN_BENCH_BIN) --local
 
-update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN) \
-                      core-wasm _wasm-hello-internal _wasm-site-internal
+update-benchmarks-ci: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(MUSL_IGNI_BIN)
+	$(MAKE) IGNI_CLI_BIN=$(MUSL_IGNI_BIN) core-wasm _wasm-hello-internal _wasm-site-internal
 	./$(GEN_BENCH_BIN) --ci
 
 $(TEST_M4_BIN): tests/test_m4_site.c $(CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
@@ -1577,7 +1577,7 @@ $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 
 studio-sdk: $(STUDIO_SDK_JSON)
 
-IGNI_CLI_BIN       := $(if $(wildcard $(IGNI_BIN)),$(IGNI_BIN),$(if $(wildcard $(MUSL_IGNI_BIN)),$(MUSL_IGNI_BIN),$(IGNI_BIN)))
+IGNI_CLI_BIN       ?= $(if $(wildcard $(IGNI_BIN)),$(IGNI_BIN),$(if $(wildcard $(MUSL_IGNI_BIN)),$(MUSL_IGNI_BIN),$(IGNI_BIN)))
 WASM_CHUNK_CFLAGS  := --target=wasm32 -std=c11 -Oz -flto -fPIC -fvisibility=hidden \
                       -ffunction-sections -fdata-sections -fmerge-all-constants \
                       -nostdlib -fno-builtin -ffreestanding \

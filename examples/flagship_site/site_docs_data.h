@@ -1489,7 +1489,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     {
         .chapter_num   = "12",
         .sidebar_label = "12. Accessibility",
-        .shell_cmd     = "igni check examples/flagship_site --routes \"/,#/docs/wcag\" --stress-text --screenshots-dir /tmp/chk --json",
+        .shell_cmd     = "igni check my-app --routes \"/,#/docs/wcag\" --stress-text --screenshots-dir /tmp/chk --json",
         .shell_desc    = "Build the app, run strict lint rules, stress-test text across screen sizes, audit every route and overlay, and write a single labeled contact sheet.",
         .steps_heading = "Automatic WCAG 2.2 AA Built Straight Into the Runtime",
         .step_count    = 4u,
@@ -1576,7 +1576,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     {
         .chapter_num   = "14",
         .sidebar_label = "14. igni CLI & Agents",
-        .shell_cmd     = "igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json",
+        .shell_cmd     = "igni check my-app --stress-text --screenshots-dir /tmp/chk --json",
         .shell_desc    = "Build the app, run strict lint rules, stress-test text, verify live-tick click stability, audit every route and overlay, and write one labeled contact sheet.",
         .steps_heading = IG_BENCH_TOOL_COUNT_STR " Commands & Everyday Engineering Workflow",
         .step_count    = 7u,
@@ -2013,10 +2013,10 @@ static const site_studio_file_t g_studio_files[SITE_STUDIO_FILE_COUNT] = {
             "    cc $(STRICT_C11) main.c $$(pkg-config --cflags --libs igni) -o app\n"
             "\n"
             "# 2. Native Linux Wayland + Vulkan app (fast incremental dev build)\n"
-            "igni build examples/flagship_site\n"
+            "igni build my-app\n"
             "\n"
             "# 3. Freestanding wasm32 (Zero Emscripten, WebGPU WGSL + WebGL2)\n"
-            "igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\n",
+            "igni build my-app --wasm --release --out site/my_app.wasm\n",
     },
 };
 

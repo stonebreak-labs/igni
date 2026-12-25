@@ -101,14 +101,14 @@ static const site_doc_page_t k_extra_docs[3] = {
         .code_title   = "workbench_loop.sh",
         .code_snippet =
             "# 1. Launch detached live Workbench (builds synchronously, waits for ctl ready, prints JSON pid/sock)\n"
-            "./bin/igni workbench examples/flagship_site --detach --json\n"
+            "igni workbench my-app --detach --json\n"
             "\n"
             "# 2. Read pins, hot-reload edits (< 2 ms), audit, resolve & stop cleanly\n"
-            "./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open\n"
-            "./bin/igni ctl --sock /tmp/igni-workbench.sock reload\n"
-            "./bin/igni ctl --sock /tmp/igni-workbench.sock assert-audit\n"
-            "./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 \"Fixed & verified.\"\n"
-            "./bin/igni ctl --sock /tmp/igni-workbench.sock quit",
+            "igni ctl --sock /tmp/igni-workbench.sock comments --open\n"
+            "igni ctl --sock /tmp/igni-workbench.sock reload\n"
+            "igni ctl --sock /tmp/igni-workbench.sock assert-audit\n"
+            "igni ctl --sock /tmp/igni-workbench.sock comment-resolve 1 \"Fixed & verified.\"\n"
+            "igni ctl --sock /tmp/igni-workbench.sock quit",
         .demo_title   = "Workbench Studio",
         .demo_caption = "Live .so hot-reload studio with universal portal-root containment.",
     },
@@ -125,16 +125,16 @@ static const site_doc_page_t k_extra_docs[3] = {
         .code_title   = "verify_loop.sh",
         .code_snippet =
             "# 1. One-shot check: build + strict lint + stress-text + live-tick stability + contact sheet\n"
-            "./bin/igni check examples/flagship_site --stress-text --screenshots-dir /tmp/chk --json\n"
+            "igni check my-app --stress-text --screenshots-dir /tmp/chk --json\n"
             "\n"
             "# 2. Optional 3-column [Reference | Current | Diff Heatmap] visual diff\n"
-            "./bin/igni check examples/my-app --ref ./refs/baseline.png --screenshots-dir /tmp/diff --json\n"
+            "igni check my-app --ref ./refs/baseline.png --screenshots-dir /tmp/diff --json\n"
             "\n"
             "# 3. Multi-DPI & Native-vs-Browser WASM parity\n"
-            "./bin/igni verify --bin ./bin/igni-site --wasm ./site --browser all --require-webgpu --json\n"
+            "igni verify --bin ./build/my-app --wasm ./site --browser all --require-webgpu --json\n"
             "\n"
             "# 4. Local toolchain & consumer web-shell / WASM chunk health check\n"
-            "./bin/igni doctor --wasm ./site --json",
+            "igni doctor --wasm ./site --json",
         .demo_title   = "Pure-C11 Verification",
         .demo_caption = "Zero-browser automated mechanical gates.",
     },
@@ -154,15 +154,15 @@ static const site_doc_page_t k_extra_docs[3] = {
             "cc -std=c11 -O2 main.c $(pkg-config --static --cflags --libs igni) -o my_app\n"
             "\n"
             "# 2. Freestanding WebAssembly build (Clang + wasm-ld, zero Emscripten/Node)\n"
-            "./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\n"
+            "igni build my-app --wasm --release --out site/my_app.wasm\n"
             "\n"
             "# 3. Verify fractional DPI parity, Native-vs-Browser WASM parity, touch & drift\n"
-            "./bin/igni verify --bin ./bin/igni-site --view \"home:\" \\\n"
+            "igni verify --bin ./build/my-app --view \"home:\" \\\n"
             "  --viewports 310x620,1280x760 --dpi 1.0,1.25,1.5 --fonts 14 --themes dark,light\n"
-            "./bin/igni verify --bin ./bin/igni-site --wasm ./site\n"
-            "./bin/igni ctl run --bin ./bin/igni-site --size 390x844 \\\n"
+            "igni verify --bin ./build/my-app --wasm ./site\n"
+            "igni ctl run --bin ./build/my-app --size 390x844 \\\n"
             "  --cmd 'touch-swipe 195 620 195 220 10 16; assert-audit'\n"
-            "./bin/igni doctor --wasm ./site --json   # verifies web-shell hygiene & WASM chunk contracts",
+            "igni doctor --wasm ./site --json   # verifies web-shell hygiene & WASM chunk contracts",
         .demo_title   = "Targets & Thin-Host Contract",
         .demo_caption = "Pure-C11 core isolation across Linux Wayland+Vulkan and freestanding WASM.",
     },

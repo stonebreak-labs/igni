@@ -633,6 +633,67 @@ static void check_consumer_skill_no_sdk_drift(const char *root) {
     }
 }
 
+static void scan_consumer_file_no_repo_paths(const char *root, const char *rel) {
+    static const char *const k_banned_repo_paths[2] = {
+        "examples/flagship_site",
+        "site/igni_hello.wasm"
+    };
+    char fpath[512];
+    snprintf(fpath, sizeof(fpath), "%s/%s", root, rel);
+    FILE *fp = fopen(fpath, "r");
+    if (!fp) return;
+    char line[4096];
+    int lno = 0;
+    while (fgets(line, (int)sizeof(line), fp)) {
+        lno++;
+        const char *p = line;
+        while (*p == ' ' || *p == '\t') p++;
+        /* Allow compile-time #include of generated data headers and C comments. */
+        if (strncmp(p, "#include", 8u) == 0 ||
+            strncmp(p, "//", 2u) == 0 ||
+            strncmp(p, "/*", 2u) == 0 ||
+            *p == '*') {
+            continue;
+        }
+        for (size_t bi = 0u; bi < sizeof(k_banned_repo_paths) / sizeof(k_banned_repo_paths[0]); bi++) {
+            if (strstr(p, k_banned_repo_paths[bi]) != NULL) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "Consumer CLI/doc source leaks internal repo path '%s' (resolve dynamically or use generic consumer paths)",
+                         k_banned_repo_paths[bi]);
+                add_drift(rel, lno, "CONSUMER_CLI_NO_REPO_PATHS", msg);
+            }
+        }
+    }
+    fclose(fp);
+}
+
+static void check_consumer_cli_no_repo_paths(const char *root) {
+    char tools_dir[512];
+    snprintf(tools_dir, sizeof(tools_dir), "%s/tools", root);
+    DIR *d = opendir(tools_dir);
+    if (d) {
+        struct dirent *ent;
+        while ((ent = readdir(d)) != NULL) {
+            const char *name = ent->d_name;
+            size_t nl = strlen(name);
+            if (nl < 7u || strncmp(name, "igni", 4u) != 0) continue;
+            if (strcmp(name + nl - 2u, ".c") != 0 && strcmp(name + nl - 2u, ".h") != 0) continue;
+            if (strcmp(name, "igni_doctor_drift.h") == 0 ||
+                strcmp(name, "igni_doctor_docs.h") == 0 ||
+                strcmp(name, "igni_doctor_ubo.h") == 0) {
+                continue;
+            }
+            char rel[320];
+            snprintf(rel, sizeof(rel), "tools/%.250s", name);
+            scan_consumer_file_no_repo_paths(root, rel);
+        }
+        closedir(d);
+    }
+    scan_consumer_file_no_repo_paths(root, "tools/gen_doc_blob.c");
+    scan_consumer_file_no_repo_paths(root, "examples/flagship_site/site_docs_data.h");
+}
+
 static void check_no_leftover_workbench_ab(const char *root) {
     char p[512];
     snprintf(p, sizeof(p), "%s/examples/flagship_site/flagship_mod.c", root);
@@ -717,6 +778,7 @@ static void run_sdk_drift_checks(const char *root) {
     check_file_contains_version(root, "ROADMAP.md", IGNI_VERSION_TAG);
     check_roadmap_modularity_and_status(root);
     check_consumer_skill_no_sdk_drift(root);
+    check_consumer_cli_no_repo_paths(root);
     check_no_leftover_workbench_ab(root);
     check_ci_workflow_drift(root);
 

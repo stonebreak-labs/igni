@@ -291,12 +291,35 @@ static bool wb_ops_load_ab(ig_str_buf_t *out, void *ud) {
     return len > 0u;
 }
 
+static bool wb_try_shader_cand(const char *cand, char *out, size_t cap) {
+    if (!cand || !cand[0] || !out || cap == 0u) return false;
+    if (access(cand, R_OK) != 0) return false;
+    size_t n = strlen(cand);
+    if (n >= cap) n = cap - 1u;
+    memcpy(out, cand, n);
+    out[n] = '\0';
+    return true;
+}
+
+static bool wb_shader_find_in_dir(const char *dir, const char *stem, char *out, size_t cap) {
+    if (!dir || !dir[0] || !stem || !stem[0]) return false;
+    char cand[640];
+    snprintf(cand, sizeof(cand), "%.450s/shaders/%.120s.frag", dir, stem);
+    if (wb_try_shader_cand(cand, out, cap)) return true;
+    snprintf(cand, sizeof(cand), "%.446s/src/shaders/%.120s.frag", dir, stem);
+    if (wb_try_shader_cand(cand, out, cap)) return true;
+    snprintf(cand, sizeof(cand), "%.458s/%.120s.frag", dir, stem);
+    if (wb_try_shader_cand(cand, out, cap)) return true;
+    return false;
+}
+
 static bool wb_shader_find_src_path(const wb_cli_t *cli, const ig_shader_info_t *info,
                                     char *out, size_t cap) {
+    if (!out || cap == 0u) return false;
     out[0] = '\0';
     if (!info) return false;
-    if (info->source_path && info->source_path[0] && access(info->source_path, R_OK) == 0) {
-        snprintf(out, cap, "%s", info->source_path);
+    if (info->source_path && info->source_path[0] &&
+        wb_try_shader_cand(info->source_path, out, cap)) {
         return true;
     }
     if (!info->name || !info->name[0]) return false;
@@ -306,16 +329,31 @@ static bool wb_shader_find_src_path(const wb_cli_t *cli, const ig_shader_info_t 
     const char *sl = strrchr(stem, '/');
     if (sl) stem = sl + 1;
 
-    char cand[640];
-    static const char *const k_dirs[4] = {
-        "shaders", "examples/flagship_site/shaders", "src/shaders", "."
-    };
-    for (int i = 0; i < 4; i++) {
-        snprintf(cand, sizeof(cand), "%s/%.120s.frag", k_dirs[i], stem);
-        if (access(cand, R_OK) == 0) {
-            snprintf(out, cap, "%.250s", cand);
-            return true;
+    if (cli && cli->auto_build_path[0]) {
+        char base_dir[512];
+        struct stat st;
+        snprintf(base_dir, sizeof(base_dir), "%s", cli->auto_build_path);
+        if (stat(base_dir, &st) != 0 || !S_ISDIR(st.st_mode)) {
+            char *sep = strrchr(base_dir, '/');
+            if (sep) *sep = '\0';
+            else snprintf(base_dir, sizeof(base_dir), ".");
         }
+        if (wb_shader_find_in_dir(base_dir, stem, out, cap)) return true;
+    }
+    if (cli) {
+        for (uint32_t i = 0u; i < cli->watch_count && i < WB_MAX_WATCHES; i++) {
+            const char *wdir = cli->watches[i].dir[0] ? cli->watches[i].dir : cli->watches[i].path;
+            if (wb_shader_find_in_dir(wdir, stem, out, cap)) return true;
+        }
+    }
+
+    char cand[640];
+    static const char *const k_dirs[3] = {
+        "shaders", "src/shaders", "."
+    };
+    for (int i = 0; i < 3; i++) {
+        snprintf(cand, sizeof(cand), "%s/%.120s.frag", k_dirs[i], stem);
+        if (wb_try_shader_cand(cand, out, cap)) return true;
     }
     if (cli && cli->so_path[0]) {
         char dir[512];
@@ -323,10 +361,10 @@ static bool wb_shader_find_src_path(const wb_cli_t *cli, const ig_shader_info_t 
         char *s = strrchr(dir, '/');
         if (s) {
             *s = '\0';
-            snprintf(cand, sizeof(cand), "%.180s/shaders/%.60s.frag", dir, stem);
-            if (access(cand, R_OK) == 0) { snprintf(out, cap, "%.250s", cand); return true; }
-            snprintf(cand, sizeof(cand), "%.175s/../shaders/%.60s.frag", dir, stem);
-            if (access(cand, R_OK) == 0) { snprintf(out, cap, "%.250s", cand); return true; }
+            snprintf(cand, sizeof(cand), "%.450s/shaders/%.120s.frag", dir, stem);
+            if (wb_try_shader_cand(cand, out, cap)) return true;
+            snprintf(cand, sizeof(cand), "%.447s/../shaders/%.120s.frag", dir, stem);
+            if (wb_try_shader_cand(cand, out, cap)) return true;
         }
     }
     return false;

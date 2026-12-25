@@ -168,7 +168,7 @@ jobs:
           ./bin/test_m3_components
           ./bin/test_agent
           ./bin/musl/igni doc list >/dev/null
-          readelf -l bin/musl/igni | grep -E "LOAD|0x10000"
+          readelf -lW bin/musl/igni | awk '$1=="LOAD"{n++; if($NF!="0x10000"){bad=1; exit 1}} END{if(bad || n==0) exit 1}'
 
       - name: Smoke-test SDK install, igni build & pkg-config standalone compile
         run: |
