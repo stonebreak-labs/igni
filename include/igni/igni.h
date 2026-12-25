@@ -9,6 +9,7 @@
 #include "core/ig_signal.h"
 #include "core/ig_layout.h"
 #include "core/ig_event.h"
+#include "core/ig_gesture.h"
 #include "core/ig_anim.h"
 #include "core/ig_async.h"
 #include "core/ig_a11y.h"

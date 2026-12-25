@@ -32,7 +32,7 @@ struct ig_dnd_rt {
     ig_node_t       list_box, win_root, portal_root, ghost, ghost_lbl, drag_node;
     float           ghost_w_px, drag_pitch_px, drag_gap_px;
     ig_dnd_entry_t *entries;
-    uint32_t        count, static_count, reconcile_gen, move_lid, key_lid;
+    uint32_t        count, static_count, reconcile_gen, move_lid, key_lid, cancel_lid;
     int32_t         drag_from, drag_over, kb_grab_idx;
     uint64_t        pending_focus_key;
     bool            custom_mode, handle_only, suppress_drag, captured_drag, ovl_counted;
@@ -367,6 +367,14 @@ static void ig_dnd_on_key_capture(ig_ev_t *ev, void *ud) {
     }
 }
 
+static void ig_dnd_on_pointer_cancel(ig_ev_t *ev, void *ud) {
+    ig_dnd_rt_t *rt = (ig_dnd_rt_t *)ud;
+    if (!rt || !ev || !ev->ctx || !ig_node_is_alive(ev->ctx, rt->list_box)) return;
+    if (rt->drag_from >= 0) {
+        dnd_end_drag_state(ev->ctx, rt, true, false);
+    }
+}
+
 static void ig_dnd_row_key(ig_ev_t *ev, void *ud) {
     ig_dnd_row_ud_t *u = (ig_dnd_row_ud_t *)ud;
     ig_dnd_rt_t *rt = u ? u->rt : NULL;
@@ -549,8 +557,9 @@ static void ig_dnd_cleanup(void *ud) {
     if (!rt) return;
     if (rt->drag_from >= 0) dnd_end_drag_state(rt->ctx, rt, false, false);
     ig_comp_ovl_set_open(rt->ctx, IG_OVL_SELECT, &rt->ovl_counted, false);
-    if (rt->move_lid) ig_node_off(rt->ctx, rt->win_root, rt->move_lid);
-    if (rt->key_lid)  ig_node_off(rt->ctx, rt->win_root, rt->key_lid);
+    if (rt->move_lid)   ig_node_off(rt->ctx, rt->win_root, rt->move_lid);
+    if (rt->key_lid)    ig_node_off(rt->ctx, rt->win_root, rt->key_lid);
+    if (rt->cancel_lid) ig_node_off(rt->ctx, rt->win_root, rt->cancel_lid);
     if (ig_node_is_alive(rt->ctx, rt->ghost)) ig_node_destroy(rt->ctx, rt->ghost);
     if (rt->custom_mode)
         for (uint32_t i = 0u; i < rt->count; i++)
@@ -640,8 +649,9 @@ ig_node_t ig_build_dnd_list(ig_ctx_t *ctx, const ig_dnd_list_t *spec) {
     dnd_build_ghost(ctx, rt);
     if (custom) { if (!ig_sig_is_null(rt->list_sig)) ig_effect_create(ctx, ig_dnd_reconcile_effect, rt); else dnd_reconcile_custom(ctx, rt); }
     else dnd_mount_legacy_rows(ctx, rt, spec);
-    rt->move_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_MOVE, true, ig_dnd_on_move_over, rt);
-    rt->key_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     true, ig_dnd_on_key_capture, rt);
+    rt->move_lid   = ig_node_on(ctx, wroot, IG_EV_POINTER_MOVE,   true, ig_dnd_on_move_over,      rt);
+    rt->key_lid    = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,       true, ig_dnd_on_key_capture,    rt);
+    rt->cancel_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_CANCEL, true, ig_dnd_on_pointer_cancel, rt);
     ig_on_cleanup(ctx, ig_dnd_cleanup, rt);
     ig_scope_pop(ctx);
     ctx->build_last = box;

@@ -188,6 +188,13 @@ static void ig_inter_on_up(ig_ev_t *ev, void *ud) {
     }
 }
 
+static void ig_inter_on_cancel(ig_ev_t *ev, void *ud) {
+    ig_inter_rt_t *rt = (ig_inter_rt_t *)ud;
+    if (!rt || !rt->pressed) return;
+    rt->pressed = false;
+    ig_inter_apply_bg(ev->ctx, rt, true);
+}
+
 static void ig_inter_on_click(ig_ev_t *ev, void *ud) {
     ig_inter_rt_t *rt = (ig_inter_rt_t *)ud;
     if (rt && rt->on_click) rt->on_click(ev, rt->ud);
@@ -402,8 +409,9 @@ void ig_interactive_attach(ig_ctx_t *ctx, ig_node_t node, const ig_interactive_c
 
     ig_node_on_passive(ctx, node, IG_EV_POINTER_ENTER, false, ig_inter_on_enter, rt);
     ig_node_on_passive(ctx, node, IG_EV_POINTER_LEAVE, false, ig_inter_on_leave, rt);
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_DOWN,  false, ig_inter_on_down,  rt);
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_UP,    false, ig_inter_on_up,    rt);
+    ig_node_on_passive(ctx, node, IG_EV_POINTER_DOWN,   false, ig_inter_on_down,   rt);
+    ig_node_on_passive(ctx, node, IG_EV_POINTER_UP,     false, ig_inter_on_up,     rt);
+    ig_node_on_passive(ctx, node, IG_EV_POINTER_CANCEL, false, ig_inter_on_cancel, rt);
     if (cfg->on_click)        ig_node_on(ctx, node, IG_EV_CLICK,        false, ig_inter_on_click,        rt);
     if (cfg->on_double_click) ig_node_on(ctx, node, IG_EV_DBLCLICK,     false, ig_inter_on_dblclick,     rt);
     if (cfg->on_right_click)  ig_node_on(ctx, node, IG_EV_CONTEXT_MENU, false, ig_inter_on_context_menu, rt);

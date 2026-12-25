@@ -177,6 +177,7 @@ typedef struct {
     bool                           close_requested;
     bool                           is_maximized;
     bool                           is_fullscreen;
+    bool                           is_activated;
     bool                           has_ssd;
     ig_win_decoration_t            dec_mode;
     ig_win_t                      handle;
@@ -357,9 +358,14 @@ struct ig_wl_backend {
     float                                  wheel_dy;
     int32_t                                wheel_disc_x;
     int32_t                                wheel_disc_y;
+    int32_t                                wheel_v120_x;
+    int32_t                                wheel_v120_y;
     uint32_t                               wheel_source;
     bool                                   wheel_has_source;
+    bool                                   wheel_has_v120;
     bool                                   wheel_has_pending;
+    uint32_t                               ptr_pressed_mask;
+    ig_win_t                               ptr_press_win;
     uint32_t                               ptr_enter_serial;
     uint32_t                               cur_cursor_shape;
 

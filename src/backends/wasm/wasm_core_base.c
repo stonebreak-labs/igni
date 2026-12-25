@@ -55,5 +55,6 @@
 #include "../../core/ig_canvas.c"
 #include "../../core/ig_canvas_viewport.c"
 #include "../../core/ig_comp_arctext.c"
+#include "../../core/ig_gesture.c"
 #endif
 #include "../../core/ig_trace.c"

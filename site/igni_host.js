@@ -3046,13 +3046,35 @@ export async function mountIgni(canvas, opts = {}) {
     schedule();
   });
   window.addEventListener("pointercancel", (ev) => {
-    if (ev.pointerType === "touch" && activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
-      pendingTouchQueue.length = 0;
-      activeTouchMode = "none";
-      activeTouchId = -1;
-      if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(ev.pointerId, performance.now());
+    if (ev.pointerType === "touch") {
+      if (activeTouchMode === "pointer" && ev.pointerId === activeTouchId) {
+        pendingTouchQueue.length = 0;
+        activeTouchMode = "none";
+        activeTouchId = -1;
+        if (wasm.ig_wasm_touch_cancel) wasm.ig_wasm_touch_cancel(ev.pointerId, performance.now());
+        schedule();
+      }
+      return;
+    }
+    pendingPtrDirty = false;
+    if (wasm.ig_wasm_pointer_cancel) {
+      wasm.ig_wasm_pointer_cancel(performance.now());
       schedule();
     }
+  });
+  const cancelActiveInput = () => {
+    pendingPtrDirty = false;
+    pendingTouchQueue.length = 0;
+    activeTouchMode = "none";
+    activeTouchId = -1;
+    if (wasm.ig_wasm_pointer_cancel) {
+      wasm.ig_wasm_pointer_cancel(performance.now());
+      schedule();
+    }
+  };
+  window.addEventListener("blur", cancelActiveInput);
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) cancelActiveInput();
   });
 
   // Prevent synthetic touch-compatibility mousedown from stealing focus away from mobile virtual keyboard proxy,
@@ -3139,23 +3161,80 @@ export async function mountIgni(canvas, opts = {}) {
     }
   }, { passive: true });
 
+  let lastTrackpadMs = -1e9;
   inputSurface.addEventListener("wheel", (ev) => {
     if (ev.ctrlKey || ev.metaKey) return;
     ev.preventDefault();
     flushPendingPtr();
     const [x, y] = relPos(ev);
+    const ts = performance.now();
     let dx = ev.deltaX, dy = ev.deltaY;
-    if (ev.deltaMode === 1) { dx *= 32; dy *= 32; }
-    else if (ev.deltaMode === 2) { dx *= 400; dy *= 400; }
+    const rawDx = dx, rawDy = dy;
+    let v120x = 0, v120y = 0;
+    let source = 1; // 0 = IG_WHEEL_MOUSE, 1 = IG_WHEEL_TOUCHPAD, 2 = IG_WHEEL_CONTINUOUS
+    if (ev.deltaMode === 1) {
+      source = 0;
+      v120x = rawDx !== 0 ? (Math.round(rawDx / 3) * 120 || (rawDx > 0 ? 120 : -120)) : 0;
+      v120y = rawDy !== 0 ? (Math.round(rawDy / 3) * 120 || (rawDy > 0 ? 120 : -120)) : 0;
+      dx *= 32; dy *= 32;
+    } else if (ev.deltaMode === 2) {
+      source = 0;
+      v120x = rawDx > 0 ? 120 : (rawDx < 0 ? -120 : 0);
+      v120y = rawDy > 0 ? 120 : (rawDy < 0 ? -120 : 0);
+      dx *= 400; dy *= 400;
+    } else {
+      const inTrackpadStream = (ts - lastTrackpadMs) < 220;
+      const isInt = (v) => Math.abs(v - Math.round(v)) <= 0.001;
+      const isClassicStep = (v) => {
+        if (!isInt(v)) return false;
+        const a = Math.abs(Math.round(v));
+        return a > 0 && ((a % 100 === 0) || (a % 120 === 0));
+      };
+      const wdX = (typeof ev.wheelDeltaX === "number") ? ev.wheelDeltaX : 0;
+      const wdY = (typeof ev.wheelDeltaY === "number") ? ev.wheelDeltaY : 0;
+      const hasWheelDelta = (wdX !== 0 || wdY !== 0);
+      const isAxisDiscrete = (d, wd) => {
+        if (d === 0) return !hasWheelDelta || wd === 0;
+        if (!isClassicStep(d)) return false;
+        if (hasWheelDelta) {
+          return wd !== 0 && (Math.abs(wd) % 120 === 0);
+        }
+        return true;
+      };
+      const anyNonZero = (rawDx !== 0 || rawDy !== 0);
+      if (!inTrackpadStream && anyNonZero &&
+          isAxisDiscrete(rawDx, wdX) && isAxisDiscrete(rawDy, wdY)) {
+        source = 0;
+        if (rawDx !== 0) {
+          const ux = (Math.abs(Math.round(rawDx)) % 120 === 0) ? 120 : 100;
+          v120x = (hasWheelDelta && wdX !== 0 && (Math.abs(wdX) % 120 === 0))
+            ? (Math.sign(rawDx) * Math.abs(Math.round(wdX)))
+            : (Math.round(rawDx / ux) * 120);
+        }
+        if (rawDy !== 0) {
+          const uy = (Math.abs(Math.round(rawDy)) % 120 === 0) ? 120 : 100;
+          v120y = (hasWheelDelta && wdY !== 0 && (Math.abs(wdY) % 120 === 0))
+            ? (Math.sign(rawDy) * Math.abs(Math.round(wdY)))
+            : (Math.round(rawDy / uy) * 120);
+        }
+      } else {
+        source = 1;
+        lastTrackpadMs = ts;
+      }
+    }
     if (ev.shiftKey && Math.abs(dy) > 0.01 && Math.abs(dx) < 0.01) {
       dx = dy; dy = 0;
+      v120x = v120y; v120y = 0;
     }
-    const smooth = (ev.deltaMode !== 0 || Math.abs(dy) >= 50 || Math.abs(dx) >= 50) ? 1 : 0;
-    const ts = performance.now();
+    const smooth = (source === 0) ? 1 : 0;
     lastInteractionMs = ts;
     lastScrollInputMs = ts;
     armIdleChunkPreloader();
-    wasm.ig_wasm_wheel(x, y, dx, dy, smooth, ts);
+    if (wasm.ig_wasm_wheel_ex) {
+      wasm.ig_wasm_wheel_ex(x, y, dx, dy, v120x, v120y, source, smooth, ts);
+    } else {
+      wasm.ig_wasm_wheel(x, y, dx, dy, smooth, ts);
+    }
     schedule();
   }, { passive: false });
 

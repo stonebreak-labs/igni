@@ -2178,8 +2178,9 @@ ig_node_t ig_build_textfield(ig_ctx_t *ctx, const ig_textfield_t *spec) {
 
     ig_node_on(ctx, box, IG_EV_POINTER_DOWN, false, ig_tf_on_down,       rt);
     ig_node_on(ctx, box, IG_EV_POINTER_MOVE, false, ig_tf_on_move,       rt);
-    ig_node_on(ctx, box, IG_EV_POINTER_UP,   false, ig_tf_on_up,         rt);
-    ig_node_on(ctx, box, IG_EV_DBLCLICK,     false, ig_tf_on_dbl,        rt);
+    ig_node_on(ctx, box, IG_EV_POINTER_UP,     false, ig_tf_on_up,         rt);
+    ig_node_on(ctx, box, IG_EV_POINTER_CANCEL, false, ig_tf_on_up,         rt);
+    ig_node_on(ctx, box, IG_EV_DBLCLICK,       false, ig_tf_on_dbl,        rt);
     ig_node_on(ctx, box, IG_EV_TRIPLECLICK,  false, ig_tf_on_triple,     rt);
     ig_node_on(ctx, box, IG_EV_KEY_DOWN,     false, ig_tf_on_key,        rt);
     ig_node_on(ctx, box, IG_EV_TEXT_INPUT,   false, ig_tf_on_text,       rt);
@@ -3331,8 +3332,9 @@ ig_node_t ig_build_code_editor(ig_ctx_t *ctx, const ig_editor_t *spec) {
 
     ig_node_on(ctx, box, IG_EV_POINTER_DOWN, false, ig_ed_on_down,       rt);
     ig_node_on(ctx, box, IG_EV_POINTER_MOVE, false, ig_ed_on_move,       rt);
-    ig_node_on(ctx, box, IG_EV_POINTER_UP,   false, ig_ed_on_up,         rt);
-    ig_node_on(ctx, box, IG_EV_DBLCLICK,     false, ig_ed_on_dbl,        rt);
+    ig_node_on(ctx, box, IG_EV_POINTER_UP,     false, ig_ed_on_up,         rt);
+    ig_node_on(ctx, box, IG_EV_POINTER_CANCEL, false, ig_ed_on_up,         rt);
+    ig_node_on(ctx, box, IG_EV_DBLCLICK,       false, ig_ed_on_dbl,        rt);
     ig_node_on(ctx, box, IG_EV_TRIPLECLICK,  false, ig_ed_on_triple,     rt);
     ig_node_on(ctx, box, IG_EV_SCROLL,       false, ig_ed_on_scroll,     rt);
     ig_node_on(ctx, box, IG_EV_KEY_DOWN,     false, ig_ed_on_key,        rt);

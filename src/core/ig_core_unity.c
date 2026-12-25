@@ -10,6 +10,7 @@
 #include "ig_signal.c"
 #include "ig_layout.c"
 #include "ig_event.c"
+#include "ig_gesture.c"
 #include "ig_anim.c"
 #include "ig_async.c"
 #include "ig_a11y.c"

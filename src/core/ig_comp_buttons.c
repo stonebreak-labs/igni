@@ -110,8 +110,9 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
                 ig_on_cleanup(ctx, ig_icbtn_tip_cleanup, rt);
                 ig_node_on_passive(ctx, btn, IG_EV_POINTER_ENTER, false, ig_icbtn_tip_enter, rt);
                 ig_node_on_passive(ctx, btn, IG_EV_POINTER_LEAVE, false, ig_icbtn_tip_hide,  rt);
-                ig_node_on_passive(ctx, btn, IG_EV_POINTER_DOWN,  false, ig_icbtn_tip_hide,  rt);
-                ig_node_on_passive(ctx, btn, IG_EV_CLICK,         false, ig_icbtn_tip_hide,  rt);
+                ig_node_on_passive(ctx, btn, IG_EV_POINTER_DOWN,   false, ig_icbtn_tip_hide,  rt);
+                ig_node_on_passive(ctx, btn, IG_EV_POINTER_CANCEL, false, ig_icbtn_tip_hide,  rt);
+                ig_node_on_passive(ctx, btn, IG_EV_CLICK,          false, ig_icbtn_tip_hide,  rt);
                 ig_node_on_passive(ctx, btn, IG_EV_FOCUS,         false, ig_icbtn_tip_enter, rt);
                 ig_node_on_passive(ctx, btn, IG_EV_BLUR,          false, ig_icbtn_tip_hide,  rt);
             }

@@ -189,11 +189,8 @@ static uint32_t evdev_to_ig_key(const ig_wl_backend_t *be, uint32_t evdev) {
         case KEY_END:       return IG_KEY_END;
         case KEY_PAGEUP:    return IG_KEY_PAGE_UP;
         case KEY_PAGEDOWN:  return IG_KEY_PAGE_DOWN;
-        case KEY_EQUAL:
         case KEY_KPPLUS:    return IG_KEY_PLUS;
-        case KEY_MINUS:
         case KEY_KPMINUS:   return IG_KEY_MINUS;
-        case KEY_0:
         case KEY_KP0:       return IG_KEY_0;
         case KEY_F2:        return IG_KEY_F2;
         case KEY_F3:        return IG_KEY_F3;
@@ -203,17 +200,30 @@ static uint32_t evdev_to_ig_key(const ig_wl_backend_t *be, uint32_t evdev) {
     if (be && be->xkb_state) {
         xkb_keysym_t sym = xkb_state_key_get_one_sym(be->xkb_state, evdev + 8u);
         uint32_t cp = xkb_keysym_to_utf32(sym);
-        if (cp >= 0x20u && cp != 0x7Fu) return IG_KEY_CHAR + cp;
+        if (cp >= 0x20u && cp != 0x7Fu) {
+            if (cp == '+' || cp == '=') return IG_KEY_PLUS;
+            if (cp == '-')              return IG_KEY_MINUS;
+            if (cp == '0')              return IG_KEY_0;
+            return IG_KEY_CHAR + cp;
+        }
         /* When Ctrl is held, recover base layout keysym for portable Ctrl+A/C/V/Z/K/J/I chords */
         if (be->xkb_keymap) {
             const xkb_keysym_t *syms = NULL;
             int n = xkb_keymap_key_get_syms_by_level(be->xkb_keymap, evdev + 8u, 0u, 0u, &syms);
             if (n > 0 && syms) {
                 uint32_t bcp = xkb_keysym_to_utf32(syms[0]);
-                if (bcp >= 0x20u && bcp != 0x7Fu) return IG_KEY_CHAR + bcp;
+                if (bcp >= 0x20u && bcp != 0x7Fu) {
+                    if (bcp == '+' || bcp == '=') return IG_KEY_PLUS;
+                    if (bcp == '-')               return IG_KEY_MINUS;
+                    if (bcp == '0')               return IG_KEY_0;
+                    return IG_KEY_CHAR + bcp;
+                }
             }
         }
     }
+    if (evdev == KEY_EQUAL) return IG_KEY_PLUS;
+    if (evdev == KEY_MINUS) return IG_KEY_MINUS;
+    if (evdev == KEY_0)     return IG_KEY_0;
     return IG_KEY_NONE;
 }
 
@@ -267,17 +277,63 @@ static void dispatch_key_to_ctx(ig_wl_backend_t *be, uint32_t keycode, bool pres
         }
     }
 
-    ig_input_key(be->ctx, win, key, be->mods, pressed, now);
-    if (pressed && be->xkb_state && (be->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
-        char utf8[32] = { 0 };
+    char utf8[32] = { 0 };
+    bool has_utf8 = false;
+    if (be->xkb_state) {
         int n = xkb_state_key_get_utf8(be->xkb_state, keycode + 8u, utf8, sizeof(utf8));
         if (n > 0 && (unsigned char)utf8[0] >= 0x20u && (unsigned char)utf8[0] != 0x7Fu) {
-            ig_input_text(be->ctx, win, utf8, now);
+            has_utf8 = true;
+        } else {
+            utf8[0] = '\0';
         }
+    }
+    ig_input_key_ex(be->ctx, win, key, be->mods, pressed, has_utf8 ? utf8 : NULL, now);
+    if (pressed && has_utf8 && (be->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {
+        ig_input_text(be->ctx, win, utf8, now);
     }
 }
 
 /* ==================== Wayland Input, Clipboard & IME Listeners ==================== */
+
+static void wl_reset_wheel_frame(ig_wl_backend_t *be) {
+    if (!be) return;
+    be->wheel_dx          = 0.0f;
+    be->wheel_dy          = 0.0f;
+    be->wheel_disc_x      = 0;
+    be->wheel_disc_y      = 0;
+    be->wheel_v120_x      = 0;
+    be->wheel_v120_y      = 0;
+    be->wheel_source      = 0u;
+    be->wheel_has_source  = false;
+    be->wheel_has_v120    = false;
+    be->wheel_has_pending = false;
+}
+
+static bool wl_win_has_active_child_popup(const ig_wl_backend_t *be, ig_win_t parent_win) {
+    if (!be || ig_win_is_null(parent_win)) return false;
+    for (uint32_t i = 0u; i < IG_WL_MAX_WINDOWS; i++) {
+        if (be->wins[i].active && be->wins[i].is_popup && !be->wins[i].close_requested &&
+            ig_win_eq(be->wins[i].parent_handle, parent_win)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void wl_cancel_pointer_for_win(ig_wl_backend_t *be, ig_win_t win) {
+    if (!be || !be->ctx || ig_win_is_null(win)) return;
+    bool owns_press = (be->ptr_pressed_mask != 0u && ig_win_eq(be->ptr_press_win, win));
+    ig_node_t cap = ig_pointer_captured_node(be->ctx);
+    bool owns_cap = (!ig_node_is_null(cap) && ig_win_eq(ig_node_window(be->ctx, cap), win));
+    bool may_own_drag = ig_is_dragging(be->ctx) &&
+                        (owns_press || owns_cap || ig_win_eq(be->ptr_win, win) || ig_win_is_null(be->ptr_press_win));
+    if (!owns_press && !owns_cap && !may_own_drag) return;
+    if (owns_press) {
+        be->ptr_pressed_mask = 0u;
+        be->ptr_press_win    = IG_WIN_NULL;
+    }
+    ig_input_pointer_cancel(be->ctx, win);
+}
 
 static void wl_flush_pending_motion(ig_wl_backend_t *be) {
     if (!be || !be->ptr_motion_pending) return;
@@ -320,6 +376,7 @@ static void ptr_leave(void *data, struct wl_pointer *p, uint32_t serial, struct 
     ig_win_t prev_win = be->ptr_win;
     be->ptr_motion_pending = false;
     be->ptr_win = IG_WIN_NULL;
+    wl_reset_wheel_frame(be);
     if (be->ptr_dismiss && (!surf || be->ptr_dismiss->wl_surf == surf)) {
         be->ptr_dismiss = NULL;
     }
@@ -368,11 +425,19 @@ static void ptr_button(void *data, struct wl_pointer *p, uint32_t serial, uint32
     uint64_t now = wl_now_ms(be);
     ig_input_set_mods(be->ctx, be->mods);
     if (state == WL_POINTER_BUTTON_STATE_PRESSED) {
+        if (be->ptr_pressed_mask == 0u || ig_win_is_null(be->ptr_press_win)) {
+            be->ptr_press_win = be->ptr_win;
+        }
+        be->ptr_pressed_mask |= (1u << b);
         ig_input_pointer_down(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
         if (b == IG_MOUSE_RIGHT) {
             (void)ig_input_context_menu(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, be->mods, now);
         }
     } else {
+        be->ptr_pressed_mask &= ~(1u << b);
+        if (be->ptr_pressed_mask == 0u) {
+            be->ptr_press_win = IG_WIN_NULL;
+        }
         ig_input_pointer_up(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, b, now);
     }
     wl_sync_cursor(be);
@@ -391,6 +456,7 @@ static void ptr_axis(void *data, struct wl_pointer *p, uint32_t t, uint32_t axis
 static void ptr_axis_src(void *data, struct wl_pointer *p, uint32_t s) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (ig_win_is_null(be->ptr_win)) return;
     be->wheel_source = s;
     be->wheel_has_source = true;
 }
@@ -402,30 +468,65 @@ static void ptr_axis_stop(void *d, struct wl_pointer *p, uint32_t t, uint32_t a)
 static void ptr_axis_disc(void *data, struct wl_pointer *p, uint32_t axis, int32_t steps) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (ig_win_is_null(be->ptr_win)) return;
     if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) be->wheel_disc_x += steps;
     else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) be->wheel_disc_y += steps;
     be->wheel_has_pending = true;
 }
 
+#ifdef WL_POINTER_AXIS_VALUE120_SINCE_VERSION
+static void ptr_axis_value120(void *data, struct wl_pointer *p, uint32_t axis, int32_t value120) {
+    (void)p;
+    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (ig_win_is_null(be->ptr_win)) return;
+    if (axis == WL_POINTER_AXIS_HORIZONTAL_SCROLL) be->wheel_v120_x += value120;
+    else if (axis == WL_POINTER_AXIS_VERTICAL_SCROLL) be->wheel_v120_y += value120;
+    be->wheel_has_v120 = true;
+    be->wheel_has_pending = true;
+}
+#endif
+
 static void ptr_frame(void *data, struct wl_pointer *p) {
     (void)p;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
-    if (!be->wheel_has_pending || ig_win_is_null(be->ptr_win)) return;
+    if (!be->wheel_has_pending || ig_win_is_null(be->ptr_win)) {
+        wl_reset_wheel_frame(be);
+        return;
+    }
     wl_flush_pending_motion(be);
 
     const ig_tokens_t *tok = ig_ctx_tokens(be->ctx);
     float rem_scale = (tok && tok->rem_px > 1.0f) ? (tok->rem_px / 14.0f) : 1.0f;
 
-    bool is_discrete = (be->wheel_disc_x != 0 || be->wheel_disc_y != 0) ||
-                       (be->wheel_has_source && be->wheel_source == WL_POINTER_AXIS_SOURCE_WHEEL);
+    int32_t v120_x = be->wheel_has_v120 ? be->wheel_v120_x : (be->wheel_disc_x * 120);
+    int32_t v120_y = be->wheel_has_v120 ? be->wheel_v120_y : (be->wheel_disc_y * 120);
+
+    ig_wheel_source_t src = IG_WHEEL_CONTINUOUS;
+    if (be->wheel_has_source) {
+        if (be->wheel_source == WL_POINTER_AXIS_SOURCE_WHEEL
+#ifdef WL_POINTER_AXIS_SOURCE_WHEEL_TILT
+            || be->wheel_source == WL_POINTER_AXIS_SOURCE_WHEEL_TILT
+#endif
+        ) {
+            src = IG_WHEEL_MOUSE;
+        } else if (be->wheel_source == WL_POINTER_AXIS_SOURCE_FINGER) {
+            src = IG_WHEEL_TOUCHPAD;
+        } else {
+            src = IG_WHEEL_CONTINUOUS;
+        }
+    } else if (v120_x != 0 || v120_y != 0) {
+        src = IG_WHEEL_MOUSE;
+    }
+
+    bool is_discrete = (v120_x != 0 || v120_y != 0) || (src == IG_WHEEL_MOUSE);
 
     float wx = 0.0f, wy = 0.0f;
     if (is_discrete) {
         /* Natural desktop mouse-wheel speed (~90px per notch scaled by rem) + 144Hz smooth easing */
-        wx = (be->wheel_disc_x != 0) ? ((float)be->wheel_disc_x * 90.0f * rem_scale)
-                                     : (be->wheel_dx * 6.0f * rem_scale);
-        wy = (be->wheel_disc_y != 0) ? ((float)be->wheel_disc_y * 90.0f * rem_scale)
-                                     : (be->wheel_dy * 6.0f * rem_scale);
+        wx = (v120_x != 0) ? (((float)v120_x / 120.0f) * 90.0f * rem_scale)
+                           : (be->wheel_dx * 6.0f * rem_scale);
+        wy = (v120_y != 0) ? (((float)v120_y / 120.0f) * 90.0f * rem_scale)
+                           : (be->wheel_dy * 6.0f * rem_scale);
     } else {
         /* Touchpad / continuous: 1:1 immediate responsive tracking with zero smoothing lag */
         wx = be->wheel_dx;
@@ -436,17 +537,15 @@ static void ptr_frame(void *data, struct wl_pointer *p) {
     if ((be->mods & IG_MOD_SHIFT) != 0u && fabsf(wy) > 0.01f && fabsf(wx) < 0.01f) {
         wx = wy;
         wy = 0.0f;
+        v120_x = v120_y;
+        v120_y = 0;
     }
 
-    be->wheel_dx          = 0.0f;
-    be->wheel_dy          = 0.0f;
-    be->wheel_disc_x      = 0;
-    be->wheel_disc_y      = 0;
-    be->wheel_has_source  = false;
-    be->wheel_has_pending = false;
+    wl_reset_wheel_frame(be);
 
-    if (fabsf(wx) > 1e-4f || fabsf(wy) > 1e-4f) {
-        ig_input_wheel_ex(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y, wx, wy, is_discrete, wl_now_ms(be));
+    if (fabsf(wx) > 1e-4f || fabsf(wy) > 1e-4f || v120_x != 0 || v120_y != 0) {
+        ig_input_wheel_v120(be->ctx, be->ptr_win, be->ptr_x, be->ptr_y,
+                            wx, wy, v120_x, v120_y, src, is_discrete, wl_now_ms(be));
     }
 }
 
@@ -454,6 +553,9 @@ static const struct wl_pointer_listener k_ptr_l = {
     .enter = ptr_enter, .leave = ptr_leave, .motion = ptr_motion, .button = ptr_button,
     .axis = ptr_axis, .frame = ptr_frame, .axis_source = ptr_axis_src,
     .axis_stop = ptr_axis_stop, .axis_discrete = ptr_axis_disc,
+#ifdef WL_POINTER_AXIS_VALUE120_SINCE_VERSION
+    .axis_value120 = ptr_axis_value120,
+#endif
 };
 
 static void kbd_keymap(void *data, struct wl_keyboard *k, uint32_t fmt, int32_t fd, uint32_t sz) {
@@ -483,11 +585,19 @@ static void kbd_enter(void *data, struct wl_keyboard *k, uint32_t serial,
 }
 
 static void kbd_leave(void *data, struct wl_keyboard *k, uint32_t serial, struct wl_surface *surf) {
-    (void)k; (void)serial; (void)surf;
+    (void)k; (void)serial;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    ig_wl_win_t *sw = find_win_by_surface(be, surf);
+    ig_win_t prev_win = sw ? sw->handle : be->kbd_win;
     repeat_disarm(be);
     be->kbd_win = IG_WIN_NULL;
     be->mods = 0u;
+    if (be->ctx) {
+        ig_input_set_mods(be->ctx, 0u);
+        if (!ig_win_is_null(prev_win) && !wl_win_has_active_child_popup(be, prev_win)) {
+            wl_cancel_pointer_for_win(be, prev_win);
+        }
+    }
 }
 
 static void kbd_key(void *data, struct wl_keyboard *k, uint32_t serial, uint32_t t,
@@ -736,6 +846,19 @@ static void seat_caps(void *data, struct wl_seat *seat, uint32_t caps) {
         if (be->cursor_mgr && !be->cursor_dev) {
             be->cursor_dev = wp_cursor_shape_manager_v1_get_pointer(be->cursor_mgr, be->ptr);
         }
+    } else if (!(caps & WL_SEAT_CAPABILITY_POINTER) && be->ptr) {
+        wl_reset_wheel_frame(be);
+        be->ptr_pressed_mask = 0u;
+        be->ptr_press_win    = IG_WIN_NULL;
+        if (be->ctx) {
+            ig_input_pointer_cancel(be->ctx, IG_WIN_NULL);
+        }
+        if (be->cursor_dev) {
+            wp_cursor_shape_device_v1_destroy(be->cursor_dev);
+            be->cursor_dev = NULL;
+        }
+        wl_pointer_destroy(be->ptr);
+        be->ptr = NULL;
     }
     if ((caps & WL_SEAT_CAPABILITY_KEYBOARD) && !be->kbd) {
         be->kbd = wl_seat_get_keyboard(seat);
@@ -1248,7 +1371,12 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
     } else if (strcmp(iface, wl_shm_interface.name) == 0) {
         be->shm = (struct wl_shm *)wl_registry_bind(reg, name, &wl_shm_interface, 1u);
     } else if (strcmp(iface, wl_seat_interface.name) == 0) {
-        be->seat = (struct wl_seat *)wl_registry_bind(reg, name, &wl_seat_interface, ver < 5u ? ver : 5u);
+        uint32_t max_seat_ver = 5u;
+#ifdef WL_POINTER_AXIS_VALUE120_SINCE_VERSION
+        max_seat_ver = WL_POINTER_AXIS_VALUE120_SINCE_VERSION;
+#endif
+        be->seat = (struct wl_seat *)wl_registry_bind(reg, name, &wl_seat_interface,
+                                                      ver < max_seat_ver ? ver : max_seat_ver);
         wl_seat_add_listener(be->seat, &k_seat_l, be);
     } else if (strcmp(iface, xdg_wm_base_interface.name) == 0) {
         uint32_t max_xdg_ver = 2u;
@@ -1476,15 +1604,23 @@ static void xdg_top_configure(void *data, struct xdg_toplevel *xt, int32_t width
     }
     bool maxd = false;
     bool full = false;
+    bool actv = false;
     if (states && states->data) {
         uint32_t *st;
         wl_array_for_each(st, states) {
             if (*st == XDG_TOPLEVEL_STATE_MAXIMIZED)  maxd = true;
             if (*st == XDG_TOPLEVEL_STATE_FULLSCREEN) full = true;
+            if (*st == XDG_TOPLEVEL_STATE_ACTIVATED)  actv = true;
         }
     }
+    bool lost_active = (w->is_activated && !actv);
     w->is_maximized  = maxd;
     w->is_fullscreen = full;
+    w->is_activated  = actv;
+    if (lost_active && w->be && w->be->ctx &&
+        !wl_win_has_active_child_popup(w->be, w->handle)) {
+        wl_cancel_pointer_for_win(w->be, w->handle);
+    }
     wl_win_sync_state(w);
 }
 
@@ -1511,7 +1647,10 @@ static void xdg_pop_configure(void *data, struct xdg_popup *xp, int32_t x, int32
 static void xdg_pop_done(void *data, struct xdg_popup *xp) {
     (void)xp;
     ig_wl_win_t *w = (ig_wl_win_t *)data;
-    w->close_requested = true;
+    if (w && w->be && w->be->ctx) {
+        wl_cancel_pointer_for_win(w->be, w->handle);
+    }
+    if (w) w->close_requested = true;
 }
 #ifdef XDG_POPUP_REPOSITION_SINCE_VERSION
 static void xdg_pop_repositioned(void *data, struct xdg_popup *xp, uint32_t token) {
@@ -1957,7 +2096,14 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     if (w->xdg_top)    xdg_toplevel_destroy(w->xdg_top);
     if (w->xdg_surf)   xdg_surface_destroy(w->xdg_surf);
     if (w->wl_surf)    wl_surface_destroy(w->wl_surf);
-    if (ig_win_eq(be->ptr_win, win)) be->ptr_win = IG_WIN_NULL;
+    if (ig_win_eq(be->ptr_win, win)) {
+        be->ptr_win = IG_WIN_NULL;
+        wl_reset_wheel_frame(be);
+    }
+    if (ig_win_eq(be->ptr_press_win, win)) {
+        be->ptr_pressed_mask = 0u;
+        be->ptr_press_win    = IG_WIN_NULL;
+    }
     if (ig_win_eq(be->pacing_win, win)) {
         be->pacing_win            = IG_WIN_NULL;
         be->frame_cb_fired        = false;
@@ -3767,10 +3913,14 @@ static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mo
     uint32_t mods = 0u;
     const char *p = spec;
     for (;;) {
-        if (strncasecmp(p, "Ctrl+", 5) == 0)       { mods |= IG_MOD_CTRL;  p += 5; }
-        else if (strncasecmp(p, "Shift+", 6) == 0) { mods |= IG_MOD_SHIFT; p += 6; }
-        else if (strncasecmp(p, "Alt+", 4) == 0)   { mods |= IG_MOD_ALT;   p += 4; }
-        else if (strncasecmp(p, "Super+", 6) == 0) { mods |= IG_MOD_SUPER; p += 6; }
+        if (strncasecmp(p, "Ctrl+", 5) == 0)          { mods |= IG_MOD_CTRL;  p += 5; }
+        else if (strncasecmp(p, "Control+", 8) == 0)  { mods |= IG_MOD_CTRL;  p += 8; }
+        else if (strncasecmp(p, "Shift+", 6) == 0)    { mods |= IG_MOD_SHIFT; p += 6; }
+        else if (strncasecmp(p, "Alt+", 4) == 0)      { mods |= IG_MOD_ALT;   p += 4; }
+        else if (strncasecmp(p, "Option+", 7) == 0)   { mods |= IG_MOD_ALT;   p += 7; }
+        else if (strncasecmp(p, "Super+", 6) == 0)    { mods |= IG_MOD_SUPER; p += 6; }
+        else if (strncasecmp(p, "Cmd+", 4) == 0)      { mods |= IG_MOD_SUPER; p += 4; }
+        else if (strncasecmp(p, "Meta+", 5) == 0)     { mods |= IG_MOD_SUPER; p += 5; }
         else break;
     }
     uint32_t key = IG_KEY_NONE;
@@ -3780,23 +3930,31 @@ static bool parse_key_spec(const char *spec, uint32_t *out_key, uint32_t *out_mo
     else if (strcasecmp(p, "Space") == 0)                   key = IG_KEY_SPACE;
     else if (strcasecmp(p, "Backspace") == 0)               key = IG_KEY_BACKSPACE;
     else if (strcasecmp(p, "Delete") == 0 || strcasecmp(p, "Del") == 0)   key = IG_KEY_DELETE;
-    else if (strcasecmp(p, "Left") == 0)                    key = IG_KEY_LEFT;
-    else if (strcasecmp(p, "Right") == 0)                   key = IG_KEY_RIGHT;
-    else if (strcasecmp(p, "Up") == 0)                      key = IG_KEY_UP;
-    else if (strcasecmp(p, "Down") == 0)                    key = IG_KEY_DOWN;
+    else if (strcasecmp(p, "Left") == 0  || strcasecmp(p, "ArrowLeft") == 0)  key = IG_KEY_LEFT;
+    else if (strcasecmp(p, "Right") == 0 || strcasecmp(p, "ArrowRight") == 0) key = IG_KEY_RIGHT;
+    else if (strcasecmp(p, "Up") == 0    || strcasecmp(p, "ArrowUp") == 0)    key = IG_KEY_UP;
+    else if (strcasecmp(p, "Down") == 0  || strcasecmp(p, "ArrowDown") == 0)  key = IG_KEY_DOWN;
     else if (strcasecmp(p, "Home") == 0)                    key = IG_KEY_HOME;
     else if (strcasecmp(p, "End") == 0)                     key = IG_KEY_END;
     else if (strcasecmp(p, "PageUp") == 0 || strcasecmp(p, "PgUp") == 0)   key = IG_KEY_PAGE_UP;
     else if (strcasecmp(p, "PageDown") == 0 || strcasecmp(p, "PgDn") == 0) key = IG_KEY_PAGE_DOWN;
-    else if (strcmp(p, "+") == 0 || strcasecmp(p, "Plus") == 0)  key = IG_KEY_PLUS;
-    else if (strcmp(p, "-") == 0 || strcasecmp(p, "Minus") == 0) key = IG_KEY_MINUS;
+    else if (strcmp(p, "+") == 0 || strcmp(p, "=") == 0 ||
+             strcasecmp(p, "Plus") == 0 || strcasecmp(p, "Equal") == 0)    key = IG_KEY_PLUS;
+    else if (strcmp(p, "-") == 0 || strcasecmp(p, "Minus") == 0)           key = IG_KEY_MINUS;
+    else if (strcasecmp(p, "Slash") == 0)                   key = IG_KEY_CHAR + (uint32_t)'/';
+    else if (strcasecmp(p, "Backslash") == 0)               key = IG_KEY_CHAR + (uint32_t)'\\';
+    else if (strcasecmp(p, "Comma") == 0)                   key = IG_KEY_CHAR + (uint32_t)',';
+    else if (strcasecmp(p, "Period") == 0)                  key = IG_KEY_CHAR + (uint32_t)'.';
+    else if (strcasecmp(p, "BracketLeft") == 0)             key = IG_KEY_CHAR + (uint32_t)'[';
+    else if (strcasecmp(p, "BracketRight") == 0)            key = IG_KEY_CHAR + (uint32_t)']';
     else if (strcasecmp(p, "F2") == 0)                      key = IG_KEY_F2;
     else if (strcasecmp(p, "F3") == 0)                      key = IG_KEY_F3;
     else if (strcasecmp(p, "F10") == 0)                     key = IG_KEY_F10;
     else if (strlen(p) == 1u) {
         unsigned char c = (unsigned char)p[0];
-        if (c == '0') key = IG_KEY_0;
-        else          key = IG_KEY_CHAR + (uint32_t)c;
+        if (c == ' ')      key = IG_KEY_SPACE;
+        else if (c == '0') key = IG_KEY_0;
+        else if (c >= 0x20u && c != 0x7Fu) key = IG_KEY_CHAR + (uint32_t)c;
     }
     if (key == IG_KEY_NONE) return false;
     *out_key  = key;
@@ -4268,16 +4426,29 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         } else {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad touch-swipe args\"}\n");
         }
+    } else if (strcmp(line, "pointer-cancel") == 0) {
+        be->sim_time_ms += 16u;
+        if (ig_win_eq(be->ptr_press_win, win)) {
+            be->ptr_pressed_mask = 0u;
+            be->ptr_press_win    = IG_WIN_NULL;
+        }
+        ig_input_pointer_cancel(ctx, win);
+        ctl_settle_frame(be);
+        ig_str_fmt(&resp, "{\"ok\":true,\"captured\":%u,\"dragging\":%s}\n",
+                    ig_pointer_captured_node(ctx).raw, ig_is_dragging(ctx) ? "true" : "false");
     } else if (strncmp(line, "click ", 6) == 0 || strncmp(line, "rclick ", 7) == 0 ||
                strncmp(line, "mclick ", 7) == 0 ||
-               strncmp(line, "dblclick ", 9) == 0 || strncmp(line, "tripleclick ", 12) == 0) {
+               strncmp(line, "dblclick ", 9) == 0 || strncmp(line, "double-click ", 13) == 0 ||
+               strncmp(line, "tripleclick ", 12) == 0 || strncmp(line, "triple-click ", 13) == 0) {
         uint8_t btn = 0u;
         int clicks = 1;
         const char *args = line + 6;
-        if (strncmp(line, "rclick ", 7) == 0)           { btn = 2u; args = line + 7; }
-        else if (strncmp(line, "mclick ", 7) == 0)      { btn = 1u; args = line + 7; }
-        else if (strncmp(line, "dblclick ", 9) == 0)    { clicks = 2; args = line + 9; }
-        else if (strncmp(line, "tripleclick ", 12) == 0){ clicks = 3; args = line + 12; }
+        if (strncmp(line, "rclick ", 7) == 0)             { btn = 2u; args = line + 7; }
+        else if (strncmp(line, "mclick ", 7) == 0)        { btn = 1u; args = line + 7; }
+        else if (strncmp(line, "dblclick ", 9) == 0)      { clicks = 2; args = line + 9; }
+        else if (strncmp(line, "double-click ", 13) == 0) { clicks = 2; args = line + 13; }
+        else if (strncmp(line, "tripleclick ", 12) == 0)  { clicks = 3; args = line + 12; }
+        else if (strncmp(line, "triple-click ", 13) == 0) { clicks = 3; args = line + 13; }
         float x = 0.0f, y = 0.0f;
         if (sscanf(args, "%f %f", &x, &y) == 2) {
             be->sim_time_ms += 450u; /* break prior streak cleanly */
@@ -4292,7 +4463,8 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                 ig_input_pointer_up(ctx, win, x, y, btn, be->sim_time_ms);
             }
             ctl_settle_frame(be);
-            ig_str_fmt(&resp, "{\"ok\":true,\"focused\":%u}\n", ig_focus_get(ctx).raw);
+            ig_str_fmt(&resp, "{\"ok\":true,\"focused\":%u,\"click_count\":%d}\n",
+                        ig_focus_get(ctx).raw, clicks);
         } else {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad click args\"}\n");
         }
@@ -4322,13 +4494,16 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad click-id args\"}\n");
         }
     } else if (strncmp(line, "click-label ", 12) == 0 || strncmp(line, "rclick-label ", 13) == 0 ||
-               strncmp(line, "dblclick-label ", 15) == 0 || strncmp(line, "tripleclick-label ", 18) == 0) {
+               strncmp(line, "dblclick-label ", 15) == 0 || strncmp(line, "double-click-label ", 19) == 0 ||
+               strncmp(line, "tripleclick-label ", 18) == 0 || strncmp(line, "triple-click-label ", 19) == 0) {
         uint8_t btn = 0u;
         int clicks = 1;
         const char *args = line + 12;
-        if (strncmp(line, "rclick-label ", 13) == 0)            { btn = 2u; args = line + 13; }
-        else if (strncmp(line, "dblclick-label ", 15) == 0)     { clicks = 2; args = line + 15; }
-        else if (strncmp(line, "tripleclick-label ", 18) == 0)  { clicks = 3; args = line + 18; }
+        if (strncmp(line, "rclick-label ", 13) == 0)              { btn = 2u; args = line + 13; }
+        else if (strncmp(line, "dblclick-label ", 15) == 0)       { clicks = 2; args = line + 15; }
+        else if (strncmp(line, "double-click-label ", 19) == 0)   { clicks = 2; args = line + 19; }
+        else if (strncmp(line, "tripleclick-label ", 18) == 0)    { clicks = 3; args = line + 18; }
+        else if (strncmp(line, "triple-click-label ", 19) == 0)   { clicks = 3; args = line + 19; }
         ctl_settle_frame(be);
         char clean[512], lbl[256];
         bool exact = false;
@@ -4359,8 +4534,8 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
             ig_str_fmt(&resp, "{\"ok\":true,\"id\":%u,\"node\":%u,\"label\":", tgt.raw, tgt.raw);
             ctl_json_append_escaped(&resp, ig_str_buf_cstr(&matched_lbl));
             char tail[128];
-            snprintf(tail, sizeof(tail), ",\"x\":%.1f,\"y\":%.1f,\"focused\":%u}\n",
-                     (double)cx, (double)cy, ig_focus_get(ctx).raw);
+            snprintf(tail, sizeof(tail), ",\"x\":%.1f,\"y\":%.1f,\"focused\":%u,\"click_count\":%d}\n",
+                     (double)cx, (double)cy, ig_focus_get(ctx).raw, clicks);
             ig_str_buf_append_cstr(&resp, tail);
             ig_str_buf_free(&matched_lbl);
         } else {
@@ -4557,10 +4732,24 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         }
     } else if (strncmp(line, "scroll ", 7) == 0) {
         float x = 0, y = 0, dx = 0, dy = 0;
-        if (sscanf(line + 7, "%f %f %f %f", &x, &y, &dx, &dy) == 4) {
+        int v120_x = 0, v120_y = 0;
+        char src_tok[32] = "";
+        int np = sscanf(line + 7, "%f %f %f %f %d %d %31s", &x, &y, &dx, &dy, &v120_x, &v120_y, src_tok);
+        if (np >= 4) {
             be->sim_time_ms += 16u;
             ig_input_pointer_move(ctx, win, x, y, be->sim_time_ms);
-            ig_input_wheel(ctx, win, x, y, dx, dy, be->sim_time_ms);
+            if (np >= 6) {
+                ig_wheel_source_t src = (v120_x != 0 || v120_y != 0) ? IG_WHEEL_MOUSE : IG_WHEEL_TOUCHPAD;
+                if (np >= 7) {
+                    if (strcasecmp(src_tok, "mouse") == 0)           src = IG_WHEEL_MOUSE;
+                    else if (strcasecmp(src_tok, "touchpad") == 0)   src = IG_WHEEL_TOUCHPAD;
+                    else if (strcasecmp(src_tok, "continuous") == 0) src = IG_WHEEL_CONTINUOUS;
+                }
+                bool smooth = (src == IG_WHEEL_MOUSE);
+                ig_input_wheel_v120(ctx, win, x, y, dx, dy, v120_x, v120_y, src, smooth, be->sim_time_ms);
+            } else {
+                ig_input_wheel(ctx, win, x, y, dx, dy, be->sim_time_ms);
+            }
             ctl_settle_frame(be);
             ig_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
         } else {
@@ -4592,8 +4781,10 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"label not found\"}\n");
         }
     } else if (strncmp(line, "key ", 4) == 0) {
+        char key_spec[128];
+        ctl_unquote_copy(line + 4, key_spec, sizeof(key_spec));
         uint32_t k = 0u, m = 0u;
-        if (parse_key_spec(line + 4, &k, &m)) {
+        if (parse_key_spec(key_spec, &k, &m)) {
             if ((m & IG_MOD_CTRL) != 0u &&
                 (k == IG_KEY_PLUS || k == IG_KEY_MINUS || k == IG_KEY_0)) {
                 const ig_theme_t *th = ig_ctx_theme(ctx);

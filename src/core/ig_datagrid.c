@@ -702,6 +702,17 @@ static void ig_dg_resizer_up(ig_ev_t *ev, void *ud) {
     ev->stop_propagation = true;
 }
 
+static void ig_dg_resizer_cancel(ig_ev_t *ev, void *ud) {
+    ig_dg_idx_ud_t *u = (ig_dg_idx_ud_t *)ud;
+    if (!u || !u->dg || !u->dg->resizing || u->dg->resize_col != u->idx) return;
+    ig_data_grid_t *dg = u->dg;
+    dg->resizing = false;
+    if (ig_node_eq(ig_pointer_captured_node(ev->ctx), dg->cols[u->idx].resize_handle)) {
+        ig_pointer_release(ev->ctx);
+    }
+    ig_node_set_bg_tok(ev->ctx, dg->cols[u->idx].resize_bar, IG_TOK_BORDER_SUBTLE);
+}
+
 /* Keyboard navigation on viewport */
 static void ig_dg_viewport_key(ig_ev_t *ev, void *ud) {
     ig_data_grid_t *dg = (ig_data_grid_t *)ud;
@@ -1012,8 +1023,9 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
                 ig_node_on(ctx, rh, IG_EV_POINTER_ENTER, false, ig_dg_resizer_enter, ru);
                 ig_node_on(ctx, rh, IG_EV_POINTER_LEAVE, false, ig_dg_resizer_leave, ru);
                 ig_node_on(ctx, rh, IG_EV_POINTER_DOWN,  false, ig_dg_resizer_down,  ru);
-                ig_node_on(ctx, rh, IG_EV_POINTER_MOVE,  false, ig_dg_resizer_move,  ru);
-                ig_node_on(ctx, rh, IG_EV_POINTER_UP,    false, ig_dg_resizer_up,    ru);
+                ig_node_on(ctx, rh, IG_EV_POINTER_MOVE,   false, ig_dg_resizer_move,   ru);
+                ig_node_on(ctx, rh, IG_EV_POINTER_UP,     false, ig_dg_resizer_up,     ru);
+                ig_node_on(ctx, rh, IG_EV_POINTER_CANCEL, false, ig_dg_resizer_cancel, ru);
             }
         }
     }
