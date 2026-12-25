@@ -138,6 +138,10 @@ static void ig_slider_sync_fill(ig_ctx_t *ctx, void *ud) {
     ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
     float v = ig_sig_get_f32(ctx, s->val_sig);
+    /* Recover cleanly if pointer capture was lost externally */
+    if (s->dragging && !ig_node_eq(ig_pointer_captured_node(ctx), s->track)) {
+        s->dragging = false;
+    }
     /* Yield external programmatic ticks while user holds pointer capture drag */
     if (s->dragging) {
         ig_slider_sync_thumb(ctx, s);
@@ -174,11 +178,21 @@ static void ig_slider_sync_buf(ig_ctx_t *ctx, void *ud) {
 
 static void ig_slider_user_set(ig_ctx_t *ctx, ig_slider_rt_t *s, float val, bool commit) {
     float clamped = ig_clampf(val, s->min_v, s->max_v);
+    ig_node_t track = s->track;
+    void (*on_input)(ig_ctx_t *, float, void *)  = s->on_input;
+    void (*on_commit)(ig_ctx_t *, float, void *) = s->on_commit;
+    void *cb_ud = s->ud;
     s->drag_val = clamped;
     ig_slider_apply_visual(ctx, s, clamped);
     ig_sig_set_f32(ctx, s->val_sig, clamped);
-    if (s->on_input)            s->on_input(ctx, clamped, s->ud);
-    if (commit && s->on_commit) s->on_commit(ctx, clamped, s->ud);
+    if (!ig_node_is_alive(ctx, track)) return;
+    if (on_input) {
+        on_input(ctx, clamped, cb_ud);
+        if (!ig_node_is_alive(ctx, track)) return;
+    }
+    if (commit && on_commit) {
+        on_commit(ctx, clamped, cb_ud);
+    }
 }
 
 static void ig_slider_apply_ptr(ig_ev_t *ev, ig_slider_rt_t *s) {
@@ -221,33 +235,57 @@ static void ig_slider_on_focus(ig_ev_t *ev, void *ud) {
 static void ig_slider_on_blur(ig_ev_t *ev, void *ud) {
     ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
     s->focused = false;
+    if (s->dragging && !ig_node_eq(ig_pointer_captured_node(ev->ctx), s->track)) {
+        s->dragging = false;
+    }
     ig_slider_sync_thumb(ev->ctx, s);
 }
 
 static void ig_slider_on_down(ig_ev_t *ev, void *ud) {
+    if (ev->button != IG_MOUSE_LEFT) return;
     ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
+    ig_node_t track = s->track;
     s->dragging = true;
-    ig_pointer_capture(ev->ctx, s->track);
+    ig_pointer_capture(ev->ctx, track);
     ig_slider_apply_ptr(ev, s);
-    ig_slider_sync_thumb(ev->ctx, s);
+    if (ig_node_is_alive(ev->ctx, track)) ig_slider_sync_thumb(ev->ctx, s);
 }
 
 static void ig_slider_on_move(ig_ev_t *ev, void *ud) {
     ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
     if (ig_node_eq(ig_pointer_captured_node(ev->ctx), s->track)) {
         ig_slider_apply_ptr(ev, s);
+    } else if (s->dragging) {
+        s->dragging = false;
+        if (!ig_sig_is_null(s->val_sig)) {
+            ig_slider_apply_visual(ev->ctx, s, ig_sig_get_f32(ev->ctx, s->val_sig));
+        } else {
+            ig_slider_sync_thumb(ev->ctx, s);
+        }
     }
 }
 
 static void ig_slider_on_up(ig_ev_t *ev, void *ud) {
+    if (ev->button != IG_MOUSE_LEFT) return;
     ig_slider_rt_t *s = (ig_slider_rt_t *)ud;
-    if (ig_node_eq(ig_pointer_captured_node(ev->ctx), s->track)) {
+    ig_node_t track = s->track;
+    if (ig_node_eq(ig_pointer_captured_node(ev->ctx), track)) {
         ig_pointer_release(ev->ctx);
     }
     if (s->dragging) {
         s->dragging = false;
+        float commit_val = s->drag_val;
+        void (*on_commit)(ig_ctx_t *, float, void *) = s->on_commit;
+        void *cb_ud = s->ud;
         ig_slider_sync_thumb(ev->ctx, s);
-        if (s->on_commit) s->on_commit(ev->ctx, s->drag_val, s->ud);
+        if (on_commit) on_commit(ev->ctx, commit_val, cb_ud);
+        if (!ig_node_is_alive(ev->ctx, track)) return;
+        if (!ig_sig_is_null(s->val_sig)) {
+            float cur_v = ig_sig_get_f32(ev->ctx, s->val_sig);
+            if (!s->has_last || fabsf(cur_v - s->last_v) > 1e-6f) {
+                ig_slider_apply_visual(ev->ctx, s, cur_v);
+            }
+        }
     }
 }
 
@@ -297,6 +335,8 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
                     ? spec->h
                     : (vertical ? ig_rem(8.0f) : ig_rem(track_hit_rem));
 
+    bool v_fill_h = (vertical && has_header &&
+                     (root_h.unit == IG_LEN_GROW || root_h.unit == IG_LEN_PCT));
     ig_node_t wrap    = IG_NODE_NULL;
     ig_node_t val_txt = IG_NODE_NULL;
     if (has_header) {
@@ -304,7 +344,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
             wrap = ig_build_col(ctx, &(ig_col_t){
                 .gap     = ig_rem(0.30f),
                 .align_x = IG_CENTER,
-                .h       = (root_h.unit == IG_LEN_GROW) ? root_h : ig_auto(),
+                .h       = v_fill_h ? root_h : ig_auto(),
             });
             if (ig_node_is_null(wrap)) return wrap;
             ig_builder_push(ctx, wrap);
@@ -351,14 +391,15 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
         }
     }
 
-    /* Full >= 24px WCAG hit target with transparent background */
+    /* Full >= 24px WCAG 2.5.8 hit target with transparent background */
+    ig_len_t min_target_px = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum target */
     ig_node_t track = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .dir     = vertical ? IG_DIR_COL : IG_DIR_ROW,
             .w       = (!vertical && has_header) ? ig_pct(100.0f) : root_w,
-            .h       = root_h,
-            .min_w   = vertical ? ig_rem(track_hit_rem) : ig_auto(),
-            .min_h   = vertical ? ig_rem(4.0f) : ig_rem(track_hit_rem),
+            .h       = v_fill_h ? ig_grow(1.0f) : root_h,
+            .min_w   = vertical ? min_target_px : min_target_px,
+            .min_h   = vertical ? ig_rem(4.0f) : min_target_px,
             .align_x = vertical ? IG_CENTER : IG_START,
             .align_y = IG_CENTER,
         },

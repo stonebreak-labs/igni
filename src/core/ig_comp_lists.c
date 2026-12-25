@@ -67,10 +67,16 @@ static void ig_table_free(void *ud) {
     ig_table_rt_t *rt = (ig_table_rt_t *)ud;
     if (!rt) return;
     if (rt->ctx) {
-        ig_table_rt_t **pp = (ig_table_rt_t **)&rt->ctx->table_head;
-        while (*pp) {
-            if (*pp == rt) { *pp = rt->next; break; }
-            pp = &(*pp)->next;
+        ig_table_rt_t *prev = NULL;
+        ig_table_rt_t *cur  = (ig_table_rt_t *)rt->ctx->table_head;
+        while (cur) {
+            if (cur == rt) {
+                if (prev) prev->next = cur->next;
+                else      rt->ctx->table_head = cur->next;
+                break;
+            }
+            prev = cur;
+            cur  = cur->next;
         }
     }
     ig_alloc_t a = rt->alloc;

@@ -433,11 +433,224 @@ static void test_user_only_callbacks_and_no_feedback_loop(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    ig_scope_t scope;
+    int        input_count;
+    int        commit_count;
+} uaf_dispose_ud_t;
+
+static void on_input_dispose_scope_cb(ig_ctx_t *ctx, float val, void *ud) {
+    (void)val;
+    uaf_dispose_ud_t *d = (uaf_dispose_ud_t *)ud;
+    d->input_count++;
+    if (!ig_scope_is_null(d->scope)) {
+        ig_scope_t sc = d->scope;
+        d->scope = IG_SCOPE_NULL;
+        ig_scope_dispose(ctx, sc);
+    }
+}
+
+static void on_commit_uaf_guard_cb(ig_ctx_t *ctx, float val, void *ud) {
+    (void)ctx; (void)val;
+    uaf_dispose_ud_t *d = (uaf_dispose_ud_t *)ud;
+    d->commit_count++;
+}
+
+/* ── 5. Adversarial Regressions: UAF-on-unmount, Right-Click, Capture Loss & Post-Drag Reconcile ── */
+static void test_uaf_unmount_and_pointer_edge_cases(void) {
+    /* 5a. Scope disposal inside on_input on pointer_down (must be 0 ASan UAF) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "UAF Down", 480.0f, 240.0f, 1.0f);
+        ig_scope_t child_sc = ig_scope_create(ctx, ctx ? ig_scope_current(ctx) : IG_SCOPE_NULL);
+        ig_sig_f32_t sv = ig_tsig_f32(ctx, 0.25f);
+        uaf_dispose_ud_t u = { .scope = child_sc, .input_count = 0, .commit_count = 0 };
+        ig_node_t track = IG_NODE_NULL;
+
+        ig_scope_push(ctx, child_sc);
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            track = SLIDER(
+                .a11y_label = "Unmount Down",
+                .value      = sv.sig,
+                .variant    = IG_SLIDER_SLIM,
+                .on_input   = on_input_dispose_scope_cb,
+                .on_commit  = on_commit_uaf_guard_cb,
+                .ud         = &u
+            );
+        }
+        ig_scope_pop(ctx);
+
+        ig_layout_solve(ctx, win);
+        ig_rect_t tr = ig_node_rect(ctx, track);
+        ig_input_pointer_down(ctx, win, tr.x + tr.w * 0.6f, tr.y + tr.h * 0.5f, IG_MOUSE_LEFT, 10u);
+        CHECK(u.input_count == 1 && u.commit_count == 0 && !ig_node_is_alive(ctx, track),
+              "scope dispose inside pointer_down on_input cleanly unmounts with 0 UAF");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 5b. Scope disposal inside on_input on IG_KEY_RIGHT (must not call on_commit after unmount) */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "UAF Key", 480.0f, 240.0f, 1.0f);
+        ig_scope_t child_sc = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_sig_f32_t sv = ig_tsig_f32(ctx, 0.25f);
+        uaf_dispose_ud_t u = { .scope = child_sc, .input_count = 0, .commit_count = 0 };
+        ig_node_t track = IG_NODE_NULL;
+
+        ig_scope_push(ctx, child_sc);
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            track = SLIDER(
+                .a11y_label = "Unmount Key",
+                .value      = sv.sig,
+                .variant    = IG_SLIDER_SLIM,
+                .on_input   = on_input_dispose_scope_cb,
+                .on_commit  = on_commit_uaf_guard_cb,
+                .ud         = &u
+            );
+        }
+        ig_scope_pop(ctx);
+
+        ig_layout_solve(ctx, win);
+        ig_focus_set(ctx, track);
+        ig_input_key(ctx, win, IG_KEY_RIGHT, 0u, true, 20u);
+        CHECK(u.input_count == 1 && u.commit_count == 0 && !ig_node_is_alive(ctx, track),
+              "scope dispose inside IG_KEY_RIGHT on_input skips on_commit with 0 UAF");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 5c. Right/middle click ignored + external capture loss recovery + post-drag reconcile */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "Edge Cases", 480.0f, 240.0f, 1.0f);
+        ig_sig_f32_t sv = ig_tsig_f32(ctx, 0.50f);
+        slider_cb_log_t log = {0};
+        ig_node_t track = IG_NODE_NULL;
+
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            COL(.pad = pad_rem(1.0f), .w = pct(100.0f)) {
+                track = SLIDER(
+                    .a11y_label = "Edge Seek",
+                    .value      = sv.sig,
+                    .variant    = IG_SLIDER_SLIM,
+                    .on_input   = on_slider_input_cb,
+                    .on_commit  = on_slider_commit_cb,
+                    .ud         = &log
+                );
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t tr = ig_node_rect(ctx, track);
+        float cx = tr.x + tr.w * 0.80f;
+        float cy = tr.y + tr.h * 0.50f;
+
+        /* Right-click and middle-click must NOT hijack slider */
+        ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_RIGHT, 30u);
+        ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_RIGHT, 35u);
+        ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_MIDDLE, 40u);
+        ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_MIDDLE, 45u);
+        CHECK(log.input_count == 0 && log.commit_count == 0 &&
+              fabsf(ig_sig_get_f32(ctx, sv.sig) - 0.50f) < 1e-4f &&
+              ig_node_is_null(ig_pointer_captured_node(ctx)),
+              "right/middle clicks never hijack slider value or capture");
+
+        /* External pointer capture loss mid-drag must clear dragging so future ticks apply */
+        ig_input_pointer_down(ctx, win, tr.x + tr.w * 0.20f, cy, IG_MOUSE_LEFT, 50u);
+        ig_pointer_release(ctx); /* external capture steal/release without pointer_up */
+        ig_sig_set_f32(ctx, sv.sig, 0.90f);
+        ig_node_t rail = nth_child(ctx, track, 0u);
+        ig_node_t fill = nth_child(ctx, rail,  0u);
+        const ig_style_t *fst_rec = ig_node_get_style(ctx, fill);
+        CHECK(fst_rec && fabsf(fst_rec->paint_w_frac - 0.90f) < 0.02f,
+              "external capture loss clears dragging so programmatic ticks resume updating visual");
+
+        /* Post-drag visual/signal reconciliation when background tick mutates val_sig during drag */
+        ig_input_pointer_down(ctx, win, tr.x + tr.w * 0.80f, cy, IG_MOUSE_LEFT, 60u);
+        ig_sig_set_f32(ctx, sv.sig, 0.15f); /* background tick during drag */
+        ig_input_pointer_up(ctx, win, tr.x + tr.w * 0.80f, cy, IG_MOUSE_LEFT, 70u);
+        const ig_style_t *fst_post = ig_node_get_style(ctx, fill);
+        CHECK(fst_post && fabsf(fst_post->paint_w_frac - 0.15f) < 0.02f,
+              "post-drag pointer_up reconciles visual fill to val_sig when on_commit leaves it unchanged");
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
+/* ── 6. 10 px Base Font WCAG Audit & Labeled IG_SLIDER_V .h = ig_pct(100.0f) ── */
+static void test_small_font_wcag_and_pct_height_vertical(void) {
+    /* 6a. 10 px font: all 4 variants pass ig_audit_window with 0 HIT_TARGET_SMALL defects */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_theme_set_base_font(ctx, 10.0f);
+        ig_theme_commit_pending(ctx);
+        ig_win_t win = ig_win_create(ctx, "10px WCAG", 480.0f, 360.0f, 1.0f);
+
+        ig_sig_f32_t s0 = ig_tsig_f32(ctx, 0.30f);
+        ig_sig_f32_t s1 = ig_tsig_f32(ctx, 0.65f);
+        ig_sig_f32_t s2 = ig_tsig_f32(ctx, 0.50f);
+        ig_sig_f32_t s3 = ig_tsig_f32(ctx, 0.75f);
+        ig_node_t h_def = IG_NODE_NULL, h_slim = IG_NODE_NULL;
+        ig_node_t v_def = IG_NODE_NULL, v_slim = IG_NODE_NULL;
+
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            COL(.pad = pad_rem(1.0f), .gap = rem(0.75f), .w = pct(100.0f)) {
+                h_def  = SLIDER(.label = "H Def 10px", .value = s0.sig);
+                h_slim = SLIDER(.a11y_label = "H Slim 10px", .value = s1.sig, .variant = IG_SLIDER_SLIM);
+                ROW(.gap = rem(1.5f)) {
+                    v_def  = SLIDER_V(.label = "V Def", .value = s2.sig, .h = rem(6.0f));
+                    v_slim = SLIDER_V(.a11y_label = "V Slim 10px", .value = s3.sig, .h = rem(6.0f),
+                                      .variant = IG_SLIDER_SLIM);
+                }
+            }
+        }
+        ig_layout_solve(ctx, win);
+        assert_centerline_h(ctx, h_def,  "10px IG_SLIDER_DEFAULT >=24px & centered");
+        assert_centerline_h(ctx, h_slim, "10px IG_SLIDER_SLIM >=24px & centered");
+        assert_centerline_v(ctx, v_def,  "10px IG_SLIDER_V DEFAULT >=24px & centered");
+        assert_centerline_v(ctx, v_slim, "10px IG_SLIDER_V SLIM >=24px & centered");
+
+        ig_audit_report_t rep;
+        ig_audit_report_init(&rep, ig_alloc_default());
+        bool ok = ig_audit_window(ctx, win, &rep);
+        if (!ok || rep.count > 0u) {
+            for (uint32_t i = 0u; i < rep.count; i++) {
+                fprintf(stderr, "  10px audit[%u]: %s — %s\n",
+                        i, ig_audit_code_name(rep.issues[i].code), rep.issues[i].detail);
+            }
+        }
+        CHECK(ok && rep.count == 0u, "10px base font sliders pass ig_audit_window with 0 HIT_TARGET_SMALL");
+        ig_audit_report_free(&rep);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 6b. Labeled IG_SLIDER_V with .h = ig_pct(100.0f) fills container without collapsing */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "Pct Height V", 400.0f, 320.0f, 1.0f);
+        ig_sig_f32_t sv = ig_tsig_f32(ctx, 0.60f);
+        ig_node_t v_track = IG_NODE_NULL;
+
+        MOUNT(ctx, ig_win_root(ctx, win)) {
+            BOX(.layout = { .w = rem(8.0f), .h = rem(16.0f), .dir = IG_DIR_COL }) {
+                v_track = SLIDER_V(.label = "EQ", .value = sv.sig, .h = pct(100.0f));
+            }
+        }
+        ig_layout_solve(ctx, win);
+        ig_rect_t tr = ig_node_rect(ctx, v_track);
+        ig_rect_t wr = ig_node_rect(ctx, ig_node_parent(ctx, v_track));
+        CHECK(wr.h > 200.0f && tr.h > 120.0f,
+              "labeled IG_SLIDER_V with .h = ig_pct(100.0f) expands cleanly without collapsing");
+        assert_centerline_v(ctx, v_track, "labeled pct(100%) IG_SLIDER_V thumb X == rail X");
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_inline_labelless_and_audit();
     test_centerline_alignment_matrix();
     test_slim_hover_buffered_zero_layout();
     test_user_only_callbacks_and_no_feedback_loop();
+    test_uaf_unmount_and_pointer_edge_cases();
+    test_small_font_wcag_and_pct_height_vertical();
 
     printf("test_v5_m2_slider: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
