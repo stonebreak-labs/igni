@@ -342,6 +342,7 @@ static void bld_run_wasm_opt(const char *wasm_path) {
         (char *)"--enable-bulk-memory", (char *)"--enable-sign-ext",
         (char *)"--enable-nontrapping-float-to-int", (char *)"--enable-mutable-globals",
         (char *)"--enable-multivalue", (char *)"--enable-reference-types",
+        (char *)"--enable-simd",
         (char *)wasm_path, (char *)"-o", opt_tmp, NULL
     };
     if (bld_exec_tool(oav, true, NULL, 0u) == 0) (void)rename(opt_tmp, wasm_path);
@@ -357,8 +358,10 @@ static int bld_wasm_compile_tu(const char *clang, const char *src, const char *o
     memset(&cc, 0, sizeof(cc));
     static const char *const k_wcc[] = {
         "--target=wasm32", "-std=c11",
+        "-mbulk-memory", "-msign-ext", "-mnontrapping-fptoint",
+        "-mmutable-globals", "-msimd128",
         "-ffunction-sections", "-fdata-sections", "-fmerge-all-constants",
-        "-nostdlib", "-fno-builtin", "-ffreestanding"
+        "-nostdlib", "-fno-builtin-powf", "-fno-builtin-exp2f", "-fno-builtin-bcmp"
     };
     bld_argv_push(&cc, clang);
     bld_argv_push_many(&cc, k_wcc, sizeof(k_wcc) / sizeof(k_wcc[0]));
@@ -456,7 +459,7 @@ static int bld_wasm_build_chunks(const bld_wasm_ctx_t *wc, const bld_paths_t *ch
             bld_argv_push(&cld, "--compress-relocations");
             bld_argv_push(&cld, "--merge-data-segments");
             bld_argv_push(&cld, "-O2");
-            if (chunk_lto) bld_argv_push(&cld, "--lto-O2");
+            if (chunk_lto) bld_argv_push(&cld, "--lto-O3");
         } else {
             bld_argv_push(&cld, "-O0");
         }
@@ -618,7 +621,7 @@ static int bld_wasm_link_shell(const bld_wasm_ctx_t *wc, const bld_paths_t *srcs
         bld_argv_push(&ld, "--compress-relocations");
         bld_argv_push(&ld, "--merge-data-segments");
         bld_argv_push(&ld, "-O2");
-        if (wc->use_lto) bld_argv_push(&ld, "--lto-O2");
+        if (wc->use_lto) bld_argv_push(&ld, "--lto-O3");
     } else {
         bld_argv_push(&ld, "-O0");
     }

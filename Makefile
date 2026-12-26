@@ -22,6 +22,15 @@ WASM_SDK_DIR := $(WASM_DIR)/sdk
 SHADER_OUT   := $(BUILD_DIR)/shaders
 PROTO_OUT  := $(BUILD_DIR)/protocols
 
+HOST_ARCH         := $(shell uname -m)
+ARM64_PAGE_LDFLAG :=
+X86_NOSEP_LDFLAG  :=
+ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
+ARM64_PAGE_LDFLAG := -Wl,-z,max-page-size=65536
+else ifneq ($(filter x86_64 amd64,$(HOST_ARCH)),)
+X86_NOSEP_LDFLAG  := -Wl,-z,noseparate-code
+endif
+
 # Per-toolchain object dir for $(CC) so gcc / clang / musl / asan / wasm NEVER clobber each other
 CC_TAG       := $(notdir $(CC))
 CORE_OBJ_DIR := $(BUILD_DIR)/$(CC_TAG)
@@ -33,6 +42,9 @@ ASAN_CFLAGS := $(STRICT_C11) -O1 -g -fsanitize=address,undefined -fno-omit-frame
                -Iinclude -Iinclude/igni/core
 
 CORE_LIB       := $(BUILD_DIR)/libigni_core.a
+NATIVE_LIB     := $(BUILD_DIR)/libigni_native.a
+FULL_LIB       := $(BUILD_DIR)/libigni.a
+RELEASE_LIB    := $(BUILD_DIR)/libigni_release.a
 GCC_CORE_LIB   := $(GCC_DIR)/libigni_core.a
 CLANG_CORE_LIB := $(CLANG_DIR)/libigni_core.a
 MUSL_CORE_OBJ  := $(MUSL_DIR)/musl_core_unity.o
@@ -245,18 +257,19 @@ CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
 GCC_CORE_OBJS   := $(addprefix $(GCC_DIR)/,$(CORE_BASES))
 CLANG_CORE_OBJS := $(addprefix $(CLANG_DIR)/,$(CORE_BASES))
 
-WASM_SDK_CFLAGS  := --target=wasm32 -std=c11 -Oz -ffunction-sections -fdata-sections \
-                    -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding \
+WASM_ISA_CFLAGS  := -mbulk-memory -msign-ext -mnontrapping-fptoint -mmutable-globals -msimd128
+WASM_SDK_CFLAGS  := --target=wasm32 -std=c11 -Oz $(WASM_ISA_CFLAGS) -ffunction-sections -fdata-sections \
+                    -fmerge-all-constants -nostdlib -fno-builtin-powf -fno-builtin-exp2f -fno-builtin-bcmp \
                     -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
                     -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core
 WASM_CORE_CFLAGS := $(WASM_SDK_CFLAGS) -flto
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
-                    --compress-relocations --merge-data-segments -O2 --lto-O2
+                    --compress-relocations --merge-data-segments -O2 --lto-O3
 WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
-                    --enable-mutable-globals --enable-multivalue --enable-reference-types
+                    --enable-mutable-globals --enable-multivalue --enable-reference-types --enable-simd
 
 .PHONY: all core core-musl core-wasm wasm-core shaders tools musl-tools tools-musl bench-tools \
-        update-api-docs update-benchmarks update-benchmarks-ci examples release flagship-mod \
+        update-api-docs update-benchmarks update-benchmarks-ci examples release release-pgo flagship-mod \
         wasm wasm-hello wasm-m2 wasm-m3 wasm-site _wasm-hello-internal _wasm-site-internal \
         wasm-sdk-objs site-data studio-sdk workbench-wasm-obj \
         test-m1 bench-m1 check-m1 check-drift check-fast check-explore \
@@ -264,7 +277,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-wb test-workbench-shared \
         test-m4 test-m10 test-v5-m4-blueprints test-build-transforms test-igni-check test-v5-m4-check test-igni-index test-text-stress test-v5-m4-lint test-v5-m5-smooth-menus test-v5-m5-channel test-v5-m5-async-ui test-v5-m5-antislop pkgconfig install check clean clean-core
 
-all: core tools examples $(FULL_LIB) pkgconfig
+all: core tools examples $(FULL_LIB) $(RELEASE_LIB) pkgconfig
 
 core: $(CORE_LIB)
 
@@ -771,8 +784,6 @@ $(CORE_OBJ_DIR)/ig_asset_svg.o: src/backends/ig_asset_svg.c src/backends/ig_asse
 $(CORE_OBJ_DIR)/ig_asset_font.o: src/backends/ig_asset_font.c include/igni/backends/ig_asset_load.h $(CORE_HEADERS) | $(CORE_OBJ_DIR)
 	$(CC) $(NATIVE_CFLAGS) -Wpedantic -Wstrict-aliasing=2 -c $< -o $@
 
-NATIVE_LIB          := $(BUILD_DIR)/libigni_native.a
-FULL_LIB            := $(BUILD_DIR)/libigni.a
 PC_FILE             := $(BUILD_DIR)/igni.pc
 PC_UNINSTALLED_FILE := $(BUILD_DIR)/igni-uninstalled.pc
 NATIVE_OBJS         := $(CORE_OBJ_DIR)/ig_text_atlas.o $(CORE_OBJ_DIR)/ig_vk.o $(CORE_OBJ_DIR)/ig_wayland.o $(CORE_OBJ_DIR)/ig_linux_os.o $(CORE_OBJ_DIR)/ig_image_load.o $(CORE_OBJ_DIR)/ig_asset_svg_geom.o $(CORE_OBJ_DIR)/ig_asset_svg_parse.o $(CORE_OBJ_DIR)/ig_asset_svg_raster.o $(CORE_OBJ_DIR)/ig_asset_svg.o $(CORE_OBJ_DIR)/ig_asset_font.o $(PROTO_OBJS)
@@ -782,6 +793,86 @@ $(NATIVE_LIB): $(NATIVE_OBJS) | $(BUILD_DIR)
 
 $(FULL_LIB): $(NATIVE_OBJS) $(CORE_OBJS) | $(BUILD_DIR)
 	rm -f $@ && ar rcs $@ $(NATIVE_OBJS) $(CORE_OBJS)
+
+# Dedicated release static archive for `igni build --release` (links cleanly under BOTH clang & gcc;
+# uses Clang FatLTO when available so Clang+LLD performs full cross-TU LTO while GCC links ELF .text.*).
+HAS_CLANG_FATLTO := $(shell echo 'int f(void){return 0;}' | $(CLANG) -x c - -Oz -flto -ffat-lto-objects -c -o /dev/null 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_CLANG_FATLTO),1)
+RELLIB_CC        := $(CLANG)
+RELLIB_OPT       := -Oz
+RELLIB_LTO       := -flto -ffat-lto-objects
+else
+RELLIB_CC        := $(CC)
+RELLIB_OPT       := -Os
+RELLIB_LTO       :=
+endif
+RELLIB_DIR       := $(BUILD_DIR)/release-lib
+RELLIB_COMMON    := $(RELLIB_OPT) $(RELLIB_LTO) -fPIC -ffunction-sections -fdata-sections \
+                    -fno-unwind-tables -fno-asynchronous-unwind-tables \
+                    -fstack-protector -fno-plt -fmerge-all-constants \
+                    -fvisibility=hidden -fomit-frame-pointer
+RELLIB_CORE_FLAGS := $(STRICT_C11) $(RELLIB_COMMON) -Iinclude -Iinclude/igni/core
+RELLIB_NAT_FLAGS  := $(STRICT_C11) $(RELLIB_COMMON) -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
+                     -Iinclude -Iinclude/igni/core \
+                     -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
+                     -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS)
+RELLIB_CORE_SRCS  := $(filter-out src/core/ig_os.c src/core/ig_psig.c,$(CORE_SRCS))
+RELLIB_CORE_OBJS  := $(addprefix $(RELLIB_DIR)/,$(notdir $(RELLIB_CORE_SRCS:.c=.o)))
+RELLIB_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(RELLIB_DIR)/%.o,$(PROTO_SRCS))
+RELLIB_NAT_OBJS   := \
+	$(RELLIB_DIR)/ig_text_atlas.o \
+	$(RELLIB_DIR)/ig_vk.o \
+	$(RELLIB_DIR)/ig_wayland.o \
+	$(RELLIB_DIR)/ig_linux_os_rel.o \
+	$(RELLIB_DIR)/ig_image_load.o \
+	$(RELLIB_DIR)/ig_asset_svg_geom.o \
+	$(RELLIB_DIR)/ig_asset_svg_parse.o \
+	$(RELLIB_DIR)/ig_asset_svg_raster.o \
+	$(RELLIB_DIR)/ig_asset_svg.o \
+	$(RELLIB_DIR)/ig_asset_font.o \
+	$(RELLIB_PROTO_OBJS)
+
+$(RELLIB_DIR):
+	@mkdir -p $@
+
+$(RELLIB_DIR)/%.o: src/core/%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_CORE_FLAGS) -c $< -o $@
+
+$(RELLIB_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(RELLIB_DIR)
+	$(RELLIB_CC) -std=c11 $(RELLIB_COMMON) -I$(PROTO_OUT) $(WL_CFLAGS) -c $< -o $@
+
+$(RELLIB_DIR)/ig_text_atlas.o: src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h include/igni/backends/vulkan/ig_text_atlas.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -c $< -o $@
+
+$(RELLIB_DIR)/ig_vk.o: src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(M2_SPV_HEADERS) $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -c $< -o $@
+
+$(RELLIB_DIR)/ig_wayland.o: src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_subpixel.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_wayland_chaos.h src/backends/wayland/ig_linux_os.h include/igni/backends/wayland/ig_wayland.h include/igni/backends/vulkan/ig_vk.h include/igni/backends/vulkan/ig_text_atlas.h $(PROTO_HDRS) $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -c $< -o $@
+
+$(RELLIB_DIR)/ig_linux_os_rel.o: src/backends/wayland/ig_linux_os_rel.c src/backends/wayland/ig_linux_os.c src/backends/wayland/ig_linux_os.h src/core/ig_os.c src/core/ig_psig.c include/igni/backends/wayland/ig_wayland.h $(CORE_HEADERS) $(CORE_INTERNAL) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -Isrc/core -c $< -o $@
+
+$(RELLIB_DIR)/ig_image_load.o: src/backends/ig_image_load.c include/igni/backends/ig_image_load.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) $(IMG_LOAD_OPT_CFLAGS) -c $< -o $@
+
+$(RELLIB_DIR)/ig_asset_svg_geom.o: src/backends/ig_asset_svg_geom.c src/backends/ig_asset_svg_internal.h include/igni/backends/ig_asset_load.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -Wpedantic -Wstrict-aliasing=2 -c $< -o $@
+
+$(RELLIB_DIR)/ig_asset_svg_parse.o: src/backends/ig_asset_svg_parse.c src/backends/ig_asset_svg_internal.h include/igni/backends/ig_asset_load.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -Wpedantic -Wstrict-aliasing=2 -c $< -o $@
+
+$(RELLIB_DIR)/ig_asset_svg_raster.o: src/backends/ig_asset_svg_raster.c src/backends/ig_asset_svg_internal.h include/igni/backends/ig_asset_load.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -Wpedantic -Wstrict-aliasing=2 -c $< -o $@
+
+$(RELLIB_DIR)/ig_asset_svg.o: src/backends/ig_asset_svg.c src/backends/ig_asset_svg_internal.h include/igni/backends/ig_asset_load.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -Wpedantic -Wstrict-aliasing=2 -c $< -o $@
+
+$(RELLIB_DIR)/ig_asset_font.o: src/backends/ig_asset_font.c include/igni/backends/ig_asset_load.h $(CORE_HEADERS) | $(RELLIB_DIR)
+	$(RELLIB_CC) $(RELLIB_NAT_FLAGS) -Wpedantic -Wstrict-aliasing=2 -c $< -o $@
+
+$(RELEASE_LIB): $(RELLIB_NAT_OBJS) $(RELLIB_CORE_OBJS) | $(BUILD_DIR)
+	rm -f $@ && ar rcs $@ $(RELLIB_NAT_OBJS) $(RELLIB_CORE_OBJS)
 
 $(PC_FILE): Makefile include/igni/core/ig_version.h | $(BUILD_DIR)
 	@printf '%s\n' \
@@ -951,14 +1042,10 @@ MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
 MUSL_OPT          := $(shell echo 'int main(void){return 0;}' | $(MUSL_CC) -x c - -Oz -o /dev/null 2>/dev/null && echo -Oz || echo -Os)
 MUSL_TOOL_CFLAGS  := $(STRICT_C11) $(MUSL_OPT) -flto=auto -ffunction-sections -fdata-sections \
                      -fno-asynchronous-unwind-tables -fno-unwind-tables \
+                     -fstack-protector -fno-plt \
                      -fmerge-all-constants -fomit-frame-pointer -fno-ident \
                      -falign-functions=1 -falign-jumps=1 -falign-loops=1
-HOST_ARCH         := $(shell uname -m)
-ARM64_PAGE_LDFLAG :=
-ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
-ARM64_PAGE_LDFLAG := -Wl,-z,max-page-size=65536
-endif
-MUSL_TOOL_LDFLAGS := $(MUSL_OPT) -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,noseparate-code $(ARM64_PAGE_LDFLAG) -s
+MUSL_TOOL_LDFLAGS := $(MUSL_OPT) -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
@@ -1183,27 +1270,33 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKB
 		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
 		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
 
-# ── Size-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ───────
+# ── Size- & Speed-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ─
 REL_BIN_DIR    := $(BIN_DIR)/release
-REL_OPT        := -Oz
-HAS_CLANG_LLD  := $(shell echo 'int main(void){return 0;}' | $(CLANG) -x c - $(REL_OPT) -flto -fuse-ld=lld -Wl,--icf=safe -mllvm -enable-machine-outliner -Wl,-mllvm,-enable-machine-outliner -o /dev/null 2>/dev/null && echo 1 || echo 0)
+HAS_CLANG_LLD  := $(shell echo 'int main(void){return 0;}' | $(CLANG) -x c - -Oz -flto -fuse-ld=lld -Wl,--icf=safe -o /dev/null 2>/dev/null && echo 1 || echo 0)
 ifeq ($(HAS_CLANG_LLD),1)
-REL_CC         := $(CLANG)
-REL_LTO        := -flto
-REL_XCFLAGS    := -mllvm -enable-machine-outliner
-REL_XLDFLAGS   := -fuse-ld=lld -Wl,-O2 -Wl,--lto-O3 -Wl,--icf=safe -Wl,-mllvm,-enable-machine-outliner
+REL_CC             := $(CLANG)
+REL_OPT            := -Oz
+REL_LTO            := -flto
+REL_XCFLAGS        :=
+REL_XLDFLAGS       := -fuse-ld=lld -Wl,-O2 -Wl,--lto-O3 -Wl,--icf=safe
+REL_OUTLINE_LDFLAG := -Wl,-mllvm,-enable-machine-outliner
 else
-REL_CC         := $(CC)
-REL_LTO        := -flto=auto
-REL_XCFLAGS    :=
-REL_XLDFLAGS   :=
+REL_CC             := $(CC)
+REL_OPT            := -Os
+REL_LTO            := -flto=auto
+REL_XCFLAGS        :=
+REL_XLDFLAGS       :=
+REL_OUTLINE_LDFLAG :=
 endif
 REL_DIR        := $(BUILD_DIR)/release-$(notdir $(REL_CC))
-REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections \
-                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer \
+REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fstack-protector -fno-plt \
+                  -fmerge-all-constants -fomit-frame-pointer \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core
+REL_CORE_SITE_FLAGS := $(filter-out -fvisibility=hidden,$(REL_CORE_FLAGS))
 REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
-                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fstack-protector -fno-plt \
+                  -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core \
                   -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
@@ -1212,12 +1305,13 @@ REL_RELR_FLAG  :=
 ifeq ($(HAS_PACK_RELR),1)
 REL_RELR_FLAG  := -Wl,-z,pack-relative-relocs
 endif
-REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(REL_RELR_FLAG) $(ARM64_PAGE_LDFLAG) -s
+REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(REL_RELR_FLAG) $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
 
-REL_PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
-REL_CORE_OBJ   := $(REL_DIR)/ig_core_unity.o
-REL_OS_LIB     := $(REL_DIR)/libigni_rel_os.a
-REL_NAT_OBJS   := $(REL_DIR)/ig_text_atlas.o $(REL_DIR)/ig_vk.o $(REL_DIR)/ig_wayland.o $(REL_PROTO_OBJS)
+REL_PROTO_OBJS    := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
+REL_CORE_OBJ      := $(REL_DIR)/ig_core_unity.o
+REL_CORE_SITE_OBJ := $(REL_DIR)/ig_core_site_unity.o
+REL_OS_LIB        := $(REL_DIR)/libigni_rel_os.a
+REL_NAT_OBJS      := $(REL_DIR)/ig_text_atlas.o $(REL_DIR)/ig_vk.o $(REL_DIR)/ig_wayland.o $(REL_PROTO_OBJS)
 
 REL_HELLO_BIN  := $(REL_BIN_DIR)/igni-hello
 REL_SITE_BIN   := $(REL_BIN_DIR)/igni-site
@@ -1228,10 +1322,13 @@ $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
 
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
-	$(REL_CC) -std=c11 $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables $(REL_XCFLAGS) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
+	$(REL_CC) -std=c11 $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables -fstack-protector -fno-plt -fmerge-all-constants $(REL_XCFLAGS) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
 $(REL_CORE_OBJ): src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
 	$(REL_CC) $(REL_CORE_FLAGS) -Isrc/core -c $< -o $@
+
+$(REL_CORE_SITE_OBJ): src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
+	$(REL_CC) $(REL_CORE_SITE_FLAGS) -Isrc/core -c $< -o $@
 
 $(REL_DIR)/ig_rel_os.o: src/backends/wayland/ig_linux_os_rel.c src/backends/wayland/ig_linux_os.c src/backends/wayland/ig_linux_os.h src/core/ig_os.c src/core/ig_psig.c include/igni/backends/wayland/ig_wayland.h $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) -Isrc/core -c $< -o $@
@@ -1260,13 +1357,13 @@ $(REL_SITE_DYNSYM): examples/flagship_site/wasm_exports.rsp | $(REL_DIR)
 		mv $@.tmp $@ && rm -f $@.syms
 
 $(REL_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(REL_DIR)
-	$(REL_CC) $(REL_CORE_FLAGS) -fvisibility=hidden -DIG_NO_CTL -c $< -o $@
+	$(REL_CC) $(REL_CORE_FLAGS) -DIG_NO_CTL -c $< -o $@
 
-$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) $(REL_DIR)/ig_workbench_ui.o $(REL_SITE_DYNSYM) $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_DIR)/ig_workbench_ui.o $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
+$(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKBENCH_HDR) $(REL_DIR)/ig_workbench_ui.o $(REL_SITE_DYNSYM) $(REL_CORE_SITE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
+	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_DIR)/ig_workbench_ui.o $(REL_NAT_OBJS) $(REL_CORE_SITE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) $(REL_OUTLINE_LDFLAG) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
 $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) $(REL_OUTLINE_LDFLAG) -o $@ $(WL_NO_PNG_LIBS)
 
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
@@ -1284,6 +1381,30 @@ release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
 		test $$HSZ -le $(REL_HELLO_MAX_BYTES) || { echo "FAIL: $(REL_HELLO_BIN) exceeds budget"; exit 1; }; \
 		test $$SSZ -le $(REL_SITE_MAX_BYTES)  || { echo "FAIL: $(REL_SITE_BIN) exceeds budget"; exit 1; }
 	@ls -lh $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
+
+# Opt-in Profile-Guided Optimization (`make release-pgo`, requires clang + llvm-profdata)
+PGO_DIR     := $(BUILD_DIR)/release-pgo
+PGO_BIN_DIR := $(BIN_DIR)/release-pgo
+release-pgo: shaders $(PROTO_HDRS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS)
+	@command -v $(CLANG) >/dev/null 2>&1 || { echo "ERROR: release-pgo requires $(CLANG)"; exit 1; }
+	@command -v llvm-profdata >/dev/null 2>&1 || { echo "ERROR: release-pgo requires llvm-profdata"; exit 1; }
+	@mkdir -p $(PGO_DIR)/prof $(PGO_BIN_DIR)
+	@rm -f $(PGO_DIR)/prof/*.profraw $(PGO_DIR)/igni.profdata
+	$(CLANG) $(STRICT_C11) -O3 -fprofile-generate=$(PGO_DIR)/prof -fno-math-errno -fno-trapping-math -D_POSIX_C_SOURCE=200809L \
+		-Iinclude -Iinclude/igni/core tests/bench_m1_core.c src/core/ig_core_unity.c \
+		-o $(PGO_DIR)/bench_m1_core_gen -lm
+	./$(PGO_DIR)/bench_m1_core_gen
+	llvm-profdata merge -output=$(PGO_DIR)/igni.profdata $(PGO_DIR)/prof/*.profraw
+	$(CLANG) $(STRICT_C11) -O3 -flto $(REL_XLDFLAGS) \
+		-fprofile-use=$(PGO_DIR)/igni.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin \
+		-fno-math-errno -fno-trapping-math -D_POSIX_C_SOURCE=200809L \
+		-Iinclude -Iinclude/igni/core tests/bench_m1_core.c src/core/ig_core_unity.c \
+		-o $(PGO_BIN_DIR)/bench_m1_core -lm
+	$(MAKE) REL_DIR=$(PGO_DIR)/objs REL_BIN_DIR=$(PGO_BIN_DIR) \
+		REL_XCFLAGS="-fprofile-use=$(PGO_DIR)/igni.profdata -Wno-profile-instr-unprofiled -Wno-profile-instr-out-of-date -Wno-backend-plugin" \
+		$(PGO_BIN_DIR)/igni-hello $(PGO_BIN_DIR)/igni-notes $(PGO_BIN_DIR)/igni-sysmon $(PGO_BIN_DIR)/igni-site
+	./$(PGO_BIN_DIR)/bench_m1_core --check-budgets
+	@ls -lh $(PGO_BIN_DIR)/bench_m1_core $(PGO_BIN_DIR)/igni-hello $(PGO_BIN_DIR)/igni-notes $(PGO_BIN_DIR)/igni-sysmon $(PGO_BIN_DIR)/igni-site
 
 # ── Pure-C11 Auto-Generated API Reference (`make update-api-docs`) ───────────
 GEN_API_DOCS_BIN := $(BIN_DIR)/gen_api_docs
@@ -1636,11 +1757,7 @@ $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 studio-sdk: $(STUDIO_SDK_JSON)
 
 IGNI_CLI_BIN       ?= $(if $(wildcard $(IGNI_BIN)),$(IGNI_BIN),$(if $(wildcard $(MUSL_IGNI_BIN)),$(MUSL_IGNI_BIN),$(IGNI_BIN)))
-WASM_CHUNK_CFLAGS  := --target=wasm32 -std=c11 -Oz -flto -fPIC -fvisibility=hidden \
-                      -ffunction-sections -fdata-sections -fmerge-all-constants \
-                      -nostdlib -fno-builtin -ffreestanding \
-                      -Wall -Wextra -Werror -Wshadow -Wstrict-prototypes \
-                      -Isrc/backends/wasm/wasm_libc -Iinclude -Iinclude/igni/core -I$(BUILD_DIR)
+WASM_CHUNK_CFLAGS  := $(WASM_CORE_CFLAGS) -fPIC -fvisibility=hidden -I$(BUILD_DIR)
 WASM_PIC_OBJS      := \
 	$(WASM_DIR)/chunk_keymap.o \
 	$(WASM_DIR)/chunk_collections.o \
@@ -1786,7 +1903,7 @@ $(WASM_SITE_OUT): $(IGNI_CLI_BIN) $(WASM_LTO_SDK_OBJS) \
 	@touch $@
 
 # ── M10: SDK Packaging (make install PREFIX=... DESTDIR=...) ──────────────────
-install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
+install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(RELEASE_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -d $(DESTDIR)$(PREFIX)/include/igni/core \
 		$(DESTDIR)$(PREFIX)/include/igni/backends/vulkan \
 		$(DESTDIR)$(PREFIX)/include/igni/backends/wayland \
@@ -1807,7 +1924,7 @@ install: $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(PC_FILE) $(IGNI_BIN)
 	@install -m 644 include/igni/backends/vulkan/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/vulkan/
 	@install -m 644 include/igni/backends/wayland/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wayland/
 	@install -m 644 include/igni/backends/wasm/*.h $(DESTDIR)$(PREFIX)/include/igni/backends/wasm/
-	@install -m 644 $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(DESTDIR)$(PREFIX)/lib/
+	@install -m 644 $(CORE_LIB) $(NATIVE_LIB) $(FULL_LIB) $(RELEASE_LIB) $(DESTDIR)$(PREFIX)/lib/
 	@sed 's|^prefix=.*|prefix=$(PREFIX)|' $(PC_FILE) > $(DESTDIR)$(PREFIX)/lib/pkgconfig/igni.pc && chmod 644 $(DESTDIR)$(PREFIX)/lib/pkgconfig/igni.pc
 	@install -m 755 $(IGNI_BIN) $(DESTDIR)$(PREFIX)/bin/
 	@install -m 644 skills/igni-craft/SKILL.md $(DESTDIR)$(PREFIX)/share/igni/skills/igni-craft/
@@ -1873,7 +1990,7 @@ TEST_P2B_BIN := $(BIN_DIR)/test_build_and_transforms
 $(TEST_P2B_BIN): tests/test_build_and_transforms.c $(CORE_LIB) $(NATIVE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $< $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS)
 
-test-build-transforms: tools musl-tools $(FULL_LIB) $(FLAGSHIP_MOD_SO) wasm-sdk-objs $(TEST_P2B_BIN)
+test-build-transforms: tools musl-tools $(FULL_LIB) $(RELEASE_LIB) $(FLAGSHIP_MOD_SO) wasm-sdk-objs $(TEST_P2B_BIN)
 	./$(TEST_P2B_BIN)
 
 # ── Unified `igni check` + `igni audit --explore` Overlay & Contact-Sheet Suite ─

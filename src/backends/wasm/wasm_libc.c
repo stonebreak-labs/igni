@@ -679,13 +679,20 @@ int abs(int x) { return x < 0 ? -x : x; }
 char *getenv(const char *name) { (void)name; return NULL; }
 
 void *memcpy(void *dst, const void *src, size_t n) {
+#if defined(__wasm_bulk_memory__)
+    return __builtin_memcpy(dst, src, n);
+#else
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     for (size_t i = 0; i < n; i++) d[i] = s[i];
     return dst;
+#endif
 }
 
 void *memmove(void *dst, const void *src, size_t n) {
+#if defined(__wasm_bulk_memory__)
+    return __builtin_memmove(dst, src, n);
+#else
     uint8_t *d = (uint8_t *)dst;
     const uint8_t *s = (const uint8_t *)src;
     if (d < s) {
@@ -694,12 +701,17 @@ void *memmove(void *dst, const void *src, size_t n) {
         for (size_t i = n; i > 0; i--) d[i - 1] = s[i - 1];
     }
     return dst;
+#endif
 }
 
 void *memset(void *dst, int c, size_t n) {
+#if defined(__wasm_bulk_memory__)
+    return __builtin_memset(dst, c, n);
+#else
     uint8_t *d = (uint8_t *)dst;
     for (size_t i = 0; i < n; i++) d[i] = (uint8_t)c;
     return dst;
+#endif
 }
 
 void *memchr(const void *s, int c, size_t n) {

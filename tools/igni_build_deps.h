@@ -40,6 +40,16 @@ static bool bld_try_sdk_dir(const char *dir, bld_sdk_t *sdk) {
         }
     }
 
+    snprintf(cand, sizeof(cand), "%.900s/build/libigni_release.a", dir);
+    if (bld_file_exists(cand)) {
+        snprintf(sdk->rel_lib_file, sizeof(sdk->rel_lib_file), "%s", cand);
+    } else {
+        snprintf(cand, sizeof(cand), "%.900s/lib/libigni_release.a", dir);
+        if (bld_file_exists(cand)) {
+            snprintf(sdk->rel_lib_file, sizeof(sdk->rel_lib_file), "%s", cand);
+        }
+    }
+
     static const char *const k_wb_objs[4] = {
         "build/ig_workbench_ui.o",
         "build/clang/tools/ig_workbench_ui.o",
@@ -220,7 +230,8 @@ static int64_t bld_max_tree_mtime(const char *dir, const char *ext,
     return best;
 }
 
-static bool bld_check_inrepo_native_sdk_fresh(const bld_sdk_t *sdk, bool is_native, bool uses_wb,
+static bool bld_check_inrepo_native_sdk_fresh(const bld_sdk_t *sdk, bool is_native,
+                                              bool is_release, bool uses_wb,
                                               char *err_buf, size_t err_cap) {
     if (!sdk || !sdk->root[0]) return true;
     char core_src_dir[BLD_PATH_CAP], be_src_dir[BLD_PATH_CAP], inc_igni_dir[BLD_PATH_CAP];
@@ -246,7 +257,14 @@ static bool bld_check_inrepo_native_sdk_fresh(const bld_sdk_t *sdk, bool is_nati
         if (m > be_newest) be_newest = m;
 
         int64_t all_newest = core_newest > be_newest ? core_newest : be_newest;
-        if (sdk->lib_file[0]) {
+        if (is_release && !uses_wb && sdk->rel_lib_file[0]) {
+            int64_t lib_m = bld_mtime_ns(sdk->rel_lib_file);
+            if (all_newest > 0 && lib_m < all_newest) {
+                snprintf(err_buf, err_cap,
+                         "in-repo build/libigni_release.a is stale — run 'make build/libigni_release.a' first");
+                return false;
+            }
+        } else if (sdk->lib_file[0]) {
             int64_t lib_m = bld_mtime_ns(sdk->lib_file);
             if (all_newest > 0 && lib_m < all_newest) {
                 snprintf(err_buf, err_cap,

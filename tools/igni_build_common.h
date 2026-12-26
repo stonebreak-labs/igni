@@ -32,6 +32,7 @@ typedef struct {
     char inc_dir[BLD_PATH_CAP];
     char build_inc[BLD_PATH_CAP];
     char lib_file[BLD_PATH_CAP];
+    char rel_lib_file[BLD_PATH_CAP];
     char core_lib[BLD_PATH_CAP];
     char native_lib[BLD_PATH_CAP];
     char wb_ui_obj[BLD_PATH_CAP];

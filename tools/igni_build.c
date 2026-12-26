@@ -43,6 +43,89 @@
 
 /* ==================== Native / Release / Workbench Module (.so) Build ==================== */
 
+static bool bld_probe_cc_link_flag(const char *cc, bool use_lld, const char *flag, bool run_output) {
+    static const char k_src[] = "int main(void){return 0;}\n";
+    char out_path[128] = "/dev/null";
+    if (run_output) {
+        snprintf(out_path, sizeof(out_path), "/tmp/igni_probe_%d", (int)getpid());
+        (void)unlink(out_path);
+    }
+
+    int in_pfd[2] = { -1, -1 };
+    if (pipe(in_pfd) != 0) return false;
+    pid_t pid = fork();
+    if (pid < 0) {
+        close(in_pfd[0]);
+        close(in_pfd[1]);
+        return false;
+    }
+    if (pid == 0) {
+        close(in_pfd[1]);
+        dup2(in_pfd[0], STDIN_FILENO);
+        close(in_pfd[0]);
+        int dn = open("/dev/null", O_WRONLY);
+        if (dn >= 0) {
+            dup2(dn, STDOUT_FILENO);
+            dup2(dn, STDERR_FILENO);
+            close(dn);
+        }
+        char *av[12];
+        int k = 0;
+        av[k++] = (char *)cc;
+        if (use_lld) av[k++] = (char *)"-fuse-ld=lld";
+        if (flag && flag[0]) av[k++] = (char *)flag;
+        av[k++] = (char *)"-x";
+        av[k++] = (char *)"c";
+        av[k++] = (char *)"-";
+        av[k++] = (char *)"-o";
+        av[k++] = out_path;
+        av[k] = NULL;
+        execvp(av[0], av);
+        _exit(127);
+    }
+    close(in_pfd[0]);
+    {
+        ssize_t nw = write(in_pfd[1], k_src, sizeof(k_src) - 1u);
+        (void)nw;
+    }
+    close(in_pfd[1]);
+    int st = 0;
+    while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    bool ok = WIFEXITED(st) && WEXITSTATUS(st) == 0;
+    if (ok && run_output) {
+        char *rav[2] = { out_path, NULL };
+        ok = (bld_exec_tool(rav, true, NULL, 0u) == 0);
+    }
+    if (run_output) (void)unlink(out_path);
+    return ok;
+}
+
+static const char *bld_selected_native_lib(const bld_opts_t *opts, const bld_sdk_t *sdk,
+                                           bool uses_wb) {
+    if (opts->release && !uses_wb && sdk->rel_lib_file[0]) return sdk->rel_lib_file;
+    return sdk->lib_file[0] ? sdk->lib_file : NULL;
+}
+
+static void bld_push_native_release_ldflags(bld_argv_t *cmd, const char *cc, bool use_lld) {
+    bld_argv_push(cmd, "-Wl,--gc-sections");
+    bld_argv_push(cmd, "-Wl,--as-needed");
+    bld_argv_push(cmd, "-Wl,--build-id=none");
+    if (use_lld) {
+        if (bld_probe_cc_link_flag(cc, true, "-Wl,--fat-lto-objects", false)) {
+            bld_argv_push(cmd, "-Wl,--fat-lto-objects");
+        }
+        bld_argv_push(cmd, "-Wl,--lto-O3");
+        bld_argv_push(cmd, "-Wl,--icf=safe");
+        if (bld_probe_cc_link_flag(cc, true, "-Wl,-z,pack-relative-relocs", true)) {
+            bld_argv_push(cmd, "-Wl,-z,pack-relative-relocs");
+        }
+    }
+#if defined(__linux__) && (defined(__x86_64__) || defined(_M_X64))
+    bld_argv_push(cmd, "-Wl,-z,noseparate-code");
+#endif
+    bld_argv_push(cmd, "-s");
+}
+
 static bool bld_native_is_uptodate(const bld_opts_t *opts, const bld_sdk_t *sdk,
                                    const char *proj_dir, const bld_paths_t *srcs,
                                    bool uses_wb, int64_t max_in_m, const char *out_path) {
@@ -61,8 +144,9 @@ static bool bld_native_is_uptodate(const bld_opts_t *opts, const bld_sdk_t *sdk,
         }
     }
     if (opts->target == BLD_TARGET_NATIVE) {
-        if (sdk->lib_file[0]) {
-            int64_t ml = bld_mtime_ns(sdk->lib_file);
+        const char *sel_lib = bld_selected_native_lib(opts, sdk, uses_wb);
+        if (sel_lib) {
+            int64_t ml = bld_mtime_ns(sel_lib);
             if (ml > max_in_m) max_in_m = ml;
         } else if (sdk->core_lib[0] && sdk->native_lib[0]) {
             int64_t mc = bld_mtime_ns(sdk->core_lib);
@@ -81,7 +165,8 @@ static bool bld_native_is_uptodate(const bld_opts_t *opts, const bld_sdk_t *sdk,
 
 static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
                                         const bld_sdk_t *sdk, bool uses_wb, bool mod_wrapped,
-                                        const char *out_path, char *err_buf, size_t err_cap) {
+                                        const char *cc, bool use_lld, const char *out_path,
+                                        char *err_buf, size_t err_cap) {
     if (opts->target == BLD_TARGET_MOD) {
         if (mod_wrapped) {
             bld_argv_push(cmd, "-Wl,-Bsymbolic-functions");
@@ -97,10 +182,11 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
     }
     if (uses_wb) bld_argv_push(cmd, "-rdynamic");
 
-    if (sdk->lib_file[0] || (sdk->native_lib[0] && sdk->core_lib[0])) {
-        if (sdk->lib_file[0]) {
+    const char *sel_lib = bld_selected_native_lib(opts, sdk, uses_wb);
+    if (sel_lib || (sdk->native_lib[0] && sdk->core_lib[0])) {
+        if (sel_lib) {
             if (uses_wb) bld_argv_push(cmd, "-Wl,--whole-archive");
-            bld_argv_push(cmd, sdk->lib_file);
+            bld_argv_push(cmd, sel_lib);
             if (uses_wb) bld_argv_push(cmd, "-Wl,--no-whole-archive");
         } else {
             bld_argv_push(cmd, sdk->native_lib);
@@ -114,8 +200,7 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
         };
         (void)bld_pkg_config_append(cmd, "--cflags", k_wl_pkgs, 7u);
         if (opts->release) {
-            bld_argv_push(cmd, "-Wl,--gc-sections");
-            bld_argv_push(cmd, "-s");
+            bld_push_native_release_ldflags(cmd, cc, use_lld);
         }
         bld_argv_push(cmd, "-o");
         bld_argv_push(cmd, out_path);
@@ -143,8 +228,7 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
         const char *p = "igni";
         (void)bld_pkg_config_append(cmd, "--cflags", &p, 1u);
         if (opts->release) {
-            bld_argv_push(cmd, "-Wl,--gc-sections");
-            bld_argv_push(cmd, "-s");
+            bld_push_native_release_ldflags(cmd, cc, use_lld);
         }
         bld_argv_push(cmd, "-o");
         bld_argv_push(cmd, out_path);
@@ -161,7 +245,8 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
                                 bool has_sh_dir, const char *build_inc, const char *sh_inc,
                                 int64_t max_in_m, double t0, bld_result_t *res) {
     bool uses_wb = bld_project_uses_workbench(proj_dir, srcs);
-    if (!bld_check_inrepo_native_sdk_fresh(sdk, opts->target == BLD_TARGET_NATIVE, uses_wb,
+    if (!bld_check_inrepo_native_sdk_fresh(sdk, opts->target == BLD_TARGET_NATIVE,
+                                           opts->release, uses_wb,
                                            res->error, sizeof(res->error))) {
         res->elapsed_ms = bld_now_ms() - t0;
         return 1;
@@ -185,17 +270,30 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
         return 1;
     }
 
+    bool is_clang = (strstr(cc, "clang") != NULL);
+    bool use_lld  = is_clang && bld_find_in_path("ld.lld", NULL, 0u);
+
     bld_argv_t cmd;
     memset(&cmd, 0, sizeof(cmd));
     bld_argv_push(&cmd, cc);
     bld_argv_push(&cmd, "-std=c11");
     bld_argv_push(&cmd, "-Wall");
     bld_argv_push(&cmd, "-Wextra");
+    if (use_lld) bld_argv_push(&cmd, "-fuse-ld=lld");
     if (opts->release) {
-        bld_argv_push(&cmd, "-Os");
-        bld_argv_push(&cmd, strstr(cc, "clang") ? "-flto" : "-flto=auto");
+        bld_argv_push(&cmd, is_clang ? "-Oz" : "-Os");
+        if (is_clang) {
+            if (use_lld) bld_argv_push(&cmd, "-flto");
+        } else {
+            bld_argv_push(&cmd, "-flto=auto");
+        }
         bld_argv_push(&cmd, "-ffunction-sections");
         bld_argv_push(&cmd, "-fdata-sections");
+        bld_argv_push(&cmd, "-fno-unwind-tables");
+        bld_argv_push(&cmd, "-fno-asynchronous-unwind-tables");
+        bld_argv_push(&cmd, "-fstack-protector");
+        bld_argv_push(&cmd, "-fno-plt");
+        bld_argv_push(&cmd, "-fmerge-all-constants");
     } else {
         bld_argv_push(&cmd, "-O0");
         bld_argv_push(&cmd, "-g");
@@ -224,8 +322,8 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
         else if (sdk->wb_ui_src[0]) bld_argv_push(&cmd, sdk->wb_ui_src);
     }
 
-    if (!bld_append_native_link_args(&cmd, opts, sdk, uses_wb, mod_wrapped, res->out_path,
-                                     res->error, sizeof(res->error))) {
+    if (!bld_append_native_link_args(&cmd, opts, sdk, uses_wb, mod_wrapped, cc, use_lld,
+                                     res->out_path, res->error, sizeof(res->error))) {
         if (mod_wrapped) bld_cleanup_mod_wrap_shim(mod_shim_dir, mod_shim_file);
         bld_argv_free(&cmd);
         res->elapsed_ms = bld_now_ms() - t0;
