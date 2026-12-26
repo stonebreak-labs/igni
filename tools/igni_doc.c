@@ -437,7 +437,7 @@ static int cmd_list(bool json) {
     for (int i = 0; i < g_skill_count; i++) {
         printf("  %-22s  %s\n", g_skills[i].name, g_skills[i].path);
     }
-    printf("\nTip: run `igni doc show <slug|blueprint/<name>|symbol|component|skill>`, `igni doc api`, or `igni doc search <query>`.\n");
+    printf("\nTip: run `igni doc show <slug|custom-components|blueprint/<name>|symbol|component|skill>`, `igni doc api`, or `igni doc search <query>`.\n");
     return 0;
 }
 
@@ -680,6 +680,13 @@ static void print_doc_page(const ig_doc_rec_t *p, bool json) {
 
 static int cmd_show(const char *topic, bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
+
+    /* 0. Intuitive handbook topic aliases */
+    if (str_ieq(topic, "custom-components") || str_ieq(topic, "custom_components") ||
+        str_ieq(topic, "custom-component")  || str_ieq(topic, "containers") ||
+        str_ieq(topic, "slotted-containers")) {
+        topic = "components";
+    }
 
     /* 1. Exact doc page slug or title (including blueprint/<name> or bare <name>) */
     {

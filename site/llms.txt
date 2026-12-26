@@ -2,7 +2,7 @@
 
 > Zero-runtime pure ISO C11 Data-Oriented Retained UI Framework with SolidJS-inspired fine-grained signals, owned Flexbox/Grid layout, and 4× MSAA Vulkan + WebGPU/WebGL2 rendering.
 
-Igni `v0.5.0` compiles one pure `.c` application (`#include <igni/short.h>` by default for crisp struct-free authoring, or canonical `#include <igni/igni.h>`) to native Linux Wayland+Vulkan and freestanding WebAssembly (`clang --target=wasm32 -nostdlib`, zero Emscripten, zero JS frameworks, zero bundlers, `0` runtime VMs).
+Igni `v0.5.0` compiles one pure `.c` application (`#include <igni/short.h>` by default for flattened `BOX`, `VIEW(ctx)`, `COMPONENT`/`CONTAINER`, and struct-free authoring, or canonical `#include <igni/igni.h>`) to native Linux Wayland+Vulkan and freestanding WebAssembly (`clang --target=wasm32 -nostdlib`, zero Emscripten, zero JS frameworks, zero bundlers, `0` runtime VMs).
 
 ## Key Architecture & Durable Guarantees
 

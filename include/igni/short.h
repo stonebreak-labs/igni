@@ -54,10 +54,10 @@
 #define MOUNT_WIN(ctx, win)                 IG_MOUNT((ctx), ig_win_root((ctx), (win)))
 #define VIEW(ctx)                           IG_VIEW((ctx))
 #define INTO(node)                          IG_INTO((node))
-#define COMPONENT(fn, T, ctx, spec)         IG_COMPONENT(fn, T, ctx, spec)
-#define CALL_COMPONENT(fn, ...)             IG_CALL_COMPONENT(fn, __VA_ARGS__)
-#define CONTAINER(fn, T, ctx, spec)         IG_CONTAINER(fn, T, ctx, spec)
-#define CALL_CONTAINER(fn, ...)             IG_CALL_CONTAINER(fn, __VA_ARGS__)
+#define COMPONENT(fn_name, spec_t, ctx_var, spec_var)   IG_COMPONENT(fn_name, spec_t, ctx_var, spec_var)
+#define CALL_COMPONENT(fn_name, ...)                    IG_CALL_COMPONENT(fn_name, __VA_ARGS__)
+#define CONTAINER(fn_name, spec_t, ctx_var, spec_var)   IG_CONTAINER(fn_name, spec_t, ctx_var, spec_var)
+#define CALL_CONTAINER(fn_name, ...)                    IG_CALL_CONTAINER(fn_name, __VA_ARGS__)
 #define APP_MAIN(...) \
     int main(int argc, char **argv) { \
         ig_app_desc_t _ig_app_d = { __VA_ARGS__ }; \

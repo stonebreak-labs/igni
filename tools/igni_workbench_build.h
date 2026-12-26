@@ -434,10 +434,10 @@ static bool wb_load_shader(wb_cli_t *cli, bool is_reload) {
     }
     IG_MOUNT(cli->ctx, stage_content) {
         IG_BOX(&(ig_box_t){
-                            .dir = IG_DIR_COL,
-                .pad = ig_pad_rem(0.75f),
-                .w   = ig_pct(100.0f),
-                .h   = ig_pct(100.0f),
+            .dir    = IG_DIR_COL,
+            .pad    = ig_pad_rem(0.75f),
+            .w      = ig_pct(100.0f),
+            .h      = ig_pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){

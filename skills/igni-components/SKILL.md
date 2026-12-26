@@ -12,12 +12,12 @@ description: >-
 
 # Igni Component Composition Skill
 
-Igni ships **65 retained pure-C11 components** and **65 built-in 24×24 vector icons** backed by contiguous SoA pools and 32-bit generational handles. Default application code uses `#include <igni/short.h>` for crisp struct-free pure-ISO-C11 composition (`STATE`, `MOUNT_WIN`, `BOX`, `ROW`, `COL`, `BUTTON`, `RESOURCE_VIEW`, `ACTION`, `APP_MAIN`), while `#include <igni/igni.h>` (`IG_MOUNT` + prefixed `IG_*` macros) remains the collision-free library/header ABI. Every component mounts once and updates reactively through typed signals with zero parent re-execution.
+Igni ships **65 retained pure-C11 components** and **65 built-in 24×24 vector icons** backed by contiguous SoA pools and 32-bit generational handles. Default application code uses `#include <igni/short.h>` for crisp struct-free composition — flattened `BOX` (zero `.layout`/`.style` nesting), `VIEW(ctx)` helpers, and first-class custom `COMPONENT` / `CONTAINER` builders — while `#include <igni/igni.h>` (`IG_*` prefixed builders) remains the collision-free library and header ABI. Every built-in and custom component mounts once and updates reactively through typed signals with zero parent re-execution.
 
 Orient, inspect runnable blueprints, look up exact contracts, build, and verify directly via `igni`:
 ```bash
 ./bin/igni index <subdir> --json                 # Map components, routes & UI labels in < 15 ms
-./bin/igni doc list --json && ./bin/igni doc show buttons
+./bin/igni doc list --json && ./bin/igni doc show custom-components
 ./bin/igni doc show blueprint/<ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>
 ./bin/igni init my-app --blueprint <ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>
 ./bin/igni schema --component buttons
@@ -43,6 +43,46 @@ Orient, inspect runnable blueprints, look up exact contracts, build, and verify 
 | **Overlays & Services** | `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `ig_win_keymap`, `ig_win_menu`, `ig_win_tooltips`, `ig_win_toasts`, `ig_win_palette`, `ig_win_hints`, `ig_win_inspector`, `ig_win_find` | Kawase frosted backdrop blur, analytical `erf` SDF shadows, built-in enter/exit springs (0 ms snap under reduced motion), context menu trigger-toggle and anchor survival (`ig_context_menu_open_at_node` closes cleanly on trigger re-click and preserves anchor bounds across live row updates), keyed toast deduplication across window remounts (`ig_toast_push_keyed`), scope-owned `ig_keymap_t` command registry, universal portal-root containment (`ig_node_is_portal_root()`), modal `Tab` traps, and `Esc` dismissal hierarchy. |
 | **Custom GPU Shaders** | `IG_SHADER_CANVAS`, `IG_SHADER_PLAYGROUND`, `IG_SHADER_PLAYGROUND_EDITOR`, `ig_shader_register`, `ig_shader_transpile_glsl`, `ig_shader_canvas_set_params`, `ig_shader_canvas_set_image`, `ig_shader_canvas_set_image_b`, `ig_on_frame` | Single-source GLSL 450 workflow auto-compiled by `igni build` (or manually via `igni shader init` -> `check` -> `compile`), plus live `IG_SHADER_PLAYGROUND` / `IG_SHADER_PLAYGROUND_EDITOR` and Workbench **Shaders** tab. 512 B `std140` UBO (96 custom floats) + dual `u_image` / `u_image_b` GPU texture sampling, 0-layout param updates, scope-owned `.animate_sig` pacing (`0%` idle CPU when paused). |
 | **AI & Agent** | `IG_CHAT_THREAD`, `IG_TOOL_STEP`, `IG_CHAT_COMPOSER`, `ig_agent_t` (`ig_agent_create`, `ig_agent_send`, `ig_agent_feed_sse`, `ig_agent_tool_finish`) | Pure-C11 transport-agnostic OpenAI SSE/NDJSON/JSON streaming + native & inline tool-call loop (`ig_agent_t` is scope-owned and dead-code strips to `0 B` when unused). `IG_CHAT_THREAD` pins to bottom post-layout with zero scroll lag and renders empty-state quick-prompt chips + chronological tool timelines; `IG_TOOL_STEP` shows `ACTIVE`/`DONE`/`WARN`/`ERROR` status icons, right-aligned metrics, and live-streaming or syntax-highlighted code drawers; `IG_CHAT_COMPOSER` keeps a fixed-height `Send`/`Stop` footer with paint-only `tok/s` readouts and optional `.mount_banner_slot` / `.mount_left_slot` accessories. |
+
+### 1.1 Authoring Custom Components & Slotted Containers (`COMPONENT` & `CONTAINER`)
+
+User-authored widgets and slotted containers work as first-class peers of built-in Igni controls under strict `-std=c11 -Wpedantic`:
+- **Custom widgets (`COMPONENT` / `CALL_COMPONENT`):** Canonical `IG_COMPONENT` guarantees a non-NULL zero-defaulted spec (so `METRIC_ROW()` and `METRIC_ROW(.label = "CPU")` both compile cleanly) and returns the newly mounted root `ig_node_t` (or `IG_NODE_NULL` on early return).
+- **Slotted containers (`CONTAINER` / `CALL_CONTAINER`):** Canonical `IG_CONTAINER` returns an inner `slot` `ig_node_t` so caller `{ ... }` children mount inside the wrapper (returning `IG_NODE_NULL` skips the caller block cleanly).
+- **Helper scopes (`VIEW(ctx)`) & explicit `ig_node_*` decorators:** Wrap modular helper functions in `VIEW(ctx)` for zero `_ig_ctx` leaks, attach cross-cutting behavior to any returned `ig_node_t` via `ig_node_set_tooltip()`, `ig_node_set_menu()`, `ig_node_on_click()`, `ig_node_on_double_click()`, `ig_node_on_right_click()`, `ig_node_set_hover_reveal()`, or `ig_node_set_accent()`, and use constant brace initializers (`IG_REM_CONST`, `IG_PAD_REM_CONST`) for file-scope `.rodata` specs.
+
+```c
+typedef struct { const char *label; ig_sig_t val_sig; } metric_row_t;
+COMPONENT(build_metric_row, metric_row_t, ctx, s) {
+    BOX(.dir = IG_DIR_ROW, .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+        .pad = pad_xy_rem(0.70f, 0.45f), .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f,
+        .gap = rem(0.50f), .wrap = true) {
+        TEXT(s->label ? s->label : "Metric", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+        BADGE(.label_sig = s->val_sig, .tone = IG_TONE_ACCENT);
+    }
+}
+#define METRIC_ROW(...) CALL_COMPONENT(build_metric_row, metric_row_t, __VA_ARGS__)
+
+typedef struct { const char *title; } panel_t;
+CONTAINER(build_panel, panel_t, ctx, s) {
+    ig_node_t slot = IG_NODE_NULL;
+    CARD(.title = s->title ? s->title : "Panel", .elev = IG_ELEV_1) {
+        slot = ig_build_col(ctx, &(ig_col_t){ .w = pct(100.0f), .gap = rem(0.45f) });
+    }
+    return slot;
+}
+#define PANEL(...) CALL_CONTAINER(build_panel, panel_t, __VA_ARGS__)
+
+static void mount_summary(ig_ctx_t *ctx, app_t *a) {
+    VIEW(ctx) {
+        PANEL(.title = "Telemetry") {
+            ig_node_t row = METRIC_ROW(.label = "Frame", .val_sig = a->ms.sig);
+            ig_node_set_tooltip(ctx, row, "Click to inspect frame pacing");
+            ig_node_on_click(ctx, row, on_inspect, a);
+        }
+    }
+}
+```
 
 ---
 

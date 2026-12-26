@@ -502,7 +502,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .short_label  = "Layout & Nav",
         .subtitle     = "Declarative Router, Responsive Hamburger Nav Menu, Declarative Breakpoints, Tabs, Breadcrumbs, Accordions, Chip Flow, Split Panes & Scroll.",
         .badge        = "Flex + Grid",
-        .overview     = "Built directly atop Igni's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver. ROUTER handles Hash/History routes, "
+        .overview     = "Built directly atop Igni's owned DOD Flexbox, Flex-Wrap, and CSS Grid solver with flattened BOX/ROW/COL specs (zero nested .layout/.style sub-structs) and first-class custom COMPONENT/CONTAINER builders. ROUTER handles Hash/History routes, "
                         ":param matching, and lazy WASM chunks; IG_POS_STICKY pins scroll section headers at 0 extra layout passes; "
                         "and TABS, SEGMENTED, and ACCORDION ship with built-in gliding indicator and disclosure motion that snaps cleanly under prefers-reduced-motion.",
         .code_title   = "components/layout_nav_example.c",

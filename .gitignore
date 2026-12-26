@@ -10,3 +10,4 @@ bin/
 .DS_Store
 .igni-comments.json
 .igni-ab.json
+/examples/flagship_site/flagship_site

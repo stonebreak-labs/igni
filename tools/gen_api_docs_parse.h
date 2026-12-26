@@ -175,8 +175,8 @@ static const char *friendly_variadic_params(const char *mname) {
         { "UNTRACK",                      "ig_ctx_t *ctx" },
         { "IG_CALL_COMPONENT",            "fn_name, spec_t, ..." },
         { "IG_CALL_CONTAINER",            "fn_name, spec_t, ..." },
-        { "CALL_COMPONENT",               "fn, T, ..." },
-        { "CALL_CONTAINER",               "fn, T, ..." }
+        { "CALL_COMPONENT",               "fn_name, spec_t, ..." },
+        { "CALL_CONTAINER",               "fn_name, spec_t, ..." }
     };
     size_t n = sizeof(k_map) / sizeof(k_map[0]);
     for (size_t i = 0u; i < n; i++) {

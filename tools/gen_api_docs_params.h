@@ -216,7 +216,12 @@ static const api_param_desc_t k_param_descs[] = {
     { "in_block_comment",    "True if line starts inside a /* ... */ block comment." },
     { "out_in_block_comment","Output block-comment state at end of line." },
     { "out_spans",           "Output array receiving highlighted text spans." },
-    { "T",                   "C struct type to allocate zero-initialized inside the active scope." },
+    { "T",                   "C struct type (state struct for STATE or prop spec struct for COMPONENT/CONTAINER)." },
+    { "fn_name",             "Function identifier generated for the custom component or slotted container." },
+    { "spec_t",              "Designated-initializer C struct type holding custom component or container props." },
+    { "ctx_var",             "Local ig_ctx_t * variable name bound inside the component or container body." },
+    { "spec_var",            "Local non-NULL const spec_t * variable name bound inside the body (zero-defaulted when omitted)." },
+    { "items",               "Array of menu item entries (deep-cloned by Igni)." },
     { "t",                   "Top padding extent in rem." },
     { "r",                   "Right padding extent in rem." },
     { "l",                   "Left padding extent in rem." },
@@ -294,7 +299,7 @@ static const api_param_desc_t k_param_descs[] = {
     { "tint",                "Multiplicative RGBA color tint." },
     { "hit_id",              "Non-zero 64-bit application identifier reported to on_hit." },
     { "cursor",              "Pointer cursor shown when hovering this hit region." },
-    { "tooltip",             "Optional hover tooltip text (copied safely by painter)." },
+    { "tooltip",             "Optional hover/focus tooltip text (copied safely; NULL clears)." },
     { "canvas_node",         "Retained IG_CANVAS_2D node handle." },
     { "prefs",               "Open ig_prefs_t persistent preference store handle." },
     { "default_val",         "Fallback value used when the preference key is not yet stored." },
@@ -320,6 +325,8 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
         if (strcmp(pname, "bg") == 0 && strstr(ptype, "rgba"))         return "Background RGBA color.";
         if (strcmp(pname, "id") == 0 && strstr(ptype, "char"))         return "Stable string key identifying the Workbench A/B review group.";
         if (strcmp(pname, "g") == 0 && strstr(ptype, "drag_gesture"))  return "Drag gesture recognizer state struct.";
+        if (strcmp(pname, "l") == 0 && strstr(ptype, "ig_len_t"))      return "Encoded 4-byte zero-bitfield ig_len_t length value.";
+        if (strcmp(pname, "u") == 0 && strstr(ptype, "ig_len_unit"))   return "Length unit tag (AUTO, PX, REM, PCT, FR, GROW, or FIT).";
     }
     if (strcmp(pname, "b") == 0) return "Bottom padding extent in rem.";
     size_t n = sizeof(k_param_descs) / sizeof(k_param_descs[0]);

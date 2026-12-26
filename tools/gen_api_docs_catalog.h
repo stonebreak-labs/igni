@@ -962,22 +962,21 @@ static const curated_meta_t k_curated[] = {
     { "IG_CONTAINER",                 "Components",   "components",   "Defines a reusable pure-C11 custom slotted container whose body returns the inner child slot ig_node_t." },
     { "IG_CALL_CONTAINER",            "Components",   "components",   "Opens a scoped child block mounting caller children inside a custom IG_CONTAINER's returned slot node." },
     { "VIEW",                         "Components",   "short-syntax", "Struct-free IG_VIEW(ctx) scope binder for plain C view helper functions in <igni/short.h>." },
-    { "COMPONENT",                    "Components",   "short-syntax", "Defines a first-class reusable custom component in <igni/short.h> returning its root ig_node_t." },
-    { "CALL_COMPONENT",               "Components",   "short-syntax", "Invokes a custom COMPONENT with optional designated initializers in <igni/short.h>." },
-    { "CONTAINER",                    "Components",   "short-syntax", "Defines a reusable custom slotted container in <igni/short.h> returning its inner slot ig_node_t." },
-    { "CALL_CONTAINER",               "Components",   "short-syntax", "Opens a scoped child block for a custom CONTAINER in <igni/short.h>." }
-,
-    { "IG_AUTO_CONST",                "Layout",       "layout",       "ISO C11 constant brace-initializer for auto ig_len_t in file-scope static const tables." },
-    { "IG_FIT_CONST",                 "Layout",       "layout",       "ISO C11 constant brace-initializer for fit-content ig_len_t in static const tables." },
-    { "IG_PX_CONST",                  "Layout",       "layout",       "ISO C11 constant brace-initializer for fixed pixel ig_len_t in static const tables." },
-    { "IG_REM_CONST",                 "Layout",       "layout",       "ISO C11 constant brace-initializer for rem-scaled ig_len_t in static const tables." },
-    { "IG_PCT_CONST",                 "Layout",       "layout",       "ISO C11 constant brace-initializer for percentage ig_len_t in static const tables." },
-    { "IG_FR_CONST",                  "Layout",       "layout",       "ISO C11 constant brace-initializer for CSS Grid fr ig_len_t in static const tables." },
-    { "IG_GROW_CONST",                "Layout",       "layout",       "ISO C11 constant brace-initializer for flex-grow ig_len_t in static const tables." },
-    { "IG_PAD_REM_CONST",             "Layout",       "layout",       "ISO C11 constant brace-initializer for uniform rem ig_edges_t in static const tables." },
-    { "IG_PAD_XY_REM_CONST",          "Layout",       "layout",       "ISO C11 constant brace-initializer for symmetric x/y rem ig_edges_t in static const tables." },
-    { "IG_PAD_TRBL_REM_CONST",        "Layout",       "layout",       "ISO C11 constant brace-initializer for per-edge rem ig_edges_t in static const tables." },
-    { "IG_PAD_PX_CONST",              "Layout",       "layout",       "ISO C11 constant brace-initializer for uniform px ig_edges_t in static const tables." }
+    { "COMPONENT",                    "Components",   "components",   "Defines a first-class reusable custom component in <igni/short.h> returning its root ig_node_t." },
+    { "CALL_COMPONENT",               "Components",   "components",   "Invokes a custom COMPONENT with optional designated initializers in <igni/short.h>." },
+    { "CONTAINER",                    "Components",   "components",   "Defines a reusable custom slotted container in <igni/short.h> returning its inner slot ig_node_t." },
+    { "CALL_CONTAINER",               "Components",   "components",   "Opens a scoped child block for a custom CONTAINER in <igni/short.h>." },
+    { "IG_AUTO_CONST",                "Layout",       "short-syntax", "ISO C11 constant brace-initializer for auto ig_len_t in file-scope static const tables." },
+    { "IG_FIT_CONST",                 "Layout",       "short-syntax", "ISO C11 constant brace-initializer for fit-content ig_len_t in static const tables." },
+    { "IG_PX_CONST",                  "Layout",       "short-syntax", "ISO C11 constant brace-initializer for fixed pixel ig_len_t in static const tables." },
+    { "IG_REM_CONST",                 "Layout",       "short-syntax", "ISO C11 constant brace-initializer for rem-scaled ig_len_t in static const tables." },
+    { "IG_PCT_CONST",                 "Layout",       "short-syntax", "ISO C11 constant brace-initializer for percentage ig_len_t in static const tables." },
+    { "IG_FR_CONST",                  "Layout",       "short-syntax", "ISO C11 constant brace-initializer for CSS Grid fr ig_len_t in static const tables." },
+    { "IG_GROW_CONST",                "Layout",       "short-syntax", "ISO C11 constant brace-initializer for flex-grow ig_len_t in static const tables." },
+    { "IG_PAD_REM_CONST",             "Layout",       "short-syntax", "ISO C11 constant brace-initializer for uniform rem ig_edges_t in static const tables." },
+    { "IG_PAD_XY_REM_CONST",          "Layout",       "short-syntax", "ISO C11 constant brace-initializer for symmetric x/y rem ig_edges_t in static const tables." },
+    { "IG_PAD_TRBL_REM_CONST",        "Layout",       "short-syntax", "ISO C11 constant brace-initializer for per-edge rem ig_edges_t in static const tables." },
+    { "IG_PAD_PX_CONST",              "Layout",       "short-syntax", "ISO C11 constant brace-initializer for uniform px ig_edges_t in static const tables." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));

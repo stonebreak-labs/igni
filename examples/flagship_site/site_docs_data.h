@@ -80,17 +80,24 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "short-syntax",
         .section      = "Getting Started",
         .title        = "Declarative C11 & <igni/short.h>",
-        .subtitle     = "Using `<igni/igni.h>` in headers and `<igni/short.h>` in view files.",
+        .subtitle     = "Flattened BOX specs, VIEW(ctx) helpers, IG_*_CONST static initializers, and `<igni/short.h>` vs. `<igni/igni.h>`.",
         .badge        = "Ch. 02",
-        .lead         = "Igni builds UI trees with standard C11 compound literals\xE2\x80\x94so the C compiler you've had for decades is the only parser you need.",
-        .body_a       = "Include `<igni/igni.h>` in headers when you want every symbol prefixed (`IG_*` / `ig_*`). Include `<igni/short.h>` in `.c` view files when you want to drop the `&(ig_*_t){ ... }` wrappers and write `BOX()`, `ROW()`, `BUTTON()`, `STATE()`, `MOUNT_WIN()`, and `APP_MAIN()` directly.",
-        .heading_b    = "Struct-Free Pure ISO C11 (Zero GNU Extensions)",
-        .body_b       = "Every macro in `<igni/short.h>` expands straight to its canonical `<igni/igni.h>` builder (`IG_BOX`, `IG_ROW`, `IG_BUTTON`, `IG_TEXT`) using standard C11 empty-argument dispatch — zero GNU `##__VA_ARGS__`, zero `-Woverride-init` warnings under `-Wall -Wextra -Werror -Wpedantic`, and identical output in `gcc`, `clang`, static `musl-gcc`, and in-browser `cc.wasm`.",
+        .lead         = "Igni builds UI trees with flat ISO C11 compound literals\xE2\x80\x94so the C compiler you already have is the only parser you need, with full `clangd` `.field` autocomplete across all 65 widgets and containers.",
+        .body_a       = "Include `<igni/igni.h>` in public headers when you want every symbol prefixed (`IG_*` / `ig_*`). Include `<igni/short.h>` in `.c` view files to drop `&(ig_*_t){ ... }` wrappers and write flattened `BOX(.pad = pad_rem(1.0f), .bg_tok = IG_TOK_SURFACE_CARD)` (zero nested `.layout`/`.style` sub-structs), `ROW()`, `COL()`, `BUTTON()`, `VIEW(ctx)`, `STATE()`, `MOUNT_WIN()`, and `APP_MAIN()` directly.",
+        .heading_b    = "Flattened `BOX`, `VIEW(ctx)` & `.rodata` `IG_*_CONST` Initializers",
+        .body_b       = "Every macro in `<igni/short.h>` expands straight to its canonical `<igni/igni.h>` builder using standard C11 empty-argument dispatch (passing `NULL` on empty `COL()`/`ROW()`/`BOX()`, zero GNU `##__VA_ARGS__`, zero `-Woverride-init` warnings under `-Wall -Wextra -Werror -Wpedantic`). Wrap modular sub-view helpers in `VIEW(ctx)` (`IG_VIEW(ctx)`) so private `_ig_ctx` never leaks into function signatures, and use `IG_REM_CONST` / `IG_PAD_REM_CONST` brace initializers for file-scope `static const` `.rodata` spec tables under strict `-std=c11 -Wpedantic`.",
         .code_title   = "short_syntax/card.c",
         .code_snippet =
             "#include <igni/short.h>\n"
             "\n"
             "typedef struct { ig_sig_f32_t gain; ig_sig_bool_t live; } state_t;\n"
+            "\n"
+            "/* File-scope .rodata spec under strict -std=c11 -Wpedantic */\n"
+            "static const ig_box_t k_shell_box = {\n"
+            "    .dir = IG_DIR_COL, .gap = IG_REM_CONST(0.65f),\n"
+            "    .pad = IG_PAD_REM_CONST(1.0f), .w = IG_PCT_CONST(100.0f),\n"
+            "    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1,\n"
+            "};\n"
             "\n"
             "static void on_reset(ig_ev_t *ev, void *ud) {\n"
             "    state_t *s = (state_t *)ud;\n"
@@ -100,24 +107,30 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "    }\n"
             "}\n"
             "\n"
+            "/* Modular view helper: VIEW(ctx) binds builder macros with 0 _ig_ctx leaks */\n"
+            "static void mount_footer(ig_ctx_t *ctx, state_t *s) {\n"
+            "    VIEW(ctx) {\n"
+            "        ROW(.w = pct(100), .align_x = IG_SPACE_BETWEEN, .wrap = true) {\n"
+            "            COL() {\n"
+            "                TEXT(\"Direct Hardware Bypass\", .role = IG_TYPE_SMALL);\n"
+            "                TOGGLE(.label = \"Live Output\", .checked = s->live.sig);\n"
+            "            }\n"
+            "            BUTTON(.label = \"Reset 50%\", .variant = IG_BTN_SOLID,\n"
+            "                   .on_click = on_reset, .ud = s);\n"
+            "        }\n"
+            "    }\n"
+            "}\n"
+            "\n"
             "static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
             "    (void)ud;\n"
             "    state_t *s = STATE(ctx, state_t);\n"
             "    s->gain = ig_tsig_f32(ctx, 0.72f);\n"
             "    s->live = ig_tsig_bool(ctx, true);\n"
-            "\n"
             "    MOUNT_WIN(ctx, win) {\n"
-            "        CARD(.title = \"Audio Output\", .max_w = rem(26.0f), .elev = IG_ELEV_1) {\n"
+            "        IG_BOX(&k_shell_box) {\n"
             "            SLIDER(.label = \"Master Gain\", .value = s->gain.sig);\n"
             "            DIVIDER();\n"
-            "            ROW(.w = pct(100), .align_x = IG_SPACE_BETWEEN, .wrap = true) {\n"
-            "                COL() {\n"
-            "                    TEXT(\"Direct Hardware Bypass\", .role = IG_TYPE_SMALL);\n"
-            "                    TOGGLE(.label = \"Live Output\", .checked = s->live.sig);\n"
-            "                }\n"
-            "                BUTTON(.label = \"Reset 50%\", .variant = IG_BTN_SOLID,\n"
-            "                       .on_click = on_reset, .ud = s);\n"
-            "            }\n"
+            "            mount_footer(ctx, s);\n"
             "        }\n"
             "    }\n"
             "}\n"
@@ -466,36 +479,50 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .slug         = "components",
         .section      = "Building Real Apps",
         .title        = "Components, Events & Overlays",
-        .subtitle     = "Declarative interactive states, ig_keymap_t shortcuts, LIST_ITEM/INLINE_EDIT, slim sliders, circle icon buttons, custom-row DND_LIST, and overlays.",
+        .subtitle     = "First-class custom COMPONENT & slotted CONTAINER builders, explicit ig_node_* decorators, declarative states, keymaps, and lazy overlays.",
         .badge        = "Ch. 10",
-        .lead         = "All " IG_BENCH_COMPONENT_COUNT_STR " built-in components are ordinary mount-once C functions built on the same nodes, signals, and scopes available in your own code. Browse interactive playgrounds and full prop tables for every widget in the Component Wiki (`#/components`).",
-        .body_a       = "Pointer and keyboard events hit-test the live layout, descend during Capture, fire on the Target, and Bubble upward until a handler sets `ev->stop_propagation = true`. Use declarative `.interactive`, `.show_on_parent_hover`, `.menu_items`, scope-owned `ig_keymap_t` commands, discrete `ev->wheel_steps` / `ig_gesture.h` recognizers (`ig_wheel_stepper_t`, `ig_drag_gesture_t`, `ig_long_press_t`, `ig_pinch_gesture_t`), normalized `IG_KEY_CHAR`, `ev->click_count`, and `IG_EV_POINTER_CANCEL` across Wayland, WASM, and `igni ctl`.",
-        .heading_b    = "Combining Controls, Listeners & Lazy Overlays",
-        .body_b       = "Capture the current container with `ig_builder_parent()` to attach scope-owned listeners via `ig_node_on()`, and grab per-window toasts (`ig_win_toasts()`), menus (`ig_win_menu()`), and palettes (`ig_win_palette()`) on demand with zero manual teardown.",
-        .code_title   = "components/overlays_and_events.c",
+        .lead         = "All " IG_BENCH_COMPONENT_COUNT_STR " built-in components are ordinary mount-once C functions built on the same nodes, signals, and scopes available in your own code. Author peer custom widgets with `COMPONENT` / `CALL_COMPONENT`, slotted wrappers with `CONTAINER` / `CALL_CONTAINER`, and compose cross-cutting behavior via explicit `ig_node_*` decorators. Browse interactive playgrounds and full prop tables for every built-in widget in the Component Wiki (`#/components`).",
+        .body_a       = "Every `COMPONENT` receives a guaranteed non-NULL zero-default spec (so `MY_ROW()` and `MY_ROW(.title = \"CPU\")` both work cleanly under `-std=c11 -Wpedantic`) and returns its newly mounted root `ig_node_t`. Every `CONTAINER` returns the inner child `slot` node so callers mount children inside `{ ... }` blocks. Decorate any returned handle with `ig_node_set_tooltip()`, `ig_node_set_menu()`, `ig_node_on_click()`, `ig_node_on_double_click()`, `ig_node_on_right_click()`, `ig_node_set_hover_reveal()`, or `ig_node_set_accent()`, alongside Capture -> Target -> Bubble events, declarative `.interactive` / `.show_on_parent_hover` / `.menu_items`, `ig_keymap_t`, `ig_gesture.h`, and lazy overlays.",
+        .heading_b    = "Custom `COMPONENT`, Slotted `CONTAINER` & `ig_node_*` Decorators",
+        .body_b       = "Define reusable components and slotted containers with zero `_ig_ctx` leaks, attach tooltips, click handlers, or context menus directly to any returned `ig_node_t`, and grab per-window toasts (`ig_win_toasts()`), menus (`ig_win_menu()`), and modals (`MODAL`) on demand with zero manual teardown.",
+        .code_title   = "components/custom_components.c",
         .code_snippet =
-            "/* Attach a scope-owned listener to the active container node */\n"
-            "BOX(.pad = pad_rem(0.75f), .cursor = IG_CURSOR_POINTER,\n"
-            "    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f) {\n"
-            "    ig_node_t card_node = ig_builder_parent(ctx);\n"
-            "    ig_node_on(ctx, card_node, IG_EV_CLICK, false, on_card_click, state);\n"
-            "    TEXT(\"Click anywhere on this card\", .wrap = true);\n"
-            "}\n"
+            "#include <igni/short.h>\n"
             "\n"
-            "/* Standard controls wired directly to typed signals */\n"
-            "TABS(.labels = tabs, .count = 3u, .active = state->tab.sig);\n"
-            "SELECT(.label = \"Target\", .options = opts, .count = 3u, .selected = state->sel.sig);\n"
-            "TOGGLE(.label = \"Smooth Scroll\", .checked = state->smooth.sig);\n"
+            "typedef struct { const char *title; ig_sig_t value_sig; ig_tone_t tone; } metric_row_t;\n"
+            "COMPONENT(build_metric_row, metric_row_t, ctx, s) {\n"
+            "    BOX(.dir = IG_DIR_ROW, .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,\n"
+            "        .pad = pad_xy_rem(0.75f, 0.50f), .bg_tok = IG_TOK_SURFACE_ELEVATED,\n"
+            "        .radius_rem = 0.45f, .gap = rem(0.50f), .wrap = true) {\n"
+            "        TEXT(s->title ? s->title : \"Metric\", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);\n"
+            "        BADGE(.label_sig = s->value_sig, .tone = s->tone);\n"
+            "    }\n"
+            "}\n"
+            "#define METRIC_ROW(...) CALL_COMPONENT(build_metric_row, metric_row_t, __VA_ARGS__)\n"
+            "\n"
+            "typedef struct { const char *title; const char *badge; } section_panel_t;\n"
+            "CONTAINER(build_section_panel, section_panel_t, ctx, s) {\n"
+            "    ig_node_t slot = IG_NODE_NULL;\n"
+            "    CARD(.title = s->title ? s->title : \"Section\", .badge = s->badge, .elev = IG_ELEV_1) {\n"
+            "        slot = ig_build_col(ctx, &(ig_col_t){ .w = pct(100.0f), .gap = rem(0.50f) });\n"
+            "    }\n"
+            "    return slot;\n"
+            "}\n"
+            "#define SECTION_PANEL(...) CALL_CONTAINER(build_section_panel, section_panel_t, __VA_ARGS__)\n"
+            "\n"
+            "/* Caller mounts children inside the slot and decorates the returned ig_node_t */\n"
+            "SECTION_PANEL(.title = \"Runtime Telemetry\", .badge = \"Live\") {\n"
+            "    ig_node_t row = METRIC_ROW(.title = \"Frame Time\", .value_sig = app->ms.sig, .tone = IG_TONE_SUCCESS);\n"
+            "    ig_node_set_tooltip(ctx, row, \"Click to trigger a telemetry toast\");\n"
+            "    ig_node_on_click(ctx, row, on_row_click, app);\n"
+            "    ig_node_set_menu(ctx, row, items, 2u);\n"
+            "}\n"
             "\n"
             "/* Frosted modal with automatic Tab focus trap & Escape dismissal */\n"
-            "MODAL(.title = \"Confirm Deploy\", .open = state->modal_open.sig) {\n"
+            "MODAL(.title = \"Confirm Deploy\", .open = app->modal_open.sig) {\n"
             "    TEXT(\"Publish static WebAssembly bundle?\", .wrap = true);\n"
-            "    BUTTON(.label = \"Publish\", .variant = IG_BTN_SOLID,\n"
-            "           .on_click = on_publish, .ud = state);\n"
-            "}\n"
-            "\n"
-            "/* Lazy per-window toast notification */\n"
-            "ig_toast_push(ig_win_toasts(ctx, win), \"Settings saved\", IG_TONE_SUCCESS, 1800u);",
+            "    BUTTON(.label = \"Publish\", .variant = IG_BTN_SOLID, .on_click = on_publish, .ud = app);\n"
+            "}",
         .demo_title   = "Try It Live: Built-In Controls & Overlays Sampler",
         .demo_caption = "Switch between Controls, Progress, and Overlays tabs to exercise live widgets and modal, drawer, and popover layers.",
     },
@@ -880,12 +907,12 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Two Clean Layers Over One Pure-C11 Engine",
-        .step_count    = 4u,
+        .step_count    = 5u,
         .steps = {
             {
                 .num        = "01",
-                .title      = "Why compound literals instead of a template DSL",
-                .body       = "External UI languages (QML, JSX, Slint, XAML) require a separate parser, language server, debugger map, and build step. Igni uses ISO C11 designated initializers (`&(ig_btn_t){ .label = \"Save\" }`) directly: unset fields zero-initialize deterministically, typos fail at compile time with exact line numbers, and `gdb`/`clangd` work out of the box.",
+                .title      = "Why flat compound literals instead of a template DSL",
+                .body       = "External UI languages (QML, JSX, Slint, XAML) require a separate parser, language server, debugger map, and build step. Igni uses flat ISO C11 designated initializers (`BOX(.pad = pad_rem(1.0f), .bg_tok = IG_TOK_SURFACE_CARD)` — zero nested `.layout` or `.style` sub-structs, matching all 64 other widgets): unset fields zero-initialize deterministically, typos fail at compile time with exact line numbers, and `gdb`/`clangd` `.field` autocomplete work out of the box.",
             },
             {
                 .num        = "02",
@@ -894,27 +921,43 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                 .code_title = "compare_syntax.c",
                 .code       =
                     "/* Canonical (<igni/igni.h>) — 100% collision-free in headers */\n"
-                    "IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f) }) {\n"
-                    "    IG_TEXT(\"Status\", &(ig_text_t){ .role = IG_TYPE_SMALL });\n"
-                    "    IG_BUTTON(&(ig_btn_t){ .label = \"Run\", .variant = IG_BTN_SOLID });\n"
+                    "IG_BOX(&(ig_box_t){ .pad = ig_pad_rem(0.75f), .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f }) {\n"
+                    "    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f) }) {\n"
+                    "        IG_TEXT(\"Status\", &(ig_text_t){ .role = IG_TYPE_SMALL });\n"
+                    "        IG_BUTTON(&(ig_btn_t){ .label = \"Run\", .variant = IG_BTN_SOLID });\n"
+                    "    }\n"
                     "}\n"
                     "\n"
                     "/* Opt-in (<igni/short.h>) — identical generated machine code */\n"
-                    "ROW(.gap = rem(0.5f)) {\n"
-                    "    TEXT(\"Status\", .role = IG_TYPE_SMALL);\n"
-                    "    BUTTON(.label = \"Run\", .variant = IG_BTN_SOLID);\n"
+                    "BOX(.pad = pad_rem(0.75f), .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f) {\n"
+                    "    ROW(.gap = rem(0.5f)) {\n"
+                    "        TEXT(\"Status\", .role = IG_TYPE_SMALL);\n"
+                    "        BUTTON(.label = \"Run\", .variant = IG_BTN_SOLID);\n"
+                    "    }\n"
                     "}",
             },
             {
                 .num        = "03",
-                .title      = "Zero-arg containers & collision-safe length helpers",
-                .body       = "Empty containers (`COL()`, `ROW()`, `BOX()`) and plain leaf calls (`TEXT(\"Hello\")`, `ICON(IG_ICON_ZAP)`) zero-initialize their spec structs automatically. Function-like length macros (`rem()`, `px()`, `pct()`, `pad_rem()`) only expand before `(`, so local variables named `rem` or `px` never collide.",
+                .title      = "Zero-arg containers, `VIEW(ctx)` helpers & collision-safe lengths",
+                .body       = "Empty containers (`COL()`, `ROW()`, `BOX()`) pass `NULL` with zero stack-frame overhead, and plain `TEXT(\"Hello\")` calls the fast 2-register `ig_build_text_str()`. Inside modular sub-view helper functions, wrap declarative macros in `VIEW(ctx)` (`IG_VIEW(ctx)`) so private `_ig_ctx` never leaks into function signatures. Function-like length macros (`rem()`, `px()`, `pct()`, `pad_rem()`) only expand before `(`, so local variables named `rem` or `px` never collide.",
             },
             {
                 .num        = "04",
+                .title      = "File-scope `.rodata` specs with `IG_*_CONST` under `-Wpedantic`",
+                .body       = "Because `ig_rem()` and `ig_pad_rem()` are `static inline` functions, strict `-std=c11 -Wpedantic` forbids them inside file-scope `static const` initializers. Use the constant brace-initializer macros (`IG_REM_CONST`, `IG_PX_CONST`, `IG_PCT_CONST`, `IG_GROW_CONST`, `IG_PAD_REM_CONST`, `IG_PAD_XY_REM_CONST`) to hoist immutable spec structs directly into `.rodata`.",
+                .code_title = "static_rodata_spec.c",
+                .code       =
+                    "static const ig_box_t k_card_spec = {\n"
+                    "    .dir = IG_DIR_COL, .gap = IG_REM_CONST(0.5f),\n"
+                    "    .pad = IG_PAD_XY_REM_CONST(1.0f, 0.75f), .w = IG_PCT_CONST(100.0f),\n"
+                    "    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1,\n"
+                    "};",
+            },
+            {
+                .num        = "05",
                 .title      = "Identical `igni lint` enforcement on both styles",
                 .body       = "`igni lint` tracks `<igni/short.h>` and `IG_SHORT_NAMES` automatically, catching missing `.a11y_label` on `ICON_BUTTON`, unbounded dynamic text, hardcoded `px(16)` layout sizes, and (with strict hygiene enabled) oversized view files over 1,000 lines or `mount_*` functions over 220 lines.",
-                .shell_cmd  = "igni lint --strict-hygiene --json examples/hello_app/main.c",
+                .shell_cmd  = "igni lint --strict-hygiene --json main.c",
             },
         },
         .gotcha_title = "Never include <igni/short.h> in a public library header",
@@ -1351,47 +1394,64 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "10. Components",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Interactive States, Keymaps, Rich Controls & Overlays",
-        .step_count    = 6u,
+        .steps_heading = "Custom Components, Slotted Containers, Decorators & Overlays",
+        .step_count    = 7u,
         .steps = {
             {
-                .num   = "01",
-                .title = "Trace Capture -> Target -> Bubble event routing",
-                .body  = "Every pointer or key event hit-tests the live scene graph, honoring z-index, scroll clipping, and transforms. Attach scope-owned listeners with `ig_node_on()` (set `capture = true` for top-down capture or `false` for bottom-up bubbling) and set `ev->stop_propagation = true` on `ig_ev_t` to stop propagation.",
+                .num        = "01",
+                .title      = "Define first-class custom components (`COMPONENT` + `CALL_COMPONENT`)",
+                .body       = "Author reusable C11 widgets as true peers of built-in controls with `COMPONENT(fn, spec_t, ctx, s)` (or `IG_COMPONENT` in public headers). The macro guarantees a non-NULL zero-defaulted spec (so `METRIC_TILE()` and `METRIC_TILE(.title = \"CPU\")` both work cleanly under `-std=c11 -Wpedantic`) and returns the newly mounted root `ig_node_t` (or `IG_NODE_NULL` if early-returned).",
+                .code_title = "custom_metric_tile.c",
+                .code       =
+                    "typedef struct { const char *title; ig_sig_t val_sig; } metric_tile_t;\n"
+                    "COMPONENT(build_metric_tile, metric_tile_t, ctx, s) {\n"
+                    "    BOX(.dir = IG_DIR_COL, .gap = rem(0.25f), .pad = pad_rem(0.85f),\n"
+                    "        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.55f, .elev = IG_ELEV_1) {\n"
+                    "        TEXT(s->title ? s->title : \"Metric\", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);\n"
+                    "        TEXT_BIND(s->val_sig, .role = IG_TYPE_H2, .fixed_box = true, .overflow = IG_TEXT_ELLIPSIS);\n"
+                    "    }\n"
+                    "}\n"
+                    "#define METRIC_TILE(...) CALL_COMPONENT(build_metric_tile, metric_tile_t, __VA_ARGS__)",
             },
             {
                 .num        = "02",
-                .title      = "Write reusable custom C11 components",
-                .body       = "A custom component is just a C function taking `(ig_ctx_t *ctx, ...)` that mounts inside the active parent (or calls `MOUNT` on an explicit parent). Capture the current box with `ig_builder_parent()` when wiring custom click or hover listeners; check `#/components` for all " IG_BENCH_COMPONENT_COUNT_STR " built-in widgets.",
-                .code_title = "custom_metric_tile.c",
+                .title      = "Build slotted containers (`CONTAINER`) & decorate any `ig_node_t`",
+                .body       = "Define custom wrappers that accept caller `{ ... }` children using `CONTAINER(fn, spec_t, ctx, s)` + `CALL_CONTAINER` — simply return the inner child `slot` node (returning `IG_NODE_NULL` skips the caller block cleanly). Decorate any custom or built-in `ig_node_t` with `ig_node_set_tooltip()`, `ig_node_set_menu()`, `ig_node_on_click()`, `ig_node_on_double_click()`, `ig_node_on_right_click()`, `ig_node_set_hover_reveal()`, or `ig_node_set_accent()` instead of forwarding boilerplate props.",
+                .code_title = "slotted_container_and_decorators.c",
                 .code       =
-                    "static void mount_metric_tile(ig_ctx_t *ctx, ig_node_t parent,\n"
-                    "                              const char *title, ig_sig_str_t val_sig,\n"
-                    "                              ig_ev_fn on_click, void *ud) {\n"
-                    "    MOUNT(ctx, parent) {\n"
-                    "        BOX(.dir = IG_DIR_COL, .gap = rem(0.25f),\n"
-                    "                        .pad = pad_rem(0.85f), .cursor = IG_CURSOR_POINTER,\n"
-                    "            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.55f, .elev = IG_ELEV_1) {\n"
-                    "            ig_node_t tile = ig_builder_parent(ctx);\n"
-                    "            if (on_click) ig_node_on(ctx, tile, IG_EV_CLICK, false, on_click, ud);\n"
-                    "            TEXT(title, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY);\n"
-                    "            TEXT_BIND(val_sig.sig, .role = IG_TYPE_H2, .fixed_box = true);\n"
-                    "        }\n"
+                    "typedef struct { const char *title; } panel_spec_t;\n"
+                    "CONTAINER(build_panel, panel_spec_t, ctx, s) {\n"
+                    "    ig_node_t slot = IG_NODE_NULL;\n"
+                    "    CARD(.title = s->title ? s->title : \"Panel\", .elev = IG_ELEV_1) {\n"
+                    "        slot = ig_build_col(ctx, &(ig_col_t){ .w = pct(100.0f), .gap = rem(0.5f) });\n"
                     "    }\n"
+                    "    return slot;\n"
+                    "}\n"
+                    "#define PANEL(...) CALL_CONTAINER(build_panel, panel_spec_t, __VA_ARGS__)\n"
+                    "\n"
+                    "PANEL(.title = \"System\") {\n"
+                    "    ig_node_t tile = METRIC_TILE(.title = \"FPS\", .val_sig = app->fps.sig);\n"
+                    "    ig_node_set_tooltip(ctx, tile, \"Click to inspect frametimes\");\n"
+                    "    ig_node_on_click(ctx, tile, on_inspect, app);\n"
                     "}",
             },
             {
                 .num   = "03",
+                .title = "Trace Capture -> Target -> Bubble event routing",
+                .body  = "Every pointer or key event hit-tests the live scene graph, honoring z-index, scroll clipping, and transforms. Attach scope-owned listeners with `ig_node_on()` (set `capture = true` for top-down capture or `false` for bottom-up bubbling) and set `ev->stop_propagation = true` on `ig_ev_t` to stop propagation.",
+            },
+            {
+                .num   = "04",
                 .title = "Schedule scope-owned timers & grab per-window overlays lazily",
                 .body  = "Schedule repeating or one-shot ticks inside any view with `ig_timer_every()` and `ig_timer_after()` (both auto-cancel on scope disposal; for background threads, see `ig_async_post()` in Ch. 15). Fetch per-window `ig_win_toasts()`, `ig_win_tooltips()`, `ig_win_palette()`, `ig_win_menu()`, `ig_win_hints()`, and `ig_win_inspector()` on demand with zero setup structs.",
             },
             {
-                .num   = "04",
+                .num   = "05",
                 .title = "Built-in overlay springs, Escape stack, focus traps & portal containment",
                 .body  = "Overlays (`MODAL`, `DRAWER`, `POPOVER`, toasts), gliding `TABS` / `SEGMENTED` indicators, and `ACCORDION` panels animate smoothly at 144 Hz out of the box (snapping in 0 ms under `prefers-reduced-motion`). Pressing `Escape` dismisses layers in order (Hints/Palette -> Context Menu -> `MODAL` -> `DRAWER` -> `POPOVER`), modals trap `Tab`, and every overlay clamps inside its nearest `.portal_root`.",
             },
             {
-                .num        = "05",
+                .num        = "06",
                 .title      = "Declarative `.interactive`, `.show_on_parent_hover` & `ig_keymap_t`",
                 .body       = "Replace manual enter/leave/down/up/key handlers with `.interactive = true`, `.on_click`, `.on_double_click`, `.menu_items`, `.active_sig`, and `.show_on_parent_hover = true` (which reveals trailing row buttons on hover or focus-within with 0 layout shift). Register chords once in `ig_win_keymap()` to drive hotkeys, `ig_keymap_format_tooltip()`, right-click `ig_keymap_build_menu()`, and the `Ctrl+K` Command Palette from one source of truth.",
                 .code_title = "interactive_and_keymap.c",
@@ -1413,7 +1473,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "}",
             },
             {
-                .num        = "06",
+                .num        = "07",
                 .title      = "`LIST_ITEM`, `INLINE_EDIT`, custom-row `DND_LIST`, slim sliders & circle buttons",
                 .body       = "Compose queues, sidebars, and media bars with zero boilerplate: `LIST_ITEM` packages leading icon/image, auto-ellipsized title/subtitle, hover-reveal trailing actions, and `ig_selection_t`; `INLINE_EDIT` renames on double-click/`Enter`/`F2` and reverts on `Esc`; `DND_LIST` accepts 64-bit keyed custom `.mount_row` callbacks with `Alt+Up`/`Alt+Down` keyboard reorder; `SLIDER` adds `.variant = IG_SLIDER_SLIM`, `.buffered_sig`, decoupled `.a11y_label`, and user-only `.on_input`/`.on_commit`; and `ICON_BUTTON` adds `.shape = IG_BTN_CIRCLE`, `.size_rem`, `.icon_rem`, and 65 built-in icons.",
                 .code_title = "m2_rich_controls.c",
@@ -1433,7 +1493,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
         },
         .gotcha_title = "Label every `ICON_BUTTON` & keep tooltips useful",
-        .gotcha_body  = "Every `ICON_BUTTON` requires `.a11y_label` (checked by `igni lint` and `ig_audit_window()`) and automatically shows a delayed hover and focus tooltip. Pass `.tooltip = \"Toggle theme (Ctrl+D)\"` when you want custom wording or a shortcut hint, and on text buttons reserve `ig_tooltip_attach()` for extra context rather than repeating the visible label.",
+        .gotcha_body  = "Every `ICON_BUTTON` requires `.a11y_label` (checked by `igni lint` and `ig_audit_window()`) and automatically shows a delayed hover and focus tooltip. Pass `.tooltip = \"Toggle theme (Ctrl+D)\"` when you want custom wording or a shortcut hint, and on custom `COMPONENT` nodes attach extra context via `ig_node_set_tooltip()` rather than repeating a visible label.",
     },
 
     /* 09: routing */

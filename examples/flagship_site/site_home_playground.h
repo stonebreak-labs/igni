@@ -180,6 +180,7 @@ static void home_play_mount_tabs(ig_ctx_t *ctx, home_play_rt_t *rt) {
     IG_BOX(&(ig_box_t){
         .dir = IG_DIR_ROW, .gap = ig_rem(0.25f),
                     .align_y = IG_CENTER, .wrap = true,
+                    .max_w = ig_pct(100.0f), .min_w = ig_px(0.0f),
         .role   = IG_A11Y_ROLE_TABLIST,
         .a11y_label = "Playground C11 source files",
     }) {
