@@ -601,6 +601,7 @@ static void check_snprintf_self(const char *path, const lex_result_t *lr, size_t
 }
 
 #include "igni_lint_offroad.h"
+#include "igni_lint_antislop.h"
 
 static void lint_file(const char *path, bool inherited_short_names) {
     FILE *fp = fopen(path, "rb");
@@ -791,6 +792,7 @@ static void lint_file(const char *path, bool inherited_short_names) {
 
     if (!internal_file) {
         check_offroad_rules(path, &lr, has_short_names);
+        check_antislop_rules(path, &lr, has_short_names);
     }
 
     lex_free(&lr);

@@ -120,17 +120,7 @@ struct ig_channel {
 static void ch_dispatch_frame(ig_channel_t *ch, const char *frame, size_t len, bool bypass_chaos);
 static void ch_free_self(ig_channel_t *ch);
 
-/* ==================== Context-Wide Chaos Hooks ==================== */
-
-void ig_ctx_set_chaos(ig_ctx_t *ctx, const ig_chaos_cfg_t *cfg) {
-    if (!ctx) return;
-    if (cfg) ctx->chaos_cfg = *cfg;
-    else memset(&ctx->chaos_cfg, 0, sizeof(ctx->chaos_cfg));
-}
-
-const ig_chaos_cfg_t *ig_ctx_get_chaos(const ig_ctx_t *ctx) {
-    return ctx ? &ctx->chaos_cfg : NULL;
-}
+/* ==================== Context-Wide Chaos Resolution ==================== */
 
 static const ig_chaos_cfg_t *ch_effective_chaos(const ig_channel_t *ch) {
     if (!ch) return NULL;

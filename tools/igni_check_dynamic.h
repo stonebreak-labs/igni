@@ -46,6 +46,8 @@ static bool dyn_target_is_risky(const locator_t *L) {
     return false;
 }
 
+#include "igni_check_chaos.h"
+
 static const locator_t *dyn_pick_press_target(const locator_list_t *locs) {
     const locator_t *best = NULL;
     int best_score = -1000;
@@ -311,11 +313,14 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
 
     locator_list_free(&locs_after);
     locator_list_free(&locs_down);
-    locator_list_free(&locs_init);
 
-    /* Restore theme, route, overlays & scroll cleanly before resize recovery & explore */
+    /* Restore theme, route, overlays & scroll cleanly before chaos & resize recovery */
     (void)ctl_send(sock, "hover 0 0", resp, sizeof(resp));
     restore_clean_route(sock, init_route, dark_before, routing_supported);
+
+    chaos_run_dynamic_gates(sock, sdir, slug, routing_supported, init_route,
+                            dark_before, &locs_init, res);
+    locator_list_free(&locs_init);
 
     dyn_run_resize_recovery(sock, sdir, slug, size_str, res);
 }

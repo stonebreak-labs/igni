@@ -772,100 +772,6 @@ static void offroad_scan_vector_stroke_fn(const char *path, const lex_result_t *
     }
 }
 
-/* ==================== Rule 4: COARSE_REACTIVE_SLOT ==================== */
-
-static void offroad_scan_coarse_reactive_slots(const char *path, const lex_result_t *lr,
-                                               const offroad_fn_t *fns, size_t fn_cnt,
-                                               bool has_short_names) {
-    static const char k_slot_fix[] =
-        "Mount subtree once and bind fine-grained signals (.label_sig, .bg_sig, .visible_sig, "
-        "IG_SHOW, IG_FOR_SLICE) instead of remounting a whole panel inside IG_REACTIVE_SLOT.";
-
-    offroad_slot_ref_t slots[OFFROAD_MAX_SLOTS];
-    size_t slot_cnt = 0u;
-
-    for (size_t i = 0u; i + 1u < lr->count; i++) {
-        const token_t *t = &lr->items[i];
-        if (t->kind != TOK_IDENT || !tok_eq(&lr->items[i + 1u], "(")) continue;
-        size_t fn_arg_idx = 0u;
-        if (tok_eq(t, "IG_REACTIVE_SLOT") || (has_short_names && tok_eq(t, "REACTIVE_SLOT"))) {
-            fn_arg_idx = 1u;
-        } else if (tok_eq(t, "ig_reactive_slot")) {
-            fn_arg_idx = 3u;
-        } else {
-            continue;
-        }
-        size_t cp = find_matching_paren(lr, i + 1u);
-        if (cp >= lr->count) continue;
-        offroad_span_t args[6];
-        size_t argc = offroad_split_args(lr, i + 1u, cp, args, 6u);
-        if (argc > fn_arg_idx && slot_cnt < OFFROAD_MAX_SLOTS) {
-            size_t fs = args[fn_arg_idx].s;
-            size_t fe = args[fn_arg_idx].e;
-            while (fs + 2u <= fe && tok_eq(&lr->items[fs], "(") && tok_eq(&lr->items[fe - 1u], ")")) {
-                if (find_matching_paren(lr, fs) == fe - 1u) { fs++; fe--; }
-                else break;
-            }
-            if (fs < fe && tok_eq(&lr->items[fs], "&")) fs++;
-            if (fs + 1u == fe && lr->items[fs].kind == TOK_IDENT) {
-                slots[slot_cnt++] = (offroad_slot_ref_t){
-                    fs, t->line, lr->items[cp].line
-                };
-            }
-        }
-    }
-    if (slot_cnt == 0u) return;
-
-    for (size_t f = 0u; f < fn_cnt; f++) {
-        const offroad_fn_t *fn = &fns[f];
-        const token_t *fname = &lr->items[fn->name_idx];
-        const offroad_slot_ref_t *matched_slot = NULL;
-        for (size_t s = 0u; s < slot_cnt; s++) {
-            const token_t *st = &lr->items[slots[s].fn_tok_idx];
-            if (st->len == fname->len && memcmp(st->start, fname->start, fname->len) == 0) {
-                matched_slot = &slots[s];
-                break;
-            }
-        }
-        if (!matched_slot) continue;
-        if (offroad_fn_header_ok(lr, fn) ||
-            range_has_ok(lr, matched_slot->call_line, matched_slot->call_end_line)) {
-            continue;
-        }
-
-        int body_lines = lr->items[fn->brace_close].line - lr->items[fn->brace_open].line + 1;
-        int interactive_cnt = 0;
-        const token_t *heavy_tok = NULL;
-
-        for (size_t i = fn->brace_open + 1u; i + 1u < fn->brace_close; i++) {
-            const token_t *ti = &lr->items[i];
-            if (ti->kind != TOK_IDENT || !tok_eq(&lr->items[i + 1u], "(")) continue;
-            if (offroad_is_interactive_widget(ti, has_short_names)) interactive_cnt++;
-            if (!heavy_tok && offroad_is_heavy_view_widget(ti, has_short_names)) heavy_tok = ti;
-        }
-
-        if (body_lines > 60 || interactive_cnt >= 8 || heavy_tok != NULL) {
-            char msg[240];
-            int flen = (int)(fname->len < 48u ? fname->len : 48u);
-            if (heavy_tok != NULL) {
-                int hlen = (int)(heavy_tok->len < 32u ? heavy_tok->len : 32u);
-                snprintf(msg, sizeof(msg),
-                         "Coarse IG_REACTIVE_SLOT callback '%.*s' (%d lines, mounts %.*s) cancels in-flight clicks and thrashes layout",
-                         flen, fname->start, body_lines, hlen, heavy_tok->start);
-            } else if (interactive_cnt >= 8) {
-                snprintf(msg, sizeof(msg),
-                         "Coarse IG_REACTIVE_SLOT callback '%.*s' (%d lines, %d interactive widgets) cancels in-flight clicks and thrashes layout",
-                         flen, fname->start, body_lines, interactive_cnt);
-            } else {
-                snprintf(msg, sizeof(msg),
-                         "Coarse IG_REACTIVE_SLOT callback '%.*s' (%d lines > 60) cancels in-flight clicks and thrashes layout",
-                         flen, fname->start, body_lines);
-            }
-            add_finding_ex(path, fname->line, "COARSE_REACTIVE_SLOT", msg, k_slot_fix, !g_strict_hygiene);
-        }
-    }
-}
-
 static void check_offroad_rules(const char *path, const lex_result_t *lr, bool has_short_names) {
     offroad_fn_t fns[OFFROAD_MAX_FNS];
     size_t fn_cnt = offroad_collect_fns(lr, fns, OFFROAD_MAX_FNS);
@@ -878,7 +784,6 @@ static void check_offroad_rules(const char *path, const lex_result_t *lr, bool h
                                            canvas_cbs, canvas_cb_cnt);
         offroad_scan_vector_stroke_fn(path, lr, &fns[f]);
     }
-    offroad_scan_coarse_reactive_slots(path, lr, fns, fn_cnt, has_short_names);
 }
 
 #endif /* IGNI_LINT_OFFROAD_H */
