@@ -32,6 +32,25 @@ static bool vk_str_ieq(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
+static bool vk_drm_dev_has_sysfs_driver(int64_t maj, int64_t min) {
+    if (maj < 0 || min < 0) return false;
+    char uev[128];
+    snprintf(uev, sizeof(uev), "/sys/dev/char/%lld:%lld/device/uevent",
+             (long long)maj, (long long)min);
+    FILE *uf = fopen(uev, "r");
+    if (!uf) return false;
+    bool found = false;
+    char line[160];
+    while (fgets(line, sizeof(line), uf)) {
+        if (strncmp(line, "DRIVER=", 7) == 0 && line[7] != '\0' && line[7] != '\n' && line[7] != '\r') {
+            found = true;
+            break;
+        }
+    }
+    fclose(uf);
+    return found;
+}
+
 static bool vk_drm_dev_is_apu(int64_t maj, int64_t min) {
     char uev[128], drv[32] = "";
     snprintf(uev, sizeof(uev), "/sys/dev/char/%lld:%lld/device/uevent",

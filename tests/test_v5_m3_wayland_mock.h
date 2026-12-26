@@ -22,6 +22,7 @@ typedef struct {
     pthread_t           thread;
     char                saved_dpy[256];
     struct wl_global   *g_comp, *g_out, *g_vp, *g_layer, *g_xdg, *g_dmabuf;
+    struct wl_resource *active_dmabuf_fb;
     bool                advertise_dmabuf;
     uint32_t            dmabuf_major, dmabuf_minor;
     int                 dmabuf_bound_count, dmabuf_fb_req_count;
@@ -48,7 +49,7 @@ typedef struct {
     int32_t             last_vp_w, last_vp_h, last_geom_w, last_geom_h;
 } mock_srv_t;
 
-typedef struct { char op; uint32_t arg; } mock_ctrl_msg_t;
+typedef struct { char op; uint32_t arg; uint32_t arg2; } mock_ctrl_msg_t;
 
 static mock_surf_rec_t *mock_find_surf_locked(mock_srv_t *s, struct wl_resource *sr) {
     for (int i = 0; i < s->surf_count; i++) {
@@ -338,6 +339,7 @@ static void mock_dmabuf_fb_destroy_cb(struct wl_resource *res) {
     mock_srv_t *s = (mock_srv_t *)wl_resource_get_user_data(res);
     if (!s) return;
     pthread_mutex_lock(&s->mu);
+    if (s->active_dmabuf_fb == res) s->active_dmabuf_fb = NULL;
     s->dmabuf_fb_destroyed_count++;
     pthread_mutex_unlock(&s->mu);
 }
@@ -365,6 +367,7 @@ static int mock_dmabuf_disp(const void *i, void *t, uint32_t op, const struct wl
         if (fb) {
             wl_resource_set_dispatcher(fb, mock_dmabuf_fb_disp, NULL, s, mock_dmabuf_fb_destroy_cb);
             pthread_mutex_lock(&s->mu);
+            s->active_dmabuf_fb = fb;
             s->dmabuf_fb_req_count++;
             uint32_t maj = s->dmabuf_major;
             uint32_t min = s->dmabuf_minor;
@@ -447,6 +450,21 @@ static void *mock_srv_thread(void *arg) {
                     wl_resource_post_event(pr_res, 0u, 0, 0, (int32_t)pw, (int32_t)ph);
                     if (xs_res) wl_resource_post_event(xs_res, 0u, serial);
                 }
+            } else if (msg.op == 'D') {
+                struct wl_resource *fb_res = NULL;
+                pthread_mutex_lock(&s->mu);
+                fb_res = s->active_dmabuf_fb;
+                pthread_mutex_unlock(&s->mu);
+                if (fb_res) {
+                    dev_t dev = makedev(msg.arg, msg.arg2);
+                    struct wl_array arr;
+                    wl_array_init(&arr);
+                    void *p = wl_array_add(&arr, sizeof(dev));
+                    if (p) memcpy(p, &dev, sizeof(dev));
+                    wl_resource_post_event(fb_res, 2u, &arr); /* main_device */
+                    wl_array_release(&arr);
+                    wl_resource_post_event(fb_res, 0u); /* done */
+                }
             }
             wl_display_flush_clients(s->dpy);
         }
@@ -500,7 +518,11 @@ static void mock_srv_restore_env(mock_srv_t *s) {
     if (s->saved_dpy[0]) setenv("WAYLAND_DISPLAY", s->saved_dpy, 1);
 }
 static void mock_srv_send(mock_srv_t *s, char op, uint32_t arg) {
-    mock_ctrl_msg_t m = { .op = op, .arg = arg };
+    mock_ctrl_msg_t m = { .op = op, .arg = arg, .arg2 = 0u };
+    ssize_t nw = write(s->ctrl_fds[1], &m, sizeof(m)); (void)nw;
+}
+static void mock_srv_send_dmabuf_dev(mock_srv_t *s, uint32_t maj, uint32_t min) {
+    mock_ctrl_msg_t m = { .op = 'D', .arg = maj, .arg2 = min };
     ssize_t nw = write(s->ctrl_fds[1], &m, sizeof(m)); (void)nw;
 }
 static void mock_srv_stop(mock_srv_t *s) {

@@ -28,6 +28,7 @@
 #include "ig_vk_device.h"
 #include "ig_vk_surface.h"
 #include "ig_vk_images.h"
+#include "ig_vk_hotswap.h"
 #include "ig_vk_text.h"
 #include "ig_vk_flatten.h"
 

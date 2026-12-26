@@ -932,9 +932,11 @@ int main(void) {
     test_content_fit_and_anti_oscillation();
     test_clamped_configure_and_popup_sync();
     test_divider_fixed_scroll_and_zero_side_effects();
-    test_dmabuf_main_device_capture();
     test_input_vblank_coalescing();
     test_high_refresh_360hz_monotonic_dt();
+    test_dmabuf_main_device_capture();
+    test_dmabuf_live_gpu_hotswap();
+    test_vk_device_recreation_and_image_shadow_lifecycle();
     int p = atomic_load(&g_pass), f = atomic_load(&g_fail);
     printf("[test_v5_m3_wayland] %d passed, %d failed\n", p, f);
     return f == 0 ? 0 : 1;
