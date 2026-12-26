@@ -365,47 +365,56 @@ static VkDescriptorSet vk_get_shader_ds(ig_vk_t *v, uint32_t fi, uint32_t img_a_
 
 static bool vk_image_alloc_and_write_descs(ig_vk_t *v, ig_vk_image_t *im) {
     if (!im->img_ds) {
-        VkDescriptorSetLayout layouts[3] = { v->img_dsl, v->shader_dsl, v->shader_dsl };
-        VkDescriptorSet sets[3];
+        VkDescriptorSetLayout layouts[1u + IG_VK_FRAMES_IN_FLIGHT];
+        layouts[0] = v->img_dsl;
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) layouts[1u + fi] = v->shader_dsl;
+        VkDescriptorSet sets[1u + IG_VK_FRAMES_IN_FLIGHT];
         VkDescriptorSetAllocateInfo ai = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool = v->img_desc_pool,
-            .descriptorSetCount = 3u,
+            .descriptorSetCount = 1u + IG_VK_FRAMES_IN_FLIGHT,
             .pSetLayouts = layouts,
         };
         if (vkAllocateDescriptorSets(v->device, &ai, sets) != VK_SUCCESS) return false;
-        im->img_ds       = sets[0];
-        im->shader_ds[0] = sets[1];
-        im->shader_ds[1] = sets[2];
+        im->img_ds = sets[0];
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) im->shader_ds[fi] = sets[1u + fi];
     }
     VkDescriptorImageInfo ii  = { im->sampler, im->view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo wii = { v->linear_sampler, v->white_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-    VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IG_SHADER_UBO_BYTES };
-    VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IG_SHADER_UBO_BYTES };
-    VkWriteDescriptorSet w[7] = {
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->img_ds,
-          .dstBinding = 0u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[0],
-          .dstBinding = 0u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi0 },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[0],
-          .dstBinding = 1u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[0],
-          .dstBinding = 2u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[1],
-          .dstBinding = 0u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi1 },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[1],
-          .dstBinding = 1u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ii },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = im->shader_ds[1],
-          .dstBinding = 2u, .descriptorCount = 1u,
-          .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
-    };
-    vkUpdateDescriptorSets(v->device, 7u, w, 0u, NULL);
+    VkDescriptorBufferInfo sbi[IG_VK_FRAMES_IN_FLIGHT];
+    VkWriteDescriptorSet w[1u + 3u * IG_VK_FRAMES_IN_FLIGHT];
+    memset(w, 0, sizeof(w));
+    w[0].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    w[0].dstSet          = im->img_ds;
+    w[0].dstBinding      = 0u;
+    w[0].descriptorCount = 1u;
+    w[0].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+    w[0].pImageInfo      = &ii;
+    for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) {
+        sbi[fi].buffer = v->shader_ubo_buf[fi];
+        sbi[fi].offset = 0u;
+        sbi[fi].range  = IG_SHADER_UBO_BYTES;
+        uint32_t base = 1u + fi * 3u;
+        w[base + 0u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[base + 0u].dstSet          = im->shader_ds[fi];
+        w[base + 0u].dstBinding      = 0u;
+        w[base + 0u].descriptorCount = 1u;
+        w[base + 0u].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+        w[base + 0u].pBufferInfo     = &sbi[fi];
+        w[base + 1u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[base + 1u].dstSet          = im->shader_ds[fi];
+        w[base + 1u].dstBinding      = 1u;
+        w[base + 1u].descriptorCount = 1u;
+        w[base + 1u].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w[base + 1u].pImageInfo      = &ii;
+        w[base + 2u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        w[base + 2u].dstSet          = im->shader_ds[fi];
+        w[base + 2u].dstBinding      = 2u;
+        w[base + 2u].descriptorCount = 1u;
+        w[base + 2u].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        w[base + 2u].pImageInfo      = &wii;
+    }
+    vkUpdateDescriptorSets(v->device, 1u + 3u * IG_VK_FRAMES_IN_FLIGHT, w, 0u, NULL);
     vk_shader_pair_ds_invalidate(v, im->image_id);
     return true;
 }
@@ -728,10 +737,14 @@ void ig_vk_image_destroy(ig_vk_t *v, ig_image_t img) {
     vkDeviceWaitIdle(v->device);
     vk_shader_pair_ds_invalidate(v, img);
     if (im->img_ds) {
-        VkDescriptorSet sets[3] = { im->img_ds, im->shader_ds[0], im->shader_ds[1] };
-        vkFreeDescriptorSets(v->device, v->img_desc_pool, 3u, sets);
+        VkDescriptorSet sets[1u + IG_VK_FRAMES_IN_FLIGHT];
+        sets[0] = im->img_ds;
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) {
+            sets[1u + fi] = im->shader_ds[fi];
+            im->shader_ds[fi] = VK_NULL_HANDLE;
+        }
+        vkFreeDescriptorSets(v->device, v->img_desc_pool, 1u + IG_VK_FRAMES_IN_FLIGHT, sets);
         im->img_ds = VK_NULL_HANDLE;
-        im->shader_ds[0] = im->shader_ds[1] = VK_NULL_HANDLE;
     }
     if (im->owns_view && im->view)   vkDestroyImageView(v->device, im->view, NULL);
     if (im->owns_image && im->img)   vkDestroyImage(v->device, im->img, NULL);

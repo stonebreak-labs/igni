@@ -616,7 +616,8 @@ PROTO_HDRS := \
 	$(PROTO_OUT)/text-input-unstable-v3-client-protocol.h \
 	$(PROTO_OUT)/xdg-decoration-unstable-v1-client-protocol.h \
 	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-client-protocol.h \
-	$(PROTO_OUT)/ext-session-lock-v1-client-protocol.h
+	$(PROTO_OUT)/ext-session-lock-v1-client-protocol.h \
+	$(PROTO_OUT)/linux-dmabuf-v1-client-protocol.h
 
 PROTO_SRCS := \
 	$(PROTO_OUT)/xdg-shell-protocol.c \
@@ -627,7 +628,8 @@ PROTO_SRCS := \
 	$(PROTO_OUT)/text-input-unstable-v3-protocol.c \
 	$(PROTO_OUT)/xdg-decoration-unstable-v1-protocol.c \
 	$(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c \
-	$(PROTO_OUT)/ext-session-lock-v1-protocol.c
+	$(PROTO_OUT)/ext-session-lock-v1-protocol.c \
+	$(PROTO_OUT)/linux-dmabuf-v1-protocol.c
 
 PROTO_OBJS := $(patsubst $(PROTO_OUT)/%.c,$(CORE_OBJ_DIR)/%.o,$(PROTO_SRCS))
 
@@ -674,6 +676,11 @@ $(PROTO_OUT)/wlr-layer-shell-unstable-v1-protocol.c: protocols/wlr-layer-shell-u
 $(PROTO_OUT)/ext-session-lock-v1-client-protocol.h: protocols/ext-session-lock-v1.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) client-header $< $@
 $(PROTO_OUT)/ext-session-lock-v1-protocol.c: protocols/ext-session-lock-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) private-code $< $@
+
+$(PROTO_OUT)/linux-dmabuf-v1-client-protocol.h: protocols/linux-dmabuf-v1.xml | $(PROTO_OUT)
+	$(WAYLAND_SCANNER) client-header $< $@
+$(PROTO_OUT)/linux-dmabuf-v1-protocol.c: protocols/linux-dmabuf-v1.xml | $(PROTO_OUT)
 	$(WAYLAND_SCANNER) private-code $< $@
 
 $(CORE_OBJ_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(CORE_OBJ_DIR)
@@ -1293,10 +1300,10 @@ $(TEST_WL_LOCK_ASAN): tests/test_wayland_session_lock.c src/backends/vulkan/ig_t
 		tests/test_wayland_session_lock.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_V5_M3_WL_BIN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
+$(TEST_V5_M3_WL_BIN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h tests/test_v5_m3_wayland_extra.h $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) $(WL_SERVER_CFLAGS) -pthread tests/test_v5_m3_wayland.c $(NATIVE_LIB) $(CORE_LIB) -o $@ $(WL_LIBS) $(WL_SERVER_LIBS)
 
-$(TEST_V5_M3_WL_ASAN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_subpixel.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
+$(TEST_V5_M3_WL_ASAN): tests/test_v5_m3_wayland.c tests/test_v5_m3_wayland_mock.h tests/test_v5_m3_wayland_extra.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_subpixel.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)
 	$(CLANG) $(ASAN_CFLAGS) -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_CFLAGS) $(WL_SERVER_CFLAGS) -pthread \
 		tests/test_v5_m3_wayland.c src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_vk.c src/backends/wayland/ig_wayland.c src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(ASAN_CORE_OBJ) \
 		-o $@ $(WL_LIBS) $(WL_SERVER_LIBS)

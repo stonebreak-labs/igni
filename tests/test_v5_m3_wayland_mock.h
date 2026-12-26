@@ -18,9 +18,14 @@ typedef struct {
     struct wl_display  *dpy;
     int                 ctrl_fds[2], sv[2];
     pthread_mutex_t     mu;
+    pthread_cond_t      cv;
     pthread_t           thread;
     char                saved_dpy[256];
-    struct wl_global   *g_comp, *g_out, *g_vp, *g_layer, *g_xdg;
+    struct wl_global   *g_comp, *g_out, *g_vp, *g_layer, *g_xdg, *g_dmabuf;
+    bool                advertise_dmabuf;
+    uint32_t            dmabuf_major, dmabuf_minor;
+    int                 dmabuf_bound_count, dmabuf_fb_req_count;
+    int                 dmabuf_destroyed_count, dmabuf_fb_destroyed_count;
     int32_t             out_w, out_h;
     uint32_t            next_serial;
 
@@ -106,6 +111,7 @@ static void mock_surf_frame(struct wl_client *cli, struct wl_resource *res, uint
         rec->pending_cb = cr;
         rec->frame_req_count++;
     }
+    pthread_cond_broadcast(&s->cv);
     pthread_mutex_unlock(&s->mu);
 }
 
@@ -328,6 +334,73 @@ static void mock_xdg_bind(struct wl_client *cli, void *data, uint32_t ver, uint3
     if (r) wl_resource_set_dispatcher(r, mock_xdg_disp, NULL, data, NULL);
 }
 
+static void mock_dmabuf_fb_destroy_cb(struct wl_resource *res) {
+    mock_srv_t *s = (mock_srv_t *)wl_resource_get_user_data(res);
+    if (!s) return;
+    pthread_mutex_lock(&s->mu);
+    s->dmabuf_fb_destroyed_count++;
+    pthread_mutex_unlock(&s->mu);
+}
+static int mock_dmabuf_fb_disp(const void *i, void *t, uint32_t op, const struct wl_message *m, union wl_argument *a) {
+    (void)i; (void)m; (void)a;
+    if (op == 0u) wl_resource_destroy((struct wl_resource *)t);
+    return 0;
+}
+static void mock_dmabuf_destroy_cb(struct wl_resource *res) {
+    mock_srv_t *s = (mock_srv_t *)wl_resource_get_user_data(res);
+    if (!s) return;
+    pthread_mutex_lock(&s->mu);
+    s->dmabuf_destroyed_count++;
+    pthread_mutex_unlock(&s->mu);
+}
+static int mock_dmabuf_disp(const void *i, void *t, uint32_t op, const struct wl_message *m, union wl_argument *a) {
+    (void)i; (void)m;
+    struct wl_resource *res = (struct wl_resource *)t;
+    mock_srv_t *s = (mock_srv_t *)wl_resource_get_user_data(res);
+    if (op == 0u) {
+        wl_resource_destroy(res);
+    } else if (op == 2u && s) {
+        struct wl_resource *fb = wl_resource_create(wl_resource_get_client(res),
+                                                    &zwp_linux_dmabuf_feedback_v1_interface, 4, a[0].n);
+        if (fb) {
+            wl_resource_set_dispatcher(fb, mock_dmabuf_fb_disp, NULL, s, mock_dmabuf_fb_destroy_cb);
+            pthread_mutex_lock(&s->mu);
+            s->dmabuf_fb_req_count++;
+            uint32_t maj = s->dmabuf_major;
+            uint32_t min = s->dmabuf_minor;
+            pthread_mutex_unlock(&s->mu);
+
+            int fd = open("/dev/null", O_RDONLY | O_CLOEXEC);
+            if (fd >= 0) {
+                wl_resource_post_event(fb, 1u, fd, 16u); /* format_table */
+                close(fd);
+            }
+            dev_t dev = makedev(maj, min);
+            struct wl_array arr;
+            wl_array_init(&arr);
+            void *p = wl_array_add(&arr, sizeof(dev));
+            if (p) memcpy(p, &dev, sizeof(dev));
+            wl_resource_post_event(fb, 2u, &arr); /* main_device */
+            wl_array_release(&arr);
+            wl_resource_post_event(fb, 0u); /* done */
+        }
+    }
+    return 0;
+}
+static void mock_dmabuf_bind(struct wl_client *cli, void *data, uint32_t ver, uint32_t id) {
+    mock_srv_t *s = (mock_srv_t *)data;
+    uint32_t bv = ver > 4u ? 4u : ver;
+    struct wl_resource *r = wl_resource_create(cli, &zwp_linux_dmabuf_v1_interface, (int)bv, id);
+    if (r) {
+        wl_resource_set_dispatcher(r, mock_dmabuf_disp, NULL, s, mock_dmabuf_destroy_cb);
+        if (s) {
+            pthread_mutex_lock(&s->mu);
+            s->dmabuf_bound_count++;
+            pthread_mutex_unlock(&s->mu);
+        }
+    }
+}
+
 static void *mock_srv_thread(void *arg) {
     mock_srv_t *s = (mock_srv_t *)arg;
     struct wl_event_loop *loop = wl_display_get_event_loop(s->dpy);
@@ -381,11 +454,22 @@ static void *mock_srv_thread(void *arg) {
     return NULL;
 }
 
-static bool mock_srv_start(mock_srv_t *s, int32_t out_w, int32_t out_h) {
+static bool mock_srv_start_ex(mock_srv_t *s, int32_t out_w, int32_t out_h,
+                              bool advertise_dmabuf, uint32_t dmabuf_maj, uint32_t dmabuf_min) {
     memset(s, 0, sizeof(*s));
     s->sv[0] = s->sv[1] = s->ctrl_fds[0] = s->ctrl_fds[1] = -1;
     s->out_w = out_w; s->out_h = out_h;
+    s->advertise_dmabuf = advertise_dmabuf;
+    s->dmabuf_major = dmabuf_maj;
+    s->dmabuf_minor = dmabuf_min;
     pthread_mutex_init(&s->mu, NULL);
+    {
+        pthread_condattr_t ca;
+        pthread_condattr_init(&ca);
+        pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+        pthread_cond_init(&s->cv, &ca);
+        pthread_condattr_destroy(&ca);
+    }
     if (socketpair(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0, s->sv) != 0 || pipe(s->ctrl_fds) != 0) return false;
     s->dpy = wl_display_create();
     if (!s->dpy) return false;
@@ -395,6 +479,9 @@ static bool mock_srv_start(mock_srv_t *s, int32_t out_w, int32_t out_h) {
     s->g_vp    = wl_global_create(s->dpy, &wp_viewporter_interface, 1, s, mock_vpmgr_bind);
     s->g_layer = wl_global_create(s->dpy, &zwlr_layer_shell_v1_interface, 4, s, mock_lshell_bind);
     s->g_xdg   = wl_global_create(s->dpy, &xdg_wm_base_interface, 3, s, mock_xdg_bind);
+    if (advertise_dmabuf) {
+        s->g_dmabuf = wl_global_create(s->dpy, &zwp_linux_dmabuf_v1_interface, 4, s, mock_dmabuf_bind);
+    }
     if (!wl_client_create(s->dpy, s->sv[0])) return false;
     pthread_create(&s->thread, NULL, mock_srv_thread, s);
     const char *old_dpy = getenv("WAYLAND_DISPLAY");
@@ -402,6 +489,10 @@ static bool mock_srv_start(mock_srv_t *s, int32_t out_w, int32_t out_h) {
     char fd_str[32]; snprintf(fd_str, sizeof(fd_str), "%d", s->sv[1]);
     setenv("WAYLAND_SOCKET", fd_str, 1); unsetenv("WAYLAND_DISPLAY");
     return true;
+}
+
+static bool mock_srv_start(mock_srv_t *s, int32_t out_w, int32_t out_h) {
+    return mock_srv_start_ex(s, out_w, out_h, false, 0u, 0u);
 }
 
 static void mock_srv_restore_env(mock_srv_t *s) {
@@ -415,14 +506,15 @@ static void mock_srv_send(mock_srv_t *s, char op, uint32_t arg) {
 static void mock_srv_stop(mock_srv_t *s) {
     mock_srv_send(s, 'Q', 0u);
     pthread_join(s->thread, NULL);
-    struct wl_global *gs[5] = { s->g_xdg, s->g_layer, s->g_vp, s->g_out, s->g_comp };
-    for (int i = 0; i < 5; i++) {
+    struct wl_global *gs[6] = { s->g_dmabuf, s->g_xdg, s->g_layer, s->g_vp, s->g_out, s->g_comp };
+    for (int i = 0; i < 6; i++) {
         if (gs[i]) wl_global_destroy(gs[i]);
     }
     if (s->dpy) wl_display_destroy(s->dpy);
     for (int i = 0; i < 2; i++) {
         if (s->ctrl_fds[i] >= 0) close(s->ctrl_fds[i]);
     }
+    pthread_cond_destroy(&s->cv);
     pthread_mutex_destroy(&s->mu);
 }
 
@@ -434,14 +526,21 @@ static bool mock_srv_has_pending_cb_locked(const mock_srv_t *s) {
 }
 
 static bool wait_for_frame_req(mock_srv_t *s, int want_min, int timeout_ms) {
-    for (int t = 0; t < timeout_ms; t += 2) {
-        pthread_mutex_lock(&s->mu);
-        bool ready = (s->frame_req_count >= want_min && mock_srv_has_pending_cb_locked(s));
-        pthread_mutex_unlock(&s->mu);
-        if (ready) return true;
-        sleep_ms(2);
+    struct timespec dl;
+    clock_gettime(CLOCK_MONOTONIC, &dl);
+    dl.tv_sec  += timeout_ms / 1000;
+    dl.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+    if (dl.tv_nsec >= 1000000000L) {
+        dl.tv_sec++;
+        dl.tv_nsec -= 1000000000L;
     }
-    return false;
+    pthread_mutex_lock(&s->mu);
+    while (!(s->frame_req_count >= want_min && mock_srv_has_pending_cb_locked(s))) {
+        if (pthread_cond_timedwait(&s->cv, &s->mu, &dl) != 0) break;
+    }
+    bool ready = (s->frame_req_count >= want_min && mock_srv_has_pending_cb_locked(s));
+    pthread_mutex_unlock(&s->mu);
+    return ready;
 }
 
 static bool connect_mock_backend(mock_srv_t *srv, ig_ctx_t **out_ctx, ig_wl_backend_t **out_be, const char *name) {

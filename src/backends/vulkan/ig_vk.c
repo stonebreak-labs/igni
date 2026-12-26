@@ -224,16 +224,26 @@ static bool vk_ensure_color_atlas(ig_vk_t *v) {
     return true;
 }
 
+static VkResult vk_wait_other_frame_fences(ig_vk_t *v, uint32_t fi, uint64_t timeout_ns) {
+    VkFence others[IG_VK_FRAMES_IN_FLIGHT];
+    uint32_t n = 0u;
+    for (uint32_t k = 0u; k < IG_VK_FRAMES_IN_FLIGHT; k++) {
+        if (k != fi && v->fences[k] != VK_NULL_HANDLE) {
+            others[n++] = v->fences[k];
+        }
+    }
+    if (n == 0u) return VK_SUCCESS;
+    return vkWaitForFences(v->device, n, others, VK_TRUE, timeout_ns);
+}
+
 static void vk_upload_text_atlases(ig_vk_t *v, VkCommandBuffer cmd, uint32_t fi,
                                    bool headless, uint64_t wait_ns) {
-    /* Upload dirty R8 glyph atlas rows if needed (sync other in-flight slot before writing shared staging buf) */
+    /* Upload dirty R8 glyph atlas rows if needed (sync all other in-flight slots before writing shared staging buf) */
     if (v->text_atlas && (!v->atlas_inited || v->text_atlas->dirty)) {
-        uint32_t other_fi = (fi + 1u) % IG_VK_FRAMES_IN_FLIGHT;
-        VkResult ofr = vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE,
-                                       headless ? UINT64_MAX : wait_ns);
+        VkResult ofr = vk_wait_other_frame_fences(v, fi, headless ? UINT64_MAX : wait_ns);
         if (ofr == VK_SUCCESS || !v->atlas_inited) {
             if (ofr != VK_SUCCESS) {
-                vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE, UINT64_C(500000000));
+                (void)vk_wait_other_frame_fences(v, fi, UINT64_C(500000000));
             }
             int y0 = v->atlas_inited ? v->text_atlas->dirty_y0 : 0;
             int y1 = v->atlas_inited ? v->text_atlas->dirty_y1 : IG_ATLAS_H;
@@ -281,12 +291,10 @@ static void vk_upload_text_atlases(ig_vk_t *v, VkCommandBuffer cmd, uint32_t fi,
     if (v->text_atlas && v->text_atlas->color_pixels &&
         (!v->color_atlas_inited || v->text_atlas->color_dirty) &&
         vk_ensure_color_atlas(v)) {
-        uint32_t other_fi = (fi + 1u) % IG_VK_FRAMES_IN_FLIGHT;
-        VkResult ofr = vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE,
-                                       headless ? UINT64_MAX : wait_ns);
+        VkResult ofr = vk_wait_other_frame_fences(v, fi, headless ? UINT64_MAX : wait_ns);
         if (ofr == VK_SUCCESS || !v->color_atlas_inited) {
             if (ofr != VK_SUCCESS) {
-                vkWaitForFences(v->device, 1u, &v->fences[other_fi], VK_TRUE, UINT64_C(500000000));
+                (void)vk_wait_other_frame_fences(v, fi, UINT64_C(500000000));
             }
             int y0 = v->color_atlas_inited ? v->text_atlas->color_dirty_y0 : 0;
             int y1 = v->color_atlas_inited ? v->text_atlas->color_dirty_y1 : IG_COLOR_ATLAS_H;

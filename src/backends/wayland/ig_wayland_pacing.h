@@ -92,10 +92,15 @@ static ig_wl_win_t *wl_pick_pacing_win(ig_wl_backend_t *be, bool first_frame) {
 
 static double wl_pacing_compute_dt(ig_wl_backend_t *be, bool from_vblank,
                                    bool was_idle, double now_f64) {
-    if (was_idle && !from_vblank) {
+    if (was_idle) {
         /* Idle-to-active resume: start newly triggered motion at t=0 without a 100ms snap */
-        be->last_step_ms_f64      = now_f64;
-        be->has_last_vblank_cb_ms = false;
+        be->last_step_ms_f64 = now_f64;
+        if (from_vblank && be->frame_cb_has_time && be->frame_cb_time_ms != 0u) {
+            be->last_vblank_cb_ms     = be->frame_cb_time_ms;
+            be->has_last_vblank_cb_ms = true;
+        } else {
+            be->has_last_vblank_cb_ms = false;
+        }
         if (!be->vblank_clock_inited) {
             be->vblank_clock_ms     = now_f64;
             be->vblank_clock_inited = true;
@@ -104,19 +109,28 @@ static double wl_pacing_compute_dt(ig_wl_backend_t *be, bool from_vblank,
     }
 
     double dt_sec = 1.0 / 60.0;
+    double mono_ms = (be->last_step_ms_f64 > 0.0) ? (now_f64 - be->last_step_ms_f64) : 0.0;
     if (from_vblank && be->frame_cb_has_time) {
         uint32_t cb_ms = be->frame_cb_time_ms;
         if (cb_ms != 0u && be->has_last_vblank_cb_ms) {
             uint32_t delta_ms = cb_ms - be->last_vblank_cb_ms;
             if (delta_ms >= 1u && delta_ms <= 1000u) {
-                dt_sec = (double)delta_ms * 0.001;
+                /* Wayland wl_callback.done(time_ms) is integer-ms quantized (oscillating 2ms/3ms
+                 * at 360Hz). Prefer sub-microsecond monotonic elapsed time whenever it agrees
+                 * with the vblank timestamp within quantization + wakeup tolerance; otherwise
+                 * honor simulated compositor timestamps (e.g. deterministic mock-clock tests). */
+                if (mono_ms > 0.0 && fabs(mono_ms - (double)delta_ms) <= 2.0) {
+                    dt_sec = mono_ms * 0.001;
+                } else {
+                    dt_sec = (double)delta_ms * 0.001;
+                }
             } else if (delta_ms > 1000u) {
                 dt_sec = 0.100;
-            } else if (be->last_step_ms_f64 > 0.0) {
-                dt_sec = (now_f64 - be->last_step_ms_f64) * 0.001;
+            } else if (mono_ms > 0.0) {
+                dt_sec = mono_ms * 0.001;
             }
-        } else if (be->last_step_ms_f64 > 0.0) {
-            dt_sec = (now_f64 - be->last_step_ms_f64) * 0.001;
+        } else if (mono_ms > 0.0) {
+            dt_sec = mono_ms * 0.001;
         }
         if (cb_ms != 0u) {
             be->last_vblank_cb_ms     = cb_ms;
@@ -124,8 +138,8 @@ static double wl_pacing_compute_dt(ig_wl_backend_t *be, bool from_vblank,
         } else {
             be->has_last_vblank_cb_ms = false;
         }
-    } else if (be->last_step_ms_f64 > 0.0) {
-        dt_sec = (now_f64 - be->last_step_ms_f64) * 0.001;
+    } else if (mono_ms > 0.0) {
+        dt_sec = mono_ms * 0.001;
     }
 
     if (dt_sec < 0.001) dt_sec = 0.001;
@@ -308,20 +322,25 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
             continue;
         }
         if (w->frame_cb && !first_frame) continue;
-        bool w_dirty  = wl_win_is_dirty_for_render(be, w, first_frame);
-        bool is_pacer = (pacing_w == w);
-        bool arm_this = out.want_continuous && is_pacer && !armed_any &&
-                        wl_win_can_pace(be, w, first_frame) && !w->frame_cb;
-        if (arm_this) {
+        bool w_dirty   = wl_win_is_dirty_for_render(be, w, first_frame);
+        bool is_pacer  = (pacing_w == w);
+        bool arm_cont  = out.want_continuous && is_pacer && !armed_any &&
+                         wl_win_can_pace(be, w, first_frame) && !w->frame_cb;
+        bool arm_input = !out.want_continuous && w_dirty && !first_frame && w->has_presented &&
+                         !armed_any && wl_win_can_pace(be, w, false) && !w->frame_cb;
+        if (arm_cont || arm_input) {
             wl_pacing_arm_frame_cb(w, now);
-            if (w->frame_cb) armed_any = true;
+            if (w->frame_cb) {
+                if (arm_input) be->pacing_win = w->handle;
+                armed_any = true;
+            }
         }
         bool presented = false;
         if (w_dirty || first_frame) {
             (void)wl_backend_render_win_ex(be, w->handle, first_frame, NULL, NULL, &presented);
         }
         if (w->frame_cb && !presented) {
-            if (w->is_lock && !w->vk_surf.headless && w->vk_surf.swapchain == VK_NULL_HANDLE) {
+            if (arm_input || (w->is_lock && !w->vk_surf.headless && w->vk_surf.swapchain == VK_NULL_HANDLE)) {
                 wl_callback_destroy(w->frame_cb);
                 w->frame_cb          = NULL;
                 w->frame_cb_armed_ms = 0u;

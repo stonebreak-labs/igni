@@ -37,7 +37,28 @@ ig_gpu_tier_t ig_vk_detect_gpu_tier(const ig_vk_t *v) {
     return IG_GPU_TIER_LOW_POWER;
 }
 
-static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, const char *app_name) {
+static bool vk_phys_supports_ext(VkPhysicalDevice pd, const char *ext_name) {
+    uint32_t cnt = 0u;
+    if (vkEnumerateDeviceExtensionProperties(pd, NULL, &cnt, NULL) != VK_SUCCESS || cnt == 0u) {
+        return false;
+    }
+    VkExtensionProperties *exts = (VkExtensionProperties *)malloc((size_t)cnt * sizeof(VkExtensionProperties));
+    if (!exts) return false;
+    bool found = false;
+    if (vkEnumerateDeviceExtensionProperties(pd, NULL, &cnt, exts) == VK_SUCCESS) {
+        for (uint32_t i = 0u; i < cnt; i++) {
+            if (strcmp(exts[i].extensionName, ext_name) == 0) {
+                found = true;
+                break;
+            }
+        }
+    }
+    free(exts);
+    return found;
+}
+
+static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, const char *app_name,
+                                        bool has_pref_drm_dev, int64_t pref_drm_major, int64_t pref_drm_minor) {
     VkApplicationInfo ai = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = (app_name && app_name[0]) ? app_name : "igni",
@@ -67,11 +88,37 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
     if (pd_cnt > 16u) pd_cnt = 16u;
     vkEnumeratePhysicalDevices(v->instance, &pd_cnt, pds);
 
-    /* When MESA_VK_DEVICE_SELECT is explicitly set, honor the Mesa device-select layer's
-     * ordering (first valid graphics device at pds[0]). Otherwise prefer integrated GPU ->
-     * discrete -> virtual -> CPU so desktop apps keep 0 MiB idle dGPU VRAM. */
+    /* Device selection priority:
+     * 1. Explicit IG_VK_DEVICE (igpu/integrated, dgpu/discrete, cpu/software)
+     * 2. Explicit MESA_VK_DEVICE_SELECT ordering
+     * 3. Wayland zwp_linux_dmabuf_feedback_v1.main_device via VK_EXT_physical_device_drm
+     * 4. Fallback: integrated GPU -> discrete -> virtual -> CPU (0 MiB idle dGPU VRAM) */
+    const char *ig_dev   = getenv("IG_VK_DEVICE");
     const char *mesa_sel = getenv("MESA_VK_DEVICE_SELECT");
     bool honor_mesa_order = (mesa_sel != NULL && mesa_sel[0] != '\0');
+    bool has_ig_dev_override = false;
+    VkPhysicalDeviceType want_dev_type = VK_PHYSICAL_DEVICE_TYPE_OTHER;
+    if (ig_dev && ig_dev[0]) {
+        if (vk_str_ieq(ig_dev, "igpu") || vk_str_ieq(ig_dev, "integrated")) {
+            has_ig_dev_override = true;
+            want_dev_type = VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU;
+        } else if (vk_str_ieq(ig_dev, "dgpu") || vk_str_ieq(ig_dev, "discrete")) {
+            has_ig_dev_override = true;
+            want_dev_type = VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+        } else if (vk_str_ieq(ig_dev, "cpu") || vk_str_ieq(ig_dev, "software")) {
+            has_ig_dev_override = true;
+            want_dev_type = VK_PHYSICAL_DEVICE_TYPE_CPU;
+        }
+    }
+    PFN_vkGetPhysicalDeviceProperties2 pfn_props2 = NULL;
+    if (has_pref_drm_dev) {
+        pfn_props2 = (PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(
+            v->instance, "vkGetPhysicalDeviceProperties2");
+        if (!pfn_props2) {
+            pfn_props2 = (PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(
+                v->instance, "vkGetPhysicalDeviceProperties2KHR");
+        }
+    }
     int best_score = -1;
     v->queue_family = UINT32_MAX;
     for (uint32_t i = 0u; i < pd_cnt; i++) {
@@ -89,13 +136,46 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
         VkPhysicalDeviceProperties props;
         vkGetPhysicalDeviceProperties(pds[i], &props);
         int score = 1;
-        if (honor_mesa_order) {
+        if (has_ig_dev_override && props.deviceType == want_dev_type) {
+            score = 20000;
+        } else if (honor_mesa_order) {
             score = (int)(pd_cnt - i) * 1000;
         } else {
-            if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) score = 100;
-            else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) score = 50;
-            else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) score = 20;
-            else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) score = 10;
+            bool drm_matched = false;
+#ifdef VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME
+            if (has_pref_drm_dev && pfn_props2 &&
+                vk_phys_supports_ext(pds[i], VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME)) {
+                VkPhysicalDeviceDrmPropertiesEXT drm_props;
+                memset(&drm_props, 0, sizeof(drm_props));
+                drm_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT;
+                VkPhysicalDeviceProperties2 props2;
+                memset(&props2, 0, sizeof(props2));
+                props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+                props2.pNext = &drm_props;
+                pfn_props2(pds[i], &props2);
+                if ((drm_props.hasRender &&
+                     drm_props.renderMajor == pref_drm_major &&
+                     drm_props.renderMinor == pref_drm_minor) ||
+                    (drm_props.hasPrimary &&
+                     drm_props.primaryMajor == pref_drm_major &&
+                     drm_props.primaryMinor == pref_drm_minor)) {
+                    drm_matched = true;
+                }
+            }
+#else
+            (void)pref_drm_major; (void)pref_drm_minor;
+#endif
+            if (drm_matched) {
+                score = 500;
+            } else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
+                score = 100;
+            } else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) {
+                score = 50;
+            } else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_VIRTUAL_GPU) {
+                score = 20;
+            } else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU) {
+                score = 10;
+            }
         }
         if (score > best_score) {
             best_score = score;
@@ -299,16 +379,18 @@ static bool vk_init_samplers_and_desc_layouts(ig_vk_t *v) {
     };
     if (vkCreateDescriptorPool(v->device, &dpci, NULL, &v->desc_pool) != VK_SUCCESS) return false;
 
-    /* Dedicated image descriptor pool (up to 512 GPU textures x 3 sets + 128 dual-tex shader pairs x 2 frames) */
+    /* Dedicated image descriptor pool (512 GPU textures x (1 + frames) + 128 dual-tex shader pairs x frames) */
     {
         VkDescriptorPoolSize ip_sz[2] = {
-            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, 3072u },
-            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, 1280u },
+            { VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER,
+              512u * (1u + 2u * IG_VK_FRAMES_IN_FLIGHT) + IG_VK_MAX_SHADER_DRAWS * IG_VK_FRAMES_IN_FLIGHT * 2u },
+            { VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC,
+              (512u + IG_VK_MAX_SHADER_DRAWS) * IG_VK_FRAMES_IN_FLIGHT },
         };
         VkDescriptorPoolCreateInfo ipci = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO,
             .flags = VK_DESCRIPTOR_POOL_CREATE_FREE_DESCRIPTOR_SET_BIT,
-            .maxSets = 1792u,
+            .maxSets = 512u * (1u + IG_VK_FRAMES_IN_FLIGHT) + IG_VK_MAX_SHADER_DRAWS * IG_VK_FRAMES_IN_FLIGHT,
             .poolSizeCount = 2u,
             .pPoolSizes = ip_sz,
         };
@@ -657,7 +739,8 @@ static bool vk_init_buffers_and_atlases(ig_vk_t *v) {
     }
 
     {
-        VkDescriptorSetLayout sh_layouts[IG_VK_FRAMES_IN_FLIGHT] = { v->shader_dsl, v->shader_dsl };
+        VkDescriptorSetLayout sh_layouts[IG_VK_FRAMES_IN_FLIGHT];
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) sh_layouts[fi] = v->shader_dsl;
         VkDescriptorSetAllocateInfo sh_ai = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool = v->desc_pool,
@@ -665,30 +748,34 @@ static bool vk_init_buffers_and_atlases(ig_vk_t *v) {
             .pSetLayouts = sh_layouts,
         };
         if (vkAllocateDescriptorSets(v->device, &sh_ai, v->shader_ds) != VK_SUCCESS) return false;
-        VkDescriptorBufferInfo sbi0 = { v->shader_ubo_buf[0], 0u, IG_SHADER_UBO_BYTES };
-        VkDescriptorBufferInfo sbi1 = { v->shader_ubo_buf[1], 0u, IG_SHADER_UBO_BYTES };
-        VkDescriptorImageInfo  wii  = { v->linear_sampler, v->white_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
-        VkWriteDescriptorSet sw[6] = {
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
-              .dstBinding = 0u, .descriptorCount = 1u,
-              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi0 },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
-              .dstBinding = 1u, .descriptorCount = 1u,
-              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[0],
-              .dstBinding = 2u, .descriptorCount = 1u,
-              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
-              .dstBinding = 0u, .descriptorCount = 1u,
-              .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC, .pBufferInfo = &sbi1 },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
-              .dstBinding = 1u, .descriptorCount = 1u,
-              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
-            { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = v->shader_ds[1],
-              .dstBinding = 2u, .descriptorCount = 1u,
-              .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &wii },
-        };
-        vkUpdateDescriptorSets(v->device, 6u, sw, 0u, NULL);
+        VkDescriptorBufferInfo sbi[IG_VK_FRAMES_IN_FLIGHT];
+        VkDescriptorImageInfo  wii = { v->linear_sampler, v->white_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
+        VkWriteDescriptorSet   sw[3u * IG_VK_FRAMES_IN_FLIGHT];
+        memset(sw, 0, sizeof(sw));
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) {
+            sbi[fi].buffer = v->shader_ubo_buf[fi];
+            sbi[fi].offset = 0u;
+            sbi[fi].range  = IG_SHADER_UBO_BYTES;
+            sw[fi * 3u + 0u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            sw[fi * 3u + 0u].dstSet          = v->shader_ds[fi];
+            sw[fi * 3u + 0u].dstBinding      = 0u;
+            sw[fi * 3u + 0u].descriptorCount = 1u;
+            sw[fi * 3u + 0u].descriptorType  = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER_DYNAMIC;
+            sw[fi * 3u + 0u].pBufferInfo     = &sbi[fi];
+            sw[fi * 3u + 1u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            sw[fi * 3u + 1u].dstSet          = v->shader_ds[fi];
+            sw[fi * 3u + 1u].dstBinding      = 1u;
+            sw[fi * 3u + 1u].descriptorCount = 1u;
+            sw[fi * 3u + 1u].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            sw[fi * 3u + 1u].pImageInfo      = &wii;
+            sw[fi * 3u + 2u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            sw[fi * 3u + 2u].dstSet          = v->shader_ds[fi];
+            sw[fi * 3u + 2u].dstBinding      = 2u;
+            sw[fi * 3u + 2u].descriptorCount = 1u;
+            sw[fi * 3u + 2u].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+            sw[fi * 3u + 2u].pImageInfo      = &wii;
+        }
+        vkUpdateDescriptorSets(v->device, 3u * IG_VK_FRAMES_IN_FLIGHT, sw, 0u, NULL);
     }
 
     /* R8 glyph atlas texture + staging buffer */
@@ -705,15 +792,22 @@ static bool vk_init_buffers_and_atlases(ig_vk_t *v) {
 }
 
 bool ig_vk_init_device(ig_vk_t *v, bool need_wayland_surface, const char *app_name) {
-    return ig_vk_init_device_ex(v, need_wayland_surface, app_name, false);
+    return ig_vk_init_device_drm(v, need_wayland_surface, app_name, false, false, 0, 0);
 }
 
 bool ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app_name, bool prefer_1x_msaa) {
+    return ig_vk_init_device_drm(v, need_wayland_surface, app_name, prefer_1x_msaa, false, 0, 0);
+}
+
+bool ig_vk_init_device_drm(ig_vk_t *v, bool need_wayland_surface, const char *app_name,
+                           bool prefer_1x_msaa, bool has_pref_drm_dev,
+                           int64_t pref_drm_major, int64_t pref_drm_minor) {
     if (!v) return false;
     memset(v, 0, sizeof(*v));
-    (void)ig_vk_narrow_igpu_icd();
+    (void)ig_vk_narrow_igpu_icd(has_pref_drm_dev, pref_drm_major, pref_drm_minor);
 
-    if (!vk_init_instance_and_device(v, need_wayland_surface, app_name) ||
+    if (!vk_init_instance_and_device(v, need_wayland_surface, app_name,
+                                     has_pref_drm_dev, pref_drm_major, pref_drm_minor) ||
         !vk_init_cmd_sync_and_passes(v, prefer_1x_msaa) ||
         !vk_init_samplers_and_desc_layouts(v) ||
         !vk_init_pipelines(v) ||

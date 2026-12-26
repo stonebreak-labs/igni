@@ -38,46 +38,65 @@ static void surf_destroy_postfx(ig_vk_t *v, ig_vk_surf_t *s) {
 
 static bool surf_update_descriptors(ig_vk_t *v, ig_vk_surf_t *s) {
     if (!s->sdf_ds[0]) {
-        VkDescriptorSetLayout layouts[6] = {
-            v->sdf_dsl, v->sdf_dsl, v->blur_dsl, v->blur_dsl, v->blur_dsl, v->blur_dsl
-        };
-        VkDescriptorSet sets[6];
+        VkDescriptorSetLayout layouts[IG_VK_FRAMES_IN_FLIGHT + 4u];
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) layouts[fi] = v->sdf_dsl;
+        layouts[IG_VK_FRAMES_IN_FLIGHT + 0u] = v->blur_dsl;
+        layouts[IG_VK_FRAMES_IN_FLIGHT + 1u] = v->blur_dsl;
+        layouts[IG_VK_FRAMES_IN_FLIGHT + 2u] = v->blur_dsl;
+        layouts[IG_VK_FRAMES_IN_FLIGHT + 3u] = v->blur_dsl;
+        VkDescriptorSet sets[IG_VK_FRAMES_IN_FLIGHT + 4u];
         VkDescriptorSetAllocateInfo ai = {
             .sType = VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,
             .descriptorPool = v->desc_pool,
-            .descriptorSetCount = 6u,
+            .descriptorSetCount = IG_VK_FRAMES_IN_FLIGHT + 4u,
             .pSetLayouts = layouts,
         };
         if (vkAllocateDescriptorSets(v->device, &ai, sets) != VK_SUCCESS) return false;
-        s->sdf_ds[0]       = sets[0];
-        s->sdf_ds[1]       = sets[1];
-        s->blur_scene_ds   = sets[2];
-        s->blur_half_ds    = sets[3];
-        s->blur_quarter_ds = sets[4];
-        s->blur_drs_ds     = sets[5];
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) s->sdf_ds[fi] = sets[fi];
+        s->blur_scene_ds   = sets[IG_VK_FRAMES_IN_FLIGHT + 0u];
+        s->blur_half_ds    = sets[IG_VK_FRAMES_IN_FLIGHT + 1u];
+        s->blur_quarter_ds = sets[IG_VK_FRAMES_IN_FLIGHT + 2u];
+        s->blur_drs_ds     = sets[IG_VK_FRAMES_IN_FLIGHT + 3u];
     }
 
-    VkDescriptorBufferInfo qbi0 = { v->quad_buf[0], 0u, VK_WHOLE_SIZE };
-    VkDescriptorBufferInfo qbi1 = { v->quad_buf[1], 0u, VK_WHOLE_SIZE };
+    VkDescriptorBufferInfo qbi[IG_VK_FRAMES_IN_FLIGHT];
     VkDescriptorImageInfo ati = { v->linear_sampler, v->atlas_view,   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo hbi = { v->linear_sampler, s->half_view,    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo sci = { v->linear_sampler, s->scene_view,   VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo qti = { v->linear_sampler, s->quarter_view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
     VkDescriptorImageInfo dri = { v->linear_sampler, s->drs_view,     VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL };
 
-    VkWriteDescriptorSet writes[10] = {
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[0], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &qbi0 },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[0], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ati },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[0], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[1], .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &qbi1 },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[1], .dstBinding = 1u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &ati },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->sdf_ds[1], .dstBinding = 2u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_scene_ds,   .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &sci },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_half_ds,    .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_quarter_ds, .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &qti },
-        { .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_drs_ds,     .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &dri },
-    };
-    vkUpdateDescriptorSets(v->device, 10u, writes, 0u, NULL);
+    VkWriteDescriptorSet writes[3u * IG_VK_FRAMES_IN_FLIGHT + 4u];
+    memset(writes, 0, sizeof(writes));
+    for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) {
+        qbi[fi].buffer = v->quad_buf[fi];
+        qbi[fi].offset = 0u;
+        qbi[fi].range  = VK_WHOLE_SIZE;
+        writes[fi * 3u + 0u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[fi * 3u + 0u].dstSet          = s->sdf_ds[fi];
+        writes[fi * 3u + 0u].dstBinding      = 0u;
+        writes[fi * 3u + 0u].descriptorCount = 1u;
+        writes[fi * 3u + 0u].descriptorType  = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+        writes[fi * 3u + 0u].pBufferInfo     = &qbi[fi];
+        writes[fi * 3u + 1u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[fi * 3u + 1u].dstSet          = s->sdf_ds[fi];
+        writes[fi * 3u + 1u].dstBinding      = 1u;
+        writes[fi * 3u + 1u].descriptorCount = 1u;
+        writes[fi * 3u + 1u].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[fi * 3u + 1u].pImageInfo      = &ati;
+        writes[fi * 3u + 2u].sType           = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+        writes[fi * 3u + 2u].dstSet          = s->sdf_ds[fi];
+        writes[fi * 3u + 2u].dstBinding      = 2u;
+        writes[fi * 3u + 2u].descriptorCount = 1u;
+        writes[fi * 3u + 2u].descriptorType  = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER;
+        writes[fi * 3u + 2u].pImageInfo      = &hbi;
+    }
+    uint32_t b0 = 3u * IG_VK_FRAMES_IN_FLIGHT;
+    writes[b0 + 0u] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_scene_ds,   .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &sci };
+    writes[b0 + 1u] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_half_ds,    .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &hbi };
+    writes[b0 + 2u] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_quarter_ds, .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &qti };
+    writes[b0 + 3u] = (VkWriteDescriptorSet){ .sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = s->blur_drs_ds,     .dstBinding = 0u, .descriptorCount = 1u, .descriptorType = VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER, .pImageInfo = &dri };
+    vkUpdateDescriptorSets(v->device, b0 + 4u, writes, 0u, NULL);
     return true;
 }
 
@@ -196,6 +215,7 @@ bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t w, uint32_t h) {
     VkSwapchainKHR old_sc = s->swapchain;
 
     uint32_t img_count = caps.minImageCount + 1u;
+    if (img_count < 3u) img_count = 3u;
     if (caps.maxImageCount > 0u && img_count > caps.maxImageCount) img_count = caps.maxImageCount;
     if (img_count > IG_VK_MAX_SWAP_IMAGES) img_count = IG_VK_MAX_SWAP_IMAGES;
 
@@ -337,10 +357,13 @@ void ig_vk_surf_destroy(ig_vk_t *v, ig_vk_surf_t *s) {
     if (s->swapchain) vkDestroySwapchainKHR(v->device, s->swapchain, NULL);
     if (s->surface)   vkDestroySurfaceKHR(v->instance, s->surface, NULL);
     if (s->sdf_ds[0]) {
-        VkDescriptorSet sets[6] = {
-            s->sdf_ds[0], s->sdf_ds[1], s->blur_scene_ds, s->blur_half_ds, s->blur_quarter_ds, s->blur_drs_ds
-        };
-        vkFreeDescriptorSets(v->device, v->desc_pool, 6u, sets);
+        VkDescriptorSet sets[IG_VK_FRAMES_IN_FLIGHT + 4u];
+        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) sets[fi] = s->sdf_ds[fi];
+        sets[IG_VK_FRAMES_IN_FLIGHT + 0u] = s->blur_scene_ds;
+        sets[IG_VK_FRAMES_IN_FLIGHT + 1u] = s->blur_half_ds;
+        sets[IG_VK_FRAMES_IN_FLIGHT + 2u] = s->blur_quarter_ds;
+        sets[IG_VK_FRAMES_IN_FLIGHT + 3u] = s->blur_drs_ds;
+        vkFreeDescriptorSets(v->device, v->desc_pool, IG_VK_FRAMES_IN_FLIGHT + 4u, sets);
     }
     memset(s, 0, sizeof(*s));
 }

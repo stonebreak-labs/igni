@@ -13,6 +13,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/sysmacros.h>
 #include <time.h>
 #include <unistd.h>
 #include <wayland-server-core.h>
@@ -34,6 +35,8 @@ extern const struct wl_interface xdg_surface_interface;
 extern const struct wl_interface xdg_toplevel_interface;
 extern const struct wl_interface xdg_popup_interface;
 extern const struct wl_interface xdg_positioner_interface;
+extern const struct wl_interface zwp_linux_dmabuf_v1_interface;
+extern const struct wl_interface zwp_linux_dmabuf_feedback_v1_interface;
 
 static atomic_int g_pass = 0;
 static atomic_int g_fail = 0;
@@ -919,6 +922,8 @@ static void test_divider_fixed_scroll_and_zero_side_effects(void) {
     disconnect_mock_backend(&srv, ctx, be);
 }
 
+#include "test_v5_m3_wayland_extra.h"
+
 int main(void) {
     test_vblank_pacing();
     test_smooth_scroll_wayland();
@@ -927,6 +932,9 @@ int main(void) {
     test_content_fit_and_anti_oscillation();
     test_clamped_configure_and_popup_sync();
     test_divider_fixed_scroll_and_zero_side_effects();
+    test_dmabuf_main_device_capture();
+    test_input_vblank_coalescing();
+    test_high_refresh_360hz_monotonic_dt();
     int p = atomic_load(&g_pass), f = atomic_load(&g_fail);
     printf("[test_v5_m3_wayland] %d passed, %d failed\n", p, f);
     return f == 0 ? 0 : 1;

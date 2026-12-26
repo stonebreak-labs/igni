@@ -17,7 +17,7 @@ extern "C" {
 #endif
 
 #define IG_VK_MAX_SWAP_IMAGES  4u
-#define IG_VK_FRAMES_IN_FLIGHT 2u
+#define IG_VK_FRAMES_IN_FLIGHT 3u
 #define IG_VK_MAX_QUADS        16384u
 #define IG_VK_MAX_VEC_VERTS   131072u
 #define IG_VK_MAX_VEC_INDICES 393216u
@@ -176,7 +176,7 @@ typedef struct {
     VkImageView    drs_view;
     VkFramebuffer  drs_fb;
 
-    /* Per-surface descriptor sets (double-buffered SDF SSBO for 2 frames-in-flight) */
+    /* Per-surface descriptor sets (triple-buffered SDF SSBO for IG_VK_FRAMES_IN_FLIGHT) */
     VkDescriptorSet sdf_ds[IG_VK_FRAMES_IN_FLIGHT];
     VkDescriptorSet blur_scene_ds;
     VkDescriptorSet blur_half_ds;
@@ -237,7 +237,7 @@ typedef struct ig_vk {
     VkPipeline            present_swap_pipe;
     VkPipeline            present_off_pipe;
 
-    /* Per-frame host-visible mapped SSBO / VBO / IBO (CPU overlaps GPU across 2 frames-in-flight!) */
+    /* Per-frame host-visible mapped SSBO / VBO / IBO (CPU overlaps GPU across IG_VK_FRAMES_IN_FLIGHT) */
     VkBuffer              quad_buf[IG_VK_FRAMES_IN_FLIGHT];
     VkDeviceMemory        quad_mem[IG_VK_FRAMES_IN_FLIGHT];
     ig_gpu_quad_t       *quad_map[IG_VK_FRAMES_IN_FLIGHT];
@@ -298,9 +298,12 @@ typedef struct ig_vk {
     PFN_vkGetMemoryFdPropertiesKHR pfn_get_mem_fd_props;
 } ig_vk_t;
 
-/* Initialize Vulkan device with automatic iGPU-only ICD narrowing (0 MiB idle dGPU VRAM) */
+/* Initialize Vulkan device with optional Wayland dmabuf DRM device preference & iGPU fallback */
 bool           ig_vk_init_device(ig_vk_t *v, bool need_wayland_surface, const char *app_name);
 bool           ig_vk_init_device_ex(ig_vk_t *v, bool need_wayland_surface, const char *app_name, bool prefer_1x_msaa);
+bool           ig_vk_init_device_drm(ig_vk_t *v, bool need_wayland_surface, const char *app_name,
+                                     bool prefer_1x_msaa, bool has_pref_drm_dev,
+                                     int64_t pref_drm_major, int64_t pref_drm_minor);
 ig_gpu_tier_t ig_vk_detect_gpu_tier(const ig_vk_t *v);
 void           ig_vk_destroy(ig_vk_t *v);
 

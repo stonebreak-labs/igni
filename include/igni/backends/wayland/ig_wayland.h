@@ -31,6 +31,8 @@ struct ext_session_lock_v1;
 struct ext_session_lock_surface_v1;
 struct zxdg_decoration_manager_v1;
 struct zxdg_toplevel_decoration_v1;
+struct zwp_linux_dmabuf_v1;
+struct zwp_linux_dmabuf_feedback_v1;
 struct wl_shm;
 struct wl_shm_pool;
 struct wl_buffer;
@@ -174,6 +176,7 @@ typedef struct {
     bool                           is_lock;
     bool                           transparent;
     bool                           configured;
+    bool                           has_presented;
     bool                           needs_resize;
     bool                           close_requested;
     bool                           is_maximized;
@@ -284,6 +287,11 @@ struct ig_wl_backend {
     struct wp_fractional_scale_manager_v1 *frac_mgr;
     struct wp_cursor_shape_manager_v1     *cursor_mgr;
     struct wp_cursor_shape_device_v1      *cursor_dev;
+    struct zwp_linux_dmabuf_v1            *dmabuf;
+    struct zwp_linux_dmabuf_feedback_v1   *dmabuf_fb;
+    bool                                   has_dmabuf_main_dev;
+    int64_t                                dmabuf_dev_major;
+    int64_t                                dmabuf_dev_minor;
 
     /* Tracked wl_output monitors (v4 hotplug support) */
     ig_wl_output_info_t                   outputs[IG_WL_MAX_OUTPUTS];

@@ -21,10 +21,64 @@ static float srgb_to_lin_f(float c) {
 
 /* ==================== iGPU-Only ICD Narrowing (0 MiB Idle dGPU VRAM) ==================== */
 
-static bool ig_vk_narrow_igpu_icd(void) {
+static bool vk_str_ieq(const char *a, const char *b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        char ca = *a++, cb = *b++;
+        if (ca >= 'A' && ca <= 'Z') ca = (char)(ca - 'A' + 'a');
+        if (cb >= 'A' && cb <= 'Z') cb = (char)(cb - 'A' + 'a');
+        if (ca != cb) return false;
+    }
+    return *a == '\0' && *b == '\0';
+}
+
+static bool vk_drm_dev_is_apu(int64_t maj, int64_t min) {
+    char uev[128], drv[32] = "";
+    snprintf(uev, sizeof(uev), "/sys/dev/char/%lld:%lld/device/uevent",
+             (long long)maj, (long long)min);
+    FILE *uf = fopen(uev, "r");
+    if (!uf) return false;
+    char line[160];
+    while (fgets(line, sizeof(line), uf)) {
+        if (strncmp(line, "DRIVER=", 7) == 0) {
+            size_t n = strlen(line + 7);
+            while (n > 0u && (line[7 + n - 1u] == '\n' || line[7 + n - 1u] == '\r')) n--;
+            if (n >= sizeof(drv)) n = sizeof(drv) - 1u;
+            memcpy(drv, line + 7, n);
+            drv[n] = '\0';
+            break;
+        }
+    }
+    fclose(uf);
+    if (strcmp(drv, "amdgpu") != 0 && strcmp(drv, "i915") != 0 && strcmp(drv, "xe") != 0) {
+        return false;
+    }
+    char vp[128], vbuf[64];
+    uint64_t vram_bytes = 0u;
+    snprintf(vp, sizeof(vp), "/sys/dev/char/%lld:%lld/device/mem_info_vram_total",
+             (long long)maj, (long long)min);
+    FILE *vf = fopen(vp, "r");
+    if (vf) {
+        if (fgets(vbuf, sizeof(vbuf), vf)) vram_bytes = strtoull(vbuf, NULL, 10);
+        fclose(vf);
+    }
+    return (vram_bytes == 0u || vram_bytes < UINT64_C(2) * 1024u * 1024u * 1024u);
+}
+
+static bool ig_vk_narrow_igpu_icd(bool has_pref_drm_dev, int64_t pref_drm_major, int64_t pref_drm_minor) {
     const char *mesa_sel = getenv("MESA_VK_DEVICE_SELECT");
+    const char *ig_dev   = getenv("IG_VK_DEVICE");
+    bool force_igpu = (ig_dev != NULL && (vk_str_ieq(ig_dev, "igpu") || vk_str_ieq(ig_dev, "integrated")));
     if (getenv("VK_DRIVER_FILES") != NULL || getenv("VK_ICD_FILENAMES") != NULL ||
         (mesa_sel != NULL && mesa_sel[0] != '\0')) {
+        return false;
+    }
+    if (ig_dev != NULL && ig_dev[0] != '\0' && !force_igpu) {
+        return false;
+    }
+    /* When Wayland zwp_linux_dmabuf_feedback_v1 advertises a non-APU main_device (e.g. docked
+     * dGPU-wired display), keep all Vulkan ICDs visible so VK_EXT_physical_device_drm matches it. */
+    if (has_pref_drm_dev && !force_igpu && !vk_drm_dev_is_apu(pref_drm_major, pref_drm_minor)) {
         return false;
     }
 

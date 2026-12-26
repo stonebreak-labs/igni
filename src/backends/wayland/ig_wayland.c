@@ -28,6 +28,7 @@ __attribute__((weak)) bool           ig_input_file_drop(ig_ctx_t *ctx, ig_win_t 
 #include "xdg-decoration-unstable-v1-client-protocol.h"
 #include "wlr-layer-shell-unstable-v1-client-protocol.h"
 #include "ext-session-lock-v1-client-protocol.h"
+#include "linux-dmabuf-v1-client-protocol.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -41,6 +42,8 @@ __attribute__((weak)) bool           ig_input_file_drop(ig_ctx_t *ctx, ig_win_t 
 #include <string.h>
 #include <sys/eventfd.h>
 #include <sys/mman.h>
+#include <sys/sysmacros.h>
+#include <sys/types.h>
 #ifndef IG_NO_CTL
 #include <sys/socket.h>
 #include <sys/stat.h>
@@ -1379,6 +1382,57 @@ static void wl_output_release_proxy(ig_wl_output_info_t *o) {
     o->wl_out = NULL;
 }
 
+static void dmabuf_fb_done(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb) {
+    (void)data; (void)fb;
+}
+
+static void dmabuf_fb_format_table(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb,
+                                   int32_t fd, uint32_t size) {
+    (void)data; (void)fb; (void)size;
+    if (fd >= 0) close(fd);
+}
+
+static void dmabuf_fb_main_device(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb,
+                                  struct wl_array *device) {
+    (void)fb;
+    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (!be || !device || device->size < sizeof(dev_t)) return;
+    dev_t dmabuf_dev = 0;
+    memcpy(&dmabuf_dev, device->data, sizeof(dev_t));
+    be->has_dmabuf_main_dev = true;
+    be->dmabuf_dev_major    = (int64_t)major(dmabuf_dev);
+    be->dmabuf_dev_minor    = (int64_t)minor(dmabuf_dev);
+}
+
+static void dmabuf_fb_tranche_done(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb) {
+    (void)data; (void)fb;
+}
+
+static void dmabuf_fb_tranche_target_device(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb,
+                                            struct wl_array *device) {
+    (void)data; (void)fb; (void)device;
+}
+
+static void dmabuf_fb_tranche_formats(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb,
+                                      struct wl_array *indices) {
+    (void)data; (void)fb; (void)indices;
+}
+
+static void dmabuf_fb_tranche_flags(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb,
+                                    uint32_t flags) {
+    (void)data; (void)fb; (void)flags;
+}
+
+static const struct zwp_linux_dmabuf_feedback_v1_listener k_dmabuf_fb_l = {
+    .done                  = dmabuf_fb_done,
+    .format_table          = dmabuf_fb_format_table,
+    .main_device           = dmabuf_fb_main_device,
+    .tranche_done          = dmabuf_fb_tranche_done,
+    .tranche_target_device = dmabuf_fb_tranche_target_device,
+    .tranche_formats       = dmabuf_fb_tranche_formats,
+    .tranche_flags         = dmabuf_fb_tranche_flags,
+};
+
 static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
                        const char *iface, uint32_t ver) {
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
@@ -1425,6 +1479,15 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
         be->data_mgr = (struct wl_data_device_manager *)wl_registry_bind(reg, name, &wl_data_device_manager_interface, ver < 3u ? ver : 3u);
     } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0) {
         be->ti_mgr = (struct zwp_text_input_manager_v3 *)wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1u);
+    } else if (strcmp(iface, zwp_linux_dmabuf_v1_interface.name) == 0 && ver >= 4u && !be->dmabuf) {
+        be->dmabuf = (struct zwp_linux_dmabuf_v1 *)wl_registry_bind(
+            reg, name, &zwp_linux_dmabuf_v1_interface, 4u);
+        if (be->dmabuf) {
+            be->dmabuf_fb = zwp_linux_dmabuf_v1_get_default_feedback(be->dmabuf);
+            if (be->dmabuf_fb) {
+                zwp_linux_dmabuf_feedback_v1_add_listener(be->dmabuf_fb, &k_dmabuf_fb_l, be);
+            }
+        }
     } else if (strcmp(iface, wl_output_interface.name) == 0) {
         for (uint32_t i = 0u; i < IG_WL_MAX_OUTPUTS; i++) {
             if (!be->outputs[i].active) {
@@ -2657,6 +2720,14 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
         wl_registry_add_listener(be->reg, &k_reg_l, be);
         wl_display_roundtrip(be->dpy);
         wl_display_roundtrip(be->dpy);
+        if (be->dmabuf_fb) {
+            zwp_linux_dmabuf_feedback_v1_destroy(be->dmabuf_fb);
+            be->dmabuf_fb = NULL;
+        }
+        if (be->dmabuf) {
+            zwp_linux_dmabuf_v1_destroy(be->dmabuf);
+            be->dmabuf = NULL;
+        }
         if (be->data_mgr && be->seat) {
             be->data_dev = wl_data_device_manager_get_data_device(be->data_mgr, be->seat);
             wl_data_device_add_listener(be->data_dev, &k_ddev_l, be);
@@ -2674,7 +2745,8 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
     }
 
     bool prefer_1x = (gpu_tier_override == (int)IG_GPU_TIER_SOFTWARE);
-    if (!ig_vk_init_device_ex(&be->vk, !headless, app_name, prefer_1x)) {
+    if (!ig_vk_init_device_drm(&be->vk, !headless, app_name, prefer_1x,
+                               be->has_dmabuf_main_dev, be->dmabuf_dev_major, be->dmabuf_dev_minor)) {
         ig_wl_backend_destroy(be);
         return false;
     }
@@ -2779,6 +2851,8 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (be->data_mgr)   wl_data_device_manager_destroy(be->data_mgr);
     if (be->ti)         zwp_text_input_v3_destroy(be->ti);
     if (be->ti_mgr)     zwp_text_input_manager_v3_destroy(be->ti_mgr);
+    if (be->dmabuf_fb)  zwp_linux_dmabuf_feedback_v1_destroy(be->dmabuf_fb);
+    if (be->dmabuf)     zwp_linux_dmabuf_v1_destroy(be->dmabuf);
     if (be->cursor_dev) wp_cursor_shape_device_v1_destroy(be->cursor_dev);
     if (be->cursor_mgr) wp_cursor_shape_manager_v1_destroy(be->cursor_mgr);
     if (be->frac_mgr)   wp_fractional_scale_manager_v1_destroy(be->frac_mgr);
@@ -2931,7 +3005,10 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     if (w->vk_surf.swapchain_out_of_date) {
         w->needs_resize = true;
     }
-    if (ok && out_presented) *out_presented = true;
+    if (ok) {
+        w->has_presented = true;
+        if (out_presented) *out_presented = true;
+    }
     return ok;
 }
 
