@@ -2134,7 +2134,6 @@ $(TEST_V5_M3_IN_ASAN): tests/test_v5_m3_input.c $(ASAN_CORE_OBJ) $(CORE_HEADERS)
 
 test-v5-m3-input: $(TEST_V5_M3_IN_BIN) $(TEST_V5_M3_IN_CLANG) $(TEST_V5_M3_IN_MUSL) $(TEST_V5_M3_IN_ASAN)
 	./$(TEST_V5_M3_IN_BIN)
-	./$(TEST_V5_M5_CH_BIN)
 	./$(TEST_V5_M3_IN_CLANG)
 	./$(TEST_V5_M3_IN_MUSL)
 	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M3_IN_ASAN)

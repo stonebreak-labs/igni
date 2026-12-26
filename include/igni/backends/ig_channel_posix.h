@@ -38,6 +38,7 @@ typedef struct {
     bool     is_unix_path;
     bool     connecting;
     bool     connected;
+    bool    *pump_alive;
     char    *sock_path;
     uint8_t *tx_buf;
     size_t   tx_head;
@@ -87,12 +88,10 @@ static inline int ig_chan_posix_open_unix_(const char *sock_path, bool *out_in_p
 
 static inline void ig_chan_posix_close_fd_(ig_chan_posix_t *p) {
     if (!p) return;
-    if (p->fd >= 0 && p->take_ownership) {
+    if (p->fd >= 0 && (p->take_ownership || p->is_unix_path)) {
         close(p->fd);
     }
-    if (p->take_ownership || p->is_unix_path) {
-        p->fd = -1;
-    }
+    p->fd         = -1;
     p->connecting = false;
     p->connected  = false;
     p->tx_head    = 0u;
@@ -193,6 +192,10 @@ static inline void ig_chan_posix_tp_close_(ig_channel_t *ch, void *tp_ud) {
 static inline void ig_chan_posix_tp_destroy_(void *tp_ud) {
     ig_chan_posix_t *p = (ig_chan_posix_t *)tp_ud;
     if (!p) return;
+    if (p->pump_alive) {
+        *p->pump_alive = false;
+        p->pump_alive  = NULL;
+    }
     ig_chan_posix_close_fd_(p);
     free(p->sock_path);
     free(p->tx_buf);
@@ -287,6 +290,10 @@ static inline bool ig_channel_posix_pump(ig_channel_t *ch) {
     int prc = poll(&pfd, 1, 0);
     if (prc <= 0) return false;
 
+    bool alive = true;
+    bool *prev_alive = p->pump_alive;
+    p->pump_alive = &alive;
+
     bool activity = false;
 
     if (p->connecting && (pfd.revents & (POLLOUT | POLLERR | POLLHUP))) {
@@ -295,18 +302,37 @@ static inline bool ig_channel_posix_pump(ig_channel_t *ch) {
         if (getsockopt(p->fd, SOL_SOCKET, SO_ERROR, &so_err, &slen) < 0 || so_err != 0) {
             ig_chan_posix_close_fd_(p);
             ig_channel_notify_disconnect(ch, "Async connect failed");
+            if (!alive) {
+                if (prev_alive) *prev_alive = false;
+                return true;
+            }
+            p->pump_alive = prev_alive;
             return true;
         }
         p->connecting = false;
         p->connected  = true;
         activity      = true;
         ig_channel_notify_open(ch);
-        if (ig_chan_posix_get_(ch) != p || p->fd < 0) return true;
+        if (!alive) {
+            if (prev_alive) *prev_alive = false;
+            return true;
+        }
+        if (p->fd < 0) {
+            p->pump_alive = prev_alive;
+            return true;
+        }
     }
 
     if (p->connected && p->tx_len > 0u && (pfd.revents & POLLOUT)) {
-        if (!ig_chan_posix_flush_tx_(ch, p, &activity)) return true;
-        if (ig_chan_posix_get_(ch) != p || p->fd < 0) return true;
+        bool ok = ig_chan_posix_flush_tx_(ch, p, &activity);
+        if (!alive) {
+            if (prev_alive) *prev_alive = false;
+            return true;
+        }
+        if (!ok || p->fd < 0) {
+            p->pump_alive = prev_alive;
+            return true;
+        }
     }
 
     if (p->connected && (pfd.revents & POLLIN)) {
@@ -316,18 +342,35 @@ static inline bool ig_channel_posix_pump(ig_channel_t *ch) {
             if (n > 0) {
                 activity = true;
                 ig_channel_feed_rx(ch, buf, (size_t)n);
-                if (ig_chan_posix_get_(ch) != p || p->fd < 0) return true;
+                if (!alive) {
+                    if (prev_alive) *prev_alive = false;
+                    return true;
+                }
+                if (p->fd < 0) {
+                    p->pump_alive = prev_alive;
+                    return true;
+                }
                 continue;
             }
             if (n == 0) {
                 ig_chan_posix_close_fd_(p);
                 ig_channel_notify_disconnect(ch, "Peer closed connection");
+                if (!alive) {
+                    if (prev_alive) *prev_alive = false;
+                    return true;
+                }
+                p->pump_alive = prev_alive;
                 return true;
             }
             if (errno == EINTR) continue;
             if (errno == EAGAIN || errno == EWOULDBLOCK) break;
             ig_chan_posix_close_fd_(p);
             ig_channel_notify_disconnect(ch, "Socket read failed");
+            if (!alive) {
+                if (prev_alive) *prev_alive = false;
+                return true;
+            }
+            p->pump_alive = prev_alive;
             return true;
         }
     }
@@ -335,9 +378,15 @@ static inline bool ig_channel_posix_pump(ig_channel_t *ch) {
     if ((pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) && p->fd >= 0) {
         ig_chan_posix_close_fd_(p);
         ig_channel_notify_disconnect(ch, "Socket hangup");
+        if (!alive) {
+            if (prev_alive) *prev_alive = false;
+            return true;
+        }
+        p->pump_alive = prev_alive;
         return true;
     }
 
+    p->pump_alive = prev_alive;
     return activity;
 }
 

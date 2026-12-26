@@ -100,6 +100,7 @@ struct ig_channel {
     ig_str_buf_t           rx_buf;
     ig_str_buf_t           sse_data;
     bool                   rx_overflow;
+    bool                   sse_overflow;
 
     bool                   has_chaos_override;
     ig_chaos_cfg_t         chaos_override;
@@ -456,6 +457,11 @@ static void ch_dispatch_frame(ig_channel_t *ch, const char *frame, size_t len, b
 
 static void ch_handle_sse_line(ig_channel_t *ch, const char *line, size_t len) {
     if (len == 0u) {
+        if (ch->sse_overflow) {
+            ch->sse_overflow = false;
+            ig_str_buf_clear(&ch->sse_data);
+            return;
+        }
         if (ch->sse_data.data && ch->sse_data.len > 0u) {
             size_t dlen = ch->sse_data.len;
             char *copy = (char *)ig_mem_realloc(&ch->alloc, NULL, dlen + 1u);
@@ -472,15 +478,19 @@ static void ch_handle_sse_line(ig_channel_t *ch, const char *line, size_t len) {
         }
         return;
     }
-    if (line[0] == ':') return;
+    if (ch->sse_overflow || line[0] == ':') return;
     if (len >= 5u && memcmp(line, "data:", 5u) == 0) {
         const char *p = line + 5u;
         size_t plen = len - 5u;
         if (plen > 0u && p[0] == ' ') { p++; plen--; }
-        if (ch->sse_data.len + plen + 1u <= (size_t)ch->max_frame_bytes) {
-            if (ch->sse_data.len > 0u) ig_str_buf_append(&ch->sse_data, "\n", 1u);
-            ig_str_buf_append(&ch->sse_data, p, plen);
+        size_t sep = (ch->sse_data.len > 0u) ? 1u : 0u;
+        if (ch->sse_data.len + sep + plen > (size_t)ch->max_frame_bytes) {
+            ch->sse_overflow = true;
+            ig_str_buf_clear(&ch->sse_data);
+            return;
         }
+        if (sep > 0u) ig_str_buf_append(&ch->sse_data, "\n", 1u);
+        ig_str_buf_append(&ch->sse_data, p, plen);
     }
 }
 
@@ -519,6 +529,10 @@ void ig_channel_feed_rx(ig_channel_t *ch, const char *bytes, size_t len) {
                 if (ch->rx_buf.len + rem > (size_t)ch->max_frame_bytes) {
                     ch->rx_overflow = true;
                     ig_str_buf_clear(&ch->rx_buf);
+                    if (ch->framing == IG_CHAN_SSE) {
+                        ch->sse_overflow = true;
+                        ig_str_buf_clear(&ch->sse_data);
+                    }
                 } else {
                     ig_str_buf_append(&ch->rx_buf, bytes + pos, rem);
                 }
@@ -535,6 +549,10 @@ void ig_channel_feed_rx(ig_channel_t *ch, const char *bytes, size_t len) {
         }
         if (ch->rx_buf.len + seg_len > (size_t)ch->max_frame_bytes) {
             ig_str_buf_clear(&ch->rx_buf);
+            if (ch->framing == IG_CHAN_SSE) {
+                ch->sse_overflow = true;
+                ig_str_buf_clear(&ch->sse_data);
+            }
             pos += seg_len + 1u;
             continue;
         }
@@ -630,14 +648,16 @@ void ig_channel_notify_open(ig_channel_t *ch) {
 
 void ig_channel_notify_disconnect(ig_channel_t *ch, const char *err_msg) {
     if (!ch || ch->disposed || ch->state == IG_CHAN_CLOSED) return;
+    const char *reason = (err_msg && err_msg[0]) ? err_msg : "Disconnected";
     ch_enter_dispatch(ch);
     ig_str_buf_clear(&ch->rx_buf);
     ig_str_buf_clear(&ch->sse_data);
-    ch->rx_overflow = false;
+    ch->rx_overflow  = false;
+    ch->sse_overflow = false;
     ch_cancel_all_delayed(ch);
-    ch_cancel_all_reqs(ch, true, (err_msg && err_msg[0]) ? err_msg : "Disconnected");
-    if (!ch->disposed && ch->state != IG_CHAN_CLOSED) {
-        ch_schedule_reconnect(ch, (err_msg && err_msg[0]) ? err_msg : "Disconnected");
+    ch_schedule_reconnect(ch, reason);
+    if (!ch->disposed) {
+        ch_cancel_all_reqs(ch, true, reason);
     }
     ch_leave_dispatch(ch);
 }
@@ -665,7 +685,8 @@ static void ch_close_internal(ig_channel_t *ch, bool permanent) {
     ch_cancel_all_reqs(ch, false, NULL);
     ig_str_buf_clear(&ch->rx_buf);
     ig_str_buf_clear(&ch->sse_data);
-    ch->rx_overflow = false;
+    ch->rx_overflow  = false;
+    ch->sse_overflow = false;
     if (ch->has_transport && ch->tp.close) ch->tp.close(ch, ch->tp.tp_ud);
     if (permanent && !ch->disposed) ch_set_state(ch, IG_CHAN_CLOSED, "Closed");
 }
@@ -856,14 +877,18 @@ uint64_t ig_channel_request_raw(ig_channel_t *ch, uint64_t req_id,
         r->timer = ch_timer_create(ch, (uint64_t)eff_to, false, ch_on_req_timeout, r);
     }
 
-    if (!ig_channel_send(ch, json_line, len)) {
-        if (ch_req_find(ch, req_id) == r) {
+    ch_enter_dispatch(ch);
+    bool sent = ig_channel_send(ch, json_line, len);
+    if (!sent) {
+        if (!ch->disposed && ch_req_find(ch, req_id) == r) {
             ch_req_unlink(ch, r);
             if (!ig_timer_is_null(r->timer) && ch->ctx) ig_timer_cancel(ch->ctx, r->timer);
             ig_mem_free(&ch->alloc, r);
         }
+        ch_leave_dispatch(ch);
         return 0u;
     }
+    ch_leave_dispatch(ch);
     return req_id;
 }
 

@@ -613,6 +613,335 @@ static void test_posix_connect_or_replay(void) {
     g_tests_passed++;
 }
 
+/* ==================== 7. Re-Entrant Destroy, Disconnect Ordering & Non-Owning FD ==================== */
+
+typedef struct {
+    ig_ctx_t   *ctx;
+    ig_scope_t  scope;
+    int         event_count;
+    int         state_count;
+    int         err_count;
+    bool        err_saw_disconnected;
+    bool        destroy_on_event;
+    bool        destroy_on_eof_state;
+    bool        destroy_on_err;
+    bool        replace_tp_on_open;
+} reent_ctx_t;
+
+static void reent_ev_cb(ig_ctx_t *ctx, ig_channel_t *ch, const char *frame, size_t len, void *ud) {
+    (void)ctx; (void)frame; (void)len;
+    reent_ctx_t *rc = (reent_ctx_t *)ud;
+    rc->event_count++;
+    if (rc->destroy_on_event) {
+        if (!ig_scope_is_null(rc->scope)) ig_scope_dispose(rc->ctx, rc->scope);
+        else ig_channel_destroy(ch);
+    }
+}
+
+static void reent_st_cb(ig_ctx_t *ctx, ig_channel_t *ch, ig_chan_state_t st, const char *reason, void *ud) {
+    (void)ctx; (void)reason;
+    reent_ctx_t *rc = (reent_ctx_t *)ud;
+    rc->state_count++;
+    if (rc->destroy_on_eof_state && (st == IG_CHAN_DISCONNECTED || st == IG_CHAN_RECONNECTING)) {
+        ig_channel_destroy(ch);
+    } else if (rc->replace_tp_on_open && st == IG_CHAN_CONNECTED) {
+        ig_channel_set_transport(ch, NULL);
+    }
+}
+
+static void reent_err_cb(ig_ctx_t *ctx, ig_channel_t *ch, uint64_t req_id, const char *err_msg, void *ud) {
+    (void)ctx; (void)req_id; (void)err_msg;
+    reent_ctx_t *rc = (reent_ctx_t *)ud;
+    rc->err_count++;
+    rc->err_saw_disconnected = !ig_channel_is_connected(ch);
+    if (rc->destroy_on_err) ig_channel_destroy(ch);
+}
+
+static void test_reentrant_destroy_and_non_owning_fd(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+
+    /* 7a: Scope disposal inside ig_channel_posix_pump while coalesced frames remain */
+    {
+        int sv[2] = { -1, -1 };
+        TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        ig_scope_t sub = ig_scope_create(ctx, ig_scope_current(ctx));
+        ig_scope_push(ctx, sub);
+        reent_ctx_t rc;
+        memset(&rc, 0, sizeof(rc));
+        rc.ctx = ctx; rc.scope = sub; rc.destroy_on_event = true;
+        ig_channel_desc_t d;
+        memset(&d, 0, sizeof(d));
+        d.no_auto_reconnect = true; d.on_event = reent_ev_cb; d.ud = &rc;
+        ig_channel_t *ch = ig_channel_create(ctx, &d);
+        ig_scope_pop(ctx);
+        TEST_ASSERT(ig_channel_posix_attach_fd(ch, sv[0], true));
+        TEST_ASSERT(ig_channel_connect(ch));
+        const char *two = "{\"event\":\"a\"}\n{\"event\":\"b\"}\n";
+        TEST_ASSERT(write(sv[1], two, strlen(two)) == (ssize_t)strlen(two));
+        TEST_ASSERT(ig_channel_posix_pump(ch));
+        TEST_ASSERT(rc.event_count == 1);
+        close(sv[1]);
+    }
+
+    /* 7b: Destroy inside ig_channel_posix_pump on peer EOF + non-owning FD clears p->fd */
+    {
+        int sv[2] = { -1, -1 };
+        TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        reent_ctx_t rc;
+        memset(&rc, 0, sizeof(rc));
+        rc.ctx = ctx; rc.destroy_on_eof_state = true;
+        ig_channel_desc_t d;
+        memset(&d, 0, sizeof(d));
+        d.no_auto_reconnect = true; d.on_state = reent_st_cb; d.ud = &rc;
+        ig_channel_t *ch = ig_channel_create(ctx, &d);
+        TEST_ASSERT(ig_channel_posix_attach_fd(ch, sv[0], true));
+        TEST_ASSERT(ig_channel_connect(ch));
+        close(sv[1]);
+        TEST_ASSERT(ig_channel_posix_pump(ch));
+        TEST_ASSERT(rc.state_count >= 2);
+
+        /* Non-owning FD: must stop polling (fd == -1, poll_events == 0) WITHOUT closing caller FD */
+        TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        memset(&rc, 0, sizeof(rc));
+        d.on_state = NULL; d.ud = NULL;
+        ch = ig_channel_create(ctx, &d);
+        TEST_ASSERT(ig_channel_posix_attach_fd(ch, sv[0], false));
+        TEST_ASSERT(ig_channel_connect(ch));
+        close(sv[1]);
+        TEST_ASSERT(ig_channel_posix_pump(ch));
+        TEST_ASSERT(ig_channel_posix_fd(ch) == -1);
+        TEST_ASSERT(ig_channel_posix_poll_events(ch) == 0);
+        ig_channel_destroy(ch);
+        TEST_ASSERT(close(sv[0]) == 0); /* still open for caller */
+    }
+
+    /* 7c: ig_channel_request on dead peer socket -> EPIPE/MSG_NOSIGNAL, state=disconnected, destroy in on_error */
+    {
+        int sv[2] = { -1, -1 };
+        TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+        reent_ctx_t rc;
+        memset(&rc, 0, sizeof(rc));
+        rc.ctx = ctx; rc.destroy_on_err = true;
+        ig_channel_desc_t d;
+        memset(&d, 0, sizeof(d));
+        d.no_auto_reconnect = true;
+        ig_channel_t *ch = ig_channel_create(ctx, &d);
+        TEST_ASSERT(ig_channel_posix_attach_fd(ch, sv[0], true));
+        TEST_ASSERT(ig_channel_connect(ch));
+        close(sv[1]);
+        uint64_t rid = ig_channel_request(ch, "write_dead", NULL, 1000u, NULL, reent_err_cb, &rc);
+        TEST_ASSERT(rid == 0u);
+        TEST_ASSERT(rc.err_count == 1);
+        TEST_ASSERT(rc.err_saw_disconnected == true);
+    }
+
+    /* 7d: Re-entrant destroy and transport swap inside ch_replay_tp_connect */
+    {
+        reent_ctx_t rc;
+        memset(&rc, 0, sizeof(rc));
+        rc.ctx = ctx; rc.destroy_on_event = true;
+        ig_channel_desc_t d;
+        memset(&d, 0, sizeof(d));
+        d.on_event = reent_ev_cb; d.ud = &rc;
+        ig_channel_t *ch = ig_channel_create(ctx, &d);
+        TEST_ASSERT(ig_channel_attach_replay_mem(ch, k_trace_script, strlen(k_trace_script), NULL));
+        TEST_ASSERT(ig_channel_connect(ch));
+        TEST_ASSERT(rc.event_count == 1);
+        TEST_ASSERT(ig_timer_active_count(ctx) == 0u);
+
+        memset(&rc, 0, sizeof(rc));
+        rc.ctx = ctx; rc.replace_tp_on_open = true;
+        d.on_event = NULL; d.on_state = reent_st_cb; d.ud = &rc;
+        ch = ig_channel_create(ctx, &d);
+        TEST_ASSERT(ig_channel_attach_replay_mem(ch, k_trace_script, strlen(k_trace_script), NULL));
+        TEST_ASSERT(ig_channel_connect(ch));
+        TEST_ASSERT(ig_channel_transport_tag(ch) == IG_CHAN_TP_TAG_NONE);
+        ig_channel_destroy(ch);
+    }
+
+    ig_ctx_destroy(ctx);
+    g_tests_passed++;
+}
+
+/* ==================== 8. >= 64 KiB Replay Payload & Multi-Chunk NDJSON/SSE Overflow ==================== */
+
+typedef struct {
+    int    replies;
+    size_t reply_len;
+    char  *reply_copy;
+    int    events;
+    char   ev_list[4][128];
+} large_rec_t;
+
+static void large_on_reply(ig_ctx_t *ctx, ig_channel_t *ch, uint64_t req_id,
+                           const char *frame, size_t len, void *ud) {
+    (void)ctx; (void)ch; (void)req_id;
+    large_rec_t *lr = (large_rec_t *)ud;
+    lr->replies++;
+    lr->reply_len = len;
+    free(lr->reply_copy);
+    lr->reply_copy = (char *)malloc(len + 1u);
+    TEST_ASSERT(lr->reply_copy != NULL);
+    memcpy(lr->reply_copy, frame, len + 1u);
+}
+
+static void large_on_event(ig_ctx_t *ctx, ig_channel_t *ch, const char *frame, size_t len, void *ud) {
+    (void)ctx; (void)ch;
+    large_rec_t *lr = (large_rec_t *)ud;
+    if (lr->events < 4) {
+        size_t cp = len < sizeof(lr->ev_list[0]) - 1u ? len : sizeof(lr->ev_list[0]) - 1u;
+        memcpy(lr->ev_list[lr->events], frame, cp);
+        lr->ev_list[lr->events][cp] = '\0';
+    }
+    lr->events++;
+}
+
+static void test_large_replay_and_overflow_discard(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_timers_tick(ctx, 500u);
+
+    /* 8a: >= 64 KiB replay JSON with top-level "id" rewrite + nested "data":{"id":999} + escapes */
+    const size_t blob_len = 66000u;
+    size_t trace_cap = blob_len + 512u;
+    char *trace = (char *)malloc(trace_cap);
+    TEST_ASSERT(trace != NULL);
+    int head = snprintf(trace, trace_cap,
+        "{\"trace\":\"match\",\"op\":\"big\",\"reply\":{\"id\":123,"
+        "\"data\":{\"id\":999,\"escaped\":\"a\\\"b\\\\c\"},\"blob\":\"");
+    TEST_ASSERT(head > 0);
+    memset(trace + head, 'Z', blob_len);
+    int tail = snprintf(trace + head + blob_len, trace_cap - (size_t)head - blob_len, "\"}}\n");
+    TEST_ASSERT(tail > 0);
+    size_t trace_len = (size_t)head + blob_len + (size_t)tail;
+
+    large_rec_t lr;
+    memset(&lr, 0, sizeof(lr));
+    ig_channel_desc_t d;
+    memset(&d, 0, sizeof(d));
+    d.on_event = large_on_event;
+    d.ud       = &lr;
+
+    ig_channel_t *ch = ig_channel_create(ctx, &d);
+    TEST_ASSERT(ig_channel_attach_replay_mem(ch, trace, trace_len, NULL));
+    TEST_ASSERT(ig_channel_connect(ch));
+    const char *req42 = "{\"id\":42,\"op\":\"big\"}\n";
+    TEST_ASSERT(ig_channel_request_raw(ch, 42u, req42, strlen(req42), 2000u,
+                                       large_on_reply, NULL, &lr) == 42u);
+    ig_timers_tick(ctx, 500u);
+    TEST_ASSERT(lr.replies == 1);
+    TEST_ASSERT(lr.reply_len > 65536u);
+    TEST_ASSERT(strncmp(lr.reply_copy, "{\"id\":42,", 9u) == 0);
+    TEST_ASSERT(strstr(lr.reply_copy, "\"data\":{\"id\":999,\"escaped\":\"a\\\"b\\\\c\"}") != NULL);
+    free(lr.reply_copy);
+    lr.reply_copy = NULL;
+    free(trace);
+    ig_channel_destroy(ch);
+
+    /* 8b: Multi-chunk split oversized NDJSON line discard */
+    memset(&lr, 0, sizeof(lr));
+    d.framing         = IG_CHAN_NDJSON;
+    d.max_frame_bytes = 32u;
+    ch = ig_channel_create(ctx, &d);
+    const char *c1 = "{\"event\":\"0123456789";
+    const char *c2 = "01234567890123456789";
+    const char *c3 = "0123456789\"}\n{\"event\":\"ok_ndjson\"}\n";
+    ig_channel_feed_rx(ch, c1, strlen(c1));
+    ig_channel_feed_rx(ch, c2, strlen(c2));
+    ig_channel_feed_rx(ch, c3, strlen(c3));
+    TEST_ASSERT(lr.events == 1);
+    TEST_ASSERT(strcmp(lr.ev_list[0], "{\"event\":\"ok_ndjson\"}") == 0);
+    ig_channel_destroy(ch);
+
+    /* 8c: Multi-line & multi-chunk SSE overflow must discard entire event until blank line */
+    memset(&lr, 0, sizeof(lr));
+    d.framing         = IG_CHAN_SSE;
+    d.max_frame_bytes = 32u;
+    ch = ig_channel_create(ctx, &d);
+    const char *sse_ov =
+        "data: 01234567890123456789\n"
+        "data: abcdefghijklmnopqrst\n"
+        "data: tail_must_drop\n"
+        "\n"
+        "data: clean_after_multi\n\n"
+        "data: 01234567890123456789";
+    const char *sse_ov2 =
+        "01234567890123456789\n"
+        "data: drop_after_long_line\n"
+        "\n"
+        "data: clean_after_long\n\n";
+    ig_channel_feed_rx(ch, sse_ov, strlen(sse_ov));
+    ig_channel_feed_rx(ch, sse_ov2, strlen(sse_ov2));
+    TEST_ASSERT(lr.events == 2);
+    TEST_ASSERT(strcmp(lr.ev_list[0], "clean_after_multi") == 0);
+    TEST_ASSERT(strcmp(lr.ev_list[1], "clean_after_long") == 0);
+    ig_channel_destroy(ch);
+
+    ig_ctx_destroy(ctx);
+    g_tests_passed++;
+}
+
+/* ==================== 9. POSIX Partial-Write EAGAIN Queueing & POLLOUT Drain ==================== */
+
+static void test_posix_partial_write_pollout(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    int sv[2] = { -1, -1 };
+    TEST_ASSERT(socketpair(AF_UNIX, SOCK_STREAM, 0, sv) == 0);
+    int small_buf = 4096;
+    (void)setsockopt(sv[0], SOL_SOCKET, SO_SNDBUF, &small_buf, (socklen_t)sizeof(small_buf));
+    (void)setsockopt(sv[1], SOL_SOCKET, SO_RCVBUF, &small_buf, (socklen_t)sizeof(small_buf));
+    TEST_ASSERT(ig_chan_posix_set_nonblock_(sv[1], false));
+
+    ig_channel_desc_t d;
+    memset(&d, 0, sizeof(d));
+    d.framing           = IG_CHAN_RAW_CHUNKS;
+    d.no_auto_reconnect = true;
+    ig_channel_t *ch = ig_channel_create(ctx, &d);
+    TEST_ASSERT(ig_channel_posix_attach_fd(ch, sv[0], true));
+    TEST_ASSERT(ig_channel_connect(ch));
+
+    /* Fill kernel socket buffers until TX ring queues bytes and exposes POLLOUT */
+    const size_t chunk_sz = 32768u;
+    char *payload = (char *)malloc(chunk_sz);
+    TEST_ASSERT(payload != NULL);
+    memset(payload, 'P', chunk_sz);
+
+    size_t total_sent = 0u;
+    bool hit_pollout = false;
+    for (int i = 0; i < 64; i++) {
+        TEST_ASSERT(ig_channel_send(ch, payload, chunk_sz));
+        total_sent += chunk_sz;
+        if ((ig_channel_posix_poll_events(ch) & POLLOUT) != 0) {
+            hit_pollout = true;
+            break;
+        }
+    }
+    TEST_ASSERT(hit_pollout);
+
+    /* Interleave peer reads and ig_channel_posix_pump() until TX ring drains completely */
+    char rx_tmp[8192];
+    size_t total_recv = 0u;
+    for (int iter = 0; iter < 4096 && total_recv < total_sent; iter++) {
+        for (;;) {
+            ssize_t n = read(sv[1], rx_tmp, sizeof(rx_tmp));
+            if (n > 0) {
+                for (ssize_t k = 0; k < n; k++) TEST_ASSERT(rx_tmp[k] == 'P');
+                total_recv += (size_t)n;
+                continue;
+            }
+            break;
+        }
+        (void)ig_channel_posix_pump(ch);
+    }
+    TEST_ASSERT(total_recv == total_sent);
+    TEST_ASSERT((ig_channel_posix_poll_events(ch) & POLLOUT) == 0);
+
+    free(payload);
+    close(sv[1]);
+    ig_channel_destroy(ch);
+    ig_ctx_destroy(ctx);
+    g_tests_passed++;
+}
+
 int main(void) {
     test_hot_slab_sizes();
     test_posix_socketpair_duplex();
@@ -620,6 +949,9 @@ int main(void) {
     test_timeout_and_reconnect_backoff();
     test_replay_chaos_and_scope_disposal();
     test_posix_connect_or_replay();
+    test_reentrant_destroy_and_non_owning_fd();
+    test_large_replay_and_overflow_discard();
+    test_posix_partial_write_pollout();
     printf("test_v5_m5_channel: ALL %d SUITES PASSED\n", g_tests_passed);
     return 0;
 }

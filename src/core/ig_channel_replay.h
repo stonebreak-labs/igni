@@ -25,13 +25,18 @@ static bool ch_replay_tp_connect(ig_channel_t *ch, void *tp_ud) {
     rp->stream_idx = 0u;
     ig_channel_notify_open(ch);
 
-    for (uint32_t i = 0u; i < rp->connect_count && !ch->disposed && ch->state == IG_CHAN_CONNECTED; i++) {
+    if (ch->disposed || ch->replay != rp || ch->state != IG_CHAN_CONNECTED) {
+        return true;
+    }
+
+    for (uint32_t i = 0u; !ch->disposed && ch->replay == rp && ch->state == IG_CHAN_CONNECTED &&
+                          i < rp->connect_count; i++) {
         if (rp->connect_frames[i].frame && rp->connect_frames[i].len > 0u) {
             ig_channel_feed_rx(ch, rp->connect_frames[i].frame, rp->connect_frames[i].len);
         }
     }
 
-    if (!ch->disposed && ch->state == IG_CHAN_CONNECTED && rp->stream_count > 0u) {
+    if (!ch->disposed && ch->replay == rp && ch->state == IG_CHAN_CONNECTED && rp->stream_count > 0u) {
         const ig_chaos_cfg_t *cfg = ch_effective_chaos(ch);
         uint32_t iv = rp->stream_interval_ms > 0u ? rp->stream_interval_ms : 33u;
         if (cfg && cfg->enabled && cfg->stream_interval_ms > 0u) {
