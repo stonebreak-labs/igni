@@ -1013,6 +1013,9 @@ struct ig_ctx {
     bool               (*canvas_touch_hook)(ig_ctx_t *ctx, ig_win_t win, uint8_t kind,
                                             int32_t touch_id, float x, float y, uint64_t time_ms);
 
+    /* Context-wide deterministic network chaos config (ig_channel.c, 0 B hot_slab growth) */
+    ig_chaos_cfg_t      chaos_cfg;
+
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;
 };
