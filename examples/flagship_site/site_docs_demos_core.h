@@ -1,6 +1,8 @@
 #ifndef IGNI_FLAGSHIP_SITE_DOCS_DEMOS_CORE_H
 #define IGNI_FLAGSHIP_SITE_DOCS_DEMOS_CORE_H
 
+#include "site_data/site_copy_blob_z.h"
+
 /* ── Live Demo 00 (Ch. 01 Quick Start): Counter + Slider ── */
 static void doc0_compute_summary(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
     site_app_t *app = (site_app_t *)ud;
@@ -78,15 +80,14 @@ static void doc_mm_on_structural(ig_ev_t *ev, void *ud) {
 }
 static void doc_mm_mount_extra(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f),
-            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f,
-        }) {
-            IG_ICON(IG_ICON_LAYERS, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_WARNING_FG });
-            IG_TEXT("Extra row mounted -> parent box grew -> dirty-subtree layout solved.",
-                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+    MOUNT(ctx, parent) {
+        BOX(
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = rem(0.45f),
+                        .pad = pad_xy_rem(0.75f, 0.45f), .w = pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f
+        ) {
+            ICON(IG_ICON_LAYERS, .size_rem = 0.95f, .fg_tok = IG_TOK_WARNING_FG);
+            TEXT("Extra row mounted -> parent box grew -> dirty-subtree layout solved.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
         }
     }
 }
@@ -203,31 +204,30 @@ static void doc2_for_mount_row(ig_ctx_t *ctx, ig_node_t parent, uint64_t key, ig
     }
     char kbuf[32];
     snprintf(kbuf, sizeof(kbuf), "key #%llu", (unsigned long long)key);
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
+    MOUNT(ctx, parent) {
+        BOX(
             .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .wrap = true, .gap = ig_rem(0.45f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f),
+                        .wrap = true, .gap = rem(0.45f),
+                        .pad = pad_xy_rem(0.75f, 0.45f), .w = pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f,
-        }) {
-            IG_TEXT(lbl, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-            IG_BADGE(&(ig_badge_t){ .text = kbuf, .tone = IG_TONE_ACCENT });
+                        .border_w = 0.0f, .radius_rem = 0.45f
+        ) {
+            TEXT(lbl, .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
+            BADGE(.text = kbuf, .tone = IG_TONE_ACCENT);
         }
     }
 }
 static void doc2_show_branch(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
-                        .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f),
+    MOUNT(ctx, parent) {
+        BOX(
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = rem(0.55f),
+                        .pad = pad_xy_rem(0.85f, 0.55f), .w = pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f,
-        }) {
-            IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IG_TOK_SUCCESS_FG });
-            IG_TEXT("SHOW branch mounted in its own owned scope (auto-disposed when hidden).",
-                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+                        .border_w = 0.0f, .radius_rem = 0.45f
+        ) {
+            ICON(IG_ICON_CHECK, .size_rem = 1.0f, .fg_tok = IG_TOK_SUCCESS_FG);
+            TEXT("SHOW branch mounted in its own owned scope (auto-disposed when hidden).", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
         }
     }
 }
@@ -467,32 +467,31 @@ static void doc6_overlays_cleanup(void *ud) {
 static void doc6_mount_controls_tab(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     static const char *const k_op[3] = { "Native Linux", "WebAssembly", "Static musl" };
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
-            IG_GRID(&(ig_grid_t){ .cols = "repeat(auto-fit, minmax(13rem, 1fr))", .gap = ig_rem(0.65f) }) {
-                IG_SELECT(&(ig_select_t){ .label = "Target", .options = k_op, .count = 3u, .selected = app->doc6_sel });
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f) }) {
-                    IG_CHECKBOX(&(ig_checkbox_t){ .label = "Crisp Vector AA", .checked = app->doc6_chk });
-                    IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = "Smooth Scrolling", .checked = app->doc6_sw });
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.60f), .w = pct(100.0f)) {
+            GRID(.cols = "repeat(auto-fit, minmax(13rem, 1fr))", .gap = rem(0.65f)) {
+                SELECT(.label = "Target", .options = k_op, .count = 3u, .selected = app->doc6_sel);
+                COL(.gap = rem(0.50f)) {
+                    CHECKBOX(.label = "Crisp Vector AA", .checked = app->doc6_chk);
+                    TOGGLE_SWITCH(.label = "Smooth Scrolling", .checked = app->doc6_sw);
                 }
             }
-            IG_ACCORDION(&(ig_accordion_t){ .title = "Accordion Details", .badge = "Scope-Owned", .open = app->doc6_acc }) {
-                IG_TEXT("Accordions mount and unmount cleanly with zero leaked listeners and zero layout jitter.",
-                         &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+            ACCORDION(.title = "Accordion Details", .badge = "Scope-Owned", .open = app->doc6_acc) {
+                TEXT("Accordions mount and unmount cleanly with zero leaked listeners and zero layout jitter.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
         }
     }
 }
 static void doc6_mount_progress_tab(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    IG_MOUNT(ctx, parent) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.95f), .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-            IG_PROGRESS_RING(&(ig_progress_ring_t){ .label = "Health", .value = app->doc6_prog, .tone = IG_TONE_ACCENT });
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_COL, .gap = ig_rem(0.50f), .w = ig_grow(1.0f), .min_w = ig_rem(8.0f),
-            }) {
-                IG_PROGRESS_BAR(&(ig_progress_t){ .label = "Coverage", .value = app->doc6_prog, .tone = IG_TONE_SUCCESS, .w = ig_pct(100.0f) });
-                IG_SLIDER(&(ig_slider_t){ .label = "Shared Signal Value", .value = app->doc6_prog });
+    MOUNT(ctx, parent) {
+        ROW(.gap = rem(0.95f), .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+            PROGRESS_RING(.label = "Health", .value = app->doc6_prog, .tone = IG_TONE_ACCENT);
+            BOX(
+                .dir = IG_DIR_COL, .gap = rem(0.50f), .w = grow(1.0f), .min_w = rem(8.0f)
+            ) {
+                PROGRESS_BAR(.label = "Coverage", .value = app->doc6_prog, .tone = IG_TONE_SUCCESS, .w = pct(100.0f));
+                SLIDER(.label = "Shared Signal Value", .value = app->doc6_prog);
             }
         }
     }
@@ -500,27 +499,24 @@ static void doc6_mount_progress_tab(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 static void doc6_mount_overlays_tab(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     ig_on_cleanup(ctx, doc6_overlays_cleanup, app);
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
-            IG_TEXT("Open any floating layer below, then press Escape to verify predictable topmost dismissal.",
-                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true }) {
-                IG_BUTTON(&(ig_btn_t){ .label = "Open Modal", .variant = IG_BTN_SOLID, .on_click = doc6_on_modal_open, .ud = app });
-                IG_BUTTON(&(ig_btn_t){ .label = "Toggle Drawer", .variant = IG_BTN_SURFACE, .on_click = doc6_on_drawer_tog, .ud = app });
-                app->doc6_popover_anchor = IG_BUTTON(&(ig_btn_t){ .label = "Toggle Popover", .variant = IG_BTN_OUTLINE, .on_click = doc6_on_popover_tog, .ud = app });
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.60f), .w = pct(100.0f)) {
+            TEXT("Open any floating layer below, then press Escape to verify predictable topmost dismissal.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+            ROW(.gap = rem(0.45f), .wrap = true) {
+                BUTTON(.label = "Open Modal", .variant = IG_BTN_SOLID, .on_click = doc6_on_modal_open, .ud = app);
+                BUTTON(.label = "Toggle Drawer", .variant = IG_BTN_SURFACE, .on_click = doc6_on_drawer_tog, .ud = app);
+                app->doc6_popover_anchor = BUTTON(.label = "Toggle Popover", .variant = IG_BTN_OUTLINE, .on_click = doc6_on_popover_tog, .ud = app);
             }
-            IG_MODAL(&(ig_modal_t){ .title = "Frosted Modal Dialog", .open = app->doc6_modal }) {
-                IG_TEXT("Tab focus is trapped strictly inside this modal until Escape or Close.",
-                         &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
-                IG_BUTTON(&(ig_btn_t){ .label = "Close Modal", .variant = IG_BTN_SOLID, .on_click = doc6_on_modal_close, .ud = app });
+            MODAL(.title = "Frosted Modal Dialog", .open = app->doc6_modal) {
+                TEXT("Tab focus is trapped strictly inside this modal until Escape or Close.", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+                BUTTON(.label = "Close Modal", .variant = IG_BTN_SOLID, .on_click = doc6_on_modal_close, .ud = app);
             }
-            IG_DRAWER(&(ig_drawer_t){ .title = "Side Drawer", .open = app->doc6_drawer }) {
-                IG_TEXT("Slide-in contextual drawer with frosted backdrop blur and Escape dismissal.",
-                         &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
-                IG_BUTTON(&(ig_btn_t){ .label = "Dismiss Drawer", .variant = IG_BTN_SURFACE, .on_click = doc6_on_drawer_tog, .ud = app });
+            DRAWER(.title = "Side Drawer", .open = app->doc6_drawer) {
+                TEXT("Slide-in contextual drawer with frosted backdrop blur and Escape dismissal.", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+                BUTTON(.label = "Dismiss Drawer", .variant = IG_BTN_SURFACE, .on_click = doc6_on_drawer_tog, .ud = app);
             }
-            IG_POPOVER(&(ig_popover_t){ .anchor = app->doc6_popover_anchor, .open = app->doc6_popover, .a11y_label = "Demo popover" }) {
-                IG_TEXT("Flip-clamped anchored popover.", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });
+            POPOVER(.anchor = app->doc6_popover_anchor, .open = app->doc6_popover, .a11y_label = "Demo popover") {
+                TEXT("Flip-clamped anchored popover.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY);
             }
         }
     }
@@ -579,8 +575,8 @@ static void doc7_compute_wcag(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
                 (double)cr_pri, (double)cr_sec, (double)cr_acc, (double)cr_btn, (double)cr_ok);
 }
 static void doc7_on_palette(ig_ev_t *ev, void *ud)   { (void)ev; ig_palette_open(((site_app_t *)ud)->palette); }
-static void doc7_on_hints(ig_ev_t *ev, void *ud)     { (void)ev; ig_hints_toggle(((site_app_t *)ud)->hints); }
-static void doc7_on_inspector(ig_ev_t *ev, void *ud) { (void)ev; ig_inspector_toggle(((site_app_t *)ud)->inspector); }
+static void doc7_on_hints(ig_ev_t *ev, void *ud)     { if (ev) site_devtools_trigger(ev->ctx, (site_app_t *)ud, 2u); }
+static void doc7_on_inspector(ig_ev_t *ev, void *ud) { if (ev) site_devtools_trigger(ev->ctx, (site_app_t *)ud, 1u); }
 
 /* ── Live Demo 12 (Ch. 13 igni CLI): Interactive Workflow & Speed Explorer (Scope-Owned) ── */
 typedef struct {
@@ -590,18 +586,8 @@ typedef struct {
 static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_cli_rt_t *rt = (doc_cli_rt_t *)ud;
     int32_t m = ig_get(ctx, rt->mode);
-    static const char *const k_cmds[4] = {
-        "igni init my_app --blueprint ide-inspector && igni index my_app --json",
-        "igni build my_app && igni build my_app --wasm --release",
-        "igni workbench my_app --detach --json",
-        "igni check my_app --stress-text --ref ./refs --screenshots-dir /tmp/chk --json",
-    };
-    static const char *const k_descs[4] = {
-        "Scaffolds a production <igni/short.h> blueprint and maps files, routes, shaders, and visible UI labels straight from disk in under 15 ms. Static musl binary: " IG_BENCH_IGNI_MUSL_STR ".",
-        "Compiles native Linux binaries and freestanding WebAssembly in under a second, transpiling custom shaders and splitting lazy route chunks automatically with no Makefile.",
-        "Spawns a non-blocking live Workbench window that hot-reloads compiled views in under 2 ms, with responsive breakpoints, Element Inspector, review pins, and side-by-side A/B diffs.",
-        "Runs build, strict lint (" IG_BENCH_LINT_MS_STR "), hostile text wrapping, live-tick click stability, shader contrast checks, and three-column visual diffs in one pass, writing a single contact sheet.",
-    };
+    const char *const *k_cmds  = (const char *const *)SC_GET_ARR(docs_cmds);
+    const char *const *k_descs = (const char *const *)SC_GET_ARR(docs_descs);
     static const char *const k_badges[4] = {
         "< 15 ms index",
         "< 1 s build",
@@ -609,18 +595,17 @@ static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "1 contact sheet",
     };
     uint32_t idx = (m >= 0 && m < 4) ? (uint32_t)m : 0u;
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
-            IG_SHELL_CMD(&(ig_shell_cmd_t){
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.55f), .w = pct(100.0f)) {
+            SHELL_CMD(
                 .cmd             = k_cmds[idx],
                 .desc            = k_descs[idx],
                 .a11y_label      = "Copy workflow command",
-                .show_copy_toast = true,
-            });
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_BADGE(&(ig_badge_t){ .text = k_badges[idx], .tone = IG_TONE_ACCENT });
-                IG_TEXT("All " IG_BENCH_TOOL_COUNT_STR " commands ship in one static C11 binary \xE2\x80\x94 zero Python, zero Node, and structured JSON output.",
-                         &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                .show_copy_toast = true
+            );
+            ROW(.gap = rem(0.45f), .align_y = IG_CENTER, .wrap = true) {
+                BADGE(.text = k_badges[idx], .tone = IG_TONE_ACCENT);
+                TEXT("All " IG_BENCH_TOOL_COUNT_STR " commands ship in one static C11 binary \xE2\x80\x94 zero Python, zero Node, and structured JSON output.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
         }
     }
@@ -652,34 +637,16 @@ static void doc_short_on_reset(ig_ev_t *ev, void *ud) {
 static void doc_short_mount_code(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_short_rt_t *rt = (doc_short_rt_t *)ud;
     int32_t mode = ig_get(ctx, rt->style_sig);
-    static const char *const k_short_src =
-        "#include <igni/short.h>\n"
-        "MOUNT_WIN(ctx, win) {\n"
-        "    SLIDER(.label = \"Gain\", .value = s->gain.sig);\n"
-        "    DIVIDER();\n"
-        "    ROW(.w = pct(100), .align_x = IG_SPACE_BETWEEN) {\n"
-        "        TOGGLE(.label = \"Live\", .checked = s->live.sig);\n"
-        "        BUTTON(.label = \"Reset 50%\", .on_click = on_reset);\n"
-        "    }\n"
-        "}";
-    static const char *const k_canon_src =
-        "#include <igni/igni.h>\n"
-        "IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
-        "    IG_SLIDER(&(ig_slider_t){ .label = \"Gain\", .value = s->gain.sig });\n"
-        "    IG_ROW(&(ig_row_t){ .w = ig_pct(100), .align_x = IG_SPACE_BETWEEN }) {\n"
-        "        IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = \"Live\", .checked = s->live.sig });\n"
-        "        IG_BUTTON(&(ig_btn_t){ .label = \"Reset 50%\", .on_click = on_reset });\n"
-        "    }\n"
-        "}";
-    IG_MOUNT(ctx, parent) {
-        IG_CODE_BLOCK(&(ig_code_block_t){
-            .code            = (mode == 0) ? k_short_src : k_canon_src,
+    const char *const *srcs = (const char *const *)SC_GET_ARR(docs_srcs);
+    MOUNT(ctx, parent) {
+        CODE_BLOCK(
+            .code            = (mode == 0) ? srcs[0] : srcs[1],
             .lang            = IG_LANG_C11,
             .title           = (mode == 0) ? "view.c (<igni/short.h>)" : "view.c (<igni/igni.h>)",
             .a11y_label      = "Syntax comparison C11 snippet",
             .copy_button     = true,
-            .show_copy_toast = true,
-        });
+            .show_copy_toast = true
+        );
     }
 }
 

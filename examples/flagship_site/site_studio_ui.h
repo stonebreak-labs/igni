@@ -123,23 +123,23 @@ static void studio_mount_empty_state(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
         "Build & Audit", "A/B Review", "Review Pins",
     };
 
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f), .pad = ig_pad_xy_rem(0.25f, 0.55f), .w = ig_pct(100.0f) }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG });
-                IG_TEXT(k_demo_titles[sid], &(ig_text_t){
-                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                });
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.75f), .pad = pad_xy_rem(0.25f, 0.55f), .w = pct(100.0f)) {
+            ROW(.gap = rem(0.35f), .align_y = IG_CENTER, .wrap = true) {
+                ICON(IG_ICON_SPARKLES, .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG);
+                TEXT(k_demo_titles[sid],
+                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                );
             }
-            IG_TEXT(sess->summary, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-            });
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true, .align_y = IG_CENTER }) {
-                IG_BUTTON(&(ig_btn_t){
+            TEXT(sess->summary,
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+            );
+            ROW(.gap = rem(0.45f), .wrap = true, .align_y = IG_CENTER) {
+                BUTTON(
                     .label = "Start Demo", .a11y_label = "Start guided demo",
                     .icon = IG_ICON_PLAY, .variant = IG_BTN_SOLID,
-                    .on_click = studio_on_start_demo_click, .ud = st,
-                });
+                    .on_click = studio_on_start_demo_click, .ud = st
+                );
             }
         }
     }
@@ -148,11 +148,11 @@ static void studio_mount_empty_state(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
 static void studio_mount_telemetry_pill(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
-    IG_MOUNT(ctx, parent) {
-        ig_node_t b = IG_BADGE(&(ig_badge_t){
+    MOUNT(ctx, parent) {
+        ig_node_t b = BADGE(
             .label_sig = st->telemetry_sig,
-            .tone_sig  = st->telemetry_tone_sig,
-        });
+            .tone_sig  = st->telemetry_tone_sig
+        );
         if (!ig_node_is_null(b)) {
             ig_layout_in_t li = *ig_node_get_layout(ctx, b);
             li.min_w       = ig_rem(5.6f);
@@ -165,12 +165,12 @@ static void studio_mount_telemetry_pill(ig_ctx_t *ctx, ig_node_t parent, void *u
 static void studio_mount_demo_ctx_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
-    IG_MOUNT(ctx, parent) {
-        ig_node_t btn = IG_BUTTON(&(ig_btn_t){
+    MOUNT(ctx, parent) {
+        ig_node_t btn = BUTTON(
             .label_sig = st->ctx_btn_label_sig, .a11y_label = "Run contextual Workbench action",
             .icon = IG_ICON_ARROW_RIGHT, .variant = IG_BTN_SOLID,
-            .on_click = studio_on_ctx_action_click, .ud = st,
-        });
+            .on_click = studio_on_ctx_action_click, .ud = st
+        );
         if (!ig_node_is_null(btn)) {
             ig_layout_in_t li = *ig_node_get_layout(ctx, btn);
             li.width = ig_pct(100.0f);
@@ -181,10 +181,10 @@ static void studio_mount_demo_ctx_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud)
 
 static void studio_mount_demo_footer(ig_ctx_t *ctx, studio_wb_t *st) {
     if (!ctx || !st) return;
-    IG_VIEW(ctx) {
-    IG_BOX(&(ig_box_t){
-        .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true,
-    }) {
+    VIEW(ctx) {
+    BOX(
+        .dir = IG_DIR_COL, .gap = rem(0.42f), .w = pct(100.0f), .no_shrink = true
+    ) {
         ig_node_t cb = IG_SHOW(st->ctx_visible_sig, studio_mount_demo_ctx_bar, NULL, st);
         if (!ig_node_is_null(cb)) {
             ig_layout_in_t li = *ig_node_get_layout(ctx, cb);
@@ -192,17 +192,17 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, studio_wb_t *st) {
             ig_node_set_layout(ctx, cb, &li);
         }
         studio_hairline(ctx);
-        IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                            .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.28f) }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER, .wrap = true }) {
-                ig_node_t lbl_speed = IG_TEXT("Speed", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                });
-                ig_node_t rate_seg = IG_SEGMENTED(&(ig_segmented_t){
+        ROW( .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                            .align_y = IG_CENTER, .wrap = true, .gap = rem(0.28f) ) {
+            ROW(.gap = rem(0.28f), .align_y = IG_CENTER, .wrap = true) {
+                ig_node_t lbl_speed = TEXT("Speed",
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY
+                );
+                ig_node_t rate_seg = SEGMENTED(
                     .labels = k_studio_rate_labels, .count = 3u, .active = st->rate_sig,
                     .a11y_label = "Token streaming speed",
-                    .on_change = studio_on_rate_change, .ud = st,
-                });
+                    .on_change = studio_on_rate_change, .ud = st
+                );
                 if (!ig_node_is_null(rate_seg)) {
                     for (ig_node_t ch = ig_node_first_child(ctx, rate_seg);
                          !ig_node_is_null(ch); ch = ig_node_next_sibling(ctx, ch)) {

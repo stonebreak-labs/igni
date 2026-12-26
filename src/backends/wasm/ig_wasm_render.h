@@ -27,7 +27,7 @@ static void wasm_blur_dirty_reset(wasm_blur_dirty_t *bd, uint32_t blur_q, uint32
 
 static __attribute__((noinline)) void wasm_blur_dirty_add(wasm_blur_dirty_t *bd, float x0, float y0, float x1, float y1,
                                 uint32_t shadow_node_raw) {
-    if (!bd->has_blur || bd->overflow) return;
+    if (!g_ig_blur_registered || !bd->has_blur || bd->overflow) return;
     if (x1 <= x0 || y1 <= y0) return;
     if (bd->count < 64u) {
         wasm_dirty_rect_t *r = &bd->rects[bd->count++];
@@ -87,7 +87,7 @@ static __attribute__((noinline)) void wasm_mat2d_bounds(wasm_mat2d_t m, float x,
 
 static __attribute__((noinline)) void wasm_blur_dirty_add_xform(wasm_blur_dirty_t *bd, wasm_mat2d_t mat,
                                       const float clip[4], float x, float y, float w, float h) {
-    if (!bd || !bd->has_blur || bd->overflow) return;
+    if (!g_ig_blur_registered || !bd || !bd->has_blur || bd->overflow) return;
     float x0, y0, x1, y1;
     wasm_mat2d_bounds(mat, x, y, w, h, &x0, &y0, &x1, &y1);
     wasm_blur_dirty_add(bd, fmaxf(clip[0], x0), fmaxf(clip[1], y0),
@@ -519,7 +519,9 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 if (lay_sp > 0) lay_sp--;
                 break;
             case IG_CMD_BACKDROP_BLUR:
-                wasm_flatten_backdrop_blur(c, phys_w, phys_h, scale, is_dark, clip, screen_clip, mat, op, bd);
+                if (g_ig_blur_registered) {
+                    wasm_flatten_backdrop_blur(c, phys_w, phys_h, scale, is_dark, clip, screen_clip, mat, op, bd);
+                }
                 break;
             case IG_CMD_SHADOW: {
                 wasm_gpu_quad_t q;
@@ -562,11 +564,15 @@ static void wasm_flatten_win(const wasm_win_slot_t *ws, float phys_w, float phys
                 }
                 break;
             case IG_CMD_SHADER:
-                wasm_flatten_shader_cmd(plan, c, phys_w, phys_h, scale, ox_phys, oy_phys, is_dark,
-                                        ce, use_oriented, clip, screen_clip, mat, op, bd);
+                if (g_ig_shader_hooks_registered) {
+                    wasm_flatten_shader_cmd(plan, c, phys_w, phys_h, scale, ox_phys, oy_phys, is_dark,
+                                            ce, use_oriented, clip, screen_clip, mat, op, bd);
+                }
                 break;
             case IG_CMD_IMAGE:
-                wasm_flatten_image_cmd(c, scale, clip, screen_clip, mat, op, bd);
+                if (g_ig_image_hooks_registered) {
+                    wasm_flatten_image_cmd(c, scale, clip, screen_clip, mat, op, bd);
+                }
                 break;
             default:
                 break;

@@ -526,7 +526,7 @@ static bool ig_chain_contains(const ig_node_t *chain, uint32_t len, ig_node_t no
 
 ig_node_t ig_find_href_node(const ig_ctx_t *ctx, ig_node_t start, const char **out_href) {
     if (out_href) *out_href = NULL;
-    if (!ctx) return IG_NODE_NULL;
+    if (!g_ig_href_registered || !ctx) return IG_NODE_NULL;
     ig_node_t cur = start;
     while (!ig_node_is_null(cur)) {
         const char *href = ig_a11y_get_href(ctx, cur);
@@ -706,6 +706,7 @@ static uint32_t ev_text_node_hit_offset(const ig_ctx_t *ctx, uint32_t idx, float
 }
 
 static uint32_t ig_text_hit_span_link(const ig_ctx_t *ctx, uint32_t idx, float wx, float wy) {
+    if (!g_ig_span_links_registered) return 0u;
     const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
     const ig_rect_t r = ctx->nodes.layout_out[idx].rect;
     if (!cn || !cn->text || cn->text_len == 0u || !cn->spans || cn->span_count == 0u) return 0u;
@@ -1543,7 +1544,7 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
     ctx->insp_suppressed_press = false;
     bool host_intercept = (button == 0u && ctx->pointer_intercept_fn &&
                            ctx->pointer_intercept_fn(ctx, target, NULL, ctx->pointer_intercept_ud));
-    if (button == 0u && (ig_inspector_should_intercept(ctx, target) || host_intercept)) {
+    if (button == 0u && ((ctx->inspector_intercept_fn && ctx->inspector_intercept_fn(ctx, target)) || host_intercept)) {
         ctx->press_target          = IG_NODE_NULL;
         ctx->drag_candidate        = false;
         ctx->drag_active           = false;
@@ -2807,7 +2808,7 @@ ig_cursor_t ig_effective_cursor(const ig_ctx_t *ctx) {
         return IG_CURSOR_GRABBING;
     }
     ig_node_t hov = ig_hovered_node(ctx);
-    if (ig_inspector_should_intercept(ctx, hov)) {
+    if (ctx->inspector_intercept_fn && ctx->inspector_intercept_fn(ctx, hov)) {
         return IG_CURSOR_CROSSHAIR;
     }
     if (ctx->pointer_intercept_fn) {

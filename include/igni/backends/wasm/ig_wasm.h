@@ -48,6 +48,11 @@ typedef struct {
 void ig_wasm_studio_register(const ig_wasm_studio_hooks_t *hooks);
 void ig_wasm_studio_compile_run(const char *src, uint32_t len);
 
+/* On-demand auxiliary lazy WebAssembly chunk loader (0 B when unused) */
+typedef void (*ig_wasm_aux_chunk_fn)(ig_ctx_t *ctx, uintptr_t entry_fn_idx, void *ud);
+void ig_wasm_request_aux_chunk(const char *chunk, const char *entry,
+                               ig_wasm_aux_chunk_fn on_ready, void *ud);
+
 /* App defines this entry point when compiled for __wasm__ */
 extern void ig_wasm_app_entry(void);
 

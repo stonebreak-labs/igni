@@ -229,31 +229,31 @@ static void wb_shader_set_isolated(ig_wb_t *wb, int32_t idx_or_neg1) {
 
     wb->sh_iso_scope = ig_scope_create(wb->ctx, wb->ui_scope);
     ig_scope_push(wb->ctx, wb->sh_iso_scope);
-    IG_MOUNT(wb->ctx, wb->stage_node) {
-        wb->sh_iso_wrap = ig_build_box(wb->ctx, &(ig_box_t){
+    MOUNT(wb->ctx, wb->stage_node) {
+        wb->sh_iso_wrap = ig_build_box(wb->ctx, &(const ig_box_t){
             .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
                         .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f), .h = ig_pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Isolated shader stage",
         });
-        IG_INTO(wb->sh_iso_wrap) {
+        INTO(wb->sh_iso_wrap) {
             char hdr[160];
             snprintf(hdr, sizeof(hdr), "Isolated Stage \xC2\xB7 %.80s (v%u \xC2\xB7 DRS %.0f%%)",
                      info.name ? info.name : "shader", info.version, (double)(info.drs_scale * 100.0f));
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.5f), .w = ig_pct(100.0f), .wrap = true }) {
-                IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.45f), .wrap = true }) {
-                    IG_BADGE(&(ig_badge_t){ .text = "ISOLATED", .tone = IG_TONE_ACCENT });
-                    IG_TEXT(hdr, &(ig_text_t){
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.5f), .w = pct(100.0f), .wrap = true) {
+                ROW(.align_y = IG_CENTER, .gap = rem(0.45f), .wrap = true) {
+                    BADGE(.text = "ISOLATED", .tone = IG_TONE_ACCENT);
+                    TEXT(hdr,
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
-                        .overflow = IG_TEXT_ELLIPSIS,
-                    });
+                        .overflow = IG_TEXT_ELLIPSIS
+                    );
                 }
-                IG_BUTTON(&(ig_btn_t){
+                BUTTON(
                     .label = "Back to In-Context", .a11y_label = "Return to In-Context application stage",
-                    .variant = IG_BTN_SURFACE, .on_click = wb_on_shader_back_in_context, .ud = wb,
-                });
+                    .variant = IG_BTN_SURFACE, .on_click = wb_on_shader_back_in_context, .ud = wb
+                );
             }
-            wb->sh_iso_canvas = ig_build_shader_canvas(wb->ctx, wb->sh_iso_wrap, &(ig_shader_canvas_spec_t){
+            wb->sh_iso_canvas = ig_build_shader_canvas(wb->ctx, wb->sh_iso_wrap, &(const ig_shader_canvas_spec_t){
                 .shader              = info.handle,
                 .initial_params      = info.param_count > 0u ? info.params : NULL,
                 .initial_param_count = info.param_count,
@@ -286,9 +286,14 @@ static bool wb_shader_lint_and_apply(ig_wb_t *wb, bool apply_live) {
     size_t slen = sbuf.len;
 
     ig_shader_transpile_result_t tres;
+#ifdef __wasm__
+    const bool emit_be = apply_live;
+#else
+    const bool emit_be = false;
+#endif
     bool tok = ig_shader_transpile_glsl(src, slen,
                                         wb->sh_editor_src_path[0] ? wb->sh_editor_src_path : info.name,
-                                        apply_live, &tres);
+                                        emit_be, &tres);
     wb->sh_diag_count = 0u;
     wb->sh_diag_ok    = tok && tres.error_count == 0u;
     if (wb->sh_diag_ok) {
@@ -484,7 +489,12 @@ static void wb_on_shader_peek_btn(ig_ev_t *ev, void *ud) {
         ig_shader_info_t info;
         if (wb->sh_selected_idx >= 0 && ig_shader_get_info(wb->ctx, (uint32_t)wb->sh_selected_idx, &info)) {
             ig_shader_transpile_result_t tres;
-            if (ig_shader_transpile_glsl(wb->sh_orig_glsl, strlen(wb->sh_orig_glsl), info.name, true, &tres) &&
+#ifdef __wasm__
+            const bool peek_emit_be = true;
+#else
+            const bool peek_emit_be = false;
+#endif
+            if (ig_shader_transpile_glsl(wb->sh_orig_glsl, strlen(wb->sh_orig_glsl), info.name, peek_emit_be, &tres) &&
                 tres.error_count == 0u) {
                 uint32_t *spv_w = NULL;
                 uint32_t  spv_n = 0u;
@@ -518,13 +528,13 @@ static void wb_on_shader_pin_btn(ig_ev_t *ev, void *ud) {
 }
 
 static void wb_render_shaders_list(ig_wb_t *wb, ig_ctx_t *ctx, uint32_t sh_n) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     char sh_hdr[64];
     snprintf(sh_hdr, sizeof(sh_hdr), "Custom Shaders (%u)", sh_n);
-    IG_TEXT(sh_hdr, &(ig_text_t){
+    TEXT(sh_hdr,
         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-        .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-    });
+        .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+    );
 
     for (uint32_t i = 0u; i < sh_n; i++) {
         ig_shader_info_t info;
@@ -546,48 +556,47 @@ static void wb_render_shaders_list(ig_wb_t *wb, ig_ctx_t *ctx, uint32_t sh_n) {
         }
         snprintf(a11y, sizeof(a11y), "Select shader %.80s", info.name ? info.name : "shader");
 
-        IG_BOX(&(ig_box_t){
+        BOX(
             .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .gap = ig_rem(0.35f), .pad = ig_pad_xy_rem(0.55f, 0.38f), .w = ig_pct(100.0f),
+                        .gap = rem(0.35f), .pad = pad_xy_rem(0.55f, 0.38f), .w = pct(100.0f),
                             .bg_tok     = active ? IG_TOK_SURFACE_ELEVATED : IG_TOK_SURFACE_CARD,
                 .border_tok = active ? IG_TOK_ACCENT : IG_TOK_NONE,
                 .border_w   = active ? 1.5f : 0.0f,
                 .radius_rem = 0.40f,
                 .elev       = IG_ELEV_1,
-                .inner_rim  = 0.145f,
-        }) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_grow(1.0f) }) {
-                IG_TEXT(info.name && info.name[0] ? info.name : "(unnamed)", &(ig_text_t){
+                .inner_rim  = 0.145f
+        ) {
+            COL(.gap = rem(0.10f), .w = grow(1.0f)) {
+                TEXT(info.name && info.name[0] ? info.name : "(unnamed)",
                     .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
-                    .overflow = IG_TEXT_ELLIPSIS,
-                });
-                IG_TEXT(meta, &(ig_text_t){
+                    .overflow = IG_TEXT_ELLIPSIS
+                );
+                TEXT(meta,
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                });
+                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+                );
             }
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER }) {
-                IG_BADGE(&(ig_badge_t){
+            ROW(.gap = rem(0.28f), .align_y = IG_CENTER) {
+                BADGE(
                     .text = info.compile_ok ? "OK" : "ERR",
-                    .tone = info.compile_ok ? IG_TONE_SUCCESS : IG_TONE_DANGER,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .tone = info.compile_ok ? IG_TONE_SUCCESS : IG_TONE_DANGER
+                );
+                BUTTON(
                     .label = active ? "Active" : "Inspect", .a11y_label = a11y,
                     .variant = active ? IG_BTN_TINTED : IG_BTN_GHOST,
-                    .on_click = wb_on_shader_select_btn, .ud = su,
-                });
+                    .on_click = wb_on_shader_select_btn, .ud = su
+                );
             }
         }
     }
     }
 }
 
-static void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h) {
-    IG_VIEW(wb->ctx) {
+static WB_NOINLINE void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h) {
+    VIEW(wb->ctx) {
     uint32_t sh_n = ig_shader_count(wb->ctx);
     if (sh_n == 0u) {
-        IG_TEXT("No custom shaders registered in the running app yet.",
-                &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+        TEXT("No custom shaders registered in the running app yet.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
         return;
     }
 
@@ -598,7 +607,7 @@ static void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h) {
         if (!ig_shader_get_info(wb->ctx, 0u, &sel)) return;
     }
 
-    ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
+    ig_node_t sc = ig_build_scroll(wb->ctx, &(const ig_scroll_t){
         .scroll_y = true, .w = ig_pct(100.0f),
     });
     {
@@ -609,31 +618,31 @@ static void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h) {
 
     static const char *const k_stage_modes[2] = { "In-Context", "Isolated Stage" };
 
-    IG_INTO(sc) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
+    INTO(sc) {
+        COL(.gap = rem(0.55f), .w = pct(100.0f)) {
             wb_render_shaders_list(wb, wb->ctx, sh_n);
 
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
-                IG_SEGMENTED(&(ig_segmented_t){
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.35f), .w = pct(100.0f), .wrap = true) {
+                SEGMENTED(
                     .labels = k_stage_modes, .count = 2u,
                     .active = wb->sh_stage_mode_sig,
                     .a11y_label = "Shader stage view mode",
-                    .on_change = wb_on_shader_stage_mode_change, .ud = wb,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER }) {
+                    .on_change = wb_on_shader_stage_mode_change, .ud = wb
+                );
+                ROW(.gap = rem(0.25f), .align_y = IG_CENTER) {
                     if (wb->sh_orig_glsl[0]) {
-                        IG_BUTTON(&(ig_btn_t){
+                        BUTTON(
                             .label = wb->sh_peeking_orig ? "Viewing Orig" : "A/B Orig",
                             .a11y_label = "Toggle between baseline and edited shader",
                             .variant = wb->sh_peeking_orig ? IG_BTN_SOLID : IG_BTN_SURFACE,
-                            .on_click = wb_on_shader_peek_btn, .ud = wb,
-                        });
+                            .on_click = wb_on_shader_peek_btn, .ud = wb
+                        );
                     }
-                    IG_BUTTON(&(ig_btn_t){
+                    BUTTON(
                         .label = "Pin", .a11y_label = "Drop shader-scoped review pin",
                         .icon = IG_ICON_MESSAGE, .variant = IG_BTN_SURFACE,
-                        .on_click = wb_on_shader_pin_btn, .ud = wb,
-                    });
+                        .on_click = wb_on_shader_pin_btn, .ud = wb
+                    );
                 }
             }
 
@@ -641,109 +650,109 @@ static void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h) {
                 char drs_lbl[64];
                 snprintf(drs_lbl, sizeof(drs_lbl), "DRS Scale (%.0f%% \xC2\xB7 %u us)",
                          (double)(sel.drs_scale * 100.0f), sel.frame_time_us);
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                                .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f),
-                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f,
-                }) {
-                    IG_TOGGLE_SWITCH(&(ig_switch_t){
+                BOX(
+                    .dir = IG_DIR_COL, .gap = rem(0.35f),
+                                .pad = pad_xy_rem(0.55f, 0.45f), .w = pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f
+                ) {
+                    TOGGLE_SWITCH(
                         .label = "Dynamic Resolution Scaling",
                         .checked = wb->sh_drs_en_sig,
-                        .on_change = wb_on_shader_drs_toggle, .ud = wb,
-                    });
+                        .on_change = wb_on_shader_drs_toggle, .ud = wb
+                    );
                     wb->sh_syncing_ui = true;
                     float norm_sc = (sel.drs_scale - 0.25f) / 0.75f;
                     if (norm_sc < 0.0f) norm_sc = 0.0f;
                     if (norm_sc > 1.0f) norm_sc = 1.0f;
                     ig_sig_set_f32(wb->ctx, wb->sh_drs_scale_sig, norm_sc);
                     wb->sh_syncing_ui = false;
-                    IG_SLIDER(&(ig_slider_t){
-                        .label = drs_lbl, .value = wb->sh_drs_scale_sig,
-                    });
+                    SLIDER(
+                        .label = drs_lbl, .value = wb->sh_drs_scale_sig
+                    );
                 }
             }
 
             {
                 uint32_t show_p = sel.param_count > 4u ? sel.param_count : 4u;
                 if (show_p > 8u) show_p = 8u;
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                                .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f),
-                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f,
-                }) {
-                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                        IG_TEXT("Uniform Parameters (u_params)", &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
-                        });
-                        IG_BUTTON(&(ig_btn_t){
+                BOX(
+                    .dir = IG_DIR_COL, .gap = rem(0.35f),
+                                .pad = pad_xy_rem(0.55f, 0.45f), .w = pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f
+                ) {
+                    ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = pct(100.0f)) {
+                        TEXT("Uniform Parameters (u_params)",
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true
+                        );
+                        BUTTON(
                             .label = "Reset", .a11y_label = "Reset uniform parameters to initial values",
-                            .variant = IG_BTN_GHOST, .on_click = wb_on_shader_reset_params, .ud = wb,
-                        });
+                            .variant = IG_BTN_GHOST, .on_click = wb_on_shader_reset_params, .ud = wb
+                        );
                     }
                     static const char *const k_p_names[8] = {
                         "u_params[0].x", "u_params[0].y", "u_params[0].z", "u_params[0].w",
                         "u_params[1].x", "u_params[1].y", "u_params[1].z", "u_params[1].w"
                     };
                     for (uint32_t pi = 0u; pi < show_p; pi++) {
-                        IG_SLIDER(&(ig_slider_t){
-                            .label = k_p_names[pi], .value = wb->sh_param_sigs[pi],
-                        });
+                        SLIDER(
+                            .label = k_p_names[pi], .value = wb->sh_param_sigs[pi]
+                        );
                     }
                     ig_effect_create(wb->ctx, wb_shader_params_effect, wb);
                     ig_effect_create(wb->ctx, wb_shader_drs_scale_effect, wb);
                 }
             }
 
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
-                            .pad = ig_pad_xy_rem(0.55f, 0.45f), .w = ig_pct(100.0f),
-                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f,
-            }) {
-                IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.3f), .w = ig_pct(100.0f), .wrap = true }) {
-                    IG_TEXT("GLSL 450 Source", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
-                    });
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER }) {
-                        IG_BUTTON(&(ig_btn_t){
+            BOX(
+                .dir = IG_DIR_COL, .gap = rem(0.40f),
+                            .pad = pad_xy_rem(0.55f, 0.45f), .w = pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f, .inner_rim = 0.145f
+            ) {
+                ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.3f), .w = pct(100.0f), .wrap = true) {
+                    TEXT("GLSL 450 Source",
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true
+                    );
+                    ROW(.gap = rem(0.25f), .align_y = IG_CENTER) {
+                        BUTTON(
                             .label = "Check", .a11y_label = "Run igni shader check diagnostics",
-                            .variant = IG_BTN_SURFACE, .on_click = wb_on_shader_check_btn, .ud = wb,
-                        });
-                        IG_BUTTON(&(ig_btn_t){
+                            .variant = IG_BTN_SURFACE, .on_click = wb_on_shader_check_btn, .ud = wb
+                        );
+                        BUTTON(
                             .label = "Apply Live", .a11y_label = "Compile and hot-apply edited GLSL shader",
-                            .variant = IG_BTN_SOLID, .on_click = wb_on_shader_apply_btn, .ud = wb,
-                        });
+                            .variant = IG_BTN_SOLID, .on_click = wb_on_shader_apply_btn, .ud = wb
+                        );
                     }
                 }
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.50f, 0.25f), .w = ig_pct(100.0f),
+                BOX(
+                    .dir = IG_DIR_ROW, .pad = pad_xy_rem(0.50f, 0.25f), .w = pct(100.0f),
                     .bg_tok = wb->sh_diag_ok ? IG_TOK_SURFACE_TINTED : IG_TOK_DANGER_BG,
-                                .radius_rem = 0.40f,
-                }) {
-                    IG_TEXT(wb->sh_diag_summary[0] ? wb->sh_diag_summary : "Ready", &(ig_text_t){
+                                .radius_rem = 0.40f
+                ) {
+                    TEXT(wb->sh_diag_summary[0] ? wb->sh_diag_summary : "Ready",
                         .role   = IG_TYPE_SMALL,
                         .fg_tok = wb->sh_diag_ok ? IG_TOK_FG_PRIMARY : IG_TOK_DANGER_ON,
-                        .wrap   = true,
-                    });
+                        .wrap   = true
+                    );
                 }
                 for (uint32_t di = 0u; di < wb->sh_diag_count; di++) {
-                    IG_TEXT(wb->sh_diag_lines[di], &(ig_text_t){
+                    TEXT(wb->sh_diag_lines[di],
                         .role = IG_TYPE_CODE_SM,
                         .fg_tok = wb->sh_diag_ok ? IG_TOK_WARNING_FG : IG_TOK_DANGER_FG,
-                        .monospace = true, .wrap = true,
-                    });
+                        .monospace = true, .wrap = true
+                    );
                 }
                 if (!ig_doc_is_null(wb->sh_editor_doc)) {
-                    IG_CODE_EDITOR(&(ig_editor_t){
+                    CODE_EDITOR(
                         .doc          = wb->sh_editor_doc,
                         .lang         = IG_LANG_C11,
                         .line_numbers = true,
-                        .w            = ig_pct(100.0f),
-                        .h            = ig_rem(14.0f),
+                        .w            = pct(100.0f),
+                        .h            = rem(14.0f),
                         .wrap         = true,
                         .compact      = true,
                         .flush        = true,
-                        .a11y_label   = "Live GLSL 450 shader source editor",
-                    });
+                        .a11y_label   = "Live GLSL 450 shader source editor"
+                    );
                 }
             }
         }

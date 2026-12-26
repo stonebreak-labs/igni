@@ -645,8 +645,8 @@ static void chk_parse_audit_routes(const char *js, chk_state_t *st, bool emit_fa
             if (!rt_ok) {
                 double dl_pct = 0.0, rt_pct = 0.0;
                 int diff_px = 0, max_ch = 0;
-                if ((v = cj_find_key(os, oe, "dark_light_pct")) != NULL) dl_pct = atof(v);
-                if ((v = cj_find_key(os, oe, "roundtrip_pct")) != NULL) rt_pct = atof(v);
+                if ((v = cj_find_key(os, oe, "dark_light_pct")) != NULL) dl_pct = ig_tool_strtod(v, NULL);
+                if ((v = cj_find_key(os, oe, "roundtrip_pct")) != NULL) rt_pct = ig_tool_strtod(v, NULL);
                 if ((v = cj_find_key(os, oe, "diff_pixels")) != NULL) diff_px = atoi(v);
                 if ((v = cj_find_key(os, oe, "max_channel_delta")) != NULL) max_ch = atoi(v);
                 if (dl_pct < 5.0) {
@@ -935,7 +935,7 @@ int igni_cmd_check(int argc, char **argv) {
         else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc)               st.sdk_dir = argv[++i];
         else if (strcmp(argv[i], "--ref") == 0 && i + 1 < argc)               st.ref_path = argv[++i];
         else if (strcmp(argv[i], "--max-diff-mae") == 0 && i + 1 < argc) {
-            st.max_diff_mae = atof(argv[++i]);
+            st.max_diff_mae = ig_tool_strtod(argv[++i], NULL);
             if (st.max_diff_mae < 0.0) st.max_diff_mae = 0.0;
         } else if (strcmp(argv[i], "--no-dynamic-gate") == 0) st.dynamic_gate = false;
         else if (strcmp(argv[i], "--stress-text") == 0)       st.stress_text = true;

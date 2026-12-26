@@ -10,18 +10,18 @@
 static inline void site_mount_chunk_loading(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
     IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.50f),
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Loading route module",
+        IG_COL(&(const ig_col_t){
+            .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+            .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.50f),
+            .role = IG_A11Y_ROLE_REGION, .a11y_label = "Loading route module"
         }) {
-            IG_CARD(&(ig_card_t){
+            IG_CARD(&(const ig_card_t){
                 .title = "Loading route chunk...",
                 .elev  = IG_ELEV_1,
-                .max_w = ig_rem(22.0f),
+                .max_w = ig_rem(22.0f)
             }) {
-                IG_TEXT("Instantiating shared-memory WebAssembly module...", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true,
+                IG_TEXT("Instantiating shared-memory WebAssembly module...", &(const ig_text_t){
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true
                 });
             }
         }

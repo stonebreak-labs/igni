@@ -357,8 +357,9 @@ static void test_real_repo_outline(void) {
                               "\"name\":\"studio_mount_section\",",
                               "studio_mount_section", false),
           "outline exact fn studio_mount_section matches disk span");
-    CHECK(strstr(r.out, "\"IG_BUTTON\"") != NULL && strstr(r.out, "\"IG_BOX\"") != NULL,
-          "outline records IG_* widgets used inside functions");
+    CHECK((strstr(r.out, "\"BUTTON\"") != NULL || strstr(r.out, "\"IG_BUTTON\"") != NULL) &&
+          (strstr(r.out, "\"BOX\"") != NULL || strstr(r.out, "\"IG_BOX\"") != NULL),
+          "outline records short.h / IG_* widgets used inside functions");
     cap_free(&r);
 
     char *argv2[] = { "igni", "outline", "examples/flagship_site/site_studio_ui.h", "--json", NULL };
@@ -404,13 +405,14 @@ static void test_real_repo_find(void) {
     int lbl_l = 0, lbl_fs = 0, lbl_fe = 0;
     CHECK(lbl_pos != NULL &&
           strstr(lbl_pos, "\"enclosing_fn\":\"studio_mount_empty_state\"") != NULL &&
-          strstr(lbl_pos, "\"enclosing_widget\":\"IG_BUTTON\"") != NULL &&
+          (strstr(lbl_pos, "\"enclosing_widget\":\"BUTTON\"") != NULL ||
+           strstr(lbl_pos, "\"enclosing_widget\":\"IG_BUTTON\"") != NULL) &&
           json_int_near(lbl_pos, "line", &lbl_l) &&
           json_int_near(lbl_pos, "enclosing_fn_start", &lbl_fs) &&
           json_int_near(lbl_pos, "enclosing_fn_end", &lbl_fe) &&
           lbl_l >= lbl_fs && lbl_l <= lbl_fe &&
           file_line_contains("examples/flagship_site/site_studio_ui.h", lbl_l, "Start Demo"),
-          "find \"Start Demo\" returns exact disk line, fn span, and widget IG_BUTTON");
+          "find \"Start Demo\" returns exact disk line, fn span, and widget BUTTON");
     cap_free(&r2);
 
     /* 3. --limit cap with total_matches */

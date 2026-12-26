@@ -371,7 +371,7 @@ static void test_manual_hover_boilerplate(const char *igni_bin, int pid) {
     write_file_str(f_clean,
         "#include <igni/short.h>\n"
         "static void mount_clean_row(ig_ctx_t *ctx, ig_node_t card, ig_sig_t act, void *ud) {\n"
-        "    ROW(.interactive = true, .on_click = on_clk, .hover_bg_tok = IG_TOK_SURFACE_HOVER,\n"
+        "    BOX(.dir = IG_DIR_ROW, .interactive = true, .on_click = on_clk, .hover_bg_tok = IG_TOK_SURFACE_HOVER,\n"
         "        .press_bg_tok = IG_TOK_SURFACE_HIGHEST, .active_sig = act, .ud = ud) {\n"
         "        TEXT(\"Clean Row\");\n"
         "    }\n"

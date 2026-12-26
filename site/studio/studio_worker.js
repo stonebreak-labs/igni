@@ -264,22 +264,17 @@ function inspectGuestWasm(bytes) {
 function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
   const t0 = performance.now();
   const rwFiles = new Map();
-  rwFiles.set("tmp/snippet.c", new MemFile(enc.encode(source)));
-  // Linker __heap_base probe captures exact stack + .data + zero-initialized .bss end
-  // without executing guest code (statically decoded from SEC_CODE in inspectGuestWasm).
-  rwFiles.set("tmp/__ig_bounds.c", new MemFile(enc.encode(
-    "extern unsigned char __heap_base[];\n" +
-    "unsigned int __ig_studio_heap_end(void) { return (unsigned int)(unsigned long)__heap_base; }\n"
-  )));
+  // Append the 2-line linker __heap_base probe after all user lines so we compile a single
+  // translation unit (1 compiler pass instead of 2) while keeping user line numbers exact.
+  const boundsProbe =
+    "\nextern unsigned char __heap_base[];\n" +
+    "unsigned int __ig_studio_heap_end(void) { return (unsigned int)(unsigned long)__heap_base; }\n";
+  rwFiles.set("tmp/snippet.c", new MemFile(enc.encode(source + boundsProbe)));
 
   const getFile = (np) => {
     if (rwFiles.has(np)) return rwFiles.get(np);
     const ro = sdkFiles.get(np);
-    if (ro) {
-      const f = new MemFile(ro);
-      rwFiles.set(np, f);
-      return f;
-    }
+    if (ro) return { buf: ro, len: ro.length, ro: true };
     return null;
   };
   const hasDir = (np) => sdkDirs.has(np);
@@ -301,7 +296,6 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
     "-e", "__ig_studio_heap_end",
     "-o", "/tmp/out.wasm",
     "/tmp/snippet.c",
-    "/tmp/__ig_bounds.c",
   ];
 
   const openFds = new Map();
@@ -309,9 +303,19 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
   let stdoutStr = "";
   let stderrStr = "";
   let mem = null;
+  let cachedBuf = null;
+  let cachedDv  = null;
+  let cachedU8  = null;
 
-  const dv = () => new DataView(mem.buffer);
-  const u8 = () => new Uint8Array(mem.buffer);
+  const syncMemViews = () => {
+    if (cachedBuf !== mem.buffer) {
+      cachedBuf = mem.buffer;
+      cachedDv  = new DataView(cachedBuf);
+      cachedU8  = new Uint8Array(cachedBuf);
+    }
+  };
+  const dv = () => { syncMemViews(); return cachedDv; };
+  const u8 = () => { syncMemViews(); return cachedU8; };
 
   const writeFilestat = (bufPtr, isDir, size) => {
     const view = dv();
@@ -380,6 +384,10 @@ function compileC11({ source, sandboxBase, sandboxSize, tableBase }) {
       let f = getFile(np);
       if (f) {
         if ((oflags & OFLAGS_CREAT) && (oflags & OFLAGS_EXCL)) return ERRNO_EXIST;
+        if (f.ro && (oflags & (OFLAGS_CREAT | OFLAGS_TRUNC))) {
+          f = new MemFile(f.buf.slice());
+          rwFiles.set(np, f);
+        }
         if (oflags & OFLAGS_TRUNC) f.truncate();
       } else {
         if (!(oflags & OFLAGS_CREAT)) return ERRNO_NOENT;
@@ -563,12 +571,20 @@ self.onmessage = async (ev) => {
   const id = msg.id;
   try {
     if (msg.type === "init") {
-      await ensureBooted(msg.baseUrl || "./studio");
+      await ensureBooted(msg.baseUrl || ".");
+      try {
+        compileC11({
+          source: "#include <igni/short.h>\nvoid on_mount(ig_ctx_t *c, ig_win_t w, ig_node_t r, void *u) { (void)c;(void)w;(void)r;(void)u; }\n",
+          sandboxBase: 65536,
+          sandboxSize: 131072,
+          tableBase: 512,
+        });
+      } catch {}
       self.postMessage({ id, type: "ready", ok: true });
       return;
     }
     if (msg.type === "compile") {
-      await ensureBooted(msg.baseUrl || "./studio");
+      await ensureBooted(msg.baseUrl || ".");
       const res = compileC11(msg);
       if (res.ok && res.wasmBytes) {
         self.postMessage({ id, type: "compiled", ...res }, [res.wasmBytes.buffer]);

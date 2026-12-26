@@ -40,7 +40,7 @@ static void ag_step_mount_status_icon(ig_ctx_t *ctx, ig_node_t parent, void *ud)
     ig_color_tok_t fg = IG_TOK_ACCENT_FG;
     ag_step_ui_icon_for_state(s, &ic, &fg);
     IG_MOUNT(ctx, parent) {
-        IG_ICON(ic, &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = fg });
+        IG_ICON(ic, &(const ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = fg });
     }
 }
 
@@ -50,7 +50,7 @@ static void ag_step_mount_chevron(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     bool open = ig_sig_get_bool(ctx, rt->expanded_sig);
     IG_MOUNT(ctx, parent) {
         IG_ICON(open ? IG_ICON_CHEVRON_DOWN : IG_ICON_CHEVRON_RIGHT,
-                &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG });
+                &(const ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG });
     }
 }
 
@@ -85,31 +85,31 @@ static void ag_step_mount_code_live(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     ag_step_ui_rt_t *rt = (ag_step_ui_rt_t *)ud;
     if (!rt) return;
     IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
+        IG_BOX(&(const ig_box_t){
             .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true,
             .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.60f,
                         .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_REGION,
             .a11y_label = rt->a11y_code,
         }) {
-            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+            IG_ROW(&(const ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
                                 .align_y = IG_CENTER, .gap = ig_rem(0.35f),
                                 .pad = ig_pad_xy_rem(0.70f, 0.35f) }) {
-                IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f), .min_w = ig_px(0.0f) }) {
-                    IG_TEXT(rt->code_title[0] ? rt->code_title : "code", &(ig_text_t){
+                IG_BOX(&(const ig_box_t){ .w = ig_grow(1.0f), .min_w = ig_px(0.0f) }) {
+                    IG_TEXT(rt->code_title[0] ? rt->code_title : "code", &(const ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                         .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
                     });
                 }
-                IG_TEXT("Streaming", &(ig_text_t){
+                IG_TEXT("Streaming", &(const ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .no_shrink = true,
                 });
             }
-            IG_BOX(&(ig_box_t){
+            IG_BOX(&(const ig_box_t){
                 .w = ig_pct(100.0f), .h = ig_px(1.0f),
                 .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.65f,
             }) {}
-            ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t sc = ig_build_box(ctx, &(const ig_box_t){
                 .dir = IG_DIR_COL, .w = ig_pct(100.0f), .max_h = ig_rem(14.0f),
                             .pad = ig_pad_xy_rem(0.65f, 0.55f),
                             .scroll_y = true, .auto_gutter = true, .clip_overflow = true,
@@ -117,7 +117,7 @@ static void ag_step_mount_code_live(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             if (!ig_node_is_null(sc)) {
                 rt->code_scroll = sc;
                 IG_INTO(sc) {
-                    ig_node_t ct = IG_TEXT_BIND(rt->code_sig, &(ig_text_t){
+                    ig_node_t ct = IG_TEXT_BIND(rt->code_sig, &(const ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
                         .monospace = true, .wrap = true,
                     });
@@ -136,7 +136,7 @@ static void ag_step_mount_code_final(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
     const char *src = ig_sig_get_str(ctx, rt->code_sig);
     if (!src || !src[0]) return;
     IG_MOUNT(ctx, parent) {
-        ig_build_code_block_spec(ctx, &(ig_code_block_t){
+        ig_build_code_block_spec(ctx, &(const ig_code_block_t){
             .title           = rt->code_title[0] ? rt->code_title : "code",
             .code            = src,
             .lang            = rt->lang,
@@ -189,7 +189,7 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
         snprintf(rt->a11y_code, sizeof(rt->a11y_code), "Code output for %.80s", rt->code_title);
     }
 
-    ig_node_t root = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t root = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_w = ig_px(0.0f),
                     .gap = ig_rem(0.25f),
     });
@@ -210,7 +210,7 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
         snprintf(row_a11y, sizeof(row_a11y), "%s", (lbl_init && lbl_init[0]) ? lbl_init : "Tool step");
     }
 
-    ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
                     .dir     = IG_DIR_ROW,
             .align_x = IG_SPACE_BETWEEN,
             .align_y = IG_CENTER,
@@ -238,7 +238,7 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
         ig_builder_push(ctx, row);
 
         /* Left cluster: chevron (if code) + status icon + ellipsizing label */
-        ig_node_t left = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t left = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.35f),
                         .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .clip_overflow = true,
         });
@@ -253,19 +253,19 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
         }
         (void)ig_reactive_slot(ctx, left, rt->state_sig, ag_step_mount_status_icon, rt);
 
-        ig_node_t lwrap = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t lwrap = ig_build_box(ctx, &(const ig_box_t){
             .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .clip_overflow = true,
         });
         ig_builder_push(ctx, lwrap);
         if (spec && !ig_sig_is_null(spec->label_sig)) {
-            ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){
+            ig_build_text_bind(ctx, spec->label_sig, &(const ig_text_t){
                 .role      = IG_TYPE_SMALL,
                 .fg_tok    = has_code ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
                 .monospace = has_code,
                 .overflow  = IG_TEXT_ELLIPSIS,
             });
         } else {
-            ig_build_text(ctx, (spec && spec->label) ? spec->label : "", &(ig_text_t){
+            ig_build_text(ctx, (spec && spec->label) ? spec->label : "", &(const ig_text_t){
                 .role      = IG_TYPE_SMALL,
                 .fg_tok    = has_code ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
                 .monospace = has_code,
@@ -279,12 +279,12 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
         bool has_metric = (spec && (!ig_sig_is_null(spec->metric_sig) ||
                                     (spec->metric && spec->metric[0])));
         if (has_metric) {
-            ig_node_t mbox = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t mbox = ig_build_box(ctx, &(const ig_box_t){
                 .no_shrink = true, .max_w = ig_pct(42.0f), .clip_overflow = true,
             });
             ig_builder_push(ctx, mbox);
             if (!ig_sig_is_null(spec->metric_sig)) {
-                ig_build_text_bind(ctx, spec->metric_sig, &(ig_text_t){
+                ig_build_text_bind(ctx, spec->metric_sig, &(const ig_text_t){
                     .role      = IG_TYPE_SMALL,
                     .fg_tok    = has_code ? IG_TOK_ACCENT_FG : IG_TOK_FG_TERTIARY,
                     .monospace = true,
@@ -292,7 +292,7 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec) {
                     .align     = IG_TEXT_RIGHT,
                 });
             } else {
-                ig_build_text(ctx, spec->metric, &(ig_text_t){
+                ig_build_text(ctx, spec->metric, &(const ig_text_t){
                     .role      = IG_TYPE_SMALL,
                     .fg_tok    = has_code ? IG_TOK_ACCENT_FG : IG_TOK_FG_TERTIARY,
                     .monospace = true,
@@ -392,24 +392,24 @@ static void ag_thread_mount_empty(ig_ctx_t *ctx, ig_node_t parent, ag_thread_rt_
     }
     if (!rt->empty_title[0] && !rt->empty_desc[0] && rt->chip_count == 0u) return;
     IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.60f),
+        IG_COL(&(const ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.60f),
                             .pad = ig_pad_xy_rem(0.25f, 0.50f) }) {
             if (rt->empty_title[0]) {
-                IG_TEXT(rt->empty_title, &(ig_text_t){
+                IG_TEXT(rt->empty_title, &(const ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                 });
             }
             if (rt->empty_desc[0]) {
-                IG_TEXT(rt->empty_desc, &(ig_text_t){
+                IG_TEXT(rt->empty_desc, &(const ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                 });
             }
             if (rt->chips && rt->chip_count > 0u) {
-                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.38f), .wrap = true }) {
+                IG_ROW(&(const ig_row_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.38f), .wrap = true }) {
                     for (uint32_t i = 0u; i < rt->chip_count; i++) {
                         ag_chip_ud_t *cu = (ag_chip_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*cu));
                         if (cu) { cu->rt = rt; cu->idx = i; }
-                        IG_BUTTON(&(ig_btn_t){
+                        IG_BUTTON(&(const ig_btn_t){
                             .label    = rt->chips[i],
                             .variant  = IG_BTN_SURFACE,
                             .on_click = ag_thread_on_chip_click,
@@ -441,45 +441,45 @@ static void ag_thread_mount_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     }
 
     IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+        IG_BOX(&(const ig_box_t){ .dir = IG_DIR_COL, .w = ig_pct(100.0f),
                                         .min_w = ig_px(0.0f), .gap = ig_rem(0.75f) }) {
             for (uint32_t ti = 0u; ti < count; ti++) {
                 ig_agent_turn_info_t t;
                 if (!ig_agent_turn_info(rt->agent, ti, &t)) continue;
 
                 if (t.role == IG_AGENT_USER) {
-                    IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_END }) {
-                        IG_BOX(&(ig_box_t){
+                    IG_ROW(&(const ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_END }) {
+                        IG_BOX(&(const ig_box_t){
                             .dir = IG_DIR_COL, .max_w = ig_pct(88.0f),
                                         .pad = ig_pad_xy_rem(0.75f, 0.55f),
                             .bg_tok = IG_TOK_SURFACE_TINTED,
                                         .radius_rem = 0.75f, .inner_rim = 0.12f,
                         }) {
-                            IG_TEXT_BIND(t.text_sig, &(ig_text_t){
+                            IG_TEXT_BIND(t.text_sig, &(const ig_text_t){
                                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                             });
                         }
                     }
                 } else if (t.role == IG_AGENT_SYSTEM) {
-                    IG_TEXT_BIND(t.text_sig, &(ig_text_t){
+                    IG_TEXT_BIND(t.text_sig, &(const ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
                     });
                 } else {
-                    IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                    IG_BOX(&(const ig_box_t){ .dir = IG_DIR_COL, .w = ig_pct(100.0f),
                                                     .min_w = ig_px(0.0f), .gap = ig_rem(0.42f) }) {
-                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER }) {
-                            IG_ICON(rt->assistant_icon, &(ig_icon_spec_t){
+                        IG_ROW(&(const ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER }) {
+                            IG_ICON(rt->assistant_icon, &(const ig_icon_spec_t){
                                 .size_rem = 0.80f, .fg_tok = IG_TOK_ACCENT_FG,
                             });
-                            IG_TEXT(rt->assistant_label, &(ig_text_t){
+                            IG_TEXT(rt->assistant_label, &(const ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
                             });
                         }
-                        IG_TEXT_BIND(t.text_sig, &(ig_text_t){
+                        IG_TEXT_BIND(t.text_sig, &(const ig_text_t){
                             .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                         });
                         if (t.step_count > 0u) {
-                            IG_BOX(&(ig_box_t){
+                            IG_BOX(&(const ig_box_t){
                                 .dir = IG_DIR_COL, .w = ig_pct(100.0f),
                                             .min_w = ig_px(0.0f), .gap = ig_rem(0.28f),
                                             .pad = ig_pad_trbl_rem(0.08f, 0.0f, 0.0f, 0.55f),
@@ -499,7 +499,7 @@ static void ag_thread_mount_turns(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                          strstr(st.code_title, ".json") != NULL)) {
                                         step_lang = IG_LANG_JSON;
                                     }
-                                    IG_TOOL_STEP(&(ig_tool_step_t){
+                                    IG_TOOL_STEP(&(const ig_tool_step_t){
                                         .state_sig     = st.state_sig,
                                         .label_sig     = st.label_sig,
                                         .metric_sig    = st.metric_sig,
@@ -546,7 +546,7 @@ ig_node_t ig_build_chat_thread(ig_ctx_t *ctx, const ig_chat_thread_t *spec) {
     ig_len_t w = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
     ig_len_t h = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_grow(1.0f);
 
-    ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t sc = ig_build_box(ctx, &(const ig_box_t){
                     .dir           = IG_DIR_COL,
             .w             = w,
             .h             = h,
@@ -563,7 +563,7 @@ ig_node_t ig_build_chat_thread(ig_ctx_t *ctx, const ig_chat_thread_t *spec) {
     rt->scroll_box = sc;
 
     ig_builder_push(ctx, sc);
-    ig_node_t content = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t content = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_w = ig_px(0.0f),
     });
     rt->content_box = content;
@@ -688,7 +688,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
     ig_sig_t btn_tone_sig = ig_memo_i32(ctx, ag_composer_btn_tone, rt);
     ig_sig_t btn_icon_sig = ig_memo_i32(ctx, ag_composer_btn_icon, rt);
 
-    ig_node_t outer = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t outer = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_w = ig_px(0.0f),
                     .gap = ig_rem(0.42f), .no_shrink = true,
     });
@@ -697,7 +697,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
     ig_builder_push(ctx, outer);
 
     if (spec && spec->mount_banner_slot) {
-        ig_node_t bslot = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t bslot = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_COL, .w = ig_pct(100.0f), .no_shrink = true,
         });
         if (!ig_node_is_null(bslot)) {
@@ -706,7 +706,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
     }
 
     /* Elevated Stonebreak Core composer card (zero 4-sided borders, fixed-height footer) */
-    ig_node_t card = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t card = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_w = ig_px(0.0f),
                     .gap = ig_rem(0.38f), .pad = ig_pad_rem(0.55f), .no_shrink = true,
         .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f,
@@ -717,7 +717,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
     if (!ig_node_is_null(card)) {
         ig_builder_push(ctx, card);
 
-        ig_build_textarea(ctx, &(ig_textarea_t){
+        ig_build_textarea(ctx, &(const ig_textarea_t){
             .doc             = rt->doc,
             .placeholder     = ph,
             .a11y_label      = a11y,
@@ -731,7 +731,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
 
         /* Min-height wrapping footer row prevents Send <-> Stop vertical jitter while staying
          * zero-overflow on narrow tiles (310px) at 200% WCAG zoom and under --stress-text. */
-        ig_node_t footer = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t footer = ig_build_box(ctx, &(const ig_box_t){
                             .dir       = IG_DIR_ROW,
                 .w         = ig_pct(100.0f),
                 .min_h     = ig_rem(2.35f),
@@ -746,7 +746,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
             ig_builder_push(ctx, footer);
 
             if (spec && spec->mount_left_slot) {
-                ig_node_t lslot = ig_build_box(ctx, &(ig_box_t){
+                ig_node_t lslot = ig_build_box(ctx, &(const ig_box_t){
                     .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                                 .wrap = true, .gap = ig_rem(0.30f), .min_w = ig_px(0.0f),
                                 .max_w = ig_pct(100.0f),
@@ -757,13 +757,13 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
             }
 
             /* Fixed-box paint-only throughput readout (0 layout passes & 0 height jitter) */
-            ig_node_t rwrap = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t rwrap = ig_build_box(ctx, &(const ig_box_t){
                 .dir = IG_DIR_ROW, .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
                             .align_x = IG_END, .align_y = IG_CENTER, .clip_overflow = true,
             });
             ig_builder_push(ctx, rwrap);
             if ((!spec || !spec->hide_tok_rate) && !ig_sig_is_null(rate_sig)) {
-                ig_build_text_bind(ctx, rate_sig, &(ig_text_t){
+                ig_build_text_bind(ctx, rate_sig, &(const ig_text_t){
                     .role      = IG_TYPE_SMALL,
                     .fg_tok    = IG_TOK_FG_TERTIARY,
                     .monospace = true,
@@ -774,7 +774,7 @@ ig_node_t ig_build_chat_composer(ig_ctx_t *ctx, const ig_chat_composer_t *spec) 
             }
             ig_builder_pop(ctx);
 
-            ig_node_t sbtn = ig_build_button(ctx, &(ig_btn_t){
+            ig_node_t sbtn = ig_build_button(ctx, &(const ig_btn_t){
                 .label_sig  = btn_lbl_sig,
                 .a11y_label = "Send or stop agent message",
                 .icon_sig   = btn_icon_sig,

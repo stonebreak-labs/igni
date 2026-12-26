@@ -573,7 +573,14 @@ static void px_audit_theme_pass(const char *sock, const char *sdir, const char *
         return;
     }
     int vw = 1280, vh = 760;
-    if (size_str && size_str[0]) (void)sscanf(size_str, "%dx%d", &vw, &vh);
+    if (size_str && size_str[0]) {
+        char *ep = NULL;
+        long pw = strtol(size_str, &ep, 10);
+        if (ep && (*ep == 'x' || *ep == 'X')) {
+            long ph = strtol(ep + 1, &ep, 10);
+            if (pw > 0 && ph > 0) { vw = (int)pw; vh = (int)ph; }
+        }
+    }
     float vp_w = (tree.count > 0 && tree.items[0].rw >= 100.0f) ? tree.items[0].rw : (float)vw;
     float vp_h = (tree.count > 0 && tree.items[0].rh >= 100.0f) ? tree.items[0].rh : (float)vh;
 

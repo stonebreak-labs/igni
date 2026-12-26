@@ -567,7 +567,7 @@ static double parse_tok_double(const token_t *t) {
     size_t cp = t->len < sizeof(num) - 1u ? t->len : sizeof(num) - 1u;
     memcpy(num, t->start, cp);
     num[cp] = '\0';
-    return strtod(num, NULL);
+    return ig_tool_strtod(num, NULL);
 }
 
 static bool is_bp_var(const token_t *t) {

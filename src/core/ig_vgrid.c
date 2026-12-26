@@ -537,7 +537,7 @@ ig_vgrid_nodes_t ig_build_vgrid(ig_ctx_t *ctx, const ig_vgrid_t *spec) {
     ig_vgrid_nodes_t out = { IG_NODE_NULL, NULL };
     if (!ctx || !spec) return out;
 
-    out.scroll_box = ig_build_box(ctx, &(ig_box_t){
+    out.scroll_box = ig_build_box(ctx, &(const ig_box_t){
                     .fill = spec->fill,
             .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h    = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h

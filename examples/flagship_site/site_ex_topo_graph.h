@@ -535,7 +535,7 @@ static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t i
                                          const char *static_lbl, ig_sig_t lbl_sig,
                                          const char *a11y_label, ig_ev_fn on_click,
                                          ig_node_t *out_txt) {
-    ig_node_t btn = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t btn = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.35f),
                     .pad = ig_pad_xy_rem(0.62f, 0.34f), .min_h = ig_rem(2.05f),
                     .max_w = ig_pct(100.0f), .no_shrink = true,
@@ -543,18 +543,18 @@ static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t i
         .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = a11y_label,
         .interactive = true, .on_click = on_click, .ud = cb_ud,
     });
-    IG_MOUNT(ctx, btn) {
-        IG_ICON(icon, &(ig_icon_spec_t){ .size_rem = 0.80f, .fg_tok = IG_TOK_FG_SECONDARY });
+    MOUNT(ctx, btn) {
+        ICON(icon, .size_rem = 0.80f, .fg_tok = IG_TOK_FG_SECONDARY);
         if (!ig_sig_is_null(lbl_sig)) {
-            *out_txt = IG_TEXT_BIND(lbl_sig, &(ig_text_t){
+            *out_txt = TEXT_BIND(lbl_sig,
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true,
-            });
+                .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true
+            );
         } else {
-            *out_txt = IG_TEXT(static_lbl, &(ig_text_t){
+            *out_txt = TEXT(static_lbl,
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-            });
+                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+            );
         }
     }
     return btn;
@@ -562,16 +562,16 @@ static ig_node_t ex_mc_mount_chrome_pill(ig_ctx_t *ctx, void *cb_ud, ig_icon_t i
 
 static ig_node_t ex_mc_mount_bar(ig_ctx_t *ctx) {
     ig_node_t fill = IG_NODE_NULL;
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_BOX(&(ig_box_t){
-            .w = ig_pct(100.0f), .h = ig_rem(0.38f), .clip_overflow = true,
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        BOX(
+            .w = pct(100.0f), .h = rem(0.38f), .clip_overflow = true,
             .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.22f,
-        }) {
-            IG_BOX(&(ig_box_t){
-                .w = ig_pct(100.0f), .h = ig_pct(100.0f),
-                .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.18f,
-            }) { fill = ig_builder_parent(ctx); }
+                        .border_w = 1.0f, .radius_rem = 0.22f
+        ) {
+            BOX(
+                .w = pct(100.0f), .h = pct(100.0f),
+                .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.18f
+            ) { fill = ig_builder_parent(ctx); }
         }
     }
     return fill;
@@ -579,17 +579,17 @@ static ig_node_t ex_mc_mount_bar(ig_ctx_t *ctx) {
 
 static void ex_mc_mount_tag_pill(ig_ctx_t *ctx, const char *init_lbl, bool fixed_box,
                                  ig_node_t *out_box, ig_node_t *out_txt) {
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_BOX(&(ig_box_t){
-            .pad = ig_pad_xy_rem(0.42f, 0.14f), .align_y = IG_CENTER, .max_w = ig_pct(100.0f),
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        BOX(
+            .pad = pad_xy_rem(0.42f, 0.14f), .align_y = IG_CENTER, .max_w = pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.30f,
-        }) {
+                        .border_w = 1.0f, .radius_rem = 0.30f
+        ) {
             *out_box = ig_builder_parent(ctx);
-            *out_txt = IG_TEXT(init_lbl, &(ig_text_t){
+            *out_txt = TEXT(init_lbl,
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                .overflow = IG_TEXT_ELLIPSIS, .fixed_box = fixed_box, .non_selectable = true,
-            });
+                .overflow = IG_TEXT_ELLIPSIS, .fixed_box = fixed_box, .non_selectable = true
+            );
         }
     }
 }

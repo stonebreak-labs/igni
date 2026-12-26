@@ -199,100 +199,7 @@ static uint8_t *read_whole_file(const char *path, size_t *out_len) {
     return buf;
 }
 
-static bool compile_spirv_glslc(const char *in_path, uint8_t **out_bytes, size_t *out_len,
-                                sh_diags_t *diags) {
-    *out_bytes = NULL;
-    *out_len   = 0u;
-    char tmp_spv[] = "/tmp/igni-shader-XXXXXX";
-    int tmp_fd = mkstemp(tmp_spv);
-    if (tmp_fd < 0) {
-        diag_add(diags, in_path, 1, 1, false, "SH020", "failed to create temporary SPIR-V file via mkstemp()", strerror(errno));
-        return false;
-    }
-    close(tmp_fd);
-
-    int err_pipe[2] = { -1, -1 };
-    if (pipe(err_pipe) != 0) {
-        unlink(tmp_spv);
-        diag_add(diags, in_path, 1, 1, false, "SH020", "failed to create pipe for `glslc`", "");
-        return false;
-    }
-
-    pid_t pid = fork();
-    if (pid < 0) {
-        close(err_pipe[0]); close(err_pipe[1]);
-        unlink(tmp_spv);
-        diag_add(diags, in_path, 1, 1, false, "SH020", "failed to fork `glslc`", "");
-        return false;
-    }
-    if (pid == 0) {
-        close(err_pipe[0]);
-        dup2(err_pipe[1], STDERR_FILENO);
-        dup2(err_pipe[1], STDOUT_FILENO);
-        close(err_pipe[1]);
-        const char *glslc = getenv("GLSLC");
-        if (!glslc || !glslc[0]) glslc = "glslc";
-        char safe_in[1024];
-        const char *glslc_in = in_path;
-        if (in_path && in_path[0] == '-') {
-            snprintf(safe_in, sizeof(safe_in), "./%s", in_path);
-            glslc_in = safe_in;
-        }
-        char *const argv_exec[] = {
-            (char *)glslc, "-Os", "-fshader-stage=frag", (char *)glslc_in, "-o", tmp_spv, NULL
-        };
-        execvp(glslc, argv_exec);
-        _exit(127);
-    }
-
-    close(err_pipe[1]);
-    sh_sb_t err_sb;
-    sb_init(&err_sb, 512u);
-    char rbuf[512];
-    for (;;) {
-        ssize_t r = read(err_pipe[0], rbuf, sizeof(rbuf));
-        if (r > 0) sb_putn(&err_sb, rbuf, (size_t)r);
-        else if (r == 0 || errno != EINTR) break;
-    }
-    close(err_pipe[0]);
-
-    int status = 0;
-    while (waitpid(pid, &status, 0) < 0 && errno == EINTR) {}
-    int code = WIFEXITED(status) ? WEXITSTATUS(status) : 1;
-
-    if (code == 127) {
-        unlink(tmp_spv);
-        sb_free(&err_sb);
-        diag_add(diags, in_path, 1, 1, false, "SH020",
-                 "`glslc` not found in PATH",
-                 "Install `shaderc`/`glslc` for Vulkan SPIR-V output, or pass `--no-spv` for WebGPU/WebGL2-only output.");
-        return false;
-    }
-    if (code != 0) {
-        unlink(tmp_spv);
-        char msg[240];
-        snprintf(msg, sizeof(msg), "glslc failed (exit %d): %s", code,
-                 (err_sb.data && err_sb.len > 0u) ? err_sb.data : "unknown error");
-        for (char *q = msg; *q; q++) if (*q == '\n' || *q == '\r') *q = ' ';
-        diag_add(diags, in_path, 1, 1, false, "SH021", msg,
-                 "Fix the GLSL 450 error reported by `glslc`.");
-        sb_free(&err_sb);
-        return false;
-    }
-    sb_free(&err_sb);
-
-    size_t spv_len = 0u;
-    uint8_t *spv = read_whole_file(tmp_spv, &spv_len);
-    unlink(tmp_spv);
-    if (!spv || spv_len < 20u || (spv_len & 3u) != 0u) {
-        free(spv);
-        diag_add(diags, in_path, 1, 1, false, "SH021", "glslc produced invalid SPIR-V output", "");
-        return false;
-    }
-    *out_bytes = spv;
-    *out_len   = spv_len;
-    return true;
-}
+#include "igni_shader_spv.h"
 
 /* ==================== Header Emission Helpers ==================== */
 
@@ -736,6 +643,9 @@ static void sh_emit_compiled_header(FILE *fp, const sh_hdr_emit_t *e) {
     if (e->wasm_from_glsl) {
         fprintf(fp, "/* WASM single-source mode (--wasm-from-glsl): transpile k_%s_glsl450 via ig_shader_register_glsl() */\n", e->pfx_lo);
     } else {
+        if (e->use_wgsl_z || e->use_gl2_z) {
+            fputs("extern void ig_shader_enable_wasm_deflate_(void);\n", fp);
+        }
         if (e->use_wgsl_z) {
             fprintf(fp, "/* WebGPU WGSL: min %zu B -> DEFLATE %zu B */\n", e->tres->wgsl_len, e->wgsl_zlen);
             snprintf(sym, sizeof(sym), "k_%s_wgsl_z", e->pfx_lo);
@@ -811,7 +721,11 @@ static void sh_emit_compiled_header(FILE *fp, const sh_hdr_emit_t *e) {
                     e->pfx_lo, e->pfx_lo, e->pfx_lo);
         }
     }
-    fprintf(fp, "#endif\n    };\n    return d;\n}\n\n#endif /* IGNI_SHADER_%s_H */\n", e->pfx_hi);
+    fprintf(fp, "#endif\n    };\n");
+    if (!e->wasm_from_glsl && (e->use_wgsl_z || e->use_gl2_z)) {
+        fputs("#ifdef __wasm__\n    ig_shader_enable_wasm_deflate_();\n#endif\n", fp);
+    }
+    fprintf(fp, "    return d;\n}\n\n#endif /* IGNI_SHADER_%s_H */\n", e->pfx_hi);
 }
 
 static int cmd_shader_compile(int argc, char **argv) {

@@ -907,6 +907,7 @@ struct ig_ctx {
     /* Lazily-initialized Built-in Route History Stack */
     bool                 history_inited;
     ig_history_t        history;
+    void               (*history_free_fn)(ig_ctx_t *ctx, ig_history_t *h);
 
     /* Persistent A11y Incremental Change Log (bounded ring buffer, max 4096 entries) */
     ig_a11y_change_t   *a11y_changes;
@@ -933,6 +934,7 @@ struct ig_ctx {
     /* Portable fallback clipboard, registered Element Inspector & host pointer intercept */
     ig_str_buf_t            clipboard_buf;
     void                    *inspector_ptr;
+    bool                  (*inspector_intercept_fn)(const ig_ctx_t *ctx, ig_node_t target);
     ig_pointer_intercept_fn pointer_intercept_fn;
     void                    *pointer_intercept_ud;
 
@@ -1029,6 +1031,17 @@ struct ig_ctx {
 
     /* Context-wide deterministic network chaos config (ig_channel.c, 0 B hot_slab growth) */
     ig_chaos_cfg_t      chaos_cfg;
+
+    /* Optional CSS Grid layout hooks (NULL when unused: dead-code strips ig_layout_grid.c to 0 B!) */
+    void               (*grid_measure_fn)(void *env_ptr, uint32_t idx, float inner_avail_w, float inner_avail_h,
+                                          float pad_x, float pad_y, float *out_w, float *out_h);
+    void               (*grid_layout_fn)(void *env_ptr, uint32_t idx, float x, float y, float w, float h,
+                                         ig_rect_t child_clip);
+
+    /* Optional UTF-8 Gap-Buffer Doc hooks (NULL when unused: dead-code strips ig_doc.c to 0 B!) */
+    void               (*doc_shutdown_fn)(ig_ctx_t *ctx);
+    bool               (*doc_is_alive_fn)(const ig_ctx_t *ctx, ig_doc_t doc);
+    void               (*doc_set_preedit_fn)(ig_ctx_t *ctx, ig_doc_t doc, const char *text, uint32_t len);
 
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;
@@ -1344,6 +1357,35 @@ static inline void ig_node_sticky_total_offset(const ig_ctx_t *ctx, uint32_t idx
 #undef ig_node_set_layout
 #define ig_node_set_layout(ctx, node, ...) ig_node_set_layout_core_((ctx), (node), __VA_ARGS__)
 
+IG_ALWAYS_INLINE_ ig_node_t ig_build_box_core_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
+    bool has_inter = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
+                              spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
+                              spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
+                              (spec->menu_items && spec->menu_count > 0u));
+    bool has_ext   = spec && (spec->heading_level != 0u || !ig_sig_is_null(spec->bg_sig) ||
+                              !ig_sig_is_null(spec->opacity_sig) || !ig_sig_is_null(spec->visible_sig) ||
+                              !ig_sig_is_null(spec->accent_sig) || spec->has_accent);
+    bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
+    bool is_baseline = spec && (spec->align_x == IG_ALIGN_BASELINE ||
+                                spec->align_y == IG_ALIGN_BASELINE);
+    if (is_sticky)                          ig_sticky_register_(ctx);
+    if (is_baseline)                        ig_baseline_register_(ctx);
+    ig_node_t node = push ? ig_build_box_push_(ctx, spec) : ig_build_box_plain_(ctx, spec);
+    if (has_ext)                            ig_build_attach_box_ext_(ctx, node, spec);
+    if (has_inter)                          ig_build_attach_box_inter_(ctx, node, spec);
+    if (spec && spec->tooltip)              ig_build_attach_tooltip_(ctx, node, spec->tooltip);
+    if (spec && spec->menu_items && spec->menu_count > 0u) ig_build_attach_menu_(ctx, node, spec->menu_items, spec->menu_count);
+    if (spec && spec->show_on_parent_hover) ig_build_attach_hover_reveal_(ctx, node);
+    return node;
+}
+IG_ALWAYS_INLINE_ ig_node_t ig_build_box_core_push_(ig_ctx_t *ctx, const ig_box_t *spec) {
+    return ig_build_box_core_(ctx, spec, true);
+}
+#undef ig_build_box
+#define ig_build_box(ctx, ...) ig_build_box_core_((ctx), __VA_ARGS__, false)
+#undef IG_BOX
+#define IG_BOX(...) IG_CONTAINER_SCOPE_PUSH_(ig_build_box_core_push_, __VA_ARGS__)
+
 /* Declarative interactive container & group-hover reveal helpers (src/core/ig_interactive.c) */
 typedef struct {
     bool                       interactive;
@@ -1553,8 +1595,26 @@ void  ig_prefs_watch_remove(ig_prefs_t *prefs, ig_prefs_watch_t *w);
 void  ig_theme_init_ctx(ig_ctx_t *ctx);
 void  ig_win_sync_breakpoints(ig_ctx_t *ctx);
 
-void  ig_doc_init_ctx(ig_ctx_t *ctx);
-void  ig_doc_shutdown_ctx(ig_ctx_t *ctx);
+void  ig_collect_subtree_text_(const ig_ctx_t *ctx, uint32_t idx, ig_str_buf_t *out);
+
+static inline bool ig_role_is_interactive_(ig_a11y_role_t role) {
+    switch (role) {
+        case IG_A11Y_ROLE_BUTTON:
+        case IG_A11Y_ROLE_CHECKBOX:
+        case IG_A11Y_ROLE_SWITCH:
+        case IG_A11Y_ROLE_RADIO:
+        case IG_A11Y_ROLE_SLIDER:
+        case IG_A11Y_ROLE_TEXTBOX:
+        case IG_A11Y_ROLE_TAB:
+        case IG_A11Y_ROLE_MENUITEM:
+        case IG_A11Y_ROLE_LINK:
+        case IG_A11Y_ROLE_COMBOBOX:
+        case IG_A11Y_ROLE_TREEITEM:
+            return true;
+        default:
+            return false;
+    }
+}
 
 void  ig_shader_init_ctx(ig_ctx_t *ctx);
 void  ig_shader_shutdown_ctx(ig_ctx_t *ctx);
@@ -1576,6 +1636,7 @@ extern uint32_t g_ig_find_hooks_registered;
 extern uint32_t g_ig_image_hooks_registered;
 /* Optional Custom GPU Shader LTO dead-code-strip gate */
 extern uint32_t g_ig_shader_hooks_registered;
+extern uint32_t g_ig_runtime_glsl_registered;
 /* Optional Immediate-Inside-Retained 2D Canvas LTO dead-code-strip gate */
 extern uint32_t g_ig_canvas_hooks_registered;
 void  ig_canvas_hook_retain_(void);
@@ -1584,6 +1645,58 @@ void  ig_canvas_hook_release_(void);
 /* Optional Baseline Alignment & Extended Typography LTO dead-code-strip gates */
 extern uint32_t g_ig_baseline_hooks_registered;
 extern uint32_t g_ig_typo_ext_registered;
+extern uint32_t g_ig_doc_hooks_registered;
+extern uint32_t g_ig_textbox_registered;
+extern uint32_t g_ig_spans_registered;
+extern uint32_t g_ig_wrapped_spans_registered;
+extern uint32_t g_ig_span_pills_registered;
+extern uint32_t g_ig_span_links_registered;
+extern uint32_t g_ig_href_registered;
+extern uint32_t g_ig_router_hooks_registered;
+extern uint32_t g_ig_trace_registered;
+extern uint32_t g_ig_drs_registered;
+extern uint32_t g_ig_frame_subs_registered;
+extern uint32_t g_ig_sticky_hooks_registered;
+extern uint32_t g_ig_vector_node_registered;
+extern uint32_t g_ig_sel_text_registered;
+extern uint32_t g_ig_blur_registered;
+typedef ig_vec2_t (*ig_grid_fit_measure_fn_t)(void *fit_env_ptr, uint32_t idx, float inner_avail_w, float inner_avail_h,
+                                              bool shrink_w, bool shrink_h, uint32_t depth,
+                                              ig_vec2_t (*measure_child)(void *fit_env, uint32_t c, float cw, float ch,
+                                                                         bool sw, bool sh, uint32_t d));
+struct ig_ab_registry {
+    bool              enabled;
+    bool              in_reload;
+    uint32_t          count;
+    int32_t           active_idx;
+    int32_t           version;
+    ig_sig_t          version_sig;
+    ig_ab_item_info_t items[IG_AB_MAX_ITEMS];
+    bool              seen[IG_AB_MAX_ITEMS];
+};
+
+static inline void ig_ab_bump_version_(ig_ctx_t *ctx, ig_ab_registry_t *ab) {
+    if (!ctx || !ab) return;
+    ab->version++;
+    if (!ig_sig_is_null(ab->version_sig)) {
+        ig_sig_set_i32(ctx, ab->version_sig, ab->version);
+    }
+}
+
+typedef uint32_t (*ig_image_drain_fn_t)(ig_ctx_t *ctx, ig_image_sync_cb_t cb, void *ud);
+extern ig_image_drain_fn_t g_ig_image_drain_fn;
+
+typedef bool (*ig_inflate_raw_fn_t)(const uint8_t *src, size_t src_len,
+                                    uint8_t *dst, size_t dst_cap, size_t *out_len);
+extern ig_inflate_raw_fn_t g_ig_shader_inflate_fn;
+void ig_shader_enable_wasm_deflate_(void);
+void ig_shader_rec_free_payload_(const ig_alloc_t *a, ig_shader_rec_t *r);
+bool ig_shader_resolve_(const ig_ctx_t *ctx, ig_shader_t sh, uint32_t *out_idx);
+bool ig_frame_sub_resolve_(const ig_ctx_t *ctx, ig_frame_sub_t sub, uint32_t *out_idx);
+void ig_frame_sub_release_idx_(ig_ctx_t *ctx, uint32_t idx);
+
+extern ig_grid_fit_measure_fn_t g_ig_grid_fit_measure_fn;
+extern uint32_t g_ig_grid_hooks_registered;
 void  ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
                                          ig_rect_t rect, float radius,
                                          ig_rgba_t fill, float border_w, ig_rgba_t border);

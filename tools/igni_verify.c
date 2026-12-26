@@ -589,10 +589,14 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
 }
 
 static bool parse_vp_wh(const char *vp, int *out_w, int *out_h) {
-    int w = 0, h = 0;
-    if (sscanf(vp, "%dx%d", &w, &h) == 2 && w >= 100 && h >= 100) {
-        *out_w = w;
-        *out_h = h;
+    if (!vp) return false;
+    char *ep = NULL;
+    long w = strtol(vp, &ep, 10);
+    if (!ep || (*ep != 'x' && *ep != 'X')) return false;
+    long h = strtol(ep + 1, &ep, 10);
+    if (w >= 100 && h >= 100) {
+        *out_w = (int)w;
+        *out_h = (int)h;
         return true;
     }
     return false;
@@ -1231,7 +1235,7 @@ static bool parse_double_opt(const char *s, double min_v, double max_v, double *
     if (!s || !s[0]) return false;
     errno = 0;
     char *end = NULL;
-    double v = strtod(s, &end);
+    double v = ig_tool_strtod(s, &end);
     if (errno != 0 || end == s || !end || *end != '\0') return false;
     if (!isfinite(v) || v < min_v || v > max_v) return false;
     *out = v;

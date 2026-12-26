@@ -52,14 +52,14 @@ static void ig_rv_retry_click(ig_ev_t *ev, void *ud) {
 }
 
 static void ig_rv_mount_error_ui(ig_ctx_t *ctx, ig_res_view_rt_t *rt) {
-    ig_build_alert(ctx, &(ig_alert_t){
+    ig_build_alert(ctx, &(const ig_alert_t){
         .tone     = IG_ALERT_ERROR,
         .title    = rt->error_title ? rt->error_title : "Could not load data",
         .desc_sig = rt->res->error_sig,
     });
-    ig_node_t row = ig_build_row(ctx, &(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER });
+    ig_node_t row = ig_build_row(ctx, &(const ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER });
     ig_builder_push(ctx, row);
-    ig_build_button_plain_(ctx, &(ig_btn_t){
+    ig_build_button_plain_(ctx, &(const ig_btn_t){
         .label = "Retry", .variant = IG_BTN_OUTLINE, .on_click = ig_rv_retry_click, .ud = rt,
     });
     ig_builder_pop(ctx);
@@ -103,13 +103,13 @@ static void ig_rv_mount_branch(ig_ctx_t *ctx, ig_res_view_rt_t *rt, ig_rv_mode_t
     IG_MOUNT(ctx, rt->root) {
         if (mode == IG_RV_MODE_LOADING) {
             if (rt->mount_loading) rt->mount_loading(ctx, rt->ud);
-            else ig_build_skeleton(ctx, &(ig_skeleton_t){
+            else ig_build_skeleton(ctx, &(const ig_skeleton_t){
                 .kind = IG_SKELETON_TEXT, .lines = rt->skeleton_lines, .w = ig_pct(100.0f),
             });
         } else if (mode == IG_RV_MODE_ERROR) {
             ig_rv_mount_error_ui(ctx, rt);
         } else if (mode == IG_RV_MODE_EMPTY) {
-            ig_build_empty_state(ctx, &(ig_empty_state_t){
+            ig_build_empty_state(ctx, &(const ig_empty_state_t){
                 .icon = rt->empty_icon, .title = rt->empty_title, .description = rt->empty_desc,
             });
         } else if (mode == IG_RV_MODE_READY && rt->mount_ready) {
@@ -170,7 +170,7 @@ ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec) 
     ig_len_t h   = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_auto();
     ig_len_t gap = (spec && ig_len_unit(spec->gap) != IG_LEN_AUTO) ? spec->gap : ig_rem(0.50f);
 
-    ig_node_t root = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t root = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = w, .h = h, .gap = gap,
     });
     if (ig_node_is_null(root) || !spec || !spec->resource) { ctx->build_last = root; return root; }

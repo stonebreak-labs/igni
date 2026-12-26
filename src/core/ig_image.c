@@ -156,6 +156,9 @@ static void ig_image_shutdown_ctx_cb(ig_ctx_t *ctx) {
     ctx->image_fill_cmd = NULL;
     if (g_ig_image_hooks_registered > 0u) {
         g_ig_image_hooks_registered--;
+        if (g_ig_image_hooks_registered == 0u) {
+            g_ig_image_drain_fn = NULL;
+        }
     }
 }
 
@@ -167,6 +170,7 @@ static ig_image_reg_t *ig_image_reg_ensure(ig_ctx_t *ctx) {
     ctx->image_reg      = reg;
     ctx->image_shutdown = ig_image_shutdown_ctx_cb;
     ctx->image_fill_cmd = ig_image_fill_cmd_cb;
+    g_ig_image_drain_fn = ig_image_drain_pending;
     g_ig_image_hooks_registered++;
     return reg;
 }

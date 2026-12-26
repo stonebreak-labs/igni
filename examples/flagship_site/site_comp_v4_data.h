@@ -168,15 +168,15 @@ static void cw_alert_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         title = "Host offline";
         desc  = "Stale data stayed visible during the error.";
     }
-    IG_MOUNT(ctx, parent) {
-        IG_ALERT(&(ig_alert_t){
+    MOUNT(ctx, parent) {
+        ALERT(
             .tone        = tone,
             .title       = title,
             .description = desc,
             .visible_sig = rt->alert_vis_sig,
             .dismissible = true,
-            .a11y_label  = "Component wiki alert preview",
-        });
+            .a11y_label  = "Component wiki alert preview"
+        );
     }
 }
 
@@ -215,8 +215,8 @@ static void cw_rv_mount_ready(ig_ctx_t *ctx, void *data, void *ud) {
     cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
     char rev_s[32];
     snprintf(rev_s, sizeof(rev_s), "Snapshot #%u", (unsigned)rt->rv_rev);
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_KV_ROW(&(ig_kv_row_t){ .key = "cluster-ready", .value = rev_s, .tone = IG_TONE_SUCCESS });
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        KV_ROW(.key = "cluster-ready", .value = rev_s, .tone = IG_TONE_SUCCESS);
     }
 }
 
@@ -250,66 +250,66 @@ static void cw_mount_resource_action_card(ig_ctx_t *ctx, cw_v4_data_rt_t *rt) {
     rt->rv_fail        = ig_tsig_bool(ctx, false);
     rt->rv_query       = ig_tsig_str(ctx, "");
     rt->rv_save_status = ig_tsig_str(ctx, "Single-flight ACTION prevents duplicate clicks and duplicate toasts.");
-    rt->rv_res         = ig_resource_create(ctx, &(ig_resource_desc_t){
+    rt->rv_res         = ig_resource_create(ctx, &(const ig_resource_desc_t){
         .fetch = cw_rv_fetch, .is_empty = cw_rv_is_empty, .ud = rt,
     });
-    rt->save_act = IG_ACTION(ctx, &(ig_action_desc_t){
+    rt->save_act = ACTION(ctx,
         .policy     = IG_ACT_DROP_WHILE_PENDING,
         .run        = cw_save_run,
         .win        = rt->app ? rt->app->win : IG_WIN_NULL,
         .toast_done = "Snapshot saved",
         .toast_tone = IG_TONE_SUCCESS,
-        .ud         = rt,
-    });
+        .ud         = rt
+    );
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_CARD(&(ig_card_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        CARD(
             .title    = "ResourceView & Optimistic Action",
             .subtitle = "One-macro IG_RESOURCE_VIEW with debounced search (type 'none' for empty) and single-flight IG_ACTION.",
             .elev     = IG_ELEV_1,
-            .gap      = ig_rem(0.60f),
-        }) {
-            IG_TEXTFIELD(&(ig_textfield_t){
+            .gap      = rem(0.60f)
+        ) {
+            TEXTFIELD(
                 .value_sig   = rt->rv_query.sig,
                 .placeholder = "Filter snapshots...",
                 .a11y_label  = "Filter ResourceView demo",
-                .w           = ig_pct(100.0f),
+                .w           = pct(100.0f),
                 .debounce_ms = 180u,
                 .on_change   = cw_rv_on_query,
-                .ud          = rt,
-            });
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_BUTTON(&(ig_btn_t){
+                .ud          = rt
+            );
+            ROW(.gap = rem(0.55f), .align_y = IG_CENTER, .wrap = true) {
+                BUTTON(
                     .label      = "Save Snapshot",
                     .a11y_label = "Trigger single-flight save action",
                     .icon       = IG_ICON_CHECK,
                     .variant    = IG_BTN_SOLID,
-                    .action     = rt->save_act,
-                });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
+                    .action     = rt->save_act
+                );
+                TOGGLE_SWITCH(
                     .label     = "Error State",
                     .checked   = rt->rv_fail.sig,
                     .on_change = cw_rv_on_fail_toggle,
-                    .ud        = rt,
-                });
+                    .ud        = rt
+                );
             }
-            IG_TEXT_BIND(rt->rv_save_status.sig, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-            });
-            IG_RESOURCE_VIEW(&(ig_resource_view_t){
+            TEXT_BIND(rt->rv_save_status.sig,
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+            );
+            RESOURCE_VIEW(
                 .resource    = rt->rv_res,
                 .mount_ready = cw_rv_mount_ready,
                 .empty_icon  = IG_ICON_SEARCH,
                 .empty_title = "No matching snapshot",
                 .empty_desc  = "Clear the debounced filter to restore cluster-ready.",
                 .error_title = "ResourceView Error Banner",
-                .ud          = rt,
-            });
+                .ud          = rt
+            );
         }
     }
 }
 
-static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool compact) {
+static SITE_NOINLINE void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v4_data_rt_t));
     if (!rt) return;
     rt->app              = app;
@@ -331,35 +331,35 @@ static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool 
     };
     static const char *const k_alert_tones[4] = { "Info", "Success", "Warning", "Error" };
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
+    MOUNT(ctx, ig_builder_parent(ctx)) {
         /* 1. 100,000-Row Virtualized DataGrid */
-        IG_CARD(&(ig_card_t){
+        CARD(
             .title    = "Live 100,000-Row Virtualized DataGrid",
             .subtitle = "Click any column header to sort ascending/descending, drag header dividers to resize columns, or jump straight to row #50,000 / #100,000 with O(visible) pooled rows.",
             .elev     = IG_ELEV_2,
-            .gap      = ig_rem(0.70f),
-        }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-                IG_TEXT_BIND(rt->status_sig, &(ig_text_t){
-                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){
+            .gap      = rem(0.70f)
+        ) {
+            ROW(.gap = rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+                TEXT_BIND(rt->status_sig,
+                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+                );
+                ROW(.gap = rem(0.40f), .wrap = true) {
+                    BUTTON(
                         .label = "Row #1", .a11y_label = "Jump DataGrid to first row",
-                        .variant = IG_BTN_SURFACE, .on_click = cw_dg_on_jump_top, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .variant = IG_BTN_SURFACE, .on_click = cw_dg_on_jump_top, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Row #50k", .a11y_label = "Jump DataGrid to row 50000",
-                        .variant = IG_BTN_SURFACE, .on_click = cw_dg_on_jump_mid, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .variant = IG_BTN_SURFACE, .on_click = cw_dg_on_jump_mid, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Row #100k", .a11y_label = "Jump DataGrid to row 100000",
-                        .variant = IG_BTN_TINTED, .on_click = cw_dg_on_jump_end, .ud = rt,
-                    });
+                        .variant = IG_BTN_TINTED, .on_click = cw_dg_on_jump_end, .ud = rt
+                    );
                 }
             }
 
-            ig_data_grid_nodes_t dgn = IG_DATA_GRID(&(ig_data_grid_spec_t){
+            ig_data_grid_nodes_t dgn = DATA_GRID(
                 .cols           = k_dg_cols,
                 .col_count      = 4u,
                 .row_count      = 100000u,
@@ -368,80 +368,80 @@ static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool 
                 .sort_asc       = rt->sort_asc,
                 .data_version   = rt->data_ver,
                 .row_height_rem = 2.25f,
-                .h              = ig_rem(compact ? 12.5f : 15.0f),
+                .h              = rem(compact ? 12.5f : 15.0f),
                 .resizable_cols = true,
                 .get_cell_text  = cw_dg_cell_text,
                 .on_sort        = cw_dg_on_sort,
                 .on_select      = cw_dg_on_select,
                 .on_col_resize  = cw_dg_on_resize,
                 .ud             = rt,
-                .a11y_label     = "100k-row cluster latency DataGrid",
-            });
+                .a11y_label     = "100k-row cluster latency DataGrid"
+            );
             rt->grid = dgn.grid;
             cw_dg_update_status(ctx, rt);
         }
 
         /* 2. Skeleton, Spinner, Alert & EmptyState */
-        IG_GRID(&(ig_grid_t){
+        GRID(
             .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
-            .gap  = ig_rem(0.85f),
-        }) {
-            IG_CARD(&(ig_card_t){
+            .gap  = rem(0.85f)
+        ) {
+            CARD(
                 .title    = "Skeleton & Spinner",
                 .subtitle = "Pause cleanly at 0% idle CPU when active_sig is false or prefers-reduced-motion is active.",
                 .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.65f),
-            }) {
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
+                .gap      = rem(0.65f)
+            ) {
+                TOGGLE_SWITCH(
                     .label   = "Animate Shimmer & Spinner",
-                    .checked = rt->anim_sig,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                    IG_SKELETON(&(ig_skeleton_t){
-                        .kind = IG_SKELETON_CIRCLE, .w = ig_rem(2.75f), .active_sig = rt->anim_sig,
-                        .a11y_label = "Avatar skeleton placeholder",
-                    });
-                    IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f) }) {
-                        IG_SKELETON(&(ig_skeleton_t){
+                    .checked = rt->anim_sig
+                );
+                ROW(.gap = rem(0.75f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+                    SKELETON(
+                        .kind = IG_SKELETON_CIRCLE, .w = rem(2.75f), .active_sig = rt->anim_sig,
+                        .a11y_label = "Avatar skeleton placeholder"
+                    );
+                    COL(.w = grow(1.0f)) {
+                        SKELETON(
                             .kind = IG_SKELETON_TEXT, .lines = 3u, .active_sig = rt->anim_sig,
-                            .a11y_label = "Paragraph text skeleton placeholder",
-                        });
+                            .a11y_label = "Paragraph text skeleton placeholder"
+                        );
                     }
                 }
-                IG_SKELETON(&(ig_skeleton_t){
-                    .kind = IG_SKELETON_RECT, .w = ig_pct(100.0f), .h = ig_rem(2.5f),
-                    .active_sig = rt->anim_sig, .a11y_label = "Card skeleton placeholder",
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(1.0f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_SPINNER(&(ig_spinner_t){
+                SKELETON(
+                    .kind = IG_SKELETON_RECT, .w = pct(100.0f), .h = rem(2.5f),
+                    .active_sig = rt->anim_sig, .a11y_label = "Card skeleton placeholder"
+                );
+                ROW(.gap = rem(1.0f), .align_y = IG_CENTER, .wrap = true) {
+                    SPINNER(
                         .size_rem = 1.6f, .tone = IG_TONE_ACCENT,
-                        .label = "Fetching metrics...", .active_sig = rt->anim_sig,
-                    });
-                    IG_SPINNER(&(ig_spinner_t){
+                        .label = "Fetching metrics...", .active_sig = rt->anim_sig
+                    );
+                    SPINNER(
                         .size_rem = 1.4f, .tone = IG_TONE_SUCCESS,
-                        .label = "Validating", .active_sig = rt->anim_sig,
-                    });
+                        .label = "Validating", .active_sig = rt->anim_sig
+                    );
                 }
             }
 
-            IG_CARD(&(ig_card_t){
+            CARD(
                 .title    = "Alert & EmptyState",
                 .subtitle = "Switch live-region severity tones, dismiss/restore Alert, or trigger EmptyState retry.",
                 .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.65f),
-            }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_SEGMENTED(&(ig_segmented_t){
+                .gap      = rem(0.65f)
+            ) {
+                ROW(.gap = rem(0.45f), .align_y = IG_CENTER, .wrap = true) {
+                    SEGMENTED(
                         .labels = k_alert_tones, .count = 4u, .active = rt->alert_tone_sig,
-                        .a11y_label = "Select Alert tone",
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .a11y_label = "Select Alert tone"
+                    );
+                    BUTTON(
                         .label = "Restore Alert", .a11y_label = "Restore dismissed alert banner",
-                        .variant = IG_BTN_GHOST, .on_click = cw_alert_on_restore, .ud = rt,
-                    });
+                        .variant = IG_BTN_GHOST, .on_click = cw_alert_on_restore, .ud = rt
+                    );
                 }
                 IG_REACTIVE_SLOT(rt->alert_tone_sig, cw_alert_mount_slot, rt);
-                IG_EMPTY_STATE(&(ig_empty_state_t){
+                EMPTY_STATE(
                     .icon         = IG_ICON_SEARCH,
                     .title        = "No live traces captured",
                     .description  = "Start a background capture or reload sample spans.",
@@ -449,11 +449,11 @@ static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool 
                     .action_icon  = IG_ICON_PLAY,
                     .on_action    = cw_empty_on_reload,
                     .ud           = rt,
-                    .a11y_label   = "Empty state trace preview",
-                });
-                IG_TEXT_BIND(rt->empty_status_sig, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
-                });
+                    .a11y_label   = "Empty state trace preview"
+                );
+                TEXT_BIND(rt->empty_status_sig,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true
+                );
             }
         }
 

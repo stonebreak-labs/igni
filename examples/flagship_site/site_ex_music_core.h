@@ -21,66 +21,20 @@ typedef struct {
     const char *album;
     const char *codec;
     float       dur_sec;
-    const char *lyrics[5];
     float       lyric_sec[5];
 } ex_swamp_track_t;
 
 static const ex_swamp_track_t k_swamp_tracks[EX_SWAMP_TRACK_COUNT] = {
-    {
-        "Midnight Crystal Reverie", "Nocturne Ensemble", "Igni Sessions Vol. II", "Opus 256k", 268.0f,
-        {
-            "0:24  Rain traces copper along the highway glass",
-            "0:58  Headlights split the sodium mist in two",
-            "1:54  Linear light holds steady at one-forty-four",
-            "2:42  Sub-bass settles beneath the quiet city grid",
-            "3:36  Everything slows until only the skyline hums"
-        },
-        { 24.0f, 58.0f, 114.0f, 162.0f, 216.0f }
-    },
-    {
-        "Obsidian Drift", "Kestrel & Tape", "Analog Meridian", "FLAC 24/96", 312.0f,
-        {
-            "0:18  Warm tape hiss blooms through the dark console",
-            "1:04  Concentric amber grooves catch the desk lamp",
-            "1:52  Brass chords lean softly into the room",
-            "2:55  A steady pendulum holds the nocturnal pulse",
-            "4:10  Vinyl crackle fades into midnight silence"
-        },
-        { 18.0f, 64.0f, 112.0f, 175.0f, 250.0f }
-    },
-    {
-        "Sub-Zero Glass", "Mireille Quartet", "Linear Light", "Opus 256k", 234.0f,
-        {
-            "0:15  Clear harmonic rings ripple across deep water",
-            "0:52  Cello harmonics echo off frosted panels",
-            "1:38  Teal caustics drift over slate and stone",
-            "2:24  Every overtone breathes without a single clip",
-            "3:18  Still surface mirrors the winter sky"
-        },
-        { 15.0f, 52.0f, 98.0f, 144.0f, 198.0f }
-    },
-    {
-        "Crimson Frame", "Vektor Foundry", "144 Hz Suite", "FLAC 24/96", 256.0f,
-        {
-            "0:20  Sharp ruby beams refract through the prism",
-            "1:02  Clockwork percussion locks to the vblank edge",
-            "1:48  Low synth arpeggios climb in clean fifths",
-            "2:38  Zero jitter between the kick and the shimmer",
-            "3:44  Final chord resolves into obsidian calm"
-        },
-        { 20.0f, 62.0f, 108.0f, 158.0f, 224.0f }
-    },
-    {
-        "Sunset Synthwave", "North Basin", "Horizon Echo", "Opus 256k", 287.0f,
-        {
-            "0:22  Striped coral sun rests on the vector grid",
-            "1:08  Warm chorus pads stretch toward the coast",
-            "1:56  Arpeggiated chrome glints across the horizon",
-            "2:50  Distant thunder rolls behind the skyline",
-            "4:02  Amber afterglow lingers past midnight"
-        },
-        { 22.0f, 68.0f, 116.0f, 170.0f, 242.0f }
-    },
+    { "Midnight Crystal Reverie", "Nocturne Ensemble", "Igni Sessions Vol. II", "Opus 256k", 268.0f,
+      { 24.0f, 58.0f, 114.0f, 162.0f, 216.0f } },
+    { "Obsidian Drift", "Kestrel & Tape", "Analog Meridian", "FLAC 24/96", 312.0f,
+      { 18.0f, 64.0f, 112.0f, 175.0f, 250.0f } },
+    { "Sub-Zero Glass", "Mireille Quartet", "Linear Light", "Opus 256k", 234.0f,
+      { 15.0f, 52.0f, 98.0f, 144.0f, 198.0f } },
+    { "Crimson Frame", "Vektor Foundry", "144 Hz Suite", "FLAC 24/96", 256.0f,
+      { 20.0f, 62.0f, 108.0f, 158.0f, 224.0f } },
+    { "Sunset Synthwave", "North Basin", "Horizon Echo", "Opus 256k", 287.0f,
+      { 22.0f, 68.0f, 116.0f, 170.0f, 242.0f } },
 };
 
 typedef struct {

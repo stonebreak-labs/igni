@@ -343,14 +343,14 @@ static void cmenu_open_level(ig_context_menu_t *m, uint32_t lvl, float x, float 
         for (uint32_t i = 0u; i < count; i++) {
             const ig_cmenu_owned_item_t *it = &items[i];
             if (it->separator) {
-                ig_build_box(ctx, &(ig_box_t){
+                ig_build_box(ctx, &(const ig_box_t){
                     .w = ig_pct(100.0f), .h = ig_px(1.0f), .margin = ig_pad_xy_rem(0.0f, 0.2f), .no_shrink = true,
                     .bg_tok = IG_TOK_BORDER_SUBTLE,
                 });
                 continue;
             }
             const char *lbl = it->label ? it->label : "Action";
-            ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
                 .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
                             .pad = ig_pad_xy_rem(0.65f, 0.35f), .w = ig_pct(100.0f),
                             .min_h = ig_rem(2.2f), .no_shrink = true,
@@ -365,22 +365,22 @@ static void cmenu_open_level(ig_context_menu_t *m, uint32_t lvl, float x, float 
 
             ig_builder_push(ctx, row);
             if (it->icon != IG_ICON_NONE) {
-                ig_node_t ic = ig_build_icon(ctx, it->icon, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
+                ig_node_t ic = ig_build_icon(ctx, it->icon, &(const ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
                 uint32_t iidx = 0u;
                 if (ig_node_resolve(ctx, ic, &iidx)) ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
             }
-            ig_build_text(ctx, lbl, &(ig_text_t){
+            ig_build_text(ctx, lbl, &(const ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
             });
             ig_build_spacer(ctx);
             if (it->shortcut && it->shortcut[0]) {
-                ig_build_text(ctx, it->shortcut, &(ig_text_t){
+                ig_build_text(ctx, it->shortcut, &(const ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
                     .no_shrink = true, .non_selectable = true,
                 });
             }
             if (it->children && it->child_count > 0u) {
-                ig_node_t chv = ig_build_icon(ctx, IG_ICON_CHEVRON_RIGHT, &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_FG_SECONDARY });
+                ig_node_t chv = ig_build_icon(ctx, IG_ICON_CHEVRON_RIGHT, &(const ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_FG_SECONDARY });
                 uint32_t cidx = 0u;
                 if (ig_node_resolve(ctx, chv, &cidx)) ctx->nodes.layout_hot[cidx].flex_shrink = 0.0f;
             }
@@ -669,58 +669,6 @@ void ig_win_close_open_menu(ig_ctx_t *ctx, ig_win_t win) {
     if (m && m->open) {
         ig_context_menu_close(m);
     }
-}
-
-static void ig_def_cmenu_doc_cut(ig_ctx_t *ctx, void *ud) {
-    (void)ud;
-    if (!ctx || ctx->cmenu_doc_read_only || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
-    if (ig_doc_cut(ctx, ctx->cmenu_doc, (uint64_t)ig_now_ms_f64(ctx)) && ctx->cmenu_doc_on_change) {
-        ctx->cmenu_doc_on_change(ctx, ctx->cmenu_doc, ctx->cmenu_doc_ud);
-    }
-}
-
-static void ig_def_cmenu_doc_copy(ig_ctx_t *ctx, void *ud) {
-    (void)ud;
-    if (!ctx || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
-    (void)ig_doc_copy(ctx, ctx->cmenu_doc);
-}
-
-static void ig_def_cmenu_doc_paste(ig_ctx_t *ctx, void *ud) {
-    (void)ud;
-    if (!ctx || ctx->cmenu_doc_read_only || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
-    if (ig_doc_paste(ctx, ctx->cmenu_doc, (uint64_t)ig_now_ms_f64(ctx)) && ctx->cmenu_doc_on_change) {
-        ctx->cmenu_doc_on_change(ctx, ctx->cmenu_doc, ctx->cmenu_doc_ud);
-    }
-}
-
-static void ig_def_cmenu_doc_select_all(ig_ctx_t *ctx, void *ud) {
-    (void)ud;
-    if (!ctx || !ig_doc_is_alive(ctx, ctx->cmenu_doc)) return;
-    ig_doc_select_all(ctx, ctx->cmenu_doc);
-}
-
-bool ig_default_context_menu_for_doc(ig_ctx_t *ctx, ig_win_t win, float x, float y,
-                                     ig_doc_t doc, bool read_only,
-                                     ig_text_change_fn on_change, void *ud) {
-    if (!ctx || !ig_doc_is_alive(ctx, doc)) return false;
-    ig_context_menu_t *menu = ig_win_menu(ctx, win);
-    if (!menu) return false;
-    ctx->cmenu_doc           = doc;
-    ctx->cmenu_doc_read_only = read_only;
-    ctx->cmenu_doc_on_change = on_change;
-    ctx->cmenu_doc_ud        = ud;
-
-    bool has_sel = ig_doc_has_selection(ctx, doc);
-    bool has_txt = ig_doc_len(ctx, doc) > 0u;
-    const ig_menu_item_t items[5] = {
-        { .label = "Cut",        .shortcut = "Ctrl+X", .disabled = read_only || !has_sel, .on_select = ig_def_cmenu_doc_cut },
-        { .label = "Copy",       .shortcut = "Ctrl+C", .disabled = !has_sel,              .on_select = ig_def_cmenu_doc_copy },
-        { .label = "Paste",      .shortcut = "Ctrl+V", .disabled = read_only,             .on_select = ig_def_cmenu_doc_paste },
-        { .separator = true },
-        { .label = "Select All", .shortcut = "Ctrl+A", .disabled = !has_txt,              .on_select = ig_def_cmenu_doc_select_all },
-    };
-    ig_context_menu_open(menu, x, y, items, 5u);
-    return ig_context_menu_is_open(menu);
 }
 
 static void ig_def_cmenu_link_open(ig_ctx_t *ctx, void *ud) {

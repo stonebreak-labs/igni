@@ -641,12 +641,16 @@ static void vk_flatten_render_plan(ig_vk_t *v, const ig_render_plan_t *plan,
                 break;
 
             case IG_CMD_SHADER:
-                vk_flatten_shader_cmd(v, plan, c, phys_w, phys_h, scale, is_dark,
-                                      ce, use_oriented, clip, screen_clip, mat, op, &bs);
+                if (g_ig_shader_hooks_registered) {
+                    vk_flatten_shader_cmd(v, plan, c, phys_w, phys_h, scale, is_dark,
+                                          ce, use_oriented, clip, screen_clip, mat, op, &bs);
+                }
                 break;
 
             case IG_CMD_IMAGE:
-                vk_flatten_image_cmd(v, c, scale, clip, screen_clip, mat, op, &bs);
+                if (g_ig_image_hooks_registered) {
+                    vk_flatten_image_cmd(v, c, scale, clip, screen_clip, mat, op, &bs);
+                }
                 break;
 
             default:

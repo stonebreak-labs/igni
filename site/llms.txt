@@ -17,6 +17,7 @@ Igni `v0.5.0` compiles one pure `.c` application (`#include <igni/short.h>` by d
 - [Igni Interactive Home & Live Playground](https://igni.stonebreak.dev/): Pure-C11 WebAssembly site (`0` HTML UI nodes) with interactive playground and theme switcher.
 - [Docs Handbook](https://igni.stonebreak.dev/#/docs): Complete pure-C11 guide covering Quick Start, `<igni/short.h>`, signals, layout, rendering, text engine, routing, WCAG 2.2 AA, backends, shaders, and CLI tooling.
 - [Declarative C11 & `<igni/short.h>`](https://igni.stonebreak.dev/#/docs/short-syntax): Opt-in struct-free C11 builder macros with zero DSL or codegen.
+- [Authoring Custom Components & C11 Widget Libraries](https://igni.stonebreak.dev/#/docs/custom-components): First-class `COMPONENT`, slotted `CONTAINER`, `VIEW(ctx)`, and `ig_node_*` decorators under strict `-std=c11 -Wpedantic`.
 - [Component Wiki](https://igni.stonebreak.dev/#/components): Interactive playgrounds, props tables, and copyable C11 snippets for all 65 retained widgets (including `IG_RESOURCE_VIEW`, `IG_ARC_TEXT`, `IG_CANVAS_2D`, `IG_VGRID`, `IG_LIST_ITEM`, `IG_INLINE_EDIT`, GPU images, reactive data grids, and AI & Agent chat components).
 - [API Reference](https://igni.stonebreak.dev/#/docs/api): Auto-generated C11 symbol index matching `igni doc api <symbol>`.
 - [Unified `igni` CLI Reference](https://igni.stonebreak.dev/#/docs/igni-cli): All 15 commands (`index`, `init`, `build`, `run`, `workbench`, `check`, `lint`, `verify`, `audit`, `ctl`, `doc`, `doctor`, `schema`, `shader`, and `learn`).

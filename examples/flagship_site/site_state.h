@@ -1,7 +1,7 @@
 #ifndef IGNI_FLAGSHIP_SITE_STATE_H
 #define IGNI_FLAGSHIP_SITE_STATE_H
 
-#include <igni/igni.h>
+#include <igni/short.h>
 #include "site_nav_meta.h"
 #include <math.h>
 #include <stdio.h>
@@ -412,6 +412,7 @@ typedef struct site_app {
     bool                studio_syncing_zoom;
     void               *studio_dl_handle;
     void               *studio_async;
+    bool              (*audit_window_fn)(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep);
 
     /* Global Overlays & Managers */
     ig_context_menu_t *cmenu;
@@ -421,6 +422,9 @@ typedef struct site_app {
     ig_hints_t        *hints;
     ig_inspector_t    *inspector;
     ig_find_t         *find;
+    void             (*devtools_act_fn)(ig_ctx_t *ctx, struct site_app *app, uint32_t action);
+    uint32_t           wasm_devtools_key_lid;
+    uint32_t           pending_devtools_act;
 
     /* Top Nav Reactive Highlights, Whole-Page Atmospheric Backdrop & Live Theme Preset Switcher */
     ig_node_t          nav_btns[SITE_NAV_COUNT];
@@ -439,6 +443,48 @@ typedef struct site_app {
 } site_app_t;
 
 /* ==================== Portable Sub-Millisecond Monotonic Timer ==================== */
+
+#if !defined(__wasm__) || defined(IG_WASM_CHUNK) || defined(IG_WASM_MONOLITH)
+static inline void site_devtools_real_act(ig_ctx_t *ctx, site_app_t *app, uint32_t action) {
+    if (!ctx || !app) return;
+    if (app->wasm_devtools_key_lid != 0u) {
+        ig_node_t wroot = ig_win_root(ctx, app->win);
+        if (ig_node_is_alive(ctx, wroot)) ig_node_off(ctx, wroot, app->wasm_devtools_key_lid);
+        app->wasm_devtools_key_lid = 0u;
+    }
+    if (!app->hints)     app->hints     = ig_win_hints(ctx, app->win);
+    if (!app->inspector) app->inspector = ig_win_inspector(ctx, app->win);
+    if (!app->find)      app->find      = ig_win_find(ctx, app->win);
+    app->devtools_act_fn = site_devtools_real_act;
+    if (action == 1u && app->inspector) ig_inspector_toggle(app->inspector);
+    else if (action == 2u && app->hints) ig_hints_toggle(app->hints);
+    else if (action == 3u && app->find)  ig_find_open(app->find);
+}
+#else
+static void site_on_devtools_chunk_ready_(ig_ctx_t *ctx, uintptr_t entry_fn_idx, void *ud) {
+    site_app_t *app = (site_app_t *)ud;
+    if (!ctx || !app || entry_fn_idx == 0u) return;
+    uint32_t act = app->pending_devtools_act;
+    app->pending_devtools_act = 0u;
+    typedef void (*devtools_init_fn_t)(ig_ctx_t *, site_app_t *, uint32_t);
+    ((devtools_init_fn_t)entry_fn_idx)(ctx, app, act);
+}
+#endif
+
+static inline void site_devtools_trigger(ig_ctx_t *ctx, site_app_t *app, uint32_t action) {
+    if (!ctx || !app) return;
+#if !defined(__wasm__) || defined(IG_WASM_CHUNK) || defined(IG_WASM_MONOLITH)
+    site_devtools_real_act(ctx, app, action);
+#else
+    if (app->devtools_act_fn) {
+        app->devtools_act_fn(ctx, app, action);
+        return;
+    }
+    app->pending_devtools_act = action;
+    ig_wasm_request_aux_chunk("manifesto", "ig_chunk_manifesto_init_devtools",
+                              site_on_devtools_chunk_ready_, app);
+#endif
+}
 
 static inline double site_now_ms_f64(ig_ctx_t *ctx) {
 #ifdef __wasm__
@@ -588,7 +634,7 @@ static inline void site_crest_add_layer(ig_ctx_t *ctx, ig_node_t host,
 
 static inline ig_node_t site_build_brand_emblem(ig_ctx_t *ctx, float size_rem, bool on_accent) {
     (void)on_accent;
-    ig_node_t host = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t host = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_rem(size_rem), .h = ig_rem(size_rem), .no_shrink = true,
     });
     if (ig_node_is_null(host)) return host;
@@ -694,13 +740,43 @@ static inline ig_node_t site_build_brand_emblem(ig_ctx_t *ctx, float size_rem, b
     return host;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+#define SITE_NOINLINE __attribute__((noinline))
+#else
+#define SITE_NOINLINE
+#endif
+
 /* Strip 4-sided wireframe border on tonal surface buttons (Stonebreak Core borderless chrome) */
-static inline void site_btn_borderless(ig_ctx_t *ctx, ig_node_t btn) {
+static SITE_NOINLINE void site_btn_borderless(ig_ctx_t *ctx, ig_node_t btn) {
     if (!ctx || !ig_node_is_alive(ctx, btn)) return;
     ig_style_t st = *ig_node_get_style(ctx, btn);
     st.border_w   = 0.0f;
     st.border_tok = IG_TOK_NONE;
     ig_node_set_style(ctx, btn, &st);
+}
+
+static SITE_NOINLINE void site_node_set_abs_pos_(ig_ctx_t *ctx, ig_node_t n, ig_len_t ix, ig_len_t iy) {
+    if (!ctx || !ig_node_is_alive(ctx, n)) return;
+    ig_layout_in_t li = *ig_node_get_layout(ctx, n);
+    li.pos     = IG_POS_ABSOLUTE;
+    li.inset_x = ix;
+    li.inset_y = iy;
+    ig_node_set_layout(ctx, n, &li);
+}
+
+static SITE_NOINLINE void site_node_style_compact_btn_(ig_ctx_t *ctx, ig_node_t btn,
+                                                       float pad_x_rem, float pad_y_rem,
+                                                       float min_h_rem, ig_color_tok_t lbl_fg) {
+    if (!ctx || !ig_node_is_alive(ctx, btn)) return;
+    ig_layout_in_t li = *ig_node_get_layout(ctx, btn);
+    li.pad   = ig_pad_xy_rem(pad_x_rem, pad_y_rem);
+    li.min_h = ig_rem(min_h_rem);
+    ig_node_set_layout(ctx, btn, &li);
+    ig_node_t lbl = ig_node_last_child(ctx, btn);
+    if (ig_node_is_alive(ctx, lbl) && ig_node_kind(ctx, lbl) == IG_NODE_TEXT) {
+        ig_node_set_text_style(ctx, lbl, IG_TYPE_SMALL, lbl_fg,
+                               ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);
+    }
 }
 
 /* Dogfood core IG_CODE_BLOCK (syntax highlighting, Copy button, toast feedback) */
@@ -709,7 +785,7 @@ static inline ig_node_t site_build_code_card_lang(ig_ctx_t *ctx, site_app_t *app
                                                    const char *lang_name) {
     (void)app;
     bool is_sh = (lang_name && lang_name[0] != '\0' && strcmp(lang_name, "sh") == 0);
-    return ig_build_code_block_spec(ctx, &(ig_code_block_t){
+    return ig_build_code_block_spec(ctx, &(const ig_code_block_t){
         .title           = title ? title : (is_sh ? "commands.sh" : "example.c"),
         .code            = code ? code : "",
         .lang            = (lang_name && lang_name[0]) ? IG_LANG_NONE : IG_LANG_C11,

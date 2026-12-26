@@ -45,13 +45,25 @@ static bool drift_link_unstripped_probe_(const char *cc, bool use_clang_lld,
     if (use_clang_lld) {
         argv[argc++] = "-flto";
         argv[argc++] = "-fuse-ld=lld";
-        argv[argc++] = "-Wl,--icf=safe";
+        argv[argc++] = "-Wl,--fat-lto-objects";
+        argv[argc++] = "-Wl,--lto-O3";
+        argv[argc++] = "-Wl,--icf=all";
+        argv[argc++] = "-Wl,-z,pack-relative-relocs";
     }
     argv[argc++] = "-ffunction-sections";
     argv[argc++] = "-fdata-sections";
+    argv[argc++] = "-fno-unwind-tables";
+    argv[argc++] = "-fno-asynchronous-unwind-tables";
+    argv[argc++] = "-fno-stack-protector";
+    argv[argc++] = "-fno-plt";
+    argv[argc++] = "-fno-math-errno";
+    argv[argc++] = "-fno-trapping-math";
+    argv[argc++] = "-fmerge-all-constants";
+    argv[argc++] = "-fomit-frame-pointer";
     argv[argc++] = "-Wl,--gc-sections";
     argv[argc++] = "-Wl,--as-needed";
     argv[argc++] = "-Wl,--build-id=none";
+    argv[argc++] = "-Wl,-z,norelro";
 #if defined(__x86_64__) || defined(_M_X64)
     argv[argc++] = "-Wl,-z,noseparate-code";
 #endif
@@ -173,6 +185,12 @@ static void check_native_hello_opt_in_leak(const char *root) {
     /* 2. Probe examples/hello_app/main.c against build/libigni_release.a */
     static const char *const k_banned_hello_syms[] = {
         "k_ui_sdf_nodual_frag_spv_z",
+        "ig_audit_window",
+        "ig_layout_fit_content",
+        "ig_layout_grid",
+        "ig_layout_sticky",
+        "ig_layout_baseline",
+        "ig_build_code_editor",
         "ig_ed_",
         "ig_ta_",
         "ig_syntax_",
@@ -188,10 +206,19 @@ static void check_native_hello_opt_in_leak(const char *root) {
         "ig_build_chart",
         "ig_build_color_picker",
         "ig_build_date_picker",
+        "ig_build_form_field",
+        "ig_build_combobox",
+        "ig_build_number_input",
+        "ig_build_menu_bar",
+        "ig_build_avatar",
+        "ig_build_tree",
+        "ig_build_router",
         "ig_canvas_2d",
         "ig_arc_text",
+        "ig_win_inspector",
         "ig_win_find",
         "ig_win_hints",
+        "ig_ab_register",
         "ext_session_lock_v1_interface",
         "ig_wl_session_lock_acquire"
     };
@@ -209,9 +236,9 @@ static void check_native_hello_opt_in_leak(const char *root) {
             struct stat hst;
             if (stat(hello_bin, &hst) == 0 && S_ISREG(hst.st_mode)) {
 #if defined(__aarch64__) || defined(__arm64__)
-                const size_t k_consumer_hello_cap = 512u * 1024u + 196608u;
+                const size_t k_consumer_hello_cap = (use_clang_lld ? 355u : 380u) * 1024u + 196608u;
 #else
-                const size_t k_consumer_hello_cap = 512u * 1024u;
+                const size_t k_consumer_hello_cap = (use_clang_lld ? 355u : 380u) * 1024u;
 #endif
                 if ((size_t)hst.st_size > k_consumer_hello_cap) {
                     char msg[256];
@@ -245,6 +272,10 @@ static void check_native_hello_opt_in_leak(const char *root) {
             fm);
         fclose(fm);
         static const char *const k_banned_min_syms[] = {
+            "ig_audit_window",
+            "ig_layout_fit_content",
+            "ig_doc_",
+            "ig_textfield",
             "ig_def_cmenu_",
             "cmenu_open_",
             "ig_win_menu",
@@ -259,6 +290,27 @@ static void check_native_hello_opt_in_leak(const char *root) {
                                 k_banned_min_syms,
                                 sizeof(k_banned_min_syms) / sizeof(k_banned_min_syms[0]),
                                 nm_buf, k_nm_cap);
+        if (access(min_bin, R_OK) == 0 && drift_has_tool_in_path_("strip")) {
+            char strip_err[256] = "";
+            char *strip_argv[] = { "strip", "--strip-all", min_bin, NULL };
+            if (run_exec_capture(strip_argv, strip_err, sizeof(strip_err)) == 0) {
+                struct stat mst;
+                if (stat(min_bin, &mst) == 0 && S_ISREG(mst.st_mode)) {
+#if defined(__aarch64__) || defined(__arm64__)
+                    const size_t k_consumer_min_cap = (use_clang_lld ? 315u : 340u) * 1024u + 196608u;
+#else
+                    const size_t k_consumer_min_cap = (use_clang_lld ? 315u : 340u) * 1024u;
+#endif
+                    if ((size_t)mst.st_size > k_consumer_min_cap) {
+                        char msg[256];
+                        snprintf(msg, sizeof(msg),
+                                 "Consumer release minimal app is %zu B (exceeds hard cap %zu B)",
+                                 (size_t)mst.st_size, k_consumer_min_cap);
+                        add_drift("build/libigni_release.a", 0, "BINARY_SIZE_CAP", msg);
+                    }
+                }
+            }
+        }
     }
 
     free(nm_buf);

@@ -119,7 +119,7 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
                     align_dx = fmaxf(0.0f, rect.w - ln.width);
                 }
             }
-            if (cn->spans && cn->span_count > 0u) {
+            if (g_ig_spans_registered && cn->spans && cn->span_count > 0u) {
                 uint32_t p = r0;
                 while (p < r1) {
                     uint32_t seg_end = r1;
@@ -358,6 +358,9 @@ static void ig_vec_cache_store(ig_ctx_t *ctx, ig_node_content_t *cn,
     cn->vec_cache_valid     = true;
 }
 
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline))
+#endif
 static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                             const ig_tokens_t *tok, bool in_xform,
                             float slide_dx, float slide_dy, ig_rect_t parent_clip, bool use_parent_clip) {
@@ -386,7 +389,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
     /* Compute paint-only modulated rect (zero-layout sticky offsets, slider fills/thumbs & progress bars) */
     float sdx = 0.0f, sdy = 0.0f;
-    if (li->pos == (uint8_t)IG_POS_STICKY) {
+    if (g_ig_sticky_hooks_registered && li->pos == (uint8_t)IG_POS_STICKY) {
         ig_node_sticky_offset(ctx, idx, &sdx, &sdy);
     }
     ig_rect_t eff_rect = lo->rect;
@@ -423,7 +426,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     /* 1. Optional 2D Affine Transform / Group Opacity Layer */
     ig_rect_t cur_clip = use_parent_clip ? parent_clip : lo->clip_rect;
     bool in_sticky     = use_parent_clip ||
-                         (li->pos == (uint8_t)IG_POS_STICKY && (fabsf(sdx) > 0.001f || fabsf(sdy) > 0.001f));
+                         (g_ig_sticky_hooks_registered && li->pos == (uint8_t)IG_POS_STICKY &&
+                          (fabsf(sdx) > 0.001f || fabsf(sdy) > 0.001f));
     bool has_tf        = (stx != NULL && stx->has_transform);
     bool child_xform   = in_xform || has_tf;
     bool self_vis      = child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, 4.0f);
@@ -794,19 +798,21 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                             }
                             if (keep_end > ln.start) {
                                 ig_str_buf_append(&out_s, cn->text + ln.start, (size_t)(keep_end - ln.start));
-                                for (uint32_t si = 0u; si < cn->span_count; si++) {
-                                    const ig_text_span_t *os = &cn->spans[si];
-                                    if (os->len == 0u) continue;
-                                    uint32_t s0 = os->start > ln.start ? os->start : ln.start;
-                                    uint32_t s1 = (os->start + os->len) < keep_end ? (os->start + os->len) : keep_end;
-                                    if (s1 <= s0) continue;
-                                    ig_text_span_t ns = *os;
-                                    ns.start = out_off + (s0 - ln.start);
-                                    ns.len   = s1 - s0;
-                                    if (ns.fg_tok != IG_TOK_NONE) ns.fg_color = ig_tok_color(tok, ns.fg_tok);
-                                    if (ns.bg_tok != IG_TOK_NONE) ns.bg_color = ig_tok_color(tok, ns.bg_tok);
-                                    (void)ig_plan_copy_spans(plan, &ns, 1u);
-                                    span_emitted++;
+                                if (g_ig_wrapped_spans_registered && g_ig_spans_registered) {
+                                    for (uint32_t si = 0u; si < cn->span_count; si++) {
+                                        const ig_text_span_t *os = &cn->spans[si];
+                                        if (os->len == 0u) continue;
+                                        uint32_t s0 = os->start > ln.start ? os->start : ln.start;
+                                        uint32_t s1 = (os->start + os->len) < keep_end ? (os->start + os->len) : keep_end;
+                                        if (s1 <= s0) continue;
+                                        ig_text_span_t ns = *os;
+                                        ns.start = out_off + (s0 - ln.start);
+                                        ns.len   = s1 - s0;
+                                        if (ns.fg_tok != IG_TOK_NONE) ns.fg_color = ig_tok_color(tok, ns.fg_tok);
+                                        if (ns.bg_tok != IG_TOK_NONE) ns.bg_color = ig_tok_color(tok, ns.bg_tok);
+                                        (void)ig_plan_copy_spans(plan, &ns, 1u);
+                                        span_emitted++;
+                                    }
                                 }
                             }
                             if (add_dots) ig_str_buf_append(&out_s, "...", 3u);
@@ -865,7 +871,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                     tc->text_len    = cn->text_len;
                 }
 
-                if (cn->span_count > 0u) {
+                if (g_ig_spans_registered && cn->span_count > 0u) {
                     tc->span_offset = ig_plan_copy_spans(plan, cn->spans, cn->span_count);
                     tc->span_count  = cn->span_count;
                     for (uint32_t si = 0u; si < tc->span_count; si++) {
@@ -886,7 +892,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         }
 
         /* Post-text overlay highlights for ranges overlapping opaque IG_PROSE code-chip pills */
-        if (cn->span_count > 0u) {
+        if (g_ig_span_pills_registered && cn->span_count > 0u) {
             if (cn->sel_anchor != cn->sel_cursor) {
                 ig_emit_text_selection_rects(ctx, plan, tok, h, cn, eff_rect, fpx, mono, true);
             }
@@ -949,7 +955,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 ctx->image_fill_cmd(ctx, imc, eff_rect, cn);
             }
         }
-    } else if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u) {
+    } else if (g_ig_vector_node_registered && cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u) {
         float sx = (cn->vec_viewbox_w > 1e-4f && eff_rect.w > 1e-4f)
                  ? (eff_rect.w / cn->vec_viewbox_w) : 1.0f;
         float sy = (cn->vec_viewbox_h > 1e-4f && eff_rect.h > 1e-4f)
@@ -1081,7 +1087,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     if (!clip_empty && n->first_child[idx] != IG_INVALID_IDX) {
         bool need_z_sort = false;
         for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
-            if (n->style_hot[c].z_index != 0 || n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY) {
+            if (n->style_hot[c].z_index != 0 ||
+                (g_ig_sticky_hooks_registered && n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY)) {
                 need_z_sort = true;
                 break;
             }
@@ -1103,7 +1110,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX && k < cc; c = n->next_sib[c]) {
                     arr[k].idx   = c;
                     arr[k].z     = (int32_t)n->style_hot[c].z_index * 2 +
-                                   (n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY ? 1 : 0);
+                                   ((g_ig_sticky_hooks_registered && n->layout_hot[c].pos == (uint8_t)IG_POS_STICKY) ? 1 : 0);
                     arr[k].order = k;
                     k++;
                 }

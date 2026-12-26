@@ -1,6 +1,10 @@
 #ifndef IGNI_WAYLAND_IME_H
 #define IGNI_WAYLAND_IME_H
 
+#ifdef IG_OPTIN_LINUX_OS
+__attribute__((weak)) void ig_doc_set_preedit(ig_ctx_t *ctx, ig_doc_t doc, const char *utf8, uint32_t cursor_byte);
+#endif
+
 /* Native Wayland zwp_text_input_v3 Live Caret-Rect IME (Igni v0.5.0 Item 18)
  * Included internally by src/backends/wayland/ig_wayland.c.
  *
@@ -75,7 +79,7 @@ static ig_win_t wl_ime_active_win(const ig_wl_backend_t *be) {
 }
 
 static void wl_ime_sync(ig_wl_backend_t *be) {
-    if (!be || !be->ctx || !be->ti) return;
+    if (!IG_WL_HAS_FN(ig_doc_set_preedit) || !be || !be->ctx || !be->ti) return;
     ig_win_t win = wl_ime_active_win(be);
     if (ig_win_is_null(win) || !ig_win_is_alive(be->ctx, win)) {
         if (be->ime_enabled) {
@@ -111,7 +115,9 @@ static void wl_ime_sync(ig_wl_backend_t *be) {
     if (node_switched) {
         if (ig_node_is_alive(be->ctx, be->ime_focus_node)) {
             ig_doc_t old_doc = ig_node_get_doc(be->ctx, be->ime_focus_node);
-            if (!ig_doc_is_null(old_doc)) ig_doc_set_preedit(be->ctx, old_doc, "", 0u);
+            if (!ig_doc_is_null(old_doc) && IG_WL_HAS_FN(ig_doc_set_preedit)) {
+                ig_doc_set_preedit(be->ctx, old_doc, "", 0u);
+            }
         }
         wl_ime_reset_pending(be);
     }
@@ -158,7 +164,7 @@ static void wl_ime_sync(ig_wl_backend_t *be) {
 }
 
 static void wl_ime_on_kbd_leave(ig_wl_backend_t *be, ig_win_t prev_kbd_win) {
-    if (!be) return;
+    if (!IG_WL_HAS_FN(ig_doc_set_preedit) || !be) return;
     if (be->ime_enabled) {
         wl_ime_disable_now(be, !ig_win_is_null(prev_kbd_win) ? prev_kbd_win : be->ime_win);
     } else if (be->ctx && !ig_win_is_null(prev_kbd_win) && ig_win_is_alive(be->ctx, prev_kbd_win)) {
@@ -167,7 +173,7 @@ static void wl_ime_on_kbd_leave(ig_wl_backend_t *be, ig_win_t prev_kbd_win) {
 }
 
 static void wl_ime_on_win_destroy(ig_wl_backend_t *be, ig_win_t win) {
-    if (!be || !ig_win_eq(be->ime_win, win)) return;
+    if (!IG_WL_HAS_FN(ig_doc_set_preedit) || !be || !ig_win_eq(be->ime_win, win)) return;
     wl_ime_disable_now(be, IG_WIN_NULL);
     be->ime_entered = false;
     be->ti_surface  = NULL;

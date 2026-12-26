@@ -18,10 +18,14 @@ __attribute__((weak)) uint32_t       ig_uri_list_parse(const char *uri_list, siz
 __attribute__((weak)) void           ig_uri_list_free(char **paths, uint32_t count, const ig_alloc_t *alloc);
 __attribute__((weak)) bool           ig_input_file_drop(ig_ctx_t *ctx, ig_win_t win, float x, float y,
                                                         const char *const *paths, uint32_t count, uint64_t time_ms);
+__attribute__((weak)) void           ig_doc_set_preedit(ig_ctx_t *ctx, ig_doc_t doc, const char *utf8, uint32_t cursor_byte);
 #define IG_WL_HAS_FN(fn) ((fn) != NULL)
 #else
 #define IG_WL_HAS_FN(fn) (1)
 #endif
+
+extern uint32_t g_ig_image_hooks_registered;
+extern uint32_t g_ig_runtime_glsl_registered;
 
 #include "cursor-shape-v1-client-protocol.h"
 #include "fractional-scale-v1-client-protocol.h"
@@ -1267,6 +1271,14 @@ struct ig_wl_session_lock_ops {
     void (*on_backend_destroy)(ig_wl_backend_t *be);
 };
 
+struct ig_wl_layer_ops {
+    bool (*on_win_create)(ig_wl_backend_t *be, ig_wl_win_t *slot, const ig_wl_layer_desc_t *ld);
+    void (*on_popup_parent)(ig_wl_win_t *parent, struct xdg_popup *pop);
+    void (*on_set_size)(ig_wl_win_t *w, uint32_t req_w, uint32_t req_h);
+    void (*on_win_destroy)(ig_wl_backend_t *be, ig_wl_win_t *w);
+    void (*on_backend_destroy)(ig_wl_backend_t *be, bool pre_windows);
+};
+
 static void wl_output_commit_done(ig_wl_output_info_t *o) {
     if (!o || !o->active) return;
     bool was_done = o->done;
@@ -1481,10 +1493,12 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
     } else if (strcmp(iface, zxdg_decoration_manager_v1_interface.name) == 0) {
         be->xdg_dec_mgr = (struct zxdg_decoration_manager_v1 *)wl_registry_bind(
             reg, name, &zxdg_decoration_manager_v1_interface, 1u);
-    } else if (strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
+    } else if (strcmp(iface, "zwlr_layer_shell_v1") == 0) {
+        /* Record global ID + version; bind lazily on ig_wl_layer_create / ig_wl_dismiss_backdrop_create
+         * so standard desktop xdg_toplevel apps strip wlr-layer-shell-unstable-v1 to 0 bytes under LTO. */
         uint32_t bind_ver = ver < 5u ? ver : 5u;
-        be->layer_shell = (struct zwlr_layer_shell_v1 *)wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, bind_ver);
-        be->layer_shell_ver = bind_ver;
+        be->layer_shell_global = name;
+        be->layer_shell_ver    = bind_ver < 1u ? 1u : bind_ver;
     } else if (strcmp(iface, "ext_session_lock_manager_v1") == 0) {
         /* Record global ID; bind lazily on ig_wl_session_lock_acquire() so non-lock apps
          * neither bind privileged lock globals nor pull ext-session-lock-v1 into stripped LTO builds. */
@@ -1497,7 +1511,7 @@ static void reg_global(void *data, struct wl_registry *reg, uint32_t name,
         be->cursor_mgr = (struct wp_cursor_shape_manager_v1 *)wl_registry_bind(reg, name, &wp_cursor_shape_manager_v1_interface, 1u);
     } else if (strcmp(iface, wl_data_device_manager_interface.name) == 0) {
         be->data_mgr = (struct wl_data_device_manager *)wl_registry_bind(reg, name, &wl_data_device_manager_interface, ver < 3u ? ver : 3u);
-    } else if (strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0) {
+    } else if (IG_WL_HAS_FN(ig_doc_set_preedit) && strcmp(iface, zwp_text_input_manager_v3_interface.name) == 0) {
         be->ti_mgr = (struct zwp_text_input_manager_v3 *)wl_registry_bind(reg, name, &zwp_text_input_manager_v3_interface, 1u);
     } else if (strcmp(iface, zwp_linux_dmabuf_v1_interface.name) == 0 && ver >= 4u && !be->dmabuf) {
         be->dmabuf = (struct zwp_linux_dmabuf_v1 *)wl_registry_bind(
@@ -1543,6 +1557,9 @@ static void reg_remove(void *data, struct wl_registry *r, uint32_t name) {
     (void)r;
     ig_wl_backend_t *be = (ig_wl_backend_t *)data;
     if (!be) return;
+    if (be->layer_shell_global == name) {
+        be->layer_shell_global = 0u;
+    }
     if (be->session_lock_mgr_global == name) {
         be->session_lock_mgr_global = 0u;
     }
@@ -1952,77 +1969,11 @@ static bool wl_vtable_win_create(void *ud, ig_win_t win, const char *title, floa
     }
 
     if (ld) {
-        if (!be->comp || !be->layer_shell) {
+        if (!be->layer_ops || !be->layer_ops->on_win_create ||
+            !be->layer_ops->on_win_create(be, slot, ld)) {
             wl_vtable_win_destroy(be, win);
             return false;
         }
-        struct wl_output *target_out = NULL;
-        if (ld->output_name && ld->output_name[0]) {
-            const ig_wl_output_info_t *oi = ig_wl_backend_find_output_by_name(be, ld->output_name);
-            if (!oi || !oi->wl_out) {
-                wl_vtable_win_destroy(be, win);
-                return false;
-            }
-            target_out = oi->wl_out;
-        }
-        slot->wl_surf = wl_compositor_create_surface(be->comp);
-        if (!slot->wl_surf) { wl_vtable_win_destroy(be, win); return false; }
-        wl_surface_add_listener(slot->wl_surf, &k_wl_surf_l, slot);
-        if (slot->transparent) {
-            wl_surface_set_opaque_region(slot->wl_surf, NULL);
-        }
-        const char *ns = (ld->namespace_name && ld->namespace_name[0]) ? ld->namespace_name : "igni";
-        slot->layer_surf = zwlr_layer_shell_v1_get_layer_surface(
-            be->layer_shell, slot->wl_surf, target_out, (uint32_t)ld->layer, ns);
-        if (!slot->layer_surf) { wl_vtable_win_destroy(be, win); return false; }
-        zwlr_layer_surface_v1_add_listener(slot->layer_surf, &k_layer_surf_l, slot);
-        bool stretch_x = ((ld->anchor & (IG_WL_ANCHOR_LEFT | IG_WL_ANCHOR_RIGHT)) ==
-                          (IG_WL_ANCHOR_LEFT | IG_WL_ANCHOR_RIGHT));
-        bool stretch_y = ((ld->anchor & (IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_BOTTOM)) ==
-                          (IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_BOTTOM));
-        uint32_t init_req_w = ld->width;
-        uint32_t init_req_h = ld->height;
-        if (!stretch_x && init_req_w == 0u && ld->fit_content_w) {
-            init_req_w = ld->min_width > 0u ? ld->min_width : 64u;
-        }
-        if (!stretch_y && init_req_h == 0u && ld->fit_content_h) {
-            init_req_h = ld->min_height > 0u ? ld->min_height : 64u;
-        }
-        slot->layer_req_w = init_req_w;
-        slot->layer_req_h = init_req_h;
-        zwlr_layer_surface_v1_set_size(slot->layer_surf, init_req_w, init_req_h);
-        zwlr_layer_surface_v1_set_anchor(slot->layer_surf, ld->anchor);
-        zwlr_layer_surface_v1_set_margin(slot->layer_surf, ld->margin_top, ld->margin_right,
-                                         ld->margin_bottom, ld->margin_left);
-        zwlr_layer_surface_v1_set_exclusive_zone(slot->layer_surf, ld->exclusive_zone);
-        zwlr_layer_surface_v1_set_keyboard_interactivity(
-            slot->layer_surf, wl_kb_mode_for_protocol(be, ld->keyboard_interactivity));
-
-        if (be->viewporter) {
-            slot->viewport = wp_viewporter_get_viewport(be->viewporter, slot->wl_surf);
-        }
-        if (be->frac_mgr) {
-            slot->frac_scale = wp_fractional_scale_manager_v1_get_fractional_scale(be->frac_mgr, slot->wl_surf);
-            if (slot->frac_scale) wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
-        }
-
-        wl_surface_commit(slot->wl_surf);
-        wl_display_roundtrip(be->dpy);
-        if (slot->close_requested) {
-            wl_vtable_win_destroy(be, win);
-            return false;
-        }
-        sync_win_surface_scale(slot);
-        slot->needs_resize = false;
-        bool vk_ok = be->vk_headless_fallback
-            ? ig_vk_surf_init_headless_ex(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h, slot->transparent)
-            : ig_vk_surf_init_wayland_ex(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf,
-                                         slot->phys_w, slot->phys_h, slot->transparent);
-        if (!vk_ok) {
-            wl_vtable_win_destroy(be, win);
-            return false;
-        }
-        wl_win_sync_output_subpixel(be, slot);
         be->pending_win_create_ok = true;
         return true;
     }
@@ -2146,8 +2097,8 @@ static bool wl_vtable_popup_create(void *ud, ig_win_t win, ig_win_t parent_win,
     slot->xdg_pop = xdg_surface_get_popup(slot->xdg_surf, parent->xdg_surf, pos);
     xdg_positioner_destroy(pos);
     if (!slot->xdg_pop) { wl_vtable_win_destroy(be, win); return false; }
-    if (!parent->xdg_surf && parent->layer_surf) {
-        zwlr_layer_surface_v1_get_popup(parent->layer_surf, slot->xdg_pop);
+    if (!parent->xdg_surf && parent->layer_surf && be->layer_ops && be->layer_ops->on_popup_parent) {
+        be->layer_ops->on_popup_parent(parent, slot->xdg_pop);
     }
     xdg_popup_add_listener(slot->xdg_pop, &k_xdg_pop_l, slot);
 
@@ -2202,7 +2153,9 @@ static void wl_vtable_win_destroy(void *ud, ig_win_t win) {
     if (w->lock_surf && be->session_lock_ops && be->session_lock_ops->on_win_destroy) {
         be->session_lock_ops->on_win_destroy(be, w);
     }
-    if (w->layer_surf) zwlr_layer_surface_v1_destroy(w->layer_surf);
+    if (w->layer_surf && be->layer_ops && be->layer_ops->on_win_destroy) {
+        be->layer_ops->on_win_destroy(be, w);
+    }
     if (w->xdg_pop)    xdg_popup_destroy(w->xdg_pop);
     if (w->xdg_dec)    zxdg_toplevel_decoration_v1_destroy(w->xdg_dec);
     if (w->xdg_top)    xdg_toplevel_destroy(w->xdg_top);
@@ -2501,6 +2454,7 @@ static bool wl_vtable_open_url(void *ud, const char *url) {
 
 static bool wl_vtable_image_create_rgba8(void *ud, ig_image_t img, const uint8_t *pixels,
                                          uint32_t w, uint32_t h, uint32_t flags) {
+    if (!g_ig_image_hooks_registered) return false;
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     if (!be) return false;
     return ig_vk_image_create_rgba8(&be->vk, img, pixels, w, h, flags);
@@ -2508,6 +2462,7 @@ static bool wl_vtable_image_create_rgba8(void *ud, ig_image_t img, const uint8_t
 
 static bool wl_vtable_image_update_rgba8(void *ud, ig_image_t img, const uint8_t *pixels,
                                          uint32_t w, uint32_t h) {
+    if (!g_ig_image_hooks_registered) return false;
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     if (!be) return false;
     return ig_vk_image_update_rgba8(&be->vk, img, pixels, w, h);
@@ -2515,12 +2470,14 @@ static bool wl_vtable_image_update_rgba8(void *ud, ig_image_t img, const uint8_t
 
 static bool wl_vtable_image_create_external(void *ud, ig_image_t img,
                                             const ig_external_image_desc_t *desc) {
+    if (!g_ig_image_hooks_registered) return false;
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     if (!be) return false;
     return ig_vk_image_create_external(&be->vk, img, desc);
 }
 
 static void wl_vtable_image_destroy(void *ud, ig_image_t img) {
+    if (!g_ig_image_hooks_registered) return;
     ig_wl_backend_t *be = (ig_wl_backend_t *)ud;
     if (!be) return;
     ig_vk_image_destroy(&be->vk, img);
@@ -2533,6 +2490,9 @@ static bool wl_vtable_compile_glsl_spv(void *ud, const char *glsl_src, size_t gl
     if (out_words) *out_words = NULL;
     if (out_word_count) *out_word_count = 0u;
     if (err_buf && err_cap > 0u) err_buf[0] = '\0';
+#ifdef IG_NO_CTL
+    if (!g_ig_runtime_glsl_registered) return false;
+#endif
     if (!glsl_src || glsl_len == 0u || !out_words || !out_word_count) {
         if (err_buf && err_cap > 0u) snprintf(err_buf, err_cap, "empty GLSL source");
         return false;
@@ -2746,7 +2706,7 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
             be->data_dev = wl_data_device_manager_get_data_device(be->data_mgr, be->seat);
             wl_data_device_add_listener(be->data_dev, &k_ddev_l, be);
         }
-        if (be->ti_mgr && be->seat) {
+        if (IG_WL_HAS_FN(ig_doc_set_preedit) && be->ti_mgr && be->seat) {
             be->ti = zwp_text_input_manager_v3_get_text_input(be->ti_mgr, be->seat);
             if (be->ti) zwp_text_input_v3_add_listener(be->ti, &k_ti_l, be);
         }
@@ -2833,8 +2793,8 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
      * while Vulkan/Wayland are alive; ig_ctx_destroy() clears async hooks on ctx
      * before freeing it, so never dereference a potentially-freed be->ctx here. */
     be->ctx = NULL;
-    while (be->dismiss_backdrops) {
-        ig_wl_dismiss_backdrop_destroy(be->dismiss_backdrops);
+    if (be->layer_ops && be->layer_ops->on_backend_destroy) {
+        be->layer_ops->on_backend_destroy(be, true);
     }
     if (be->session_lock_ops && be->session_lock_ops->on_backend_destroy) {
         be->session_lock_ops->on_backend_destroy(be);
@@ -2863,17 +2823,18 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     wl_offers_destroy_all_for(be);
     if (be->data_dev)   wl_data_device_destroy(be->data_dev);
     if (be->data_mgr)   wl_data_device_manager_destroy(be->data_mgr);
-    if (be->ti)         zwp_text_input_v3_destroy(be->ti);
-    if (be->ti_mgr)     zwp_text_input_manager_v3_destroy(be->ti_mgr);
+    if (IG_WL_HAS_FN(ig_doc_set_preedit)) {
+        if (be->ti)     zwp_text_input_v3_destroy(be->ti);
+        if (be->ti_mgr) zwp_text_input_manager_v3_destroy(be->ti_mgr);
+    }
     if (be->dmabuf_fb)  zwp_linux_dmabuf_feedback_v1_destroy(be->dmabuf_fb);
     if (be->dmabuf)     zwp_linux_dmabuf_v1_destroy(be->dmabuf);
     if (be->cursor_dev) wp_cursor_shape_device_v1_destroy(be->cursor_dev);
     if (be->cursor_mgr) wp_cursor_shape_manager_v1_destroy(be->cursor_mgr);
     if (be->frac_mgr)   wp_fractional_scale_manager_v1_destroy(be->frac_mgr);
     if (be->viewporter) wp_viewporter_destroy(be->viewporter);
-    if (be->layer_shell) {
-        if (be->layer_shell_ver >= 3u) zwlr_layer_shell_v1_destroy(be->layer_shell);
-        else                           wl_proxy_destroy((struct wl_proxy *)be->layer_shell);
+    if (be->layer_ops && be->layer_ops->on_backend_destroy) {
+        be->layer_ops->on_backend_destroy(be, false);
     }
     if (be->xdg_dec_mgr) zxdg_decoration_manager_v1_destroy(be->xdg_dec_mgr);
     if (be->xdg_base)   xdg_wm_base_destroy(be->xdg_base);
@@ -3109,13 +3070,133 @@ void ig_wl_backend_set_output_callbacks(ig_wl_backend_t *be,
 
 /* ==================== Multi-Surface wlr-layer-shell API ==================== */
 
+static bool wl_layer_op_win_create(ig_wl_backend_t *be, ig_wl_win_t *slot,
+                                   const ig_wl_layer_desc_t *ld) {
+    if (!be->comp || !be->layer_shell) return false;
+    struct wl_output *target_out = NULL;
+    if (ld->output_name && ld->output_name[0]) {
+        const ig_wl_output_info_t *oi = ig_wl_backend_find_output_by_name(be, ld->output_name);
+        if (!oi || !oi->wl_out) return false;
+        target_out = oi->wl_out;
+    }
+    slot->wl_surf = wl_compositor_create_surface(be->comp);
+    if (!slot->wl_surf) return false;
+    wl_surface_add_listener(slot->wl_surf, &k_wl_surf_l, slot);
+    if (slot->transparent) {
+        wl_surface_set_opaque_region(slot->wl_surf, NULL);
+    }
+    const char *ns = (ld->namespace_name && ld->namespace_name[0]) ? ld->namespace_name : "igni";
+    slot->layer_surf = zwlr_layer_shell_v1_get_layer_surface(
+        be->layer_shell, slot->wl_surf, target_out, (uint32_t)ld->layer, ns);
+    if (!slot->layer_surf) return false;
+    zwlr_layer_surface_v1_add_listener(slot->layer_surf, &k_layer_surf_l, slot);
+    bool stretch_x = ((ld->anchor & (IG_WL_ANCHOR_LEFT | IG_WL_ANCHOR_RIGHT)) ==
+                      (IG_WL_ANCHOR_LEFT | IG_WL_ANCHOR_RIGHT));
+    bool stretch_y = ((ld->anchor & (IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_BOTTOM)) ==
+                      (IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_BOTTOM));
+    uint32_t init_req_w = ld->width;
+    uint32_t init_req_h = ld->height;
+    if (!stretch_x && init_req_w == 0u && ld->fit_content_w) {
+        init_req_w = ld->min_width > 0u ? ld->min_width : 64u;
+    }
+    if (!stretch_y && init_req_h == 0u && ld->fit_content_h) {
+        init_req_h = ld->min_height > 0u ? ld->min_height : 64u;
+    }
+    slot->layer_req_w = init_req_w;
+    slot->layer_req_h = init_req_h;
+    zwlr_layer_surface_v1_set_size(slot->layer_surf, init_req_w, init_req_h);
+    zwlr_layer_surface_v1_set_anchor(slot->layer_surf, ld->anchor);
+    zwlr_layer_surface_v1_set_margin(slot->layer_surf, ld->margin_top, ld->margin_right,
+                                     ld->margin_bottom, ld->margin_left);
+    zwlr_layer_surface_v1_set_exclusive_zone(slot->layer_surf, ld->exclusive_zone);
+    zwlr_layer_surface_v1_set_keyboard_interactivity(
+        slot->layer_surf, wl_kb_mode_for_protocol(be, ld->keyboard_interactivity));
+
+    if (be->viewporter) {
+        slot->viewport = wp_viewporter_get_viewport(be->viewporter, slot->wl_surf);
+    }
+    if (be->frac_mgr) {
+        slot->frac_scale = wp_fractional_scale_manager_v1_get_fractional_scale(be->frac_mgr, slot->wl_surf);
+        if (slot->frac_scale) wp_fractional_scale_v1_add_listener(slot->frac_scale, &k_frac_l, slot);
+    }
+
+    wl_surface_commit(slot->wl_surf);
+    wl_display_roundtrip(be->dpy);
+    if (slot->close_requested) return false;
+    sync_win_surface_scale(slot);
+    slot->needs_resize = false;
+    bool vk_ok = be->vk_headless_fallback
+        ? ig_vk_surf_init_headless_ex(&be->vk, &slot->vk_surf, slot->phys_w, slot->phys_h, slot->transparent)
+        : ig_vk_surf_init_wayland_ex(&be->vk, &slot->vk_surf, be->dpy, slot->wl_surf,
+                                     slot->phys_w, slot->phys_h, slot->transparent);
+    if (!vk_ok) return false;
+    wl_win_sync_output_subpixel(be, slot);
+    return true;
+}
+
+static void wl_layer_op_popup_parent(ig_wl_win_t *parent, struct xdg_popup *pop) {
+    if (parent && parent->layer_surf && pop) {
+        zwlr_layer_surface_v1_get_popup(parent->layer_surf, pop);
+    }
+}
+
+static void wl_layer_op_set_size(ig_wl_win_t *w, uint32_t req_w, uint32_t req_h) {
+    if (w && w->layer_surf) {
+        zwlr_layer_surface_v1_set_size(w->layer_surf, req_w, req_h);
+    }
+}
+
+static void wl_layer_op_win_destroy(ig_wl_backend_t *be, ig_wl_win_t *w) {
+    (void)be;
+    if (w && w->layer_surf) {
+        zwlr_layer_surface_v1_destroy(w->layer_surf);
+        w->layer_surf = NULL;
+    }
+}
+
+static void wl_layer_op_backend_destroy(ig_wl_backend_t *be, bool pre_windows) {
+    if (!be) return;
+    if (pre_windows) {
+        while (be->dismiss_backdrops) {
+            ig_wl_dismiss_backdrop_destroy(be->dismiss_backdrops);
+        }
+        return;
+    }
+    if (be->layer_shell) {
+        if (be->layer_shell_ver >= 3u) zwlr_layer_shell_v1_destroy(be->layer_shell);
+        else                           wl_proxy_destroy((struct wl_proxy *)be->layer_shell);
+        be->layer_shell = NULL;
+    }
+    be->layer_ops = NULL;
+}
+
+static const ig_wl_layer_ops_t k_layer_ops = {
+    .on_win_create      = wl_layer_op_win_create,
+    .on_popup_parent    = wl_layer_op_popup_parent,
+    .on_set_size        = wl_layer_op_set_size,
+    .on_win_destroy     = wl_layer_op_win_destroy,
+    .on_backend_destroy = wl_layer_op_backend_destroy,
+};
+
+static bool wl_ensure_layer_shell(ig_wl_backend_t *be) {
+    if (!be) return false;
+    be->layer_ops = &k_layer_ops;
+    if (be->headless || be->layer_shell != NULL) return true;
+    if (!be->reg || be->layer_shell_global == 0u) return false;
+    uint32_t ver = be->layer_shell_ver > 0u ? be->layer_shell_ver : 1u;
+    be->layer_shell = (struct zwlr_layer_shell_v1 *)wl_registry_bind(
+        be->reg, be->layer_shell_global, &zwlr_layer_shell_v1_interface, ver);
+    return be->layer_shell != NULL;
+}
+
 bool ig_wl_backend_has_layer_shell(const ig_wl_backend_t *be) {
     if (!be) return false;
-    return be->headless || (be->layer_shell != NULL);
+    return be->headless || (be->layer_shell != NULL) || (be->layer_shell_global != 0u);
 }
 
 ig_win_t ig_wl_layer_create(ig_wl_backend_t *be, const ig_wl_layer_desc_t *desc) {
     if (!be || !be->ctx || !desc) return IG_WIN_NULL;
+    if (!wl_ensure_layer_shell(be)) return IG_WIN_NULL;
     if (!be->headless && (!be->comp || !be->layer_shell)) return IG_WIN_NULL;
 
     const ig_wl_output_info_t *out = NULL;
@@ -3143,6 +3224,9 @@ ig_win_t ig_wl_layer_create(ig_wl_backend_t *be, const ig_wl_layer_desc_t *desc)
     }
 
     const char *title = (desc->namespace_name && desc->namespace_name[0]) ? desc->namespace_name : "igni-layer";
+    if (desc->fit_content_w || desc->fit_content_h) {
+        be->measure_win_content_fn = ig_layout_measure_win_content;
+    }
     be->pending_layer_desc    = desc;
     be->pending_win_create_ok = false;
     ig_win_t win = ig_win_create(be->ctx, title, init_w, init_h, init_dpi);
@@ -3329,7 +3413,7 @@ ig_wl_dismiss_backdrop_t *ig_wl_dismiss_backdrop_create(ig_wl_backend_t *be,
                                                          ig_wl_layer_t layer,
                                                          ig_wl_dismiss_fn on_dismiss,
                                                          void *ud) {
-    if (!be) return NULL;
+    if (!be || !wl_ensure_layer_shell(be)) return NULL;
     if (!be->headless && (!be->comp || !be->layer_shell || !be->shm || !be->viewporter)) return NULL;
 
     struct wl_output *target_out = NULL;

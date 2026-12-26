@@ -393,7 +393,7 @@ static void wv_dom_snap_free(wv_dom_snap_t *s) {
     wv_nodes_free(&s->nodes);
 }
 
-static bool wv_parse_dom_snapshot(const char *json, int vp_w, int vp_h, wv_dom_snap_t *out) {
+static __attribute__((noinline)) bool wv_parse_dom_snapshot(const char *json, int vp_w, int vp_h, wv_dom_snap_t *out) {
     memset(out, 0, sizeof(*out));
     wv_nodes_init(&out->nodes);
     if (!json) return false;
@@ -507,7 +507,7 @@ static double wv_rect_delta(const wv_node_t *a, const wv_node_t *b) {
  * and browser `#ig-a11y-root` by (compatible role, trimmed label, occurrence).
  * Enforces max_rect_delta <= cfg->max_rect_delta AND zero missing interactive/landmark nodes.
  */
-static void wv_compare_geometry(const wv_node_list_t *native_nodes,
+static __attribute__((noinline)) void wv_compare_geometry(const wv_node_list_t *native_nodes,
                                 const wv_dom_snap_t *snap,
                                 const wv_vp_t *vp,
                                 double max_rect_delta_px,
@@ -1391,7 +1391,7 @@ typedef struct {
     char               error[256];
 } wv_chr_gl2_ctx_t;
 
-static bool wv_cdp_wait_for_id(ig_ws_t *ws, ig_browser_proc_t *bp, int want_id,
+static __attribute__((noinline)) bool wv_cdp_wait_for_id(ig_ws_t *ws, ig_browser_proc_t *bp, int want_id,
                                int timeout_ms, char **out_msg,
                                wv_cdp_tab_t *tabs, int ntabs, wv_runtime_res_t *rt) {
     if (out_msg) *out_msg = NULL;
@@ -1483,7 +1483,7 @@ static void wv_build_route_settle_expr(int fc_before, char *out, size_t cap) {
         fc_before);
 }
 
-static bool wv_cdp_nav_route_settle(ig_ws_t *ws, ig_browser_proc_t *bp, int *next_id,
+static __attribute__((noinline)) bool wv_cdp_nav_route_settle(ig_ws_t *ws, ig_browser_proc_t *bp, int *next_id,
                                     const char *session_id, const char *route,
                                     int settle_to_ms, int eval_to_ms, int raf_to_ms,
                                     wv_cdp_tab_t *tabs, int ntabs, const char *log_label,

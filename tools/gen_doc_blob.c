@@ -173,54 +173,12 @@ static const site_doc_page_t k_extra_docs[3] = {
 
 #define EXTRA_DOC_COUNT ((uint32_t)(sizeof(k_extra_docs) / sizeof(k_extra_docs[0])))
 
-/* ==================== Deduplicated String Pool ==================== */
-
-typedef struct {
-    char    *data;
-    uint32_t size;
-    uint32_t cap;
-    uint32_t *offs;
-    uint32_t count;
-    uint32_t ocap;
-} strpool_t;
-
-static void sp_init(strpool_t *sp) {
-    sp->cap  = 16384u;
-    sp->data = (char *)malloc(sp->cap);
-    sp->size = 1u;
-    sp->data[0] = '\0'; /* offset 0 = "" */
-    sp->ocap = 1024u;
-    sp->offs = (uint32_t *)malloc(sp->ocap * sizeof(uint32_t));
-    sp->offs[0] = 0u;
-    sp->count = 1u;
-}
-
-static uint32_t sp_intern(strpool_t *sp, const char *s) {
-    if (!s) return IG_DOC_STR_NULL;
-    if (s[0] == '\0') return 0u;
-    for (uint32_t i = 0u; i < sp->count; i++) {
-        if (strcmp(sp->data + sp->offs[i], s) == 0) return sp->offs[i];
-    }
-    uint32_t slen = (uint32_t)strlen(s) + 1u;
-    if (sp->size + slen > sp->cap) {
-        while (sp->size + slen > sp->cap) sp->cap *= 2u;
-        sp->data = (char *)realloc(sp->data, sp->cap);
-    }
-    uint32_t off = sp->size;
-    memcpy(sp->data + off, s, slen);
-    sp->size += slen;
-    if (sp->count >= sp->ocap) {
-        sp->ocap *= 2u;
-        sp->offs = (uint32_t *)realloc(sp->offs, sp->ocap * sizeof(uint32_t));
-    }
-    sp->offs[sp->count++] = off;
-    return off;
-}
-
-static void sp_free(strpool_t *sp) {
-    free(sp->data);
-    free(sp->offs);
-}
+/* ==================== Domain-Grouped & Suffix-Deduplicated String Pool ==================== */
+#include "ig_strpool_opt.h"
+typedef ig_opt_strpool_t strpool_t;
+#define sp_init     ig_sp_init
+#define sp_free     ig_sp_free
+#define sp_finalize ig_sp_finalize
 
 /* ==================== Main Packer ==================== */
 
@@ -383,19 +341,21 @@ int main(int argc, char **argv) {
     ig_doc_rec_t *doc_recs = (ig_doc_rec_t *)calloc(doc_n, sizeof(ig_doc_rec_t));
     for (uint32_t i = 0u; i < doc_n; i++) {
         const site_doc_page_t *p = merged_docs[i];
-        doc_recs[i].slug         = sp_intern(&sp, p->slug);
-        doc_recs[i].section      = sp_intern(&sp, p->section);
-        doc_recs[i].title        = sp_intern(&sp, p->title);
-        doc_recs[i].subtitle     = sp_intern(&sp, p->subtitle);
-        doc_recs[i].badge        = sp_intern(&sp, p->badge);
-        doc_recs[i].lead         = sp_intern(&sp, p->lead);
-        doc_recs[i].body_a       = sp_intern(&sp, p->body_a);
-        doc_recs[i].heading_b    = sp_intern(&sp, p->heading_b);
-        doc_recs[i].body_b       = sp_intern(&sp, p->body_b);
-        doc_recs[i].code_title   = sp_intern(&sp, p->code_title);
-        doc_recs[i].code_snippet = sp_intern(&sp, p->code_snippet);
-        doc_recs[i].demo_title   = sp_intern(&sp, p->demo_title);
-        doc_recs[i].demo_caption = sp_intern(&sp, p->demo_caption);
+        ig_sp_bind(&sp, &doc_recs[i].slug,         p->slug,         IG_SP_DOM_META);
+        ig_sp_bind(&sp, &doc_recs[i].section,      p->section,      IG_SP_DOM_META);
+        ig_sp_bind(&sp, &doc_recs[i].title,        p->title,        IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &doc_recs[i].subtitle,     p->subtitle,     IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &doc_recs[i].badge,        p->badge,        IG_SP_DOM_META);
+        ig_sp_bind(&sp, &doc_recs[i].lead,         p->lead,         IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &doc_recs[i].body_a,       p->body_a,       IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &doc_recs[i].heading_b,    p->heading_b,    IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &doc_recs[i].body_b,       p->body_b,       IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &doc_recs[i].code_title,   p->code_title,   IG_SP_DOM_META);
+        ig_sp_bind(&sp, &doc_recs[i].code_snippet, p->code_snippet, IG_SP_DOM_CODE);
+        ig_sp_bind(&sp, &doc_recs[i].demo_title,   p->demo_title,   IG_SP_DOM_META);
+        /* Note: for blueprint docs, demo_caption holds extra_src C11 code */
+        ig_sp_bind(&sp, &doc_recs[i].demo_caption, p->demo_caption,
+                   (p->section && strcmp(p->section, "Blueprints") == 0) ? IG_SP_DOM_CODE : IG_SP_DOM_PROSE);
     }
 
     ig_comp_page_rec_t *cp_recs = (ig_comp_page_rec_t *)calloc(SITE_COMP_COUNT, sizeof(ig_comp_page_rec_t));
@@ -403,35 +363,35 @@ int main(int argc, char **argv) {
     uint32_t pr_pos = 0u;
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *p = site_get_comp_page(i);
-        cp_recs[i].slug          = sp_intern(&sp, p->slug);
-        cp_recs[i].category      = sp_intern(&sp, p->category);
-        cp_recs[i].title         = sp_intern(&sp, p->title);
-        cp_recs[i].short_label   = sp_intern(&sp, p->short_label);
-        cp_recs[i].subtitle      = sp_intern(&sp, p->subtitle);
-        cp_recs[i].badge         = sp_intern(&sp, p->badge);
-        cp_recs[i].overview      = sp_intern(&sp, p->overview);
-        cp_recs[i].code_title    = sp_intern(&sp, p->code_title);
-        cp_recs[i].code_snippet  = sp_intern(&sp, p->code_snippet);
-        cp_recs[i].kb_contract   = sp_intern(&sp, p->kb_contract);
-        cp_recs[i].wcag_contract = sp_intern(&sp, p->wcag_contract);
+        ig_sp_bind(&sp, &cp_recs[i].slug,          p->slug,          IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cp_recs[i].category,      p->category,      IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cp_recs[i].title,         p->title,         IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &cp_recs[i].short_label,   p->short_label,   IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cp_recs[i].subtitle,      p->subtitle,      IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &cp_recs[i].badge,         p->badge,         IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cp_recs[i].overview,      p->overview,      IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &cp_recs[i].code_title,    p->code_title,    IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cp_recs[i].code_snippet,  p->code_snippet,  IG_SP_DOM_CODE);
+        ig_sp_bind(&sp, &cp_recs[i].kb_contract,   p->kb_contract,   IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &cp_recs[i].wcag_contract, p->wcag_contract, IG_SP_DOM_PROSE);
         cp_recs[i].prop_start    = pr_pos;
         cp_recs[i].prop_count    = p->prop_count;
         for (uint32_t j = 0u; j < p->prop_count; j++) {
-            pr_recs[pr_pos].name    = sp_intern(&sp, p->props[j].name);
-            pr_recs[pr_pos].type    = sp_intern(&sp, p->props[j].type);
-            pr_recs[pr_pos].def_val = sp_intern(&sp, p->props[j].def_val);
-            pr_recs[pr_pos].desc    = sp_intern(&sp, p->props[j].desc);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].name,    p->props[j].name,    IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].type,    p->props[j].type,    IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].def_val, p->props[j].def_val, IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].desc,    p->props[j].desc,    IG_SP_DOM_PROSE);
             pr_pos++;
         }
     }
 
     ig_comp_cat_rec_t *cat_recs = (ig_comp_cat_rec_t *)calloc(cat_n, sizeof(ig_comp_cat_rec_t));
     for (uint32_t i = 0u; i < cat_n; i++) {
-        cat_recs[i].name     = sp_intern(&sp, cat[i].name);
-        cat_recs[i].category = sp_intern(&sp, cat[i].category);
+        ig_sp_bind(&sp, &cat_recs[i].name,     cat[i].name,     IG_SP_DOM_IDENT);
+        ig_sp_bind(&sp, &cat_recs[i].category, cat[i].category, IG_SP_DOM_META);
         cat_recs[i].page_idx = cat[i].page_idx;
-        cat_recs[i].badge    = sp_intern(&sp, cat[i].badge);
-        cat_recs[i].summary  = sp_intern(&sp, cat[i].summary);
+        ig_sp_bind(&sp, &cat_recs[i].badge,    cat[i].badge,    IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cat_recs[i].summary,  cat[i].summary,  IG_SP_DOM_PROSE);
         cat_recs[i].icon     = (uint32_t)cat[i].icon;
     }
 
@@ -440,12 +400,12 @@ int main(int argc, char **argv) {
     uint32_t ap_pos = 0u;
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
         const site_api_sym_t *s = &k_site_api_syms[i];
-        api_recs[i].name         = sp_intern(&sp, s->name);
-        api_recs[i].category     = sp_intern(&sp, s->category);
-        api_recs[i].header       = sp_intern(&sp, s->header);
-        api_recs[i].chapter_slug = sp_intern(&sp, s->chapter_slug);
-        api_recs[i].signature    = sp_intern(&sp, s->signature);
-        api_recs[i].summary      = sp_intern(&sp, s->summary);
+        ig_sp_bind(&sp, &api_recs[i].name,         s->name,         IG_SP_DOM_IDENT);
+        ig_sp_bind(&sp, &api_recs[i].category,     s->category,     IG_SP_DOM_META);
+        ig_sp_bind(&sp, &api_recs[i].header,       s->header,       IG_SP_DOM_META);
+        ig_sp_bind(&sp, &api_recs[i].chapter_slug, s->chapter_slug, IG_SP_DOM_META);
+        ig_sp_bind(&sp, &api_recs[i].signature,    s->signature,    IG_SP_DOM_SIG);
+        ig_sp_bind(&sp, &api_recs[i].summary,      s->summary,      IG_SP_DOM_PROSE);
         api_recs[i].param_start  = ap_pos;
         api_recs[i].related[0]   = s->related[0];
         api_recs[i].related[1]   = s->related[1];
@@ -453,12 +413,19 @@ int main(int argc, char **argv) {
         api_recs[i].kind         = (uint8_t)s->kind;
         api_recs[i].param_count  = s->param_count;
         for (uint8_t j = 0u; j < s->param_count; j++) {
-            ap_recs[ap_pos].name = sp_intern(&sp, s->params[j].name);
-            ap_recs[ap_pos].type = sp_intern(&sp, s->params[j].type);
-            ap_recs[ap_pos].desc = sp_intern(&sp, s->params[j].desc);
+            ig_sp_bind(&sp, &ap_recs[ap_pos].name, s->params[j].name, IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &ap_recs[ap_pos].type, s->params[j].type, IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &ap_recs[ap_pos].desc, s->params[j].desc, IG_SP_DOM_PROSE);
             ap_pos++;
         }
     }
+
+    uint32_t init_recs[IG_INIT_TMPL_COUNT];
+    for (int i = 0; i < IG_INIT_TMPL_COUNT; i++) {
+        uint8_t dom = (i <= 4 || i == 13) ? IG_SP_DOM_CODE : IG_SP_DOM_PROSE;
+        ig_sp_bind(&sp, &init_recs[i], k_igni_init_templates[i], dom);
+    }
+    sp_finalize(&sp);
 
     /* 3. Assemble contiguous aligned flat binary blob */
     ig_doc_blob_hdr_t hdr;
@@ -471,6 +438,7 @@ int main(int argc, char **argv) {
     hdr.comp_cat_count  = cat_n;
     hdr.api_sym_count   = SITE_API_SYM_COUNT;
     hdr.api_param_count = total_api_params;
+    hdr.init_tmpl_count = (uint32_t)IG_INIT_TMPL_COUNT;
 
     uint32_t off = align4((uint32_t)sizeof(hdr));
     hdr.docs_off       = off; off += align4(doc_n * (uint32_t)sizeof(ig_doc_rec_t));
@@ -479,24 +447,27 @@ int main(int argc, char **argv) {
     hdr.comp_cat_off   = off; off += align4(cat_n * (uint32_t)sizeof(ig_comp_cat_rec_t));
     hdr.api_syms_off   = off; off += align4(SITE_API_SYM_COUNT * (uint32_t)sizeof(ig_api_sym_rec_t));
     hdr.api_params_off = off; off += align4(total_api_params * (uint32_t)sizeof(ig_api_param_rec_t));
+    hdr.init_tmpls_off = off; off += align4((uint32_t)IG_INIT_TMPL_COUNT * (uint32_t)sizeof(uint32_t));
     hdr.strtab_off     = off;
     hdr.strtab_size    = sp.size;
     uint32_t raw_size  = off + sp.size;
 
     uint8_t *raw = (uint8_t *)calloc(1u, raw_size);
-    memcpy(raw,                      &hdr,     sizeof(hdr));
-    memcpy(raw + hdr.docs_off,       doc_recs, doc_n * sizeof(ig_doc_rec_t));
-    memcpy(raw + hdr.comp_pages_off, cp_recs,  SITE_COMP_COUNT * sizeof(ig_comp_page_rec_t));
+    memcpy(raw,                      &hdr,      sizeof(hdr));
+    memcpy(raw + hdr.docs_off,       doc_recs,  doc_n * sizeof(ig_doc_rec_t));
+    memcpy(raw + hdr.comp_pages_off, cp_recs,   SITE_COMP_COUNT * sizeof(ig_comp_page_rec_t));
     if (total_props > 0u) memcpy(raw + hdr.comp_props_off, pr_recs, total_props * sizeof(ig_comp_prop_rec_t));
-    memcpy(raw + hdr.comp_cat_off,   cat_recs, cat_n * sizeof(ig_comp_cat_rec_t));
-    memcpy(raw + hdr.api_syms_off,   api_recs, SITE_API_SYM_COUNT * sizeof(ig_api_sym_rec_t));
+    memcpy(raw + hdr.comp_cat_off,   cat_recs,  cat_n * sizeof(ig_comp_cat_rec_t));
+    memcpy(raw + hdr.api_syms_off,   api_recs,  SITE_API_SYM_COUNT * sizeof(ig_api_sym_rec_t));
     if (total_api_params > 0u) memcpy(raw + hdr.api_params_off, ap_recs, total_api_params * sizeof(ig_api_param_rec_t));
-    memcpy(raw + hdr.strtab_off,     sp.data,  sp.size);
+    memcpy(raw + hdr.init_tmpls_off, init_recs, sizeof(init_recs));
+    memcpy(raw + hdr.strtab_off,     sp.data,   sp.size);
 
     free(doc_recs); free(cp_recs); free(pr_recs); free(cat_recs); free(api_recs); free(ap_recs);
     sp_free(&sp);
 
-    /* 4. Compress with pure-C11 RFC 1951 DEFLATE (2 blocks: binary POD tables + ASCII string pool) & self-verify */
+    /* 4. Byte-shuffle POD record tables into 4 byte planes & compress with RFC 1951 DEFLATE */
+    ig_pod_byte_shuffle4(raw, (uint32_t)sizeof(hdr), hdr.strtab_off);
     size_t zlen = 0u;
     uint8_t *zbuf = ig_deflate_raw_split(raw, raw_size, hdr.strtab_off, &zlen);
 

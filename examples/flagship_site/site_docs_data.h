@@ -6,11 +6,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_DOC_COUNT
-#define SITE_DOC_COUNT          18u
-#define SITE_DOC_HANDBOOK_COUNT 17u
-#define SITE_DOC_API_IDX        17u
+#define SITE_DOC_COUNT          19u
+#define SITE_DOC_HANDBOOK_COUNT 18u
+#define SITE_DOC_API_IDX        18u
 
-/* ==================== 17-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
+/* ==================== 18-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
 static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     /* 00: quick-start */
@@ -790,7 +790,64 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Drag to pan, scroll or click Zoom buttons to scale, and click any control node to inspect live coordinates with 0 layout passes.",
     },
 
-    /* 17: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
+    /* 17: custom-components */
+    {
+        .slug         = "custom-components",
+        .section      = "Application Patterns",
+        .title        = "Authoring Custom Components & C11 Widget Libraries",
+        .subtitle     = "Build reusable leaf widgets, slotted `{ ... }` containers, and zero-boilerplate `ig_node_*` decorators in pure ISO C11.",
+        .badge        = "Ch. 18",
+        .lead         = "Igni is a public C11 SDK, not a closed widget catalog. User-authored components and third-party widget libraries compose as true peers of Igni's 65 built-in controls—returning 32-bit `ig_node_t` handles, accepting designated initializers or empty `()` calls, and compiling cleanly under `-std=c11 -Wpedantic`.",
+        .body_a       = "Instead of bloating every custom struct with duplicate tooltip, click, context-menu, and accent fields, return the root `ig_node_t` from `COMPONENT` (or the inner child slot from `CONTAINER`) and attach cross-cutting behavior at the call site with `ig_node_set_tooltip()`, `ig_node_on_click()`, `ig_node_set_menu()`, and `ig_node_set_accent()`.",
+        .heading_b    = "A Reusable C11 Component & Slotted Container Kit",
+        .body_b       = "Notice how `CHANNEL_ROW` mounts once, accepts optional fields (`CHANNEL_ROW()` and `CHANNEL_ROW(.label = ...)` both work), and returns its `ig_node_t` handle so callers can attach click handlers, tooltips, or context menus without changing `channel_row_t`.",
+        .code_title   = "widgets/telemetry_kit.c",
+        .code_snippet =
+            "#include <igni/short.h>\n"
+            "\n"
+            "/* 1. Slotted container: mounts outer chrome and returns inner child slot */\n"
+            "typedef struct { const char *title; ig_sig_t badge_sig; } section_t;\n"
+            "\n"
+            "CONTAINER(build_section, section_t, ctx, s) {\n"
+            "    ig_node_t slot = IG_NODE_NULL;\n"
+            "    CARD(.title = s->title ? s->title : \"Section\", .elev = IG_ELEV_1) {\n"
+            "        if (!ig_sig_is_null(s->badge_sig)) {\n"
+            "            BADGE(.label_sig = s->badge_sig, .tone = IG_TONE_ACCENT);\n"
+            "        }\n"
+            "        slot = ig_build_col(ctx, &(const ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.45f) });\n"
+            "    }\n"
+            "    return slot;\n"
+            "}\n"
+            "#define SECTION(...) CALL_CONTAINER(build_section, section_t, __VA_ARGS__)\n"
+            "\n"
+            "/* 2. Leaf component: non-NULL zero-defaulted spec, returns mounted ig_node_t */\n"
+            "typedef struct { const char *label; ig_sig_t val_sig; } metric_row_t;\n"
+            "\n"
+            "COMPONENT(build_metric_row, metric_row_t, ctx, s) {\n"
+            "    BOX(.dir = IG_DIR_ROW, .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,\n"
+            "        .align_y = IG_CENTER, .pad = pad_xy_rem(0.75f, 0.50f),\n"
+            "        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f) {\n"
+            "        TEXT(s->label ? s->label : \"Metric\", .role = IG_TYPE_SMALL, .wrap = true);\n"
+            "        BADGE(.label_sig = s->val_sig, .tone = IG_TONE_ACCENT);\n"
+            "    }\n"
+            "}\n"
+            "#define METRIC_ROW(...) CALL_COMPONENT(build_metric_row, metric_row_t, __VA_ARGS__)\n"
+            "\n"
+            "/* 3. Plain C helper using VIEW(ctx) + explicit ig_node_* decorators */\n"
+            "static void mount_inspector(ig_ctx_t *ctx, app_t *a) {\n"
+            "    VIEW(ctx) {\n"
+            "        SECTION(.title = \"GPU Telemetry\", .badge_sig = a->mode_txt.sig) {\n"
+            "            ig_node_t row = METRIC_ROW(.label = \"Frame Time\", .val_sig = a->ms_txt.sig);\n"
+            "            ig_node_set_tooltip(ctx, row, \"Click to inspect frame pacing\");\n"
+            "            ig_node_on_click(ctx, row, on_select_metric, a);\n"
+            "        }\n"
+            "    }\n"
+            "}",
+        .demo_title   = "Try It Live: Custom COMPONENT, Slotted CONTAINER & Node Decorators",
+        .demo_caption = "Click any custom channel row to solo it, right-click for its attached context menu, or switch subtree accents with 0 layout passes.",
+    },
+
+    /* 18: api — Central Auto-Generated Searchable API Reference (#/docs/api) */
     {
         .slug         = "api",
         .section      = "Reference",
@@ -1463,7 +1520,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "});\n"
                     "ig_keymap_sync_palette(km);\n"
                     "\n"
-                    "ROW(.w = pct(100.0f), .pad = pad_xy_rem(0.65f, 0.45f), .interactive = true,\n"
+                    "BOX(.dir = IG_DIR_ROW, .align_y = IG_CENTER, .w = pct(100.0f),\n"
+                    "    .pad = pad_xy_rem(0.65f, 0.45f), .interactive = true,\n"
                     "    .active_sig = row_sel.sig, .on_click = on_pick, .on_double_click = on_open,\n"
                     "    .menu_items = items, .menu_count = 3u, .ud = app) {\n"
                     "    TEXT(\"workspace.c\", .overflow = IG_TEXT_ELLIPSIS);\n"
@@ -1928,7 +1986,79 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .gotcha_body  = "`on_paint` executes during render-plan compilation after layout is already solved. Never call `malloc()`, mutate scene nodes, or trigger layout inside `on_paint`; store camera/selection state in `STATE(ctx, T)` and bump `.watch_sig` from `on_hit` or button handlers so repaints stay strictly `IG_DIRTY_PAINT` (`0` layout passes).",
     },
 
-    /* 17: api — Central Auto-Generated Searchable API Reference */
+    /* 17: custom-components */
+    {
+        .chapter_num   = "18",
+        .sidebar_label = "18. Custom Components",
+        .shell_cmd     = "igni doc show custom-components",
+        .shell_desc    = "Read the offline C11 custom component, slotted container, and decorator reference in your terminal.",
+        .steps_heading = "Four Primitives for Reusable C11 Widget Libraries",
+        .step_count    = 4u,
+        .steps = {
+            {
+                .num        = "01",
+                .title      = "Leaf Widgets with `COMPONENT` & `CALL_COMPONENT`",
+                .body       = "`COMPONENT(fn, spec_t, ctx, s)` (`IG_COMPONENT` in `<igni/igni.h>`) wraps your builder function with two guarantees: `s` always points to a valid zero-initialized `spec_t` even when the caller writes `MY_WIDGET()` with zero arguments, and the function automatically returns the newly mounted root `ig_node_t` (`IG_NODE_NULL` if your body returns early before mounting).",
+                .code_title = "widgets/leaf_component.c",
+                .code       =
+                    "typedef struct { const char *label; ig_sig_t val_sig; } stat_pill_t;\n"
+                    "\n"
+                    "COMPONENT(build_stat_pill, stat_pill_t, ctx, s) {\n"
+                    "    ROW(.gap = rem(0.40f), .pad = pad_xy_rem(0.60f, 0.35f),\n"
+                    "        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.40f) {\n"
+                    "        TEXT(s->label ? s->label : \"Stat\", .role = IG_TYPE_SMALL, .wrap = true);\n"
+                    "        BADGE(.label_sig = s->val_sig, .tone = IG_TONE_ACCENT);\n"
+                    "    }\n"
+                    "}\n"
+                    "#define STAT_PILL(...) CALL_COMPONENT(build_stat_pill, stat_pill_t, __VA_ARGS__)",
+            },
+            {
+                .num        = "02",
+                .title      = "Slotted `{ ... }` Wrappers with `CONTAINER` & `CALL_CONTAINER`",
+                .body       = "When a custom component needs to wrap caller-supplied children—like a collapsible inspector section, toolbar frame, or titled panel—define it with `CONTAINER(fn, spec_t, ctx, s)` (`IG_CONTAINER`). Mount your outer chrome, create the inner layout node where children belong, and `return slot;`. `CALL_CONTAINER` pushes `slot` for the caller's `{ ... }` block (or skips the block cleanly if you return `IG_NODE_NULL`).",
+                .code_title = "widgets/slotted_container.c",
+                .code       =
+                    "typedef struct { const char *title; bool collapsed; } group_box_t;\n"
+                    "\n"
+                    "CONTAINER(build_group_box, group_box_t, ctx, s) {\n"
+                    "    if (s->collapsed) return IG_NODE_NULL; /* skips caller { ... } block */\n"
+                    "    ig_node_t slot = IG_NODE_NULL;\n"
+                    "    CARD(.title = s->title ? s->title : \"Group\", .elev = IG_ELEV_1) {\n"
+                    "        slot = ig_build_col(ctx, &(const ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.5f) });\n"
+                    "    }\n"
+                    "    return slot;\n"
+                    "}\n"
+                    "#define GROUP_BOX(...) CALL_CONTAINER(build_group_box, group_box_t, __VA_ARGS__)",
+            },
+            {
+                .num        = "03",
+                .title      = "Decorate Returned `ig_node_t` Handles Instead of Bloating Specs",
+                .body       = "You do not need to copy `.tooltip`, `.on_click`, `.menu_items`, or `.accent_sig` onto every custom widget struct. Because every built-in and custom builder returns `ig_node_t`, callers attach cross-cutting interactions directly with `ig_node_set_tooltip()`, `ig_node_on_click()`, `ig_node_on_double_click()`, `ig_node_on_right_click()`, `ig_node_set_menu()`, `ig_node_set_hover_reveal()`, and `ig_node_set_accent()`.",
+                .code_title = "widgets/node_decorators.c",
+                .code       =
+                    "ig_node_t pill = STAT_PILL(.label = \"VRAM\", .val_sig = s->vram_txt.sig);\n"
+                    "ig_node_set_tooltip(ctx, pill, \"Click to solo GPU; right-click for actions\");\n"
+                    "ig_node_on_click(ctx, pill, on_solo_gpu, s);\n"
+                    "ig_node_set_menu(ctx, pill, k_gpu_menu, 3u);",
+            },
+            {
+                .num        = "04",
+                .title      = "Shipping Collision-Free Public `.h` Widget Libraries",
+                .body       = "In public `.h` headers distributed to other C projects, include `<igni/igni.h>` and expose prefixed `IG_COMPONENT` / `IG_CALL_COMPONENT` / `IG_CONTAINER` / `IG_CALL_CONTAINER` macros (using `IG_REM_CONST` and `IG_PAD_REM_CONST` for file-scope `static const` `.rodata` defaults). In `.c` view files, include `<igni/short.h>` and wrap helper functions in `VIEW(ctx)` so private `_ig_ctx` never leaks across function signatures.",
+                .code_title = "include/my_widgets.h",
+                .code       =
+                    "#include <igni/igni.h> /* 100% prefixed public header ABI */\n"
+                    "\n"
+                    "typedef struct { const char *title; ig_len_t max_w; } my_panel_t;\n"
+                    "ig_node_t my_build_panel(ig_ctx_t *ctx, const my_panel_t *spec);\n"
+                    "#define MY_PANEL(...) IG_CALL_CONTAINER(my_build_panel, my_panel_t, __VA_ARGS__)",
+            },
+        },
+        .gotcha_title = "Keep <igni/short.h> out of public library headers and never pass _ig_ctx",
+        .gotcha_body  = "Public `.h` headers shared across libraries should only include `<igni/igni.h>` so short names like `BOX` or `TEXT` never collide with downstream code. Inside `.c` files, always pass explicit `ig_ctx_t *ctx` to helper functions and open `VIEW(ctx)` inside the callee rather than leaking `_ig_ctx` into parameter lists.",
+    },
+
+    /* 18: api — Central Auto-Generated Searchable API Reference */
     {
         .chapter_num   = "API",
         .sidebar_label = "API Reference",

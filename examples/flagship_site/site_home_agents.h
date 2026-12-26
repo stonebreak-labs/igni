@@ -3,6 +3,7 @@
 
 #include "site_state.h"
 #include "site_benchmarks_data.h"
+#include "site_data/site_copy_blob_z.h"
 
 /* ==================== Home AI Coding Agents & Bundled Skills Panel ==================== */
 
@@ -25,14 +26,12 @@ typedef struct {
     const char *skill;
 } home_igni_skill_ud_t;
 
-static const char k_home_agent_prompt[] =
-    "Read https://igni.stonebreak.dev/llms.txt, then help me build and verify a pure-C11 Igni app "
-    "using igni index, igni build, igni workbench --live, and igni check.";
+#define k_home_agent_prompt (SC_GET_ARR(home_copy)[2])
 
 static void home_igni_copy_prompt_(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!ev || !ev->ctx) return;
-    ig_clipboard_set(ev->ctx, k_home_agent_prompt, sizeof(k_home_agent_prompt) - 1u);
+    ig_clipboard_set(ev->ctx, k_home_agent_prompt, strlen(k_home_agent_prompt));
     if (app && app->toasts) {
         ig_toast_push(app->toasts, "Copied agent prompt to clipboard", IG_TONE_ACCENT, 1800u);
     }
@@ -68,9 +67,21 @@ static void home_igni_agent_on_leave_(ig_ev_t *ev, void *ud) {
     }
 }
 
-static void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
-                                        ig_node_t va, ig_node_t vb,
-                                        ig_rgba_t ink, float rem_scale) {
+static SITE_NOINLINE void home_igni_exec_ops_(ig_path_t *p, const float *ops, uint32_t n) {
+    uint32_t i = 0u;
+    while (i < n) {
+        int cmd = (int)ops[i++];
+        if (cmd == 0)      { ig_path_move_to(p, ops[i], ops[i + 1u]); i += 2u; }
+        else if (cmd == 1) { ig_path_line_to(p, ops[i], ops[i + 1u]); i += 2u; }
+        else if (cmd == 2) { ig_path_quad_to(p, ops[i], ops[i + 1u], ops[i + 2u], ops[i + 3u]); i += 4u; }
+        else if (cmd == 3) { ig_path_cubic_to(p, ops[i], ops[i + 1u], ops[i + 2u], ops[i + 3u], ops[i + 4u], ops[i + 5u]); i += 6u; }
+        else               { ig_path_close(p); }
+    }
+}
+
+static SITE_NOINLINE void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
+                                                      ig_node_t va, ig_node_t vb,
+                                                      ig_rgba_t ink, float rem_scale) {
     const ig_rgba_t clear = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
     ig_path_t pa, pb;
     ig_path_init(&pa, ig_alloc_default());
@@ -83,26 +94,28 @@ static void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
 
     switch (idx) {
         case 0u: {
-            /* 1. Antigravity — exact Omarchy agy.svg 6-cubic arch silhouette */
-            ig_path_move_to(&pa, 18.931f, 19.283f);
-            ig_path_cubic_to(&pa, 19.878f, 19.994f, 21.300f, 19.520f, 19.997f, 18.217f);
-            ig_path_cubic_to(&pa, 16.087f, 14.425f, 16.917f,  4.000f, 12.059f,  4.000f);
-            ig_path_cubic_to(&pa,  7.202f,  4.000f,  8.031f, 14.425f,  4.122f, 18.217f);
-            ig_path_cubic_to(&pa,  2.700f, 19.638f,  4.240f, 19.994f,  5.188f, 19.283f);
-            ig_path_cubic_to(&pa,  8.860f, 16.795f,  8.624f, 12.412f, 12.059f, 12.412f);
-            ig_path_cubic_to(&pa, 15.495f, 12.412f, 15.258f, 16.795f, 18.931f, 19.283f);
-            ig_path_close(&pa);
+            static const float k_agy_op[46] = {
+                0.f, 18.931f, 19.283f,
+                3.f, 19.878f, 19.994f, 21.300f, 19.520f, 19.997f, 18.217f,
+                3.f, 16.087f, 14.425f, 16.917f,  4.000f, 12.059f,  4.000f,
+                3.f,  7.202f,  4.000f,  8.031f, 14.425f,  4.122f, 18.217f,
+                3.f,  2.700f, 19.638f,  4.240f, 19.994f,  5.188f, 19.283f,
+                3.f,  8.860f, 16.795f,  8.624f, 12.412f, 12.059f, 12.412f,
+                3.f, 15.495f, 12.412f, 15.258f, 16.795f, 18.931f, 19.283f,
+                4.f
+            };
+            home_igni_exec_ops_(&pa, k_agy_op, 46u);
             fa = ink;
             break;
         }
         case 1u: {
-            /* 2. Claude Code — crisp 8-ray geometric starburst */
-            const float rc = 8.6f;
-            const float rd = 7.7f * 0.70710678f;
-            ig_path_move_to(&pa, 12.0f - rc, 12.0f); ig_path_line_to(&pa, 12.0f + rc, 12.0f);
-            ig_path_move_to(&pa, 12.0f, 12.0f - rc); ig_path_line_to(&pa, 12.0f, 12.0f + rc);
-            ig_path_move_to(&pa, 12.0f - rd, 12.0f - rd); ig_path_line_to(&pa, 12.0f + rd, 12.0f + rd);
-            ig_path_move_to(&pa, 12.0f + rd, 12.0f - rd); ig_path_line_to(&pa, 12.0f - rd, 12.0f + rd);
+            static const float k_cl_op[24] = {
+                0.f, 3.4f, 12.0f, 1.f, 20.6f, 12.0f,
+                0.f, 12.0f, 3.4f, 1.f, 12.0f, 20.6f,
+                0.f, 6.5553f, 6.5553f, 1.f, 17.4447f, 17.4447f,
+                0.f, 17.4447f, 6.5553f, 1.f, 6.5553f, 17.4447f
+            };
+            home_igni_exec_ops_(&pa, k_cl_op, 24u);
             sa  = ink;
             swa = 1.90f * rem_scale;
             ig_path_circle(&pb, 12.0f, 12.0f, 2.0f);
@@ -110,7 +123,6 @@ static void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
             break;
         }
         case 2u: {
-            /* 3. Codex — crisp 6-lobe hexagonal interlocking knot */
             const float pi    = 3.14159265f;
             const float d     = 4.10f;
             const float r     = 4.45f;
@@ -123,12 +135,8 @@ static void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
                 float av  = a + (5.0f * pi / 6.0f);
                 float a0  = a + (2.0f * pi / 3.0f);
                 float a1  = a - ((2.0f * pi / 3.0f) - alpha);
-                float vx  = 12.0f + r_in * cosf(av);
-                float vy  = 12.0f + r_in * sinf(av);
-                float px  = cx + r * cosf(a0);
-                float py  = cy + r * sinf(a0);
-                ig_path_move_to(&pa, vx, vy);
-                ig_path_line_to(&pa, px, py);
+                ig_path_move_to(&pa, 12.0f + r_in * cosf(av), 12.0f + r_in * sinf(av));
+                ig_path_line_to(&pa, cx + r * cosf(a0), cy + r * sinf(a0));
                 ig_path_arc(&pa, cx, cy, r, a0, a1, false);
             }
             sa  = ink;
@@ -136,59 +144,47 @@ static void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
             break;
         }
         case 3u: {
-            /* 4. Gemini CLI — crisp 4-point concave diamond star */
-            ig_path_move_to(&pa, 12.0f, 2.8f);
-            ig_path_cubic_to(&pa, 12.0f, 8.2f, 15.8f, 12.0f, 21.2f, 12.0f);
-            ig_path_cubic_to(&pa, 15.8f, 12.0f, 12.0f, 15.8f, 12.0f, 21.2f);
-            ig_path_cubic_to(&pa, 12.0f, 15.8f, 8.2f, 12.0f, 2.8f, 12.0f);
-            ig_path_cubic_to(&pa, 8.2f, 12.0f, 12.0f, 8.2f, 12.0f, 2.8f);
-            ig_path_close(&pa);
+            static const float k_gem_op[32] = {
+                0.f, 12.0f, 2.8f,
+                3.f, 12.0f,  8.2f, 15.8f, 12.0f, 21.2f, 12.0f,
+                3.f, 15.8f, 12.0f, 12.0f, 15.8f, 12.0f, 21.2f,
+                3.f, 12.0f, 15.8f,  8.2f, 12.0f,  2.8f, 12.0f,
+                3.f,  8.2f, 12.0f, 12.0f,  8.2f, 12.0f,  2.8f,
+                4.f
+            };
+            home_igni_exec_ops_(&pa, k_gem_op, 32u);
             fa = ink;
             break;
         }
         case 4u: {
-            /* 5. OpenCode — crisp geometric square-bracketed >_ terminal mark */
-            ig_path_move_to(&pa, 6.4f, 4.4f);
-            ig_path_line_to(&pa, 3.4f, 4.4f);
-            ig_path_line_to(&pa, 3.4f, 19.6f);
-            ig_path_line_to(&pa, 6.4f, 19.6f);
-            ig_path_move_to(&pa, 17.6f, 4.4f);
-            ig_path_line_to(&pa, 20.6f, 4.4f);
-            ig_path_line_to(&pa, 20.6f, 19.6f);
-            ig_path_line_to(&pa, 17.6f, 19.6f);
-            ig_path_move_to(&pa, 7.6f, 8.8f);
-            ig_path_line_to(&pa, 11.2f, 12.0f);
-            ig_path_line_to(&pa, 7.6f, 15.2f);
-            ig_path_move_to(&pa, 12.6f, 15.2f);
-            ig_path_line_to(&pa, 16.4f, 15.2f);
+            static const float k_oc_op[39] = {
+                0.f, 6.4f, 4.4f, 1.f, 3.4f, 4.4f, 1.f, 3.4f, 19.6f, 1.f, 6.4f, 19.6f,
+                0.f, 17.6f, 4.4f, 1.f, 20.6f, 4.4f, 1.f, 20.6f, 19.6f, 1.f, 17.6f, 19.6f,
+                0.f, 7.6f, 8.8f, 1.f, 11.2f, 12.0f, 1.f, 7.6f, 15.2f,
+                0.f, 12.6f, 15.2f, 1.f, 16.4f, 15.2f
+            };
+            home_igni_exec_ops_(&pa, k_oc_op, 39u);
             sa  = ink;
             swa = 1.75f * rem_scale;
             break;
         }
         case 5u: {
-            /* 6. Cursor — crisp faceted isometric cube / angled cursor prism */
-            ig_path_move_to(&pa, 12.0f, 3.0f);
-            ig_path_line_to(&pa, 19.8f, 7.5f);
-            ig_path_line_to(&pa, 12.0f, 12.0f);
-            ig_path_close(&pa);
+            static const float k_cu_a[10] = { 0.f, 12.0f, 3.0f, 1.f, 19.8f, 7.5f, 1.f, 12.0f, 12.0f, 4.f };
+            static const float k_cu_b[37] = {
+                0.f, 12.0f, 3.0f, 1.f, 19.8f, 7.5f, 1.f, 19.8f, 16.5f,
+                1.f, 12.0f, 21.0f, 1.f, 4.2f, 16.5f, 1.f, 4.2f, 7.5f, 4.f,
+                0.f, 4.2f, 7.5f, 1.f, 12.0f, 12.0f,
+                0.f, 19.8f, 7.5f, 1.f, 12.0f, 12.0f,
+                0.f, 12.0f, 12.0f, 1.f, 12.0f, 21.0f
+            };
+            home_igni_exec_ops_(&pa, k_cu_a, 10u);
             fa = ink;
-
-            ig_path_move_to(&pb, 12.0f, 3.0f);
-            ig_path_line_to(&pb, 19.8f, 7.5f);
-            ig_path_line_to(&pb, 19.8f, 16.5f);
-            ig_path_line_to(&pb, 12.0f, 21.0f);
-            ig_path_line_to(&pb, 4.2f, 16.5f);
-            ig_path_line_to(&pb, 4.2f, 7.5f);
-            ig_path_close(&pb);
-            ig_path_move_to(&pb, 4.2f, 7.5f);  ig_path_line_to(&pb, 12.0f, 12.0f);
-            ig_path_move_to(&pb, 19.8f, 7.5f); ig_path_line_to(&pb, 12.0f, 12.0f);
-            ig_path_move_to(&pb, 12.0f, 12.0f); ig_path_line_to(&pb, 12.0f, 21.0f);
+            home_igni_exec_ops_(&pb, k_cu_b, 37u);
             sb  = ink;
             swb = 1.60f * rem_scale;
             break;
         }
         case 6u: {
-            /* 7. Grok — crisp circle intersected by a bold diagonal slash */
             ig_path_circle(&pa, 12.0f, 12.0f, 6.5f);
             sa  = ink;
             swa = 1.80f * rem_scale;
@@ -199,43 +195,38 @@ static void home_igni_paint_agent_mark_(ig_ctx_t *ctx, uint32_t idx,
             break;
         }
         case 7u: {
-            /* 8. GitHub Copilot — crisp rounded visor/goggles silhouette with two eye lenses */
             ig_path_rounded_rect(&pa, 3.0f, 7.4f, 18.0f, 10.2f, 4.5f);
             ig_path_move_to(&pa, 7.0f, 7.4f);
             ig_path_cubic_to(&pa, 7.8f, 4.4f, 16.2f, 4.4f, 17.0f, 7.4f);
             sa  = ink;
             swa = 1.72f * rem_scale;
-            ig_path_move_to(&pb, 8.9f, 11.1f);  ig_path_line_to(&pb, 8.9f, 13.9f);
-            ig_path_move_to(&pb, 15.1f, 11.1f); ig_path_line_to(&pb, 15.1f, 13.9f);
+            static const float k_cp_b[12] = {
+                0.f, 8.9f, 11.1f, 1.f, 8.9f, 13.9f,
+                0.f, 15.1f, 11.1f, 1.f, 15.1f, 13.9f
+            };
+            home_igni_exec_ops_(&pb, k_cp_b, 12u);
             sb  = ink;
             swb = 2.20f * rem_scale;
             break;
         }
         case 8u: {
-            /* 9. Amp — crisp sharp geometric lightning bolt */
-            ig_path_move_to(&pa, 13.6f, 2.8f);
-            ig_path_line_to(&pa, 5.0f, 13.3f);
-            ig_path_line_to(&pa, 11.3f, 13.3f);
-            ig_path_line_to(&pa, 10.4f, 21.2f);
-            ig_path_line_to(&pa, 19.0f, 10.7f);
-            ig_path_line_to(&pa, 12.7f, 10.7f);
-            ig_path_close(&pa);
+            static const float k_amp_op[19] = {
+                0.f, 13.6f, 2.8f, 1.f, 5.0f, 13.3f, 1.f, 11.3f, 13.3f,
+                1.f, 10.4f, 21.2f, 1.f, 19.0f, 10.7f, 1.f, 12.7f, 10.7f, 4.f
+            };
+            home_igni_exec_ops_(&pa, k_amp_op, 19u);
             fa = ink;
             break;
         }
         case 9u:
         default: {
-            /* 10. Pi — crisp geometric pi glyph */
-            ig_path_move_to(&pa, 4.4f, 8.0f);
-            ig_path_quad_to(&pa, 5.4f, 6.4f, 7.2f, 6.4f);
-            ig_path_line_to(&pa, 19.4f, 6.4f);
-            ig_path_move_to(&pa, 8.8f, 6.4f);
-            ig_path_line_to(&pa, 8.8f, 15.6f);
-            ig_path_quad_to(&pa, 8.8f, 18.2f, 7.0f, 18.8f);
-            ig_path_move_to(&pa, 15.2f, 6.4f);
-            ig_path_line_to(&pa, 15.2f, 16.0f);
-            ig_path_quad_to(&pa, 15.2f, 18.8f, 17.4f, 18.8f);
-            ig_path_quad_to(&pa, 18.8f, 18.8f, 19.4f, 17.8f);
+            static const float k_pi_ops[38] = {
+                0.f, 4.4f, 8.0f, 2.f, 5.4f, 6.4f, 7.2f, 6.4f, 1.f, 19.4f, 6.4f,
+                0.f, 8.8f, 6.4f, 1.f, 8.8f, 15.6f, 2.f, 8.8f, 18.2f, 7.0f, 18.8f,
+                0.f, 15.2f, 6.4f, 1.f, 15.2f, 16.0f,
+                2.f, 15.2f, 18.8f, 17.4f, 18.8f, 2.f, 18.8f, 18.8f, 19.4f, 17.8f
+            };
+            home_igni_exec_ops_(&pa, k_pi_ops, 38u);
             sa  = ink;
             swa = 1.92f * rem_scale;
             break;
@@ -282,18 +273,18 @@ static void home_igni_agents_sync_(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-static ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, const char *a11y_label,
+static SITE_NOINLINE ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, const char *a11y_label,
                                           const char *href, ig_btn_variant_t variant, bool monospace,
                                           ig_ev_fn on_click, void *ud) {
-    IG_VIEW(ctx) {
-    ig_node_t btn = IG_BUTTON(&(ig_btn_t){
+    VIEW(ctx) {
+    ig_node_t btn = BUTTON(
         .a11y_label = a11y_label,
         .href       = href,
         .variant    = variant,
         .tone       = IG_TONE_ACCENT,
         .on_click   = on_click,
-        .ud         = ud,
-    });
+        .ud         = ud
+    );
     ig_layout_in_t fli = *ig_node_get_layout(ctx, btn);
     fli.pad           = ig_pad_xy_rem(0.48f, monospace ? 0.22f : 0.16f);
     fli.gap_x         = ig_rem(0.28f);
@@ -303,22 +294,22 @@ static ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, cons
     fli.max_w         = ig_pct(100.0f);
     fli.clip_overflow = true;
     ig_node_set_layout(ctx, btn, &fli);
-    IG_INTO(btn) {
-        IG_TEXT(label, &(ig_text_t){
+    INTO(btn) {
+        TEXT(label,
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
             .monospace = monospace, .overflow = IG_TEXT_ELLIPSIS,
-            .non_selectable = true,
-        });
-        IG_ICON(IG_ICON_EXTERNAL_LINK, &(ig_icon_spec_t){
-            .size_rem = 0.74f, .fg_tok = IG_TOK_ACCENT_FG,
-        });
+            .non_selectable = true
+        );
+        ICON(IG_ICON_EXTERNAL_LINK,
+            .size_rem = 0.74f, .fg_tok = IG_TOK_ACCENT_FG
+        );
     }
     return btn;
     }
     return IG_NODE_NULL;
 }
 
-static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent, bool compact) {
+static SITE_NOINLINE ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent, bool compact) {
     static const char *const k_skills[5] = {
         "igni-craft",
         "igni-components",
@@ -344,64 +335,61 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
     rt->hovered = ig_sig_i32(ctx, -1);
 
     ig_node_t card_node = IG_NODE_NULL;
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .gap = ig_rem(0.70f),
-                        .pad = ig_pad_xy_rem(compact ? 0.65f : 1.05f, compact ? 0.75f : 0.95f),
-                        .w = ig_pct(100.0f),
+    MOUNT(ctx, parent) {
+        BOX(
+            .dir = IG_DIR_COL, .gap = rem(0.70f),
+                        .pad = pad_xy_rem(compact ? 0.65f : 1.05f, compact ? 0.75f : 0.95f),
+                        .w = pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.50f,
                         .elev = IG_ELEV_1, .inner_rim = 0.14f,
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "AI coding agents and bundled skills",
-        }) {
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "AI coding agents and bundled skills"
+        ) {
             card_node = ig_builder_parent(ctx);
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.22f), .w = ig_pct(100.0f) }) {
-                IG_TEXT("Built for AI Coding Agents", &(ig_text_t){
-                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                });
-                IG_TEXT(
-                    "All " IG_BENCH_TOOL_COUNT_STR " igni commands return structured JSON offline in milliseconds and ship with "
-                    IG_BENCH_SKILL_COUNT_STR " built-in Agent Skills \xE2\x80\x94 so coding agents write accessible, zero-overflow UI and verify every route in Workbench or CI without guessing.",
-                    &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+            COL(.gap = rem(0.22f), .w = pct(100.0f)) {
+                TEXT("Built for AI Coding Agents",
+                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                );
+                TEXT(SC_GET_ARR(home_copy)[9], .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
 
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
-                            .pad = ig_pad_xy_rem(0.80f, 0.62f), .w = ig_pct(100.0f),
+            BOX(
+                .dir = IG_DIR_COL, .gap = rem(0.45f),
+                            .pad = pad_xy_rem(0.80f, 0.62f), .w = pct(100.0f),
                 .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.50f,
                             .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Copyable AI agent prompt",
-            }) {
-                IG_ROW(&(ig_row_t){
+                .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Copyable AI agent prompt"
+            ) {
+                ROW(
                     .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                    .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f),
-                }) {
-                    IG_TEXT("AGENT PROMPT  \xC2\xB7  llms.txt", &(ig_text_t){
+                    .gap = rem(0.45f), .wrap = true, .w = pct(100.0f)
+                ) {
+                    TEXT("AGENT PROMPT  \xC2\xB7  llms.txt",
                         .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
-                        .monospace = true, .wrap = true, .non_selectable = true,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .monospace = true, .wrap = true, .non_selectable = true
+                    );
+                    BUTTON(
                         .label      = "Copy prompt",
                         .a11y_label = "Copy AI agent prompt pointing to llms.txt",
                         .icon       = IG_ICON_COPY,
                         .variant    = IG_BTN_TINTED,
                         .tone       = IG_TONE_ACCENT,
                         .on_click   = home_igni_copy_prompt_,
-                        .ud         = app,
-                    });
+                        .ud         = app
+                    );
                 }
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .w = ig_pct(100.0f), .scroll_x = true,
-                }) {
-                    IG_TEXT(k_home_agent_prompt, &(ig_text_t){
+                BOX(
+                    .dir = IG_DIR_COL, .w = pct(100.0f), .scroll_x = true
+                ) {
+                    TEXT(k_home_agent_prompt,
                         .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY,
-                        .monospace = true, .wrap = true, .selectable = true,
-                    });
+                        .monospace = true, .wrap = true, .selectable = true
+                    );
                 }
             }
 
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+            ROW(.gap = rem(0.40f), .wrap = true, .align_y = IG_CENTER, .w = pct(100.0f)) {
                 home_igni_skill_ud_t *suds = (home_igni_skill_ud_t *)ig_scope_calloc(
                     ctx, (size_t)(sizeof(k_skills) / sizeof(k_skills[0])), sizeof(home_igni_skill_ud_t));
                 for (uint32_t s = 0u; s < (uint32_t)(sizeof(k_skills) / sizeof(k_skills[0])); s++) {
@@ -423,26 +411,22 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
                 }
             }
 
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_ROW, .gap = ig_rem(0.55f), .wrap = true,
-                            .align_y = IG_CENTER, .w = ig_pct(100.0f),
-                .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Supported AI coding agents",
-            }) {
+            ROW(.gap = rem(0.55f), .wrap = true, .align_y = IG_CENTER, .w = pct(100.0f), .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Supported AI coding agents") {
                 for (uint32_t i = 0u; i < HOME_IGNI_AGENT_COUNT; i++) {
                     ig_node_t chip = IG_NODE_NULL;
-                    IG_BOX(&(ig_box_t){
-                        .w = ig_rem(2.15f), .h = ig_rem(2.15f),
-                                    .min_w = ig_rem(2.15f), .min_h = ig_rem(2.15f),
+                    BOX(
+                        .w = rem(2.15f), .h = rem(2.15f),
+                                    .min_w = rem(2.15f), .min_h = rem(2.15f),
                                     .no_shrink = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
                                     .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                        .role   = IG_A11Y_ROLE_IMAGE, .a11y_label = k_agents[i],
-                    }) {
+                        .role   = IG_A11Y_ROLE_IMAGE, .a11y_label = k_agents[i]
+                    ) {
                         chip = ig_builder_parent(ctx);
-                        IG_BOX(&(ig_box_t){
-                            .w = ig_rem(1.22f), .h = ig_rem(1.22f), .no_shrink = true,
-                        }) {
+                        BOX(
+                            .w = rem(1.22f), .h = rem(1.22f), .no_shrink = true
+                        ) {
                             ig_node_t wrap = ig_builder_parent(ctx);
                             ig_node_set_pointer_events(ctx, wrap, IG_PE_NONE);
 

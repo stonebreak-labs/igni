@@ -14,73 +14,9 @@ typedef struct {
     bool        mode_inited;
 } manifesto_pipe_rt_t;
 
-typedef struct {
-    const char *sym;        /* Sequential UTF-8 section citation: "§1" .. "§18" */
-    const char *short_lbl;  /* Concise label for toast & accessibility */
-    const char *title;      /* Title in Sources Cited */
-    const char *note;       /* Concise engineering note */
-    const char *url;        /* Canonical reference URL */
-} manifesto_ref_t;
+#include "site_data/site_copy_blob_z.h"
 
-#define MANIFESTO_REF_COUNT 18u
-
-/* Ordered cleanly for inline citations and the symmetrical 2-column Sources Cited grid (§1 .. §18). */
-static const manifesto_ref_t k_manifesto_refs[MANIFESTO_REF_COUNT] = {
-    { "\xC2\xA7" "1", "Bun 1.5 AOT", "Bun 1.5 \xE2\x80\x94 Native Ahead-of-Time Compilation",
-      "Compiles JS and TypeScript straight to native machine code, cutting production tool CPU and memory ~40%.",
-      "https://bun.sh/blog/bun-v1.5" },
-    { "\xC2\xA7" "2", "Figma WASM", "Figma \xE2\x80\x94 WebAssembly Cut Load Time by 3x",
-      "Bypasses the browser DOM with a C++ engine compiled to WebAssembly and GPU rendering.",
-      "https://www.figma.com/blog/webassembly-cut-figmas-load-time-by-3x/" },
-    { "\xC2\xA7" "3", "Photoshop on Web", "Chrome & Adobe \xE2\x80\x94 Photoshop on the Web",
-      "Compiles Adobe's native C++ engine directly to WebAssembly, shipping native software over HTTP.",
-      "https://web.dev/case-studies/ps-on-the-web" },
-    { "\xC2\xA7" "4", "LiveView Native", "DockYard \xE2\x80\x94 Phoenix LiveView Native",
-      "Pioneered native-over-the-wire updates driven directly to native clients instead of WebViews.",
-      "https://native.live/" },
-    { "\xC2\xA7" "5", "Ghostty", "Ghostty \xE2\x80\x94 GPU-Accelerated Terminal",
-      "Shared systems-language core (libghostty) proving native GPU apps beat web wrappers on latency and craft.",
-      "https://ghostty.org/" },
-    { "\xC2\xA7" "6", "SolidJS", "SolidJS \xE2\x80\x94 Fine-Grained Reactivity",
-      "Mount-once components and reactive signals that update exact leaves without virtual DOM diffing.",
-      "https://www.solidjs.com/" },
-    { "\xC2\xA7" "7", "Mike Acton \xE2\x80\x94 DOD", "Mike Acton \xE2\x80\x94 Data-Oriented Design (CppCon 2014)",
-      "Struct-of-Arrays cache locality and designing software around real memory transformations.",
-      "https://www.youtube.com/watch?v=rX0ItVEVjHc" },
-    { "\xC2\xA7" "8", "Handmade Network", "Handmade Network Manifesto",
-      "Hardware respect, explicit memory ownership, and rejecting unnecessary abstraction layers.",
-      "https://handmade.network/manifesto" },
-    { "\xC2\xA7" "9", "Zed / GPUI", "Zed / GPUI",
-      "GPU-accelerated Rust UI framework proving native rendering beats browser runtimes.",
-      "https://www.gpui.rs/" },
-    { "\xC2\xA7" "10", "Evan Wallace \xE2\x80\x94 erf", "Evan Wallace \xE2\x80\x94 Fast Rounded Rectangle Shadows",
-      "Closed-form analytical erf integral used for Igni's single-quad drop shadows.",
-      "https://madebyevan.com/shaders/fast-rounded-rectangle-shadows/" },
-    { "\xC2\xA7" "11", "FreeType Hinting", "FreeType \xE2\x80\x94 Text Rendering & Stem Darkening",
-      "Vertical-only hinting, stem darkening, and grayscale text without OLED RGB fringing.",
-      "https://freetype.org/freetype2/docs/hinting/text-rendering-general.html" },
-    { "\xC2\xA7" "12", "SQLite Testing", "How SQLite Is Tested",
-      "Treating exhaustive automated testing and deterministic fuzzing as core architecture.",
-      "https://sqlite.org/testing.html" },
-    { "\xC2\xA7" "13", "TigerStyle", "TigerBeetle \xE2\x80\x94 TigerStyle Engineering Guide",
-      "Strict safety, performance, and simplicity budgets enforced directly in the build.",
-      "https://github.com/tigerbeetle/tigerbeetle/blob/main/docs/TIGER_STYLE.md" },
-    { "\xC2\xA7" "14", "W3C WCAG 2.2", "W3C WCAG 2.2 & Deque axe-core",
-      "Linearized contrast ratios and automated accessibility rules pulled directly into core.",
-      "https://www.w3.org/TR/WCAG22/" },
-    { "\xC2\xA7" "15", "Armin Ronacher \xE2\x80\x94 CLIs", "Armin Ronacher \xE2\x80\x94 Tools: Code Is All You Need",
-      "Why composable CLI tools outperform bloated MCP schemas on token cost, speed, and reliability.",
-      "https://lucumr.pocoo.org/2025/7/3/tools/" },
-    { "\xC2\xA7" "16", "Anthropic \xE2\x80\x94 Agent SDK", "Anthropic \xE2\x80\x94 Claude Agent SDK Engineering",
-      "Why giving AI agents a terminal and native CLIs beats brittle GUI wrappers or custom API plumbing.",
-      "https://www.anthropic.com/engineering/building-agents-with-the-claude-agent-sdk" },
-    { "\xC2\xA7" "17", "Inception \xE2\x80\x94 Mercury", "Inception Labs \xE2\x80\x94 Mercury Diffusion LLMs",
-      "Parallel diffusion language models generating 1,000+ tokens/sec on standard GPUs for real-time coding loops.",
-      "https://www.inceptionlabs.ai/blog/introducing-mercury" },
-    { "\xC2\xA7" "18", "Artificial Analysis", "Artificial Analysis \xE2\x80\x94 LLM Speed Leaderboard",
-      "Independent throughput benchmarks tracking custom silicon and fast models pushing 1,000\xE2\x80\x93" "3,000+ tokens/sec.",
-      "https://artificialanalysis.ai/leaderboards/models" },
-};
+#define k_manifesto_refs SC_GET_ARR(manifesto_refs)
 
 typedef struct {
     site_app_t *app;
@@ -275,7 +211,7 @@ static void manifesto_apply_cited_spans(ig_ctx_t *ctx, manifesto_cite_rt_t *crt,
 static ig_node_t manifesto_build_cited_text_ex(ig_ctx_t *ctx, manifesto_cite_rt_t *crt,
                                                 const char *text, ig_type_role_t role,
                                                 ig_color_tok_t fg_tok) {
-    ig_node_t n = ig_build_text(ctx, text, &(ig_text_t){
+    ig_node_t n = ig_build_text(ctx, text, &(const ig_text_t){
         .role       = role,
         .fg_tok     = fg_tok,
         .wrap       = true,
@@ -505,7 +441,7 @@ static void manifesto_on_go_docs(ig_ev_t *ev, void *ud)  { (void)ev; site_naviga
 static void manifesto_on_go_bench(ig_ev_t *ev, void *ud) { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_BENCHMARKS, -1); }
 
 static void manifesto_build_divider(ig_ctx_t *ctx) {
-    (void)ig_build_box(ctx, &(ig_box_t){
+    (void)ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_px(1.0f),
         .bg_tok = IG_TOK_BORDER_SUBTLE,
     });
@@ -513,16 +449,16 @@ static void manifesto_build_divider(ig_ctx_t *ctx) {
 
 static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
                                          const char *anchor, const char *eyebrow, const char *title) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     (void)app;
     if (anchor && anchor[0]) {
         ig_router_set_anchor(ctx, ig_builder_parent(ctx), anchor);
     }
-    (void)ig_build_text(ctx, eyebrow, &(ig_text_t){
+    (void)ig_build_text(ctx, eyebrow, &(const ig_text_t){
         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
     });
-    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-        ig_node_t ch = ig_build_text(ctx, title, &(ig_text_t){
+    ROW(.gap = rem(0.35f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+        ig_node_t ch = ig_build_text(ctx, title, &(const ig_text_t){
             .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
         });
         if (!ig_node_is_null(ch)) {
@@ -540,33 +476,33 @@ static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
 /* ── Breakout Visual (Ch 02): Interactive Signal Pipeline Diagram (56rem) ── */
 static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
                                           manifesto_pipe_rt_t *pipe_rt, ig_bp_t bp, bool compact) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     static const char *const k_pipe_modes[2]    = { "Paint-Only Signal", "Layout-Affecting Change" };
     static const char *const k_pipe_modes_sm[2] = { "Paint-Only", "Layout Change" };
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title         = "How an Update Reaches the Screen",
         .subtitle      = "Toggle modes or send a pulse to watch paint-only changes jump straight over layout at 144 Hz with zero layout passes.",
         .elev          = IG_ELEV_2,
         .backdrop_blur = 20.0f,
-        .gap           = ig_rem(0.85f),
-    }) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.60f), .align_x = IG_SPACE_BETWEEN,
-                              .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-            ig_node_t mseg = IG_SEGMENTED(&(ig_segmented_t){
+        .gap           = rem(0.85f)
+    ) {
+        ROW( .gap = rem(0.60f), .align_x = IG_SPACE_BETWEEN,
+                              .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f) ) {
+            ig_node_t mseg = SEGMENTED(
                 .labels = (bp <= IG_BP_SM) ? k_pipe_modes_sm : k_pipe_modes, .count = 2u,
                 .active = app->man_pipe_mode,
-                .a11y_label = "Pipeline update mode",
-            });
+                .a11y_label = "Pipeline update mode"
+            );
             ig_node_set_bg_tok(ctx, mseg, IG_TOK_SURFACE_BASE);
-            IG_BUTTON(&(ig_btn_t){
+            BUTTON(
                 .label      = "Send Signal Pulse",
                 .a11y_label = "Animate a signal pulse through the pipeline",
                 .icon       = IG_ICON_ZAP,
                 .variant    = IG_BTN_TINTED,
                 .on_click   = manifesto_on_send_pulse,
-                .ud         = pipe_rt,
-            });
+                .ud         = pipe_rt
+            );
         }
 
         ig_node_t bypass_vec = IG_NODE_NULL;
@@ -576,10 +512,10 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
         };
         ig_node_t stage3_sub = IG_NODE_NULL;
 
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.20f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
-            bypass_txt = IG_TEXT("Skip layout -> paint only (0 layout passes)", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-            });
+        COL(.gap = rem(0.20f), .align_x = IG_CENTER, .w = pct(100.0f)) {
+            bypass_txt = TEXT("Skip layout -> paint only (0 layout passes)",
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+            );
             if (!compact) {
                 bypass_vec = ig_node_create(ctx, IG_NODE_VECTOR);
                 ig_node_append(ctx, ig_builder_parent(ctx), bypass_vec);
@@ -602,54 +538,54 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
         };
 
         if (!compact) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
+            ROW(.gap = rem(0.30f), .align_y = IG_CENTER, .w = pct(100.0f)) {
                 for (int i = 0; i < 5; i++) {
                     if (i > 0) {
-                        IG_ICON(IG_ICON_ARROW_RIGHT, &(ig_icon_spec_t){
-                            .size_rem = 0.90f, .fg_tok = IG_TOK_FG_TERTIARY,
-                        });
+                        ICON(IG_ICON_ARROW_RIGHT,
+                            .size_rem = 0.90f, .fg_tok = IG_TOK_FG_TERTIARY
+                        );
                     }
-                    IG_BOX(&(ig_box_t){
-                        .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.60f, 0.55f),
-                                    .gap = ig_rem(0.18f), .w = ig_grow(1.0f), .min_h = ig_rem(4.3f),
+                    BOX(
+                        .dir = IG_DIR_COL, .pad = pad_xy_rem(0.60f, 0.55f),
+                                    .gap = rem(0.18f), .w = grow(1.0f), .min_h = rem(4.3f),
                                     .align_y = IG_CENTER,
                         .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                    }) {
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f
+                    ) {
                         stage_cards[i] = ig_builder_parent(ctx);
-                        IG_TEXT(k_stage_titles[i], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
-                        ig_node_t sub = IG_TEXT(k_stage_subs[i], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                        });
+                        TEXT(k_stage_titles[i],
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                        );
+                        ig_node_t sub = TEXT(k_stage_subs[i],
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+                        );
                         if (i == 2) stage3_sub = sub;
                     }
                 }
             }
         } else {
-            IG_GRID(&(ig_grid_t){
+            GRID(
                 .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(11rem, 1fr))",
-                .gap  = ig_rem(0.50f),
-            }) {
+                .gap  = rem(0.50f)
+            ) {
                 for (int i = 0; i < 5; i++) {
-                    IG_BOX(&(ig_box_t){
-                        .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.60f),
-                                    .gap = ig_rem(0.15f), .w = ig_pct(100.0f),
+                    BOX(
+                        .dir = IG_DIR_COL, .pad = pad_xy_rem(0.75f, 0.60f),
+                                    .gap = rem(0.15f), .w = pct(100.0f),
                         .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                    }) {
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f
+                    ) {
                         stage_cards[i] = ig_builder_parent(ctx);
-                        IG_TEXT(k_stage_titles[i], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
-                        ig_node_t sub = IG_TEXT(k_stage_subs[i], &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                        });
+                        TEXT(k_stage_titles[i],
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                        );
+                        ig_node_t sub = TEXT(k_stage_subs[i],
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+                        );
                         if (i == 2) stage3_sub = sub;
                     }
                 }
@@ -669,35 +605,34 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
 
 /* ── Breakout Visual (Ch 05): Live Interactive Self-Auditor + verify_window.c (56rem) ── */
 static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_t bp) {
-    IG_VIEW(ctx) {
-    IG_COL(&(ig_col_t){ .gap = ig_rem(0.95f), .w = ig_pct(100.0f) }) {
-        IG_CARD(&(ig_card_t){
+    VIEW(ctx) {
+    COL(.gap = rem(0.95f), .w = pct(100.0f)) {
+        CARD(
             .title    = "Run the Built-In Auditor on This Window",
             .subtitle = "Executes ig_audit_window() right now on the live page you are reading. Checks overflow, clipped text, overlapping siblings, hit targets, and contrast.",
             .elev     = IG_ELEV_2,
-            .gap      = ig_rem(0.85f),
-        }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .wrap = true }) {
-                IG_BUTTON(&(ig_btn_t){
+            .gap      = rem(0.85f)
+        ) {
+            ROW(.gap = rem(0.55f), .wrap = true) {
+                BUTTON(
                     .label = "Run Live Audit",
                     .a11y_label = "Run Live WCAG & Overflow Audit",
                     .icon = IG_ICON_CHECK, .variant = IG_BTN_SOLID,
-                    .on_click = manifesto_on_run_audit, .ud = app,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .on_click = manifesto_on_run_audit, .ud = app
+                );
+                BUTTON(
                     .label = "Copy Audit JSON", .a11y_label = "Copy live audit JSON",
                     .icon = IG_ICON_COPY, .variant = IG_BTN_SURFACE,
-                    .on_click = manifesto_on_copy_json, .ud = app,
-                });
+                    .on_click = manifesto_on_copy_json, .ud = app
+                );
             }
 
-            IG_TEXT_BIND(app->man_audit_summary,
-                          &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
+            TEXT_BIND(app->man_audit_summary, .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true);
 
-            IG_GRID(&(ig_grid_t){
+            GRID(
                 .cols = (bp <= IG_BP_SM) ? "1fr" : "repeat(auto-fit, minmax(14.5rem, 1fr))",
-                .gap  = ig_rem(0.55f),
-            }) {
+                .gap  = rem(0.55f)
+            ) {
                 const ig_sig_t k_sigs[6] = {
                     app->man_audit_nodes,
                     app->man_audit_overflows,
@@ -715,58 +650,47 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
                     "Small Hit Targets",
                 };
                 for (int m = 0; m < 6; m++) {
-                    IG_BOX(&(ig_box_t){
-                        .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.55f),
-                                    .gap = ig_rem(0.15f),
+                    BOX(
+                        .dir = IG_DIR_COL, .pad = pad_xy_rem(0.75f, 0.55f),
+                                    .gap = rem(0.15f),
                         .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                    }) {
-                        IG_TEXT_BIND(k_sigs[m], &(ig_text_t){
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f
+                    ) {
+                        TEXT_BIND(k_sigs[m],
                             .role = IG_TYPE_H2,
                             .fg_tok = (m == 0) ? IG_TOK_ACCENT_FG : IG_TOK_SUCCESS_FG,
-                            .overflow = IG_TEXT_ELLIPSIS,
-                        });
-                        IG_TEXT(k_lbls[m], &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                            .overflow = IG_TEXT_ELLIPSIS
+                        );
+                        TEXT(k_lbls[m], .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
                     }
                 }
             }
 
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                            .pad = ig_pad_xy_rem(0.85f, 0.65f), .gap = ig_rem(0.25f),
+            BOX(
+                .dir = IG_DIR_COL, .w = pct(100.0f),
+                            .pad = pad_xy_rem(0.85f, 0.65f), .gap = rem(0.25f),
                 .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f, .radius_rem = 0.45f,
-            }) {
-                IG_TEXT("LIVE AUDIT JSON", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
-                ig_node_t jsc = ig_build_box(ctx, &(ig_box_t){
+                            .border_w = 1.0f, .radius_rem = 0.45f
+            ) {
+                TEXT("LIVE AUDIT JSON", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true);
+                ig_node_t jsc = ig_build_box(ctx, &(const ig_box_t){
                     .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f),
                 });
                 ig_layout_in_t jli = *ig_node_get_layout(ctx, jsc);
                 jli.scroll_x = true;
                 jli.clip_overflow = true;
                 ig_node_set_layout(ctx, jsc, &jli);
-                IG_INTO(jsc) {
-                    IG_TEXT_BIND(app->man_audit_json,
-                                  &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
-                                                 .monospace = true, .wrap = true, .selectable = true });
+                INTO(jsc) {
+                    TEXT_BIND(app->man_audit_json, .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
+                                                 .monospace = true, .wrap = true, .selectable = true );
                 }
             }
         }
 
         site_build_code_card(ctx, app, "manifesto/verify_window.c",
-            "/* Audit any live window in plain C11 (native Vulkan or WebAssembly) */\n"
-            "static bool verify_ui_frame(ig_ctx_t *ctx, ig_win_t win) {\n"
-            "    ig_layout_solve(ctx, win);\n"
-            "    ig_audit_report_t rep;\n"
-            "    ig_audit_report_init(&rep, ig_alloc_default());\n"
-            "    bool clean = ig_audit_window(ctx, win, &rep);\n"
-            "    /* Checks overflow, clipped text, overlapping siblings,\n"
-            "       WCAG contrast ratios, and minimum hit-target sizes */\n"
-            "    ig_audit_report_free(&rep);\n"
-            "    return clean;\n"
-            "}");
+                             SC_GET_ARR(man_prose)[17]);
     }
     }
 }

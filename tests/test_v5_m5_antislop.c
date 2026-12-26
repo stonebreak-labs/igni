@@ -220,7 +220,7 @@ static void test_lint_coarse_slot_multihop(const char *igni_bin, int pid) {
     write_text(f_bad2,
         "#include <igni/short.h>\n"
         "static void mount_track_row(ig_ctx_t *ctx) {\n"
-        "    ROW(.interactive = true, .on_click = on_row) { TEXT(\"Track\"); }\n"
+        "    BOX(.dir = IG_DIR_ROW, .interactive = true, .on_click = on_row) { TEXT(\"Track\"); }\n"
         "}\n"
         "static void mount_list_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
         "    (void)ud;\n"

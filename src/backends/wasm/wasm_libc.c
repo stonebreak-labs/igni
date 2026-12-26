@@ -509,9 +509,15 @@ static void emit_uint(char *buf, size_t cap, size_t *pos, unsigned long long v, 
                       bool upper, int width, bool zero_pad, bool neg) {
     char tmp[32];
     int n = 0;
-    const char *digs = upper ? "0123456789ABCDEF" : "0123456789abcdef";
+    char hex_a = upper ? 'A' : 'a';
     if (v == 0u) tmp[n++] = '0';
-    else { while (v > 0u && n < 31) { tmp[n++] = digs[v % (unsigned)base]; v /= (unsigned)base; } }
+    else {
+        while (v > 0u && n < 31) {
+            unsigned d = (unsigned)(v % (unsigned)base);
+            tmp[n++] = (char)(d < 10u ? ('0' + d) : (hex_a + (d - 10u)));
+            v /= (unsigned)base;
+        }
+    }
     int total = n + (neg ? 1 : 0);
     if (neg && zero_pad) emit_ch(buf, cap, pos, '-');
     while (total < width) { emit_ch(buf, cap, pos, zero_pad ? '0' : ' '); total++; }
@@ -534,31 +540,10 @@ static void emit_double(char *buf, size_t cap, size_t *pos, double v, int width,
     if (v < 0.0) { neg = true; v = -v; }
 
     /* Guard against unsigned long long truncation overflow (WASM i64.trunc trap!) */
+    int exp10 = -1;
     if (v >= 1.0e12) {
-        int exp10 = 0;
-        double m = v;
-        while (m >= 10.0 && exp10 < 309) { m *= 0.1; exp10++; }
-        double mult = 1.0;
-        for (int i = 0; i < prec; i++) mult *= 10.0;
-        unsigned long long scaled = (unsigned long long)(m * mult + 0.5);
-        unsigned long long imult = (unsigned long long)mult;
-        unsigned long long ipart = scaled / imult;
-        unsigned long long fpart = scaled % imult;
-        if (ipart >= 10ull) { ipart = 1ull; fpart = 0ull; exp10++; }
-        char num[64];
-        size_t np = 0u;
-        emit_uint(num, sizeof(num), &np, ipart, 10, false, 0, false, neg);
-        if (prec > 0) {
-            emit_ch(num, sizeof(num), &np, '.');
-            emit_uint(num, sizeof(num), &np, fpart, 10, false, prec, true, false);
-        }
-        emit_ch(num, sizeof(num), &np, 'e');
-        emit_ch(num, sizeof(num), &np, '+');
-        emit_uint(num, sizeof(num), &np, (unsigned long long)exp10, 10, false, 2, true, false);
-        if (np >= sizeof(num)) np = sizeof(num) - 1u;
-        num[np] = '\0';
-        emit_str_n(buf, cap, pos, num, width, -1, zero_pad, false);
-        return;
+        exp10 = 0;
+        while (v >= 10.0 && exp10 < 309) { v *= 0.1; exp10++; }
     }
 
     double mult = 1.0;
@@ -567,6 +552,7 @@ static void emit_double(char *buf, size_t cap, size_t *pos, double v, int width,
     unsigned long long scaled = (unsigned long long)(v * mult + 0.5);
     unsigned long long ipart = scaled / imult;
     unsigned long long fpart = scaled % imult;
+    if (exp10 >= 0 && ipart >= 10ull) { ipart = 1ull; fpart = 0ull; exp10++; }
 
     char num[64];
     size_t np = 0u;
@@ -574,6 +560,11 @@ static void emit_double(char *buf, size_t cap, size_t *pos, double v, int width,
     if (prec > 0) {
         emit_ch(num, sizeof(num), &np, '.');
         emit_uint(num, sizeof(num), &np, fpart, 10, false, prec, true, false);
+    }
+    if (exp10 >= 0) {
+        emit_ch(num, sizeof(num), &np, 'e');
+        emit_ch(num, sizeof(num), &np, '+');
+        emit_uint(num, sizeof(num), &np, (unsigned long long)exp10, 10, false, 2, true, false);
     }
     if (np >= sizeof(num)) np = sizeof(num) - 1u;
     num[np] = '\0';

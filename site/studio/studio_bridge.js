@@ -9,6 +9,14 @@ export function createStudioBridge(hostCtx, opts = {}) {
   const studioBaseUrl = (opts.studioUrl || `${hostCtx.getRouteBase()}/studio`).replace(/\/$/, "");
   const studioTableReserve = 512;
   let studioTableBase = -1, studioWorker = null, studioSeq = 0, studioBusy = false, pendingStudioJob = null;
+  let warmRequested = false, auditChunkPromise = null;
+
+  function ensureAuditChunk() {
+    if (!auditChunkPromise && typeof hostCtx.loadChunk === "function") {
+      auditChunkPromise = hostCtx.loadChunk("manifesto").catch(() => null);
+    }
+    return auditChunkPromise;
+  }
 
   function ensureTableReserved() {
     if (studioTableBase >= 0) return studioTableBase;
@@ -53,6 +61,8 @@ export function createStudioBridge(hostCtx, opts = {}) {
     const job = pendingStudioJob;
     pendingStudioJob = null;
     studioBusy = true;
+    warmRequested = true;
+    ensureAuditChunk();
     ensureStudioWorker().postMessage(job);
   }
 
@@ -90,7 +100,12 @@ export function createStudioBridge(hostCtx, opts = {}) {
           sendStudioFinish(false, msg.compileMs, 0, "Missing entry point: void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud)");
           return;
         }
-        inst.exports.on_mount(info[2], info[4], rootRaw, 0);
+        const ctxRaw = info[2], winRaw = info[4];
+        inst.exports.on_mount(ctxRaw, winRaw, rootRaw, 0);
+        const ch = await ensureAuditChunk();
+        if (ch && typeof ch.ig_chunk_manifesto_init_audit === "function") {
+          ch.ig_chunk_manifesto_init_audit(ctxRaw);
+        }
         sendStudioFinish(true, msg.compileMs, guestBytes.length, msg.diagnostics || "");
       } catch (err) {
         sendStudioFinish(false, msg.compileMs, 0, `Runtime error in on_mount: ${err && err.message ? err.message : String(err)}`);
@@ -115,8 +130,15 @@ export function createStudioBridge(hostCtx, opts = {}) {
     flushNextStudioCompile();
   }
 
+  function warmup() {
+    if (warmRequested) return;
+    warmRequested = true;
+    ensureStudioWorker().postMessage({ id: 0, type: "init", baseUrl: studioBaseUrl });
+  }
+
   return {
     compileRun,
+    warmup,
     env: {
       ig_studio_compile_run: (srcPtr, srcLen) => compileRun(hostCtx.readUtf8(srcPtr, srcLen)),
     },

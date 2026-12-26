@@ -170,7 +170,7 @@ static void ig_li_set_text_flex_bound(ig_ctx_t *ctx, ig_node_t txt) {
 static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
     if (!spec) return;
     if (spec->mount_leading) {
-        ig_node_t slot = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t slot = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .no_shrink = true,
         });
         if (!ig_node_is_null(slot)) {
@@ -184,7 +184,7 @@ static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
         float sz  = (spec->leading_size_rem > 0.0f) ? spec->leading_size_rem
                   : (spec->compact ? 1.55f : 2.0f);
         float rad = (spec->leading_radius_rem > 0.0f) ? spec->leading_radius_rem : 0.35f;
-        ig_node_t img = ig_build_image(ctx, spec->leading_image, &(ig_image_spec_t){
+        ig_node_t img = ig_build_image(ctx, spec->leading_image, &(const ig_image_spec_t){
             .image_sig  = spec->leading_image_sig,
             .w          = ig_rem(sz),
             .h          = ig_rem(sz),
@@ -202,7 +202,7 @@ static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
         float sz = (spec->leading_size_rem > 0.0f) ? spec->leading_size_rem : 1.05f;
         ig_color_tok_t tok = (spec->leading_icon_tok != IG_TOK_NONE)
                            ? spec->leading_icon_tok : IG_TOK_FG_SECONDARY;
-        ig_node_t ic_node = ig_build_icon(ctx, ic, &(ig_icon_spec_t){
+        ig_node_t ic_node = ig_build_icon(ctx, ic, &(const ig_icon_spec_t){
             .size_rem = sz,
             .fg_tok   = tok,
         });
@@ -214,7 +214,7 @@ static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
 }
 
 static void ig_li_mount_body(ig_ctx_t *ctx, const ig_list_item_t *spec) {
-    ig_node_t body = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t body = ig_build_box(ctx, &(const ig_box_t){
                     .dir   = IG_DIR_COL,
             .w     = ig_grow(1.0f),
             .min_w = ig_px(0.0f),
@@ -267,7 +267,7 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
                              spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE);
 
     ig_len_t min_target_px = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum target */
-    ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
                     .dir     = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w       = ig_pct(100.0f),
@@ -375,7 +375,7 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
     }
 
     if (spec && spec->mount_trailing) {
-        ig_node_t trail = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t trail = ig_build_box(ctx, &(const ig_box_t){
                             .dir       = IG_DIR_ROW,
                 .align_y   = IG_CENTER,
                 .gap       = ig_rem(0.25f),
@@ -719,7 +719,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
                      ? spec->a11y_label : "Inline rename";
     ig_len_t min_target_px = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum target */
 
-    ig_node_t root = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t root = ig_build_box(ctx, &(const ig_box_t){
                     .dir   = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w     = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
@@ -767,7 +767,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
 
     ig_builder_push(ctx, root);
 
-    rt->display_node = ig_build_box(ctx, &(ig_box_t){
+    rt->display_node = ig_build_box(ctx, &(const ig_box_t){
                     .dir     = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w       = ig_pct(100.0f),
@@ -788,7 +788,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
         if (rt->is_disabled) ig_a11y_set_states(ctx, rt->display_node, IG_A11Y_STATE_DISABLED, true);
 
         ig_builder_push(ctx, rt->display_node);
-        rt->display_txt = ig_build_text(ctx, "", &(ig_text_t){
+        rt->display_txt = ig_build_text(ctx, "", &(const ig_text_t){
             .role           = rt->role,
             .fg_tok         = IG_TOK_FG_PRIMARY,
             .overflow       = IG_TEXT_ELLIPSIS,
@@ -798,7 +798,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
         ig_builder_pop(ctx);
     }
 
-    rt->input_node = ig_build_textfield(ctx, &(ig_textfield_t){
+    rt->input_node = ig_build_textfield(ctx, &(const ig_textfield_t){
         .doc         = rt->doc,
         .placeholder = spec ? spec->placeholder : NULL,
         .a11y_label  = a11y,

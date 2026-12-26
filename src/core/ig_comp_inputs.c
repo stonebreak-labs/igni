@@ -76,7 +76,7 @@ static void ig_cb_toggle(ig_ev_t *ev, void *ud) {
 
 ig_node_t ig_build_checkbox(ig_ctx_t *ctx, const ig_checkbox_t *spec) {
     const char *lbl = (spec && spec->label) ? spec->label : "Checkbox";
-    ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.6f),
                     .pad = ig_pad_xy_rem(0.35f, 0.25f), .min_w = ig_rem(2.35f), .min_h = ig_rem(2.25f),
         .opacity = (spec && spec->disabled) ? 0.55f : 1.0f,
@@ -91,7 +91,7 @@ ig_node_t ig_build_checkbox(ig_ctx_t *ctx, const ig_checkbox_t *spec) {
     if (spec && spec->disabled) ig_a11y_set_states(ctx, row, IG_A11Y_STATE_DISABLED, true);
 
     ig_builder_push(ctx, row);
-    ig_node_t box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t box = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_rem(1.35f), .h = ig_rem(1.35f), .align_x = IG_CENTER, .align_y = IG_CENTER,
         .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_STRONG,
                     .border_w = 1.5f, .radius_rem = 0.3f,
@@ -99,13 +99,13 @@ ig_node_t ig_build_checkbox(ig_ctx_t *ctx, const ig_checkbox_t *spec) {
     uint32_t bidx_cb = 0u;
     if (ig_node_resolve(ctx, box, &bidx_cb)) ctx->nodes.layout_hot[bidx_cb].flex_shrink = 0.0f;
     ig_builder_push(ctx, box);
-    ig_node_t ic = ig_build_icon(ctx, IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 0.9f, .fg_tok = IG_TOK_ACCENT_ON });
+    ig_node_t ic = ig_build_icon(ctx, IG_ICON_CHECK, &(const ig_icon_spec_t){ .size_rem = 0.9f, .fg_tok = IG_TOK_ACCENT_ON });
     ig_builder_pop(ctx);
 
-    ig_builder_push(ctx, ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.1f) }));
-    ig_build_text(ctx, lbl, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+    ig_builder_push(ctx, ig_build_col(ctx, &(const ig_col_t){ .gap = ig_rem(0.1f) }));
+    ig_build_text(ctx, lbl, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
     if (spec && spec->sublabel && spec->sublabel[0]) {
-        ig_build_text(ctx, spec->sublabel, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+        ig_build_text(ctx, spec->sublabel, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
     }
     ig_builder_pop(ctx);
     ig_builder_pop(ctx);
@@ -201,7 +201,7 @@ static void ig_sw_toggle(ig_ev_t *ev, void *ud) {
 
 ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec) {
     const char *lbl = (spec && spec->label) ? spec->label : "Switch";
-    ig_node_t row = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                     .gap = ig_rem(0.75f), .pad = ig_pad_xy_rem(0.35f, 0.3f),
                     .w = ig_pct(100.0f), .min_h = ig_rem(2.35f),
@@ -217,17 +217,17 @@ ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec) {
     if (spec && spec->disabled) ig_a11y_set_states(ctx, row, IG_A11Y_STATE_DISABLED, true);
 
     ig_builder_push(ctx, row);
-    ig_node_t lcol = ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.1f) });
+    ig_node_t lcol = ig_build_col(ctx, &(const ig_col_t){ .gap = ig_rem(0.1f) });
     uint32_t lcidx = 0u;
     if (ig_node_resolve(ctx, lcol, &lcidx)) ctx->nodes.layout_hot[lcidx].flex_grow = 1.0f;
     ig_builder_push(ctx, lcol);
-    ig_build_text(ctx, lbl, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+    ig_build_text(ctx, lbl, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
     if (spec && spec->sublabel && spec->sublabel[0]) {
-        ig_build_text(ctx, spec->sublabel, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+        ig_build_text(ctx, spec->sublabel, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
     }
     ig_builder_pop(ctx);
 
-    ig_node_t track = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t track = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_y = IG_CENTER, .pad = ig_pad_rem(0.2f),
                     .w = ig_rem(2.75f), .h = ig_rem(1.55f),
         .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
@@ -236,7 +236,7 @@ ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec) {
     uint32_t tidx_sw = 0u;
     if (ig_node_resolve(ctx, track, &tidx_sw)) ctx->nodes.layout_hot[tidx_sw].flex_shrink = 0.0f;
     ig_builder_push(ctx, track);
-    ig_node_t thumb = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t thumb = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_rem(1.15f), .h = ig_rem(1.15f),
         .bg_tok = IG_TOK_FG_PRIMARY, .radius_rem = 0.6f, .elev = IG_ELEV_1,
                     .inner_rim = 0.08f, .tactile_sheen = true,
@@ -343,7 +343,7 @@ static void ig_radio_on_key(ig_ev_t *ev, void *ud) {
 }
 
 ig_node_t ig_build_radio_group(ig_ctx_t *ctx, const ig_radio_group_t *spec) {
-    ig_node_t grp = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t grp = ig_build_box(ctx, &(const ig_box_t){
         .dir = (spec && spec->horizontal) ? IG_DIR_ROW : IG_DIR_COL,
                     .wrap = (spec && spec->horizontal), .gap = ig_rem(0.45f), .w = ig_pct(100.0f),
         .role   = IG_A11Y_ROLE_GROUP,
@@ -364,7 +364,7 @@ ig_node_t ig_build_radio_group(ig_ctx_t *ctx, const ig_radio_group_t *spec) {
     ig_builder_push(ctx, grp);
     for (uint32_t i = 0u; i < spec->count; i++) {
         const char *lbl = spec->options[i] ? spec->options[i] : "Option";
-        ig_node_t r = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t r = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
                         .pad = ig_pad_xy_rem(0.4f, 0.25f), .min_w = ig_rem(2.35f), .min_h = ig_rem(2.2f),
             .role   = IG_A11Y_ROLE_RADIO, .a11y_label = lbl,
@@ -373,18 +373,18 @@ ig_node_t ig_build_radio_group(ig_ctx_t *ctx, const ig_radio_group_t *spec) {
         if (ig_node_resolve(ctx, r, &ridx)) ctx->nodes.style_hot[ridx].cursor = (uint8_t)IG_CURSOR_POINTER;
         ig_a11y_set_states(ctx, r, IG_A11Y_STATE_FOCUSABLE, true);
         ig_builder_push(ctx, r);
-        ig_node_t ring = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t ring = ig_build_box(ctx, &(const ig_box_t){
             .w = ig_rem(1.25f), .h = ig_rem(1.25f), .align_x = IG_CENTER, .align_y = IG_CENTER,
             .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_STRONG,
                         .border_w = 1.5f, .radius_rem = 0.65f,
         });
         ig_builder_push(ctx, ring);
-        ig_node_t dot = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t dot = ig_build_box(ctx, &(const ig_box_t){
             .w = ig_rem(0.62f), .h = ig_rem(0.62f),
             .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.35f,
         });
         ig_builder_pop(ctx);
-        ig_build_text(ctx, lbl, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+        ig_build_text(ctx, lbl, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
         ig_builder_pop(ctx);
 
         rt->rows[i] = r;
@@ -613,7 +613,7 @@ static void ig_select_outside_down(ig_ev_t *ev, void *ud) {
 }
 
 ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
-    ig_node_t col = ig_build_col(ctx, &(ig_col_t){
+    ig_node_t col = ig_build_col(ctx, &(const ig_col_t){
         .gap = ig_rem(0.3f),
         .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
@@ -621,9 +621,9 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
 
     ig_builder_push(ctx, col);
     if (spec->label && spec->label[0]) {
-        ig_build_text(ctx, spec->label, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
+        ig_build_text(ctx, spec->label, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
     }
-    ig_node_t trig = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t trig = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                     .gap = ig_rem(0.5f), .pad = ig_pad_xy_rem(0.75f, 0.4f),
                     .w = ig_pct(100.0f), .min_h = ig_rem(2.35f),
@@ -637,7 +637,7 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
     ig_a11y_set_states(ctx, trig, IG_A11Y_STATE_FOCUSABLE, true);
     ig_builder_push(ctx, trig);
     ig_node_t vtxt = ig_build_text(ctx, (spec->count > 0u && spec->options[0]) ? spec->options[0] : "",
-                                     &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                                     &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
                                                    .overflow = IG_TEXT_ELLIPSIS });
     if (!ig_node_is_null(vtxt)) {
         ig_layout_in_t vli = *ig_node_get_layout(ctx, vtxt);
@@ -646,7 +646,7 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
         vli.min_w       = ig_px(0.0f);
         ig_node_set_layout(ctx, vtxt, &vli);
     }
-    ig_build_icon(ctx, IG_ICON_CHEVRON_DOWN, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
+    ig_build_icon(ctx, IG_ICON_CHEVRON_DOWN, &(const ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
     ig_builder_pop(ctx);
     ig_builder_pop(ctx);
 
@@ -712,7 +712,7 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
     for (uint32_t i = 0u; i < spec->count; i++) {
         const char *o = spec->options[i] ? spec->options[i] : "";
         rt->options[i] = ig_strdup_alloc(&ctx->alloc, o);
-        ig_node_t item = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t item = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.65f, 0.35f), .w = ig_pct(100.0f),
                         .min_h = ig_rem(2.2f), .no_shrink = true,
@@ -722,7 +722,7 @@ ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
         uint32_t iidx = 0u;
         if (ig_node_resolve(ctx, item, &iidx)) ctx->nodes.style_hot[iidx].cursor = (uint8_t)IG_CURSOR_POINTER;
         ig_builder_push(ctx, item);
-        ig_node_t ot = ig_build_text(ctx, o, &(ig_text_t){
+        ig_node_t ot = ig_build_text(ctx, o, &(const ig_text_t){
             .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
             .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
         });

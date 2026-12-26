@@ -232,7 +232,12 @@ static bool pg_compile_now(ig_pg_state_t *st) {
         if (!desc.name || !desc.name[0]) desc.name = st->shader_name;
     } else {
         used_builtin = true;
-        bool ok = ig_shader_transpile_glsl(src, src_len, "playground.frag", true, &tres);
+#ifdef __wasm__
+        const bool emit_be = true;
+#else
+        const bool emit_be = false;
+#endif
+        bool ok = ig_shader_transpile_glsl(src, src_len, "playground.frag", emit_be, &tres);
         if (!ok || tres.error_count > 0u) {
             char code_loc[48];
             const char *msg  = "GLSL 450 compilation error";
@@ -462,7 +467,7 @@ static void pg_cleanup(void *ud) {
 }
 
 static ig_node_t pg_mount_editor(ig_ctx_t *ctx, ig_pg_state_t *st, ig_len_t h_len, bool fill_h) {
-    ig_node_t ed = ig_build_code_editor(ctx, &(ig_editor_t){
+    ig_node_t ed = ig_build_code_editor(ctx, &(const ig_editor_t){
         .doc          = st->doc,
         .lang         = IG_LANG_C11,
         .line_numbers = true,
@@ -578,7 +583,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
         pushed_parent = true;
     }
 
-    ig_node_t root = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t root = ig_build_box(ctx, &(const ig_box_t){
                     .dir           = IG_DIR_COL,
             .gap           = ig_rem(0.65f),
             .pad           = frameless ? ig_pad_rem(0.0f) : ig_pad_rem(0.85f),
@@ -601,7 +606,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
 
     /* 1. Responsive Toolbar Header (optional via hide_header) */
     if (!hide_header) {
-        ig_node_t hdr = ig_build_row(ctx, &(ig_row_t){
+        ig_node_t hdr = ig_build_row(ctx, &(const ig_row_t){
             .align_x = IG_SPACE_BETWEEN,
             .align_y = IG_CENTER,
             .gap     = ig_rem(0.50f),
@@ -611,7 +616,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
         if (!ig_node_is_null(hdr)) {
             ig_builder_push(ctx, hdr);
 
-            ig_node_t left = ig_build_row(ctx, &(ig_row_t){
+            ig_node_t left = ig_build_row(ctx, &(const ig_row_t){
                 .align_y = IG_CENTER,
                 .gap     = ig_rem(0.50f),
                 .wrap    = true,
@@ -619,27 +624,27 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
             if (!ig_node_is_null(left)) {
                 ig_builder_push(ctx, left);
                 if (!hide_title) {
-                    ig_build_text(ctx, title, &(ig_text_t){
+                    ig_build_text(ctx, title, &(const ig_text_t){
                         .role   = frameless ? IG_TYPE_BODY : IG_TYPE_H3,
                         .fg_tok = IG_TOK_FG_PRIMARY,
                         .wrap   = true,
                     });
                 }
-                ig_build_badge(ctx, &(ig_badge_t){
+                ig_build_badge(ctx, &(const ig_badge_t){
                     .label_sig = st->status_label_sig,
                     .tone_sig  = st->status_tone_sig,
                 });
                 ig_builder_pop(ctx);
             }
 
-            ig_node_t actions = ig_build_row(ctx, &(ig_row_t){
+            ig_node_t actions = ig_build_row(ctx, &(const ig_row_t){
                 .align_y = IG_CENTER,
                 .gap     = ig_rem(0.35f),
                 .wrap    = true,
             });
             if (!ig_node_is_null(actions)) {
                 ig_builder_push(ctx, actions);
-                ig_node_t play_btn = ig_build_button(ctx, &(ig_btn_t){
+                ig_node_t play_btn = ig_build_button(ctx, &(const ig_btn_t){
                     .label_sig  = st->play_label_sig,
                     .tone_sig   = st->play_tone_sig,
                     .a11y_label = "Toggle shader animation",
@@ -652,19 +657,19 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
                     pli.min_w = ig_rem(4.6f);
                     ig_node_set_layout(ctx, play_btn, &pli);
                 }
-                ig_build_button(ctx, &(ig_btn_t){
+                ig_build_button(ctx, &(const ig_btn_t){
                     .label    = "Copy",
                     .variant  = IG_BTN_SURFACE,
                     .on_click = pg_on_copy_click,
                     .ud       = st,
                 });
-                ig_build_button(ctx, &(ig_btn_t){
+                ig_build_button(ctx, &(const ig_btn_t){
                     .label    = "Reset",
                     .variant  = IG_BTN_SURFACE,
                     .on_click = pg_on_reset_click,
                     .ud       = st,
                 });
-                ig_build_button(ctx, &(ig_btn_t){
+                ig_build_button(ctx, &(const ig_btn_t){
                     .label    = "Compile & Run",
                     .variant  = IG_BTN_SOLID,
                     .on_click = pg_on_compile_click,
@@ -688,7 +693,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
         }
 
         if (subtitle) {
-            ig_build_text(ctx, subtitle, &(ig_text_t){
+            ig_build_text(ctx, subtitle, &(const ig_text_t){
                 .role   = IG_TYPE_SMALL,
                 .fg_tok = IG_TOK_FG_SECONDARY,
                 .wrap   = true,
@@ -697,7 +702,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     }
 
     /* 2. Inline Line:Col Diagnostic Banner (visible only on compile error) */
-    ig_node_t diag_box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t diag_box = ig_build_box(ctx, &(const ig_box_t){
                     .dir = IG_DIR_COL,
             .gap = ig_rem(0.25f),
             .pad = ig_pad_xy_rem(0.65f, 0.50f),
@@ -711,7 +716,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     });
     if (!ig_node_is_null(diag_box)) {
         ig_builder_push(ctx, diag_box);
-        ig_node_t diag_hdr = ig_build_row(ctx, &(ig_row_t){
+        ig_node_t diag_hdr = ig_build_row(ctx, &(const ig_row_t){
             .align_y = IG_CENTER,
             .gap     = ig_rem(0.45f),
             .wrap    = true,
@@ -719,24 +724,24 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
         });
         if (!ig_node_is_null(diag_hdr)) {
             ig_builder_push(ctx, diag_hdr);
-            ig_build_badge(ctx, &(ig_badge_t){
+            ig_build_badge(ctx, &(const ig_badge_t){
                 .label_sig = st->err_code_sig,
                 .tone      = IG_TONE_DANGER,
             });
-            ig_build_text_bind(ctx, st->err_msg_sig, &(ig_text_t){
+            ig_build_text_bind(ctx, st->err_msg_sig, &(const ig_text_t){
                 .role   = IG_TYPE_SMALL,
                 .fg_tok = IG_TOK_DANGER_FG,
                 .wrap   = true,
             });
             ig_builder_pop(ctx);
         }
-        ig_node_t hint_wrap = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t hint_wrap = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_COL, .w = ig_pct(100.0f),
             .visible_sig = st->has_hint_sig,
         });
         if (!ig_node_is_null(hint_wrap)) {
             ig_builder_push(ctx, hint_wrap);
-            ig_build_text_bind(ctx, st->err_hint_sig, &(ig_text_t){
+            ig_build_text_bind(ctx, st->err_hint_sig, &(const ig_text_t){
                 .role   = IG_TYPE_SMALL,
                 .fg_tok = IG_TOK_FG_SECONDARY,
                 .wrap   = true,
@@ -754,7 +759,7 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
 static void pg_mount_editor_body(ig_ctx_t *ctx, ig_pg_state_t *st,
                                  const ig_shader_playground_t *spec,
                                  bool has_explicit_h) {
-    ig_node_t ed_wrap = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t ed_wrap = ig_build_box(ctx, &(const ig_box_t){
                     .dir           = IG_DIR_COL,
             .w             = ig_pct(100.0f),
             .h             = has_explicit_h ? ig_grow(1.0f) : ig_rem(16.0f),
@@ -844,7 +849,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
     } else {
         if (!stacked) {
             /* Wide viewports (>= IG_BP_LG): draggable horizontal IG_SPLIT_PANE */
-            ig_node_t wide_wrap = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t wide_wrap = ig_build_box(ctx, &(const ig_box_t){
                                     .dir          = IG_DIR_COL,
                     .w            = ig_pct(100.0f),
                     .h            = has_explicit_h ? ig_grow(1.0f) : ig_rem(20.0f),
@@ -854,7 +859,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
             if (!ig_node_is_null(wide_wrap)) {
                 ig_builder_push(ctx, wide_wrap);
                 ig_sig_t ratio_sig = ig_sig_f32(ctx, split_ratio);
-                ig_split_nodes_t sp = ig_build_split_pane(ctx, &(ig_split_pane_t){
+                ig_split_nodes_t sp = ig_build_split_pane(ctx, &(const ig_split_pane_t){
                     .vertical      = false,
                     .ratio         = ratio_sig,
                     .default_ratio = split_ratio,
@@ -867,7 +872,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                 });
                 if (!ig_node_is_null(sp.pane_a)) {
                     ig_builder_push(ctx, sp.pane_a);
-                    ig_node_t ed_card = ig_build_box(ctx, &(ig_box_t){
+                    ig_node_t ed_card = ig_build_box(ctx, &(const ig_box_t){
                                                     .dir           = IG_DIR_COL,
                             .w             = ig_pct(100.0f),
                             .h             = ig_pct(100.0f),
@@ -887,7 +892,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                 }
                 if (!ig_node_is_null(sp.pane_b)) {
                     ig_builder_push(ctx, sp.pane_b);
-                    ig_node_t cv_card = ig_build_box(ctx, &(ig_box_t){
+                    ig_node_t cv_card = ig_build_box(ctx, &(const ig_box_t){
                                                     .dir           = IG_DIR_COL,
                             .w             = ig_pct(100.0f),
                             .h             = ig_pct(100.0f),
@@ -899,7 +904,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                             .inner_rim  = 0.06f,
                     });
                     if (!ig_node_is_null(cv_card)) {
-                        st->canvas_wide = ig_build_shader_canvas(ctx, cv_card, &(ig_shader_canvas_spec_t){
+                        st->canvas_wide = ig_build_shader_canvas(ctx, cv_card, &(const ig_shader_canvas_spec_t){
                             .shader      = st->active_shader,
                             .w           = ig_pct(100.0f),
                             .h           = ig_pct(100.0f),
@@ -915,7 +920,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
         }
 
         /* Compact viewports (<= IG_BP_MD, incl. 310x620) OR forced stacked mode: cleanly stacked column */
-        ig_node_t narrow_wrap = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t narrow_wrap = ig_build_box(ctx, &(const ig_box_t){
                             .dir           = IG_DIR_COL,
                 .gap           = ig_rem(0.60f),
                 .w             = ig_pct(100.0f),
@@ -927,7 +932,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
         if (!ig_node_is_null(narrow_wrap)) {
             ig_builder_push(ctx, narrow_wrap);
 
-            ig_node_t cv_card = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t cv_card = ig_build_box(ctx, &(const ig_box_t){
                                     .dir           = IG_DIR_COL,
                     .w             = ig_pct(100.0f),
                     .h             = has_explicit_h ? ig_grow(0.42f) : ig_rem(10.0f),
@@ -940,7 +945,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                     .inner_rim  = 0.06f,
             });
             if (!ig_node_is_null(cv_card)) {
-                st->canvas_narrow = ig_build_shader_canvas(ctx, cv_card, &(ig_shader_canvas_spec_t){
+                st->canvas_narrow = ig_build_shader_canvas(ctx, cv_card, &(const ig_shader_canvas_spec_t){
                     .shader      = st->active_shader,
                     .w           = ig_pct(100.0f),
                     .h           = ig_pct(100.0f),
@@ -950,7 +955,7 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                 });
             }
 
-            ig_node_t ed_card = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t ed_card = ig_build_box(ctx, &(const ig_box_t){
                                     .dir           = IG_DIR_COL,
                     .w             = ig_pct(100.0f),
                     .h             = has_explicit_h ? ig_grow(0.58f) : ig_rem(13.0f),

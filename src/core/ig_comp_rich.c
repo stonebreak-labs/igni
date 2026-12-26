@@ -78,7 +78,7 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
                       : ((spec && spec->title) ? spec->title : "Code snippet");
     bool show_copy    = (spec && (spec->copy_button || spec->show_copy_toast));
 
-    ig_node_t box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t box = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .pad = ig_pad_rem(0.0f), .gap = ig_px(0.0f),
                     .w = ig_pct(100.0f), .clip_overflow = true,
         .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
@@ -103,16 +103,16 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
                           : (lang == IG_LANG_SH ? "SH" : "TEXT"))));
 
     ig_builder_push(ctx, box);
-    ig_node_t hdr = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t hdr = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                     .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f),
                     .pad = ig_pad_xy_rem(0.85f, 0.42f),
         .bg_tok = IG_TOK_NONE,
     });
     ig_builder_push(ctx, hdr);
-    ig_build_text(ctx, hdr_title, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS });
+    ig_build_text(ctx, hdr_title, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS });
     if (show_copy) {
-        ig_node_t cbtn = ig_build_button(ctx, &(ig_btn_t){
+        ig_node_t cbtn = ig_build_button(ctx, &(const ig_btn_t){
             .label = "Copy", .icon = IG_ICON_COPY, .variant = IG_BTN_SURFACE, .on_click = ig_cblk_copy, .ud = rt,
         });
         uint32_t cbidx = 0u;
@@ -132,19 +132,19 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
     ig_builder_pop(ctx);
 
     /* Crisp single bottom hairline separating code header from recessed buffer */
-    (void)ig_build_box(ctx, &(ig_box_t){
+    (void)ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_px(1.0f),
         .bg_tok = IG_TOK_BORDER_SUBTLE,
     });
 
-    ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t sc = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.60f, 0.75f, 0.85f, 0.75f),
                     .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
         .bg_tok = ctx->tokens.is_dark ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_POPOVER,
     });
     rt->scroll_box = sc;
     ig_builder_push(ctx, sc);
-    rt->text_node = ig_build_text(ctx, rt->code, &(ig_text_t){
+    rt->text_node = ig_build_text(ctx, rt->code, &(const ig_text_t){
         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .selectable = true,
     });
     ig_builder_pop(ctx);
@@ -260,7 +260,7 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
 
     ig_node_t outer = IG_NODE_NULL;
     if (desc) {
-        outer = ig_build_box(ctx, &(ig_box_t){
+        outer = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
                         .pad = ig_pad_xy_rem(0.75f, 0.60f), .w = ig_pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
@@ -276,7 +276,7 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
 
     ig_color_tok_t bar_bg = desc ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD;
     ig_color_tok_t bar_bd = desc ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
-    ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t bar = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
                     .pad = ig_pad_trbl_rem(0.22f, 0.30f, 0.22f, 0.65f), .w = ig_pct(100.0f),
         .bg_tok = bar_bg,
@@ -295,25 +295,25 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
 
     ig_builder_push(ctx, bar);
 
-    ig_node_t p_node = ig_build_text(ctx, prompt, &(ig_text_t){
+    ig_node_t p_node = ig_build_text(ctx, prompt, &(const ig_text_t){
         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_TERTIARY,
         .monospace = true, .no_shrink = true,
     });
     ig_node_set_pointer_events(ctx, p_node, IG_PE_NONE);
 
-    ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t sc = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
                     .pad = ig_pad_xy_rem(0.0f, 0.62f),
                     .scroll_x = true, .clip_overflow = true,
     });
     ig_builder_push(ctx, sc);
-    rt->text_node = ig_build_text(ctx, rt->cmd ? rt->cmd : "", &(ig_text_t){
+    rt->text_node = ig_build_text(ctx, rt->cmd ? rt->cmd : "", &(const ig_text_t){
         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
         .monospace = true, .selectable = true, .no_shrink = true,
     });
     ig_builder_pop(ctx);
 
-    ig_node_t cbtn = ig_build_button(ctx, &(ig_btn_t){
+    ig_node_t cbtn = ig_build_button(ctx, &(const ig_btn_t){
         .a11y_label = copy_a11y,
         .variant    = IG_BTN_GHOST,
         .on_click   = ig_shell_cmd_on_copy,
@@ -331,7 +331,7 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
             }
         }
         ig_builder_push(ctx, cbtn);
-        rt->copy_icon = ig_build_icon(ctx, IG_ICON_COPY, &(ig_icon_spec_t){
+        rt->copy_icon = ig_build_icon(ctx, IG_ICON_COPY, &(const ig_icon_spec_t){
             .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY,
         });
         ig_node_set_pointer_events(ctx, rt->copy_icon, IG_PE_NONE);
@@ -341,7 +341,7 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
     ig_builder_pop(ctx); /* bar */
 
     if (desc) {
-        ig_build_text(ctx, desc, &(ig_text_t){
+        ig_build_text(ctx, desc, &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
         });
         ig_builder_pop(ctx); /* outer */
@@ -548,7 +548,7 @@ ig_node_t ig_build_prose(ig_ctx_t *ctx, const ig_prose_t *spec) {
     ig_color_tok_t fg_tok = (spec && spec->fg_tok != IG_TOK_NONE) ? spec->fg_tok : IG_TOK_FG_SECONDARY;
     bool do_wrap = !(spec && spec->no_wrap);
     bool do_sel  = !(spec && spec->non_selectable);
-    ig_node_t node = ig_build_text(ctx, ig_str_buf_cstr(&out), &(ig_text_t){
+    ig_node_t node = ig_build_text(ctx, ig_str_buf_cstr(&out), &(const ig_text_t){
         .role           = spec ? spec->role : IG_TYPE_BODY,
         .fg_tok         = fg_tok,
         .wrap           = do_wrap,

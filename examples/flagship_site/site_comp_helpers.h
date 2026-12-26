@@ -85,16 +85,16 @@ static void cw_btn_preview_sync(ig_ctx_t *ctx, void *ud) {
         }
         rt->child_scope = ig_scope_create(ctx, rt->parent_scope);
         ig_scope_push(ctx, rt->child_scope);
-        IG_MOUNT(ctx, rt->host) {
-            IG_BUTTON(&(ig_btn_t){
+        MOUNT(ctx, rt->host) {
+            BUTTON(
                 .label      = "Launch Action",
                 .a11y_label = "Playground live button",
                 .icon       = ico ? IG_ICON_ZAP : IG_ICON_NONE,
                 .variant    = cw_variant_from_idx(vi),
                 .disabled   = dis,
                 .on_click   = cw_btn_on_preview_click,
-                .ud         = rt->app,
-            });
+                .ud         = rt->app
+            );
         }
         ig_scope_pop(ctx);
     }
@@ -307,21 +307,21 @@ static void cw_tnum_on_step(ig_ev_t *ev, void *ud) {
 
 static void cw_tnum_mount_on(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    IG_MOUNT(ctx, parent) {
-        IG_TEXT_BIND(app->cw_tnum_text, &(ig_text_t){
+    MOUNT(ctx, parent) {
+        TEXT_BIND(app->cw_tnum_text,
             .role = IG_TYPE_H2, .fg_tok = IG_TOK_ACCENT_FG,
-            .weight = IG_WEIGHT_SEMIBOLD, .tabular_nums = true, .wrap = true,
-        });
+            .weight = IG_WEIGHT_SEMIBOLD, .tabular_nums = true, .wrap = true
+        );
     }
 }
 
 static void cw_tnum_mount_off(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    IG_MOUNT(ctx, parent) {
-        IG_TEXT_BIND(app->cw_tnum_text, &(ig_text_t){
+    MOUNT(ctx, parent) {
+        TEXT_BIND(app->cw_tnum_text,
             .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY,
-            .weight = IG_WEIGHT_SEMIBOLD, .tabular_nums = false, .wrap = true,
-        });
+            .weight = IG_WEIGHT_SEMIBOLD, .tabular_nums = false, .wrap = true
+        );
     }
 }
 #endif /* !IG_WASM_CHUNK || IG_WASM_CHUNK_V5_COMP */
@@ -405,27 +405,27 @@ static void cw_dv_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
     ig_tone_t tone = (k == 0u) ? IG_TONE_ACCENT : (k == 1u ? IG_TONE_SUCCESS : (k == 2u ? IG_TONE_DEFAULT : IG_TONE_WARNING));
     char line[128];
     snprintf(line, sizeof(line), "#%06u  %s", index, k_m[k]);
-    IG_MOUNT(ctx, row_container) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f),
-            .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = line,
-        }) {
-            IG_BOX(&(ig_box_t){
+    MOUNT(ctx, row_container) {
+        BOX(
+            .dir = IG_DIR_COL, .w = ig_auto(), .min_w = pct(100.0f), .h = pct(100.0f),
+            .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = line
+        ) {
+            BOX(
                 .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                            .gap = ig_rem(0.45f), .pad = ig_pad_trbl_rem(0.16f, 1.15f, 0.16f, 0.60f),
-                            .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_grow(1.0f),
-            }) {
-                ig_node_t lt = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
+                            .gap = rem(0.45f), .pad = pad_trbl_rem(0.16f, 1.15f, 0.16f, 0.60f),
+                            .w = ig_auto(), .min_w = pct(100.0f), .h = grow(1.0f)
+            ) {
+                ig_node_t lt = TEXT(line, .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS);
                 ig_layout_in_t ltli = *ig_node_get_layout(ctx, lt);
                 ltli.flex_shrink = 1.0f;
                 ltli.min_w       = ig_px(0.0f);
                 ig_node_set_layout(ctx, lt, &ltli);
-                IG_BADGE(&(ig_badge_t){ .text = k_t[k], .tone = tone });
+                BADGE(.text = k_t[k], .tone = tone);
             }
-            IG_BOX(&(ig_box_t){
-                .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
-                .bg_tok = IG_TOK_BORDER_SUBTLE,
-            }) {}
+            BOX(
+                .w = pct(100.0f), .h = px(1.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_BORDER_SUBTLE
+            ) {}
         }
     }
 }
@@ -483,8 +483,8 @@ static void cw_ov_cmenu_open(ig_ev_t *ev, void *ud) {
     ev->stop_propagation = true;
 }
 static void cw_ov_palette(ig_ev_t *ev, void *ud)   { (void)ev; ig_palette_open(((site_app_t *)ud)->palette); }
-static void cw_ov_hints(ig_ev_t *ev, void *ud)     { (void)ev; ig_hints_toggle(((site_app_t *)ud)->hints); }
-static void cw_ov_inspector(ig_ev_t *ev, void *ud) { (void)ev; ig_inspector_toggle(((site_app_t *)ud)->inspector); }
+static void cw_ov_hints(ig_ev_t *ev, void *ud)     { if (ev) site_devtools_trigger(ev->ctx, (site_app_t *)ud, 2u); }
+static void cw_ov_inspector(ig_ev_t *ev, void *ud) { if (ev) site_devtools_trigger(ev->ctx, (site_app_t *)ud, 1u); }
 
 /* ── Navigation Callbacks for Component Wiki Sidebar, Catalog, Breadcrumbs & Prev/Next ── */
 typedef struct {
@@ -605,11 +605,11 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
         const site_comp_catalog_item_t *items = site_get_comp_catalog(&count);
         uint32_t matched = 0u;
 
-        IG_MOUNT(ctx, rt->host) {
-            IG_GRID(&(ig_grid_t){
+        MOUNT(ctx, rt->host) {
+            GRID(
                 .cols = "repeat(auto-fit, minmax(14.5rem, 1fr))",
-                .gap  = ig_rem(0.75f),
-            }) {
+                .gap  = rem(0.75f)
+            ) {
                 for (uint32_t i = 0u; i < count; i++) {
                     const site_comp_catalog_item_t *it = &items[i];
                     if (cat > 0 && (uint32_t)cat < CW_CAT_FILTER_COUNT && strcmp(it->category, k_cw_cat_labels[cat]) != 0) continue;
@@ -627,7 +627,7 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
 
                     char open_a11y[64];
                     snprintf(open_a11y, sizeof(open_a11y), "Open %s playground", it->name);
-                    ig_node_t ccard = ig_build_box(ctx, &(ig_box_t){
+                    ig_node_t ccard = ig_build_box(ctx, &(const ig_box_t){
                         .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
                                     .pad = ig_pad_rem(0.95f), .gap = ig_rem(0.50f),
                                     .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER,
@@ -643,34 +643,34 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                     }
                     ig_a11y_set_states(ctx, ccard, IG_A11Y_STATE_FOCUSABLE, true);
                     ig_node_on(ctx, ccard, IG_EV_CLICK,    false, cw_on_select_page,     &g_cw_nav_uds[it->page_idx]);
-                    IG_INTO(ccard) {
-                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.40f), .w = ig_pct(100.0f) }) {
-                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER }) {
-                                    IG_ICON(it->icon, &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IG_TOK_ACCENT_FG });
-                                    IG_TEXT(it->name, &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true });
+                    INTO(ccard) {
+                        COL(.gap = rem(0.40f), .w = pct(100.0f)) {
+                            ROW(.gap = rem(0.40f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = pct(100.0f)) {
+                                ROW(.gap = rem(0.40f), .align_y = IG_CENTER) {
+                                    ICON(it->icon, .size_rem = 1.0f, .fg_tok = IG_TOK_ACCENT_FG);
+                                    TEXT(it->name, .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true);
                                 }
-                                IG_ICON(IG_ICON_EXTERNAL_LINK, &(ig_icon_spec_t){ .size_rem = 0.80f, .fg_tok = IG_TOK_FG_TERTIARY });
+                                ICON(IG_ICON_EXTERNAL_LINK, .size_rem = 0.80f, .fg_tok = IG_TOK_FG_TERTIARY);
                             }
-                            IG_TEXT(it->summary, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true });
+                            TEXT(it->summary, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true);
                         }
-                        IG_TEXT(it->category, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true });
+                        TEXT(it->category, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true);
                     }
                 }
             }
             if (matched == 0u) {
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.65f),
-                                .align_x = IG_CENTER, .w = ig_pct(100.0f),
+                BOX(
+                    .dir = IG_DIR_COL, .pad = pad_rem(1.25f), .gap = rem(0.65f),
+                                .align_x = IG_CENTER, .w = pct(100.0f),
                     .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f,
-                }) {
-                    IG_TEXT("No components matched your filter.", &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-                    IG_BUTTON(&(ig_btn_t){
+                                .inner_rim = 0.14f
+                ) {
+                    TEXT("No components matched your filter.", .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
+                    BUTTON(
                         .label = "Reset Search Filter", .icon = IG_ICON_CLOSE,
-                        .variant = IG_BTN_SURFACE, .on_click = cw_on_clear_search, .ud = app,
-                    });
+                        .variant = IG_BTN_SURFACE, .on_click = cw_on_clear_search, .ud = app
+                    );
                 }
             }
         }

@@ -1,4 +1,4 @@
-#include <igni/igni.h>
+#include <igni/short.h>
 
 typedef struct {
     ig_win_t      win;
@@ -79,37 +79,36 @@ static void mount_hello(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     ig_palette_add_cmd(pal, 1u, "Counter", "Increment Counter", "Click",  on_palette_cmd, s);
     ig_palette_add_cmd(pal, 2u, "Theme",   "Toggle Dark/Light", "Theme",  on_palette_cmd, s);
     ig_palette_add_cmd(pal, 3u, "Counter", "Reset Counter",     "Reset",  on_palette_cmd, s);
-    (void)ig_win_inspector(ctx, win);
 
-    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
-        IG_BOX(&(ig_box_t){
+    MOUNT_WIN(ctx, win) {
+        BOX(
             .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(1.0f), .scroll_y = true, .auto_gutter = true,
+                        .pad = pad_rem(1.0f), .scroll_y = true, .auto_gutter = true,
             .bg_tok = IG_TOK_SURFACE_BASE,
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Hello App",
-        }) {
-            IG_CARD(&(ig_card_t){
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Hello App"
+        ) {
+            CARD(
                 .title = "Igni " IGNI_VERSION_TAG, .badge = "Pure C11",
-                .max_w = ig_rem(32.0f), .elev = IG_ELEV_2, .backdrop_blur = 14.0f,
-            }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .wrap = true, .align_y = IG_CENTER }) {
-                    IG_BADGE(&(ig_badge_t){ .label_sig = s->mode_badge.sig, .tone_sig = s->mode_tone.sig });
-                    IG_TEXT("Ctrl+K Palette", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
+                .max_w = rem(32.0f), .elev = IG_ELEV_2, .backdrop_blur = 14.0f
+            ) {
+                ROW(.gap = rem(0.5f), .wrap = true, .align_y = IG_CENTER) {
+                    BADGE(.label_sig = s->mode_badge.sig, .tone_sig = s->mode_tone.sig);
+                    TEXT("Ctrl+K Palette", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY);
                 }
-                IG_TEXT_BIND(s->status_txt.sig, &(ig_text_t){ .role = IG_TYPE_H3, .wrap = true, .selectable = true });
-                IG_SLIDER(&(ig_slider_t){ .label = "Energy", .value = s->energy.sig });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
-                    .label = "Turbo Springs", .sublabel = "144Hz GPU transform animations", .checked = s->turbo.sig,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){
+                TEXT_BIND(s->status_txt.sig, .role = IG_TYPE_H3, .wrap = true, .selectable = true);
+                SLIDER(.label = "Energy", .value = s->energy.sig);
+                TOGGLE_SWITCH(
+                    .label = "Turbo Springs", .sublabel = "144Hz GPU transform animations", .checked = s->turbo.sig
+                );
+                ROW(.gap = rem(0.55f), .wrap = true) {
+                    BUTTON(
                         .label_sig = s->inc_label.sig, .a11y_label = "Increment", .icon = IG_ICON_PLUS,
-                        .variant = IG_BTN_SOLID, .on_click = on_inc, .ud = s,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .variant = IG_BTN_SOLID, .on_click = on_inc, .ud = s
+                    );
+                    BUTTON(
                         .label = "Toggle Theme", .icon = IG_ICON_SUN_MOON,
-                        .variant = IG_BTN_SURFACE, .on_click = on_theme,
-                    });
+                        .variant = IG_BTN_SURFACE, .on_click = on_theme
+                    );
                 }
             }
         }

@@ -121,8 +121,16 @@ static void dyn_check_remounts(const char *sock, const char *sdir, const char *s
 static void dyn_run_resize_recovery(const char *sock, const char *sdir, const char *slug,
                                     const char *size_str, route_result_t *res) {
     int orig_w = 1280, orig_h = 760;
-    if (!size_str || !size_str[0] || sscanf(size_str, "%dx%d", &orig_w, &orig_h) != 2 ||
-        orig_w < 32 || orig_h < 24) {
+    bool ok_sz = false;
+    if (size_str && size_str[0]) {
+        char *ep = NULL;
+        long pw = strtol(size_str, &ep, 10);
+        if (ep && (*ep == 'x' || *ep == 'X')) {
+            long ph = strtol(ep + 1, &ep, 10);
+            if (pw >= 32 && ph >= 24) { orig_w = (int)pw; orig_h = (int)ph; ok_sz = true; }
+        }
+    }
+    if (!ok_sz) {
         orig_w = 1280;
         orig_h = 760;
     }

@@ -35,6 +35,7 @@ struct ig_inspector {
     ig_rect_t  last_pin_vis;
     ig_node_t  hovered;
     ig_node_t  pinned;
+    ig_node_t  prev_focus;
     char        last_hud_txt[256];
 };
 
@@ -389,6 +390,7 @@ static void insp_key_cap(ig_ev_t *ev, void *ud) {
         ev->stop_propagation = true; ev->prevent_default = true;
     } else if (in->enabled && ev->key == IG_KEY_ESCAPE &&
                !ig_comp_ovl_higher_open(ev->ctx, IG_OVL_INSPECTOR)) {
+        ig_focus_enter_keyboard_mode(ev->ctx);
         if (!ig_node_is_null(in->pinned)) {
             in->pinned = IG_NODE_NULL;
             insp_update_visual(in);
@@ -453,7 +455,10 @@ static void insp_cleanup(void *ud) {
     if (!in) return;
     ig_comp_ovl_set_open(in->ctx, IG_OVL_INSPECTOR, &in->ovl_counted, false);
     if (in->ctx) {
-        if (in->ctx->inspector_ptr == in) in->ctx->inspector_ptr = NULL;
+        if (in->ctx->inspector_ptr == in) {
+            in->ctx->inspector_ptr          = NULL;
+            in->ctx->inspector_intercept_fn = NULL;
+        }
         for (uint32_t i = 0u; i < in->ctx->wins.count; i++) {
             if (in->ctx->wins.svc_inspector[i] == in) in->ctx->wins.svc_inspector[i] = NULL;
         }
@@ -555,7 +560,7 @@ ig_inspector_t *ig_inspector_create(ig_ctx_t *ctx, ig_win_t win) {
         ig_node_set_style(ctx, in->hover_tag, &st);
     }
     IG_MOUNT(ctx, in->hover_tag) {
-        in->hover_tag_txt = ig_build_text(ctx, "", &(ig_text_t){
+        in->hover_tag_txt = ig_build_text(ctx, "", &(const ig_text_t){
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
             .wrap = false, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
         });
@@ -589,7 +594,7 @@ ig_inspector_t *ig_inspector_create(ig_ctx_t *ctx, ig_win_t win) {
         ig_node_set_style(ctx, in->hud_card, &st);
     }
     IG_MOUNT(ctx, in->hud_card) {
-        in->hud_txt = ig_build_text(ctx, "Inspector Active", &(ig_text_t){
+        in->hud_txt = ig_build_text(ctx, "Inspector Active", &(const ig_text_t){
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
             .wrap = true, .non_selectable = true,
         });
@@ -602,7 +607,7 @@ ig_inspector_t *ig_inspector_create(ig_ctx_t *ctx, ig_win_t win) {
                 if (tlx) tlx->min_w = ig_px(0.0f);
             }
         }
-        in->hud_close_btn = ig_build_icon_button_plain_(ctx, &(ig_icon_btn_t){
+        in->hud_close_btn = ig_build_icon_button_plain_(ctx, &(const ig_icon_btn_t){
             .icon       = IG_ICON_CLOSE,
             .a11y_label = "Close Element Inspector",
             .variant    = IG_BTN_GHOST,
@@ -627,7 +632,8 @@ ig_inspector_t *ig_inspector_create(ig_ctx_t *ctx, ig_win_t win) {
     in->move_lid  = ig_node_on(ctx, wroot, IG_EV_POINTER_MOVE,  true,  insp_move_cap,  in);
     in->down_lid  = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN,  true,  insp_down_cap,  in);
     in->leave_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_LEAVE, false, insp_leave_win, in);
-    ctx->inspector_ptr = in;
+    ctx->inspector_ptr          = in;
+    ctx->inspector_intercept_fn = ig_inspector_should_intercept;
     ig_on_cleanup(ctx, insp_cleanup, in);
     return in;
 }
@@ -648,18 +654,36 @@ void ig_inspector_set_enabled(ig_inspector_t *insp, bool enabled) {
     insp->enabled = enabled;
     ig_comp_ovl_set_open(insp->ctx, IG_OVL_INSPECTOR, &insp->ovl_counted, enabled);
     if (!enabled) {
-        insp->pinned         = IG_NODE_NULL;
-        insp->hovered        = IG_NODE_NULL;
-        insp->pin_shown      = false;
+        bool had_ovl_focus = ig_comp_node_is_descendant_of(insp->ctx, ig_focus_get(insp->ctx), insp->overlay);
+        ig_node_t restore_tgt = insp->prev_focus;
+        insp->prev_focus      = IG_NODE_NULL;
+        insp->pinned          = IG_NODE_NULL;
+        insp->hovered         = IG_NODE_NULL;
+        insp->pin_shown       = false;
         insp->last_hud_txt[0] = '\0';
         memset(&insp->last_pin_vis, 0, sizeof(insp->last_pin_vis));
         ig_node_set_display(insp->ctx, insp->hl_box,    IG_DISPLAY_NONE);
         ig_node_set_display(insp->ctx, insp->pin_box,   IG_DISPLAY_NONE);
         ig_node_set_display(insp->ctx, insp->hover_tag, IG_DISPLAY_NONE);
         ig_node_set_display(insp->ctx, insp->overlay,   IG_DISPLAY_NONE);
+        if (had_ovl_focus || ig_node_is_null(ig_focus_get(insp->ctx))) {
+            if (ig_node_is_alive(insp->ctx, restore_tgt) &&
+                ig_node_is_effectively_visible(insp->ctx, restore_tgt)) {
+                ig_focus_set(insp->ctx, restore_tgt);
+            } else if (had_ovl_focus) {
+                (void)ig_focus_first_in(insp->ctx, insp->win_root);
+            }
+        }
     } else {
-        insp->pinned         = IG_NODE_NULL;
-        insp->pin_shown      = false;
+        ig_node_t cur_foc = ig_focus_get(insp->ctx);
+        if (ig_node_is_alive(insp->ctx, cur_foc) &&
+            !ig_comp_node_is_descendant_of(insp->ctx, cur_foc, insp->overlay)) {
+            insp->prev_focus = cur_foc;
+        } else {
+            insp->prev_focus = IG_NODE_NULL;
+        }
+        insp->pinned          = IG_NODE_NULL;
+        insp->pin_shown       = false;
         insp->last_hud_txt[0] = '\0';
         memset(&insp->last_pin_vis, 0, sizeof(insp->last_pin_vis));
         ig_node_t hov = ig_hovered_node(insp->ctx);

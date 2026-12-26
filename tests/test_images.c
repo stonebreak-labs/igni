@@ -892,9 +892,9 @@ static void test_vk_image_pipeline_and_loader(void) {
                         .gap = ig_px(18),
             .bg_color = bg_canvas,
         }) {
-            IG_TEXT("Igni Phase 1A — Direct-to-Metal Vulkan GPU Image Pipeline", &(ig_text_t){
-                .role = IG_TYPE_H2, .fg_color = fg_lbl,
-            });
+            ig_node_set_fg_color(ctx, IG_TEXT("Igni Phase 1A — Direct-to-Metal Vulkan GPU Image Pipeline", &(ig_text_t){
+                .role = IG_TYPE_H2,
+            }), fg_lbl);
             /* Row 1: Sharp RGBA8, CONTAIN, COVER, FILL, SDF Rounded Corners */
             IG_ROW(&(ig_row_t){ .gap = ig_px(16) }) {
                 IG_BOX(&(ig_box_t){
@@ -902,7 +902,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("1. Sharp RGBA8", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("1. Sharp RGBA8", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_sharp = IG_IMAGE(img_quad, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168), .fit = IG_IMAGE_FIT_FILL,
                     });
@@ -912,7 +912,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("2. FIT_CONTAIN (2:1)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("2. FIT_CONTAIN (2:1)", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_contain = IG_IMAGE(img_wide, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168), .fit = IG_IMAGE_FIT_CONTAIN,
                     });
@@ -922,7 +922,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("3. FIT_COVER (2:1)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("3. FIT_COVER (2:1)", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_cover = IG_IMAGE(img_wide, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168), .fit = IG_IMAGE_FIT_COVER,
                     });
@@ -932,7 +932,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("4. FIT_FILL (2:1)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("4. FIT_FILL (2:1)", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_fill = IG_IMAGE(img_wide, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168), .fit = IG_IMAGE_FIT_FILL,
                     });
@@ -942,7 +942,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("5. SDF Radius 42px", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("5. SDF Radius 42px", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_round = IG_IMAGE(img_orange, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168),
                         .fit = IG_IMAGE_FIT_FILL, .radius_rem = 3.0f,
@@ -957,7 +957,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("6. Mipmap 256->64", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("6. Mipmap 256->64", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_mip = IG_IMAGE(img_mip, &(ig_image_spec_t){
                         .w = ig_px(64), .h = ig_px(64),
                         .fit = IG_IMAGE_FIT_FILL, .radius_rem = 0.5f,
@@ -968,7 +968,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("7. Blur+Desat+Tint", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("7. Blur+Desat+Tint", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_blur = IG_IMAGE(img_blur_src, &(ig_image_spec_t){
                         .w              = ig_px(168), .h = ig_px(168),
                         .fit            = IG_IMAGE_FIT_COVER,
@@ -984,7 +984,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("8. Shader u_image", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("8. Shader u_image", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_shader = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
                         .shader = sh_img,
                         .image  = img_quad,
@@ -997,7 +997,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("9. External VkImage", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("9. External VkImage", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_ext = IG_IMAGE(img_ext_vk, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168),
                         .fit = IG_IMAGE_FIT_FILL, .radius_rem = 0.75f,
@@ -1008,7 +1008,7 @@ static void test_vk_image_pipeline_and_loader(void) {
                                 .pad = { ig_px(12), ig_px(12), ig_px(12), ig_px(12) }, .gap = ig_px(8),
                     .bg_color = bg_card, .radius_rem = 0.75f,
                 }) {
-                    IG_TEXT("10. PNG Loader", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = fg_lbl });
+                    ig_node_set_fg_color(ctx, IG_TEXT("10. PNG Loader", &(ig_text_t){ .role = IG_TYPE_SMALL }), fg_lbl);
                     n_png = IG_IMAGE(img_loaded_file, &(ig_image_spec_t){
                         .w = ig_px(168), .h = ig_px(168),
                         .fit = IG_IMAGE_FIT_FILL, .radius_rem = 0.75f,

@@ -165,10 +165,10 @@ static ig_wl_fit_status_t wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_
     /* 1. Side-effect-free natural content measurement (zero fake ig_win_resize!) */
     uint32_t target_w = prev_iw;
     uint32_t target_h = prev_ih;
-    if (do_fit_w) {
+    if (do_fit_w && be->measure_win_content_fn) {
         float nat_w = 0.0f;
-        ig_layout_measure_win_content(be->ctx, w->handle, (float)cap_w, (float)cap_h,
-                                      true, false, &nat_w, NULL);
+        be->measure_win_content_fn(be->ctx, w->handle, (float)cap_w, (float)cap_h,
+                                   true, false, &nat_w, NULL);
         uint32_t want_w = wl_fit_clamp_extent(nat_w, floor_w, cap_w);
         if (w->fit_clamp_w > 0u) {
             if (want_w < w->fit_clamp_w) w->fit_clamp_w = 0u;
@@ -176,10 +176,10 @@ static ig_wl_fit_status_t wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_
         }
         target_w = want_w;
     }
-    if (do_fit_h) {
+    if (do_fit_h && be->measure_win_content_fn) {
         float nat_h = 0.0f;
-        ig_layout_measure_win_content(be->ctx, w->handle, (float)target_w, (float)cap_h,
-                                      false, true, NULL, &nat_h);
+        be->measure_win_content_fn(be->ctx, w->handle, (float)target_w, (float)cap_h,
+                                   false, true, NULL, &nat_h);
         uint32_t want_h = wl_fit_clamp_extent(nat_h, floor_h, cap_h);
         if (w->fit_clamp_h > 0u) {
             if (want_h < w->fit_clamp_h) w->fit_clamp_h = 0u;
@@ -214,8 +214,8 @@ static ig_wl_fit_status_t wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_
         uint32_t req_h = stretch_y ? 0u : target_h;
         w->layer_req_w = req_w;
         w->layer_req_h = req_h;
-        if (w->layer_surf) {
-            zwlr_layer_surface_v1_set_size(w->layer_surf, req_w, req_h);
+        if (w->layer_surf && be->layer_ops && be->layer_ops->on_set_size) {
+            be->layer_ops->on_set_size(w, req_w, req_h);
         }
     } else if (w->is_popup && w->xdg_surf) {
         xdg_surface_set_window_geometry(w->xdg_surf, 0, 0, (int32_t)target_w, (int32_t)target_h);
@@ -240,6 +240,9 @@ bool ig_wl_win_set_fit_content(ig_wl_backend_t *be, ig_win_t win,
     w->fit_req_pending_w = false;
     w->fit_req_pending_h = false;
     w->fit_dirty         = (fit_w || fit_h);
+    if (w->fit_dirty) {
+        be->measure_win_content_fn = ig_layout_measure_win_content;
+    }
     if (w->fit_dirty && be->ctx) {
         ig_node_t root = ig_win_root(be->ctx, win);
         if (!ig_node_is_null(root)) {

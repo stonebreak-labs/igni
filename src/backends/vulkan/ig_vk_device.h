@@ -537,9 +537,6 @@ static bool vk_init_pipelines(ig_vk_t *v) {
     };
     if (vkCreatePipelineLayout(v->device, &sh_pli, NULL, &v->shader_pl) != VK_SUCCESS) return false;
 
-    v->shader_vs = vk_shader_mod_z(v->device, k_ui_shader_vert_spv_z, sizeof(k_ui_shader_vert_spv_z), k_ui_shader_vert_spv_raw_size);
-    if (!v->shader_vs) return false;
-
     /* Common fixed-function state */
     VkPipelineInputAssemblyStateCreateInfo ia = {
         .sType = VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO,

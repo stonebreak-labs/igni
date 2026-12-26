@@ -559,7 +559,12 @@ static void vk_evict_dead_shaders(ig_vk_t *v, const ig_ctx_t *ctx) {
 
 static VkPipeline vk_get_or_create_shader_pipe(ig_vk_t *v, const ig_ctx_t *ctx,
                                                uint32_t shader_id, bool for_drs_1x) {
-    if (!v || !ctx || shader_id == 0u || !v->shader_vs) return VK_NULL_HANDLE;
+    if (!g_ig_shader_hooks_registered || !v || !ctx || shader_id == 0u) return VK_NULL_HANDLE;
+    if (!v->shader_vs) {
+        v->shader_vs = vk_shader_mod_z(v->device, k_ui_shader_vert_spv_z,
+                                       sizeof(k_ui_shader_vert_spv_z), k_ui_shader_vert_spv_raw_size);
+        if (!v->shader_vs) return VK_NULL_HANDLE;
+    }
     ig_shader_t sh = { shader_id };
     const ig_shader_desc_t *desc = ig_shader_get_desc(ctx, sh);
     if (!desc || !desc->spirv_words || desc->spirv_word_count == 0u) return VK_NULL_HANDLE;

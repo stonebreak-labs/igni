@@ -48,6 +48,7 @@ struct xkb_state;
 
 typedef struct ig_wl_backend          ig_wl_backend_t;
 typedef struct ig_wl_dismiss_backdrop ig_wl_dismiss_backdrop_t;
+typedef struct ig_wl_layer_ops        ig_wl_layer_ops_t;
 typedef struct ig_wl_session_lock_ops ig_wl_session_lock_ops_t;
 typedef struct ig_linux_os            ig_linux_os_t;
 
@@ -271,8 +272,10 @@ struct ig_wl_backend {
     struct xdg_wm_base                    *xdg_base;
     uint32_t                               xdg_base_ver;
     struct zxdg_decoration_manager_v1     *xdg_dec_mgr;
+    uint32_t                               layer_shell_global;
     struct zwlr_layer_shell_v1            *layer_shell;
     uint32_t                               layer_shell_ver;
+    const ig_wl_layer_ops_t               *layer_ops;
     uint32_t                               session_lock_mgr_global;
     struct ext_session_lock_manager_v1    *session_lock_mgr;
     struct ext_session_lock_v1            *session_lock;
@@ -312,6 +315,10 @@ struct ig_wl_backend {
     bool                                   pending_win_transparent;
     bool                                   pending_win_create_ok;
     ig_win_decoration_t                    pending_win_decoration;
+    void                                 (*measure_win_content_fn)(const ig_ctx_t *ctx, ig_win_t win,
+                                                                   float avail_w, float avail_h,
+                                                                   bool fit_w, bool fit_h,
+                                                                   float *out_w, float *out_h);
 
     /* Clipboard & External File Drag-and-Drop */
     struct wl_data_device_manager         *data_mgr;

@@ -199,7 +199,7 @@ static void tree_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t inde
     bool sel = ((uint32_t)ig_sig_get_i32(ctx, rt->sel_id_sig) == it->id);
 
     IG_MOUNT(ctx, row_container) {
-        ig_node_t r = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t r = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
                         .pad = ig_pad_trbl_rem(0.15f, 1.10f, 0.15f, 0.45f + (float)depth * 1.1f),
                         .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f), .min_h = ig_rem(2.15f),
@@ -220,28 +220,28 @@ static void tree_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t inde
 
         ig_builder_push(ctx, r);
         if (it->has_children) {
-            ig_node_t ch = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t ch = ig_build_box(ctx, &(const ig_box_t){
                 .w = ig_rem(1.3f), .h = ig_rem(1.3f), .align_x = IG_CENTER, .align_y = IG_CENTER,
             });
             ig_builder_push(ctx, ch);
             ig_build_icon(ctx, it->expanded ? IG_ICON_CHEVRON_DOWN : IG_ICON_CHEVRON_RIGHT,
-                           &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_FG_SECONDARY });
+                           &(const ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_FG_SECONDARY });
             ig_builder_pop(ctx);
             if (ru) ig_node_on(ctx, ch, IG_EV_CLICK, false, tree_on_chev_click, ru);
         } else {
-            ig_build_box(ctx, &(ig_box_t){ .w = ig_rem(1.3f), .h = ig_rem(1.0f) });
+            ig_build_box(ctx, &(const ig_box_t){ .w = ig_rem(1.3f), .h = ig_rem(1.0f) });
         }
         if (it->icon != IG_ICON_NONE) {
-            ig_build_icon(ctx, it->icon, &(ig_icon_spec_t){
+            ig_build_icon(ctx, it->icon, &(const ig_icon_spec_t){
                 .size_rem = 0.95f, .fg_tok = it->has_children ? IG_TOK_ACCENT_FG : IG_TOK_FG_SECONDARY,
             });
         }
-        ig_node_t tlbl = ig_build_text(ctx, it->label ? it->label : "", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });
+        ig_node_t tlbl = ig_build_text(ctx, it->label ? it->label : "", &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });
         uint32_t tlidx = 0u;
         if (ig_node_resolve(ctx, tlbl, &tlidx)) ctx->nodes.layout_hot[tlidx].flex_shrink = 0.0f;
         if (it->badge && it->badge[0]) {
             ig_build_spacer(ctx);
-            ig_build_badge(ctx, &(ig_badge_t){ .text = it->badge, .tone = IG_TONE_MUTED });
+            ig_build_badge(ctx, &(const ig_badge_t){ .text = it->badge, .tone = IG_TONE_MUTED });
         }
         ig_builder_pop(ctx);
     }
@@ -324,7 +324,7 @@ static void tree_on_key(ig_ev_t *ev, void *ud) {
 }
 
 ig_node_t ig_build_tree(ig_ctx_t *ctx, const ig_tree_t *spec) {
-    ig_node_t box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t box = ig_build_box(ctx, &(const ig_box_t){
                     .fill = spec ? spec->fill : false,
             .w    = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h    = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h

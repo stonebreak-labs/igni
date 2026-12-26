@@ -298,9 +298,11 @@ static float wasm_measure_spanned_range(const ig_render_cmd_t *cmd,
             uint8_t wt = sp->bold ? 3u : cmd->font_weight;
             rslot = wasm_font_slot(sp->monospace || cmd->monospace, wt, cmd->tabular_nums);
         }
-        float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
-        ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
-        bool keep_whole = (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
+        float rfpx = g_ig_span_pills_registered ? ig_span_font_px(sp, fpx, cmd->monospace) : fpx;
+        ig_span_pill_insets_t ins = g_ig_span_pills_registered
+            ? ig_span_pill_insets(sp, p, run_end, rfpx)
+            : (ig_span_pill_insets_t){ 0.0f, 0.0f, 0.0f, 0.0f };
+        bool keep_whole = (g_ig_span_pills_registered && sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
         float run_w = keep_whole
                     ? wasm_measure_run_cached(rslot, rfpx, scale, ls_em, txt + p, run_end - p)
                     : wasm_measure_lines(rslot, rfpx, scale, ls_em, txt + p, run_end - p, false, 1e30f, NULL);
@@ -346,8 +348,10 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
     g_cur_mat[0] = mat.a; g_cur_mat[1] = mat.b; g_cur_mat[2] = mat.c; g_cur_mat[3] = mat.d;
     g_cur_tx[0] = mat.tx; g_cur_tx[1] = mat.ty; g_cur_tx[2] = op;
 
-    const ig_text_span_t *spans = (cmd->span_count > 0u && plan->spans) ? (plan->spans + cmd->span_offset) : NULL;
+    const ig_text_span_t *spans = (g_ig_spans_registered && cmd->span_count > 0u && plan->spans)
+                                ? (plan->spans + cmd->span_offset) : NULL;
     uint32_t span_count = spans ? cmd->span_count : 0u;
+    if (cmd->wrap && !g_ig_wrapped_spans_registered) span_count = 0u;
     uint32_t base_slot = wasm_font_slot(cmd->monospace, cmd->font_weight, cmd->tabular_nums);
     float max_w_phys = cmd->rect.w > 1.0f ? (cmd->rect.w * scale) : 1e6f;
     float space_w_phys = (span_count == 0u) ? (wasm_measure_run_cached(base_slot, fpx, scale, 0.0f, " ", 1u) * scale) : 0.0f;
@@ -363,9 +367,12 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
             while (pos < len && txt[pos] != '\n') pos++;
             le = pos;
             if (le > ls && txt[le - 1u] == '\r') le--;
-            if (span_count > 0u || cmd->text_align != 0u) {
+            if (span_count > 0u) {
                 line_w_phys = wasm_measure_spanned_range(cmd, spans, span_count,
                                                          base_slot, fpx, scale, ls_em, txt, ls, le);
+            } else if (cmd->text_align != 0u) {
+                line_w_phys = wasm_measure_lines(base_slot, fpx, scale, ls_em,
+                                                 txt + ls, le - ls, false, 1e30f, NULL) * scale;
             }
         } else {
             while (pos < len && txt[pos] == ' ') pos++;
@@ -455,11 +462,13 @@ static void wasm_emit_text(const ig_render_plan_t *plan, const ig_render_cmd_t *
                         rul = sp->underline;
                     }
                     if (prev_run && ls_phys != 0.0f) pen_x += ls_phys;
-                    float rfpx = ig_span_font_px(sp, fpx, cmd->monospace);
+                    float rfpx = g_ig_span_pills_registered ? ig_span_font_px(sp, fpx, cmd->monospace) : fpx;
                     g_cur_text_sharp = wasm_default_text_sharp(scale, rfpx);
-                    ig_span_pill_insets_t ins = ig_span_pill_insets(sp, p, run_end, rfpx);
+                    ig_span_pill_insets_t ins = g_ig_span_pills_registered
+                        ? ig_span_pill_insets(sp, p, run_end, rfpx)
+                        : (ig_span_pill_insets_t){ 0.0f, 0.0f, 0.0f, 0.0f };
                     float text_x = pen_x + (ins.left_outer + ins.left_inner) * scale;
-                    bool has_pill = (sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
+                    bool has_pill = (g_ig_span_pills_registered && sp && ig_span_has_pill(sp) && sp->bg_color.a > 0.001f);
                     float run_y = (rfpx < fpx) ? (pen_y + roundf((fpx - rfpx) * 0.50f * scale)) : pen_y;
                     float adv = 0.0f;
                     if (has_pill) {

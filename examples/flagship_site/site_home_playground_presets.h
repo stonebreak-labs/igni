@@ -2,209 +2,9 @@
 #define IGNI_FLAGSHIP_SITE_HOME_PLAYGROUND_PRESETS_H
 /* ==================== Home Inline "Try Pure C11 Live" Playground ==================== */
 
-#define HOME_PLAY_PRESET_COUNT 4u
+#include "site_data/site_copy_blob_z.h"
 
-static const char k_home_play_default_src[] =
-    "#include <igni/short.h>\n"
-    "typedef struct { ig_sig_i32_t clicks; ig_sig_f32_t load; } demo_t;\n"
-    "\n"
-    "static void on_pulse(ig_ev_t *ev, void *ud) {\n"
-    "  demo_t *s = ud;\n"
-    "  ig_set(ev->ctx, s->clicks, ig_get(ev->ctx, s->clicks) + 1);\n"
-    "}\n"
-    "static void fmt_cnt(ig_ctx_t *c, ig_str_buf_t *b, void *u) {\n"
-    "  ig_str_fmt(b, \"%d\", ig_get(c, ((demo_t *)u)->clicks));\n"
-    "}\n"
-    "\n"
-    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
-    "  demo_t *s = STATE(ctx, demo_t);\n"
-    "  s->clicks = ig_tsig_i32(ctx, 0);\n"
-    "  s->load   = ig_tsig_f32(ctx, 0.64f);\n"
-    "  MOUNT(ctx, root) {\n"
-    "    SLIDER(.label = \"Target Load\", .value = s->load.sig);\n"
-    "    DIVIDER();\n"
-    "    ROW(.w = pct(100), .align_x = IG_SPACE_BETWEEN) {\n"
-    "      COL() {\n"
-    "        TEXT(\"PULSE COUNTER\", .role = IG_TYPE_SMALL);\n"
-    "        TEXT_BIND(ig_memo_str(ctx, fmt_cnt, s),\n"
-    "          .role = IG_TYPE_H1, .monospace = true);\n"
-    "      }\n"
-    "      BUTTON(.label = \"Pulse +1\", .icon = IG_ICON_ZAP,\n"
-    "        .variant = IG_BTN_SOLID, .on_click = on_pulse, .ud = s);\n"
-    "    }\n"
-    "  }\n"
-    "}";
-
-static const char k_home_play_signal_src[] =
-    "#include <igni/short.h>\n"
-    "typedef struct { ig_sig_f32_t load; } sig_t;\n"
-    "\n"
-    "static void on_boost(ig_ev_t *ev, void *ud) {\n"
-    "  sig_t *s = ud;\n"
-    "  float v = ig_get(ev->ctx, s->load) + 0.10f;\n"
-    "  ig_set(ev->ctx, s->load, v > 1.0f ? 1.0f : v);\n"
-    "}\n"
-    "static void on_reset(ig_ev_t *ev, void *ud) {\n"
-    "  ig_set(ev->ctx, ((sig_t *)ud)->load, 0.40f);\n"
-    "}\n"
-    "static void fmt_st(ig_ctx_t *c, ig_str_buf_t *b, void *u) {\n"
-    "  float v = ig_get(c, ((sig_t *)u)->load);\n"
-    "  ig_str_fmt(b, v >= 0.85f ? \"Peak\" : v >= 0.65f ? \"High\" : \"Nominal\");\n"
-    "}\n"
-    "static int32_t calc_tone(ig_ctx_t *c, void *u) {\n"
-    "  float v = ig_get(c, ((sig_t *)u)->load);\n"
-    "  return v >= 0.85f ? IG_TONE_DANGER\n"
-    "       : (v >= 0.65f ? IG_TONE_WARNING : IG_TONE_SUCCESS);\n"
-    "}\n"
-    "\n"
-    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
-    "  sig_t *s = STATE(ctx, sig_t);\n"
-    "  s->load = ig_tsig_f32(ctx, 0.40f);\n"
-    "  MOUNT(ctx, root) {\n"
-    "    ROW(.w = pct(100), .align_x = IG_SPACE_BETWEEN) {\n"
-    "      TEXT(\"GPU Budget\", .role = IG_TYPE_SMALL);\n"
-    "      BADGE(.label_sig = ig_memo_str(ctx, fmt_st, s),\n"
-    "        .tone_sig = ig_memo_i32(ctx, calc_tone, s));\n"
-    "    }\n"
-    "    PROGRESS_BAR(.label = \"Frame Headroom\",\n"
-    "      .value = s->load.sig, .tone = IG_TONE_ACCENT);\n"
-    "    ROW(.gap = rem(0.5f), .wrap = true) {\n"
-    "      BUTTON(.label = \"Boost +10%\",\n"
-    "        .variant = IG_BTN_SOLID, .on_click = on_boost, .ud = s);\n"
-    "      BUTTON(.label = \"Reset 40%\",\n"
-    "        .variant = IG_BTN_SURFACE, .on_click = on_reset, .ud = s);\n"
-    "    }\n"
-    "  }\n"
-    "}";
-
-static const char k_home_play_grid_src[] =
-    "#include <igni/short.h>\n"
-    "typedef struct { ig_sig_bool_t hi; ig_node_t cards[4]; } grid_t;\n"
-    "\n"
-    "static void sync_cards(ig_ctx_t *ctx, void *ud) {\n"
-    "  grid_t *s = ud;\n"
-    "  bool on = ig_get(ctx, s->hi);\n"
-    "  for (int i = 0; i < 4; i++) {\n"
-    "    ig_color_tok_t t = (on && (i == 0 || i == 3))\n"
-    "      ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED;\n"
-    "    ig_node_set_bg_tok(ctx, s->cards[i], t);\n"
-    "  }\n"
-    "}\n"
-    "\n"
-    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
-    "  grid_t *s = STATE(ctx, grid_t);\n"
-    "  s->hi = ig_tsig_bool(ctx, true);\n"
-    "  static const char *k[4] = { \"FPS\", \"VRAM\", \"CPU\", \"MSAA\" };\n"
-    "  static const char *v[4] = { \"144 Hz\", \"0 MiB\", \"0%\", \"4x\" };\n"
-    "  MOUNT(ctx, root) {\n"
-    "    TOGGLE(.label = \"Highlight Active\", .checked = s->hi.sig);\n"
-    "    GRID(.cols = \"1fr 1fr\", .gap = rem(0.55f)) {\n"
-    "      for (int i = 0; i < 4; i++) {\n"
-    "        BOX(.pad = pad_xy_rem(0.7f, 0.5f),\n"
-    "            .bg_tok = IG_TOK_SURFACE_ELEVATED,\n"
-    "                        .radius_rem = 0.45f) {\n"
-    "          s->cards[i] = ig_builder_parent(ctx);\n"
-    "          TEXT(k[i], .role = IG_TYPE_SMALL,\n"
-    "            .monospace = true, .fg_tok = IG_TOK_FG_SECONDARY);\n"
-    "          TEXT(v[i], .role = IG_TYPE_H3, .monospace = true);\n"
-    "        }\n"
-    "      }\n"
-    "    }\n"
-    "  }\n"
-    "  ig_effect_create(ctx, sync_cards, s);\n"
-    "}";
-
-static const char k_home_play_comp_src[] =
-    "#include <igni/short.h>\n"
-    "typedef struct {\n"
-    "  ig_sig_i32_t pings; ig_sig_f32_t headroom;\n"
-    "  ig_sig_t ping_txt;  ig_sig_t load_txt; ig_sig_t load_tone;\n"
-    "} comp_t;\n"
-    "\n"
-    "typedef struct {\n"
-    "  const char *label; ig_sig_t val_sig; ig_sig_t tone_sig;\n"
-    "} status_row_t;\n"
-    "COMPONENT(build_status_row, status_row_t, ctx, sp) {\n"
-    "  BOX(.dir = IG_DIR_ROW, .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,\n"
-    "      .align_y = IG_CENTER, .pad = pad_xy_rem(0.70f, 0.45f), .min_h = rem(2.2f),\n"
-    "      .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f,\n"
-    "      .gap = rem(0.45f), .wrap = true) {\n"
-    "    TEXT(sp->label ? sp->label : \"Metric\",\n"
-    "         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);\n"
-    "    BADGE(.label_sig = sp->val_sig, .tone_sig = sp->tone_sig);\n"
-    "  }\n"
-    "}\n"
-    "#define STATUS_ROW(...) CALL_COMPONENT(build_status_row, status_row_t, __VA_ARGS__)\n"
-    "\n"
-    "typedef struct { const char *title; const char *badge; } metric_panel_t;\n"
-    "CONTAINER(build_metric_panel, metric_panel_t, ctx, sp) {\n"
-    "  ig_node_t slot = IG_NODE_NULL;\n"
-    "  BOX(.dir = IG_DIR_COL, .w = pct(100.0f), .pad = pad_rem(0.75f),\n"
-    "      .gap = rem(0.55f), .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f) {\n"
-    "    ROW(.w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,\n"
-    "        .align_y = IG_CENTER, .gap = rem(0.45f), .wrap = true) {\n"
-    "      TEXT(sp->title ? sp->title : \"Panel\",\n"
-    "           .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);\n"
-    "      BADGE(.text = sp->badge ? sp->badge : \"ISO C11\", .tone = IG_TONE_ACCENT);\n"
-    "    }\n"
-    "    slot = ig_build_col(ctx, &(ig_col_t){ .w = pct(100.0f), .gap = rem(0.45f) });\n"
-    "  }\n"
-    "  return slot;\n"
-    "}\n"
-    "#define METRIC_PANEL(...) CALL_CONTAINER(build_metric_panel, metric_panel_t, __VA_ARGS__)\n"
-    "\n"
-    "static void on_ping(ig_ev_t *ev, void *ud) {\n"
-    "  comp_t *s = (comp_t *)ud;\n"
-    "  ig_set(ev->ctx, s->pings, ig_get(ev->ctx, s->pings) + 1);\n"
-    "}\n"
-    "static void on_reset(ig_ev_t *ev, void *ud) {\n"
-    "  comp_t *s = (comp_t *)ud;\n"
-    "  BATCH(ev->ctx) { ig_set(ev->ctx, s->pings, 1); ig_set(ev->ctx, s->headroom, 0.72f); }\n"
-    "}\n"
-    "static void fmt_pings(ig_ctx_t *c, ig_str_buf_t *b, void *u) {\n"
-    "  ig_str_fmt(b, \"%d pings\", (int)ig_get(c, ((comp_t *)u)->pings));\n"
-    "}\n"
-    "static void fmt_load(ig_ctx_t *c, ig_str_buf_t *b, void *u) {\n"
-    "  int p = (int)(ig_get(c, ((comp_t *)u)->headroom) * 100.0f + 0.5f);\n"
-    "  ig_str_fmt(b, \"%d%% ready\", p);\n"
-    "}\n"
-    "static int32_t calc_tone(ig_ctx_t *c, void *u) {\n"
-    "  float v = ig_get(c, ((comp_t *)u)->headroom);\n"
-    "  return v >= 0.70f ? (int32_t)IG_TONE_SUCCESS\n"
-    "       : (v >= 0.35f ? (int32_t)IG_TONE_ACCENT : (int32_t)IG_TONE_WARNING);\n"
-    "}\n"
-    "static void mount_actions(ig_ctx_t *ctx, comp_t *s) {\n"
-    "  VIEW(ctx) {\n"
-    "    ROW(.gap = rem(0.45f), .wrap = true) {\n"
-    "      BUTTON(.label = \"Ping +1\", .icon = IG_ICON_ZAP,\n"
-    "             .variant = IG_BTN_SOLID, .on_click = on_ping, .ud = s);\n"
-    "      BUTTON(.label = \"Reset\", .variant = IG_BTN_SURFACE,\n"
-    "             .on_click = on_reset, .ud = s);\n"
-    "    }\n"
-    "  }\n"
-    "}\n"
-    "\n"
-    "void on_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, void *ud) {\n"
-    "  (void)win; (void)ud;\n"
-    "  comp_t *s = STATE(ctx, comp_t);\n"
-    "  s->pings     = ig_tsig_i32(ctx, 1);\n"
-    "  s->headroom  = ig_tsig_f32(ctx, 0.72f);\n"
-    "  s->ping_txt  = ig_memo_str(ctx, fmt_pings, s);\n"
-    "  s->load_txt  = ig_memo_str(ctx, fmt_load, s);\n"
-    "  s->load_tone = ig_memo_i32(ctx, calc_tone, s);\n"
-    "  MOUNT(ctx, root) {\n"
-    "    METRIC_PANEL(.title = \"Custom Components\", .badge = \"ISO C11\") {\n"
-    "      ig_node_t r = STATUS_ROW(.label = \"Click Row\", .val_sig = s->ping_txt, .tone_sig = s->load_tone);\n"
-    "      ig_node_set_tooltip(ctx, r, \"Decorated with ig_node_set_tooltip + ig_node_on_click\");\n"
-    "      ig_node_on_click(ctx, r, on_ping, s);\n"
-    "      ig_node_t h = STATUS_ROW(.label = \"Headroom\", .val_sig = s->load_txt, .tone_sig = s->load_tone);\n"
-    "      ig_node_set_tooltip(ctx, h, \"Live memo updated with 0 layout passes\");\n"
-    "      SLIDER(.label = \"GPU Headroom\", .value = s->headroom.sig,\n"
-    "             .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f);\n"
-    "      mount_actions(ctx, s);\n"
-    "    }\n"
-    "  }\n"
-    "}";
+#define k_home_play_default_src (SC_GET_ARR(home_play_src)[0])
 
 typedef struct {
     site_app_t *app;
@@ -256,31 +56,31 @@ static void home_play_default_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root,
     if (!s) return;
     s->clicks = ig_sig_i32(ctx, 0);
     s->load   = ig_sig_f32(ctx, 0.64f);
-    IG_MOUNT(ctx, root) {
-        IG_SLIDER(&(ig_slider_t){
-            .label = "Target Load", .value = s->load, .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f,
-        });
-        IG_BOX(&(ig_box_t){
-            .w = ig_pct(100.0f), .h = ig_px(1.0f),
-            .bg_tok = IG_TOK_BORDER_SUBTLE,
-        }) {}
-        IG_ROW(&(ig_row_t){
+    MOUNT(ctx, root) {
+        SLIDER(
+            .label = "Target Load", .value = s->load, .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f
+        );
+        BOX(
+            .w = pct(100.0f), .h = px(1.0f),
+            .bg_tok = IG_TOK_BORDER_SUBTLE
+        ) {}
+        ROW(
             .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-            .gap = ig_rem(0.75f), .wrap = true, .w = ig_pct(100.0f),
-        }) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f) }) {
-                IG_TEXT("PULSE COUNTER", &(ig_text_t){
-                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
-                });
-                IG_TEXT_BIND(ig_memo_str(ctx, home_play_demo_fmt_cnt, s), &(ig_text_t){
+            .gap = rem(0.75f), .wrap = true, .w = pct(100.0f)
+        ) {
+            COL(.gap = rem(0.10f)) {
+                TEXT("PULSE COUNTER",
+                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true
+                );
+                TEXT_BIND(ig_memo_str(ctx, home_play_demo_fmt_cnt, s),
                     .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY,
-                    .monospace = true, .fixed_box = true,
-                });
+                    .monospace = true, .fixed_box = true
+                );
             }
-            IG_BUTTON(&(ig_btn_t){
+            BUTTON(
                 .label = "Pulse +1", .icon = IG_ICON_ZAP,
-                .variant = IG_BTN_SOLID, .on_click = home_play_demo_on_pulse, .ud = s,
-            });
+                .variant = IG_BTN_SOLID, .on_click = home_play_demo_on_pulse, .ud = s
+            );
         }
     }
 }
@@ -323,30 +123,30 @@ static void home_play_signal_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, 
     home_play_sig_demo_t *s = (home_play_sig_demo_t *)ig_scope_calloc(ctx, 1u, sizeof(home_play_sig_demo_t));
     if (!s) return;
     s->load = ig_sig_f32(ctx, 0.40f);
-    IG_MOUNT(ctx, root) {
-        IG_ROW(&(ig_row_t){
-            .w = ig_pct(100.0f), .wrap = true, .align_x = IG_SPACE_BETWEEN, .gap = ig_rem(0.50f),
-        }) {
-            IG_TEXT("GPU Budget", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-            });
-            IG_BADGE(&(ig_badge_t){
+    MOUNT(ctx, root) {
+        ROW(
+            .w = pct(100.0f), .wrap = true, .align_x = IG_SPACE_BETWEEN, .gap = rem(0.50f)
+        ) {
+            TEXT("GPU Budget",
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY
+            );
+            BADGE(
                 .label_sig = ig_memo_str(ctx, home_play_sig_fmt_st, s),
-                .tone_sig  = ig_memo_i32(ctx, home_play_sig_calc_tone, s),
-            });
+                .tone_sig  = ig_memo_i32(ctx, home_play_sig_calc_tone, s)
+            );
         }
-        IG_PROGRESS_BAR(&(ig_progress_t){
-            .label = "Frame Headroom", .value = s->load, .tone = IG_TONE_ACCENT,
-        });
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .wrap = true }) {
-            IG_BUTTON(&(ig_btn_t){
+        PROGRESS_BAR(
+            .label = "Frame Headroom", .value = s->load, .tone = IG_TONE_ACCENT
+        );
+        ROW(.gap = rem(0.50f), .wrap = true) {
+            BUTTON(
                 .label = "Boost +10%", .variant = IG_BTN_SOLID,
-                .on_click = home_play_sig_on_boost, .ud = s,
-            });
-            IG_BUTTON(&(ig_btn_t){
+                .on_click = home_play_sig_on_boost, .ud = s
+            );
+            BUTTON(
                 .label = "Reset 40%", .variant = IG_BTN_SURFACE,
-                .on_click = home_play_sig_on_reset, .ud = s,
-            });
+                .on_click = home_play_sig_on_reset, .ud = s
+            );
         }
     }
 }
@@ -375,27 +175,27 @@ static void home_play_grid_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
     s->hi = ig_sig_bool(ctx, true);
     static const char *const k_lbl[4] = { "FPS", "VRAM", "CPU", "MSAA" };
     static const char *const k_val[4] = { "144 Hz", "0 MiB", "0%", "4x" };
-    IG_MOUNT(ctx, root) {
-        IG_TOGGLE_SWITCH(&(ig_switch_t){
-            .label = "Highlight Active", .checked = s->hi,
-        });
-        IG_GRID(&(ig_grid_t){ .cols = "1fr 1fr", .gap = ig_rem(0.55f) }) {
+    MOUNT(ctx, root) {
+        TOGGLE_SWITCH(
+            .label = "Highlight Active", .checked = s->hi
+        );
+        GRID(.cols = "1fr 1fr", .gap = rem(0.55f)) {
             for (int i = 0; i < 4; i++) {
-                IG_BOX(&(ig_box_t){
-                    .pad = ig_pad_xy_rem(0.70f, 0.50f),
+                BOX(
+                    .pad = pad_xy_rem(0.70f, 0.50f),
                     .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.50f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                }) {
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f
+                ) {
                     s->cards[i] = ig_builder_parent(ctx);
-                    IG_TEXT(k_lbl[i], &(ig_text_t){
+                    TEXT(k_lbl[i],
                         .role = IG_TYPE_SMALL, .monospace = true, .fg_tok = IG_TOK_FG_SECONDARY,
-                        .overflow = IG_TEXT_ELLIPSIS,
-                    });
-                    IG_TEXT(k_val[i], &(ig_text_t){
+                        .overflow = IG_TEXT_ELLIPSIS
+                    );
+                    TEXT(k_val[i],
                         .role = IG_TYPE_H3, .monospace = true, .fg_tok = IG_TOK_FG_PRIMARY,
-                        .overflow = IG_TEXT_ELLIPSIS,
-                    });
+                        .overflow = IG_TEXT_ELLIPSIS
+                    );
                 }
             }
         }
@@ -419,16 +219,16 @@ typedef struct {
 } home_play_status_row_t;
 
 IG_COMPONENT(home_play_build_status_row, home_play_status_row_t, ctx, sp) {
-    IG_BOX(&(ig_box_t){
-        .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-        .align_y = IG_CENTER, .pad = ig_pad_xy_rem(0.70f, 0.45f), .min_h = ig_rem(2.2f),
+    BOX(
+        .dir = IG_DIR_ROW, .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+        .align_y = IG_CENTER, .pad = pad_xy_rem(0.70f, 0.45f), .min_h = rem(2.2f),
         .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f,
-        .gap = ig_rem(0.45f), .wrap = true,
-    }) {
-        IG_TEXT(sp->label ? sp->label : "Metric", &(ig_text_t){
-            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-        });
-        IG_BADGE(&(ig_badge_t){ .label_sig = sp->val_sig, .tone_sig = sp->tone_sig });
+        .gap = rem(0.45f), .wrap = true
+    ) {
+        TEXT(sp->label ? sp->label : "Metric",
+            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+        );
+        BADGE(.label_sig = sp->val_sig, .tone_sig = sp->tone_sig);
     }
 }
 #define HOME_PLAY_STATUS_ROW(...) IG_CALL_COMPONENT(home_play_build_status_row, home_play_status_row_t, __VA_ARGS__)
@@ -440,22 +240,22 @@ typedef struct {
 
 IG_CONTAINER(home_play_build_metric_panel, home_play_metric_panel_t, ctx, sp) {
     ig_node_t slot = IG_NODE_NULL;
-    IG_BOX(&(ig_box_t){
-        .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f),
-        .gap = ig_rem(0.55f), .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f,
-    }) {
-        IG_ROW(&(ig_row_t){
-            .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-            .align_y = IG_CENTER, .gap = ig_rem(0.45f), .wrap = true,
-        }) {
-            IG_TEXT(sp->title ? sp->title : "Panel", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-            });
-            IG_BADGE(&(ig_badge_t){
-                .text = sp->badge ? sp->badge : "ISO C11", .tone = IG_TONE_ACCENT,
-            });
+    BOX(
+        .dir = IG_DIR_COL, .w = pct(100.0f), .pad = pad_rem(0.75f),
+        .gap = rem(0.55f), .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f
+    ) {
+        ROW(
+            .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+            .align_y = IG_CENTER, .gap = rem(0.45f), .wrap = true
+        ) {
+            TEXT(sp->title ? sp->title : "Panel",
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+            );
+            BADGE(
+                .text = sp->badge ? sp->badge : "ISO C11", .tone = IG_TONE_ACCENT
+            );
         }
-        slot = ig_build_col(ctx, &(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.45f) });
+        slot = ig_build_col(ctx, &(const ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.45f) });
     }
     return slot;
 }
@@ -492,16 +292,16 @@ static int32_t home_play_comp_calc_tone(ig_ctx_t *ctx, void *ud) {
 }
 
 static void home_play_comp_mount_actions(ig_ctx_t *ctx, home_play_comp_demo_t *s) {
-    IG_VIEW(ctx) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true }) {
-            IG_BUTTON(&(ig_btn_t){
+    VIEW(ctx) {
+        ROW(.gap = rem(0.45f), .wrap = true) {
+            BUTTON(
                 .label = "Ping +1", .icon = IG_ICON_ZAP,
-                .variant = IG_BTN_SOLID, .on_click = home_play_comp_on_ping, .ud = s,
-            });
-            IG_BUTTON(&(ig_btn_t){
+                .variant = IG_BTN_SOLID, .on_click = home_play_comp_on_ping, .ud = s
+            );
+            BUTTON(
                 .label = "Reset", .variant = IG_BTN_SURFACE,
-                .on_click = home_play_comp_on_reset, .ud = s,
-            });
+                .on_click = home_play_comp_on_reset, .ud = s
+            );
         }
     }
 }
@@ -515,7 +315,7 @@ static void home_play_comp_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
     s->ping_txt  = ig_memo_str(ctx, home_play_comp_fmt_pings, s);
     s->load_txt  = ig_memo_str(ctx, home_play_comp_fmt_load, s);
     s->load_tone = ig_memo_i32(ctx, home_play_comp_calc_tone, s);
-    IG_MOUNT(ctx, root) {
+    MOUNT(ctx, root) {
         HOME_PLAY_METRIC_PANEL(.title = "Custom Components", .badge = "ISO C11") {
             ig_node_t r = HOME_PLAY_STATUS_ROW(
                 .label = "Click Row", .val_sig = s->ping_txt, .tone_sig = s->load_tone);
@@ -524,10 +324,10 @@ static void home_play_comp_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
             ig_node_t h = HOME_PLAY_STATUS_ROW(
                 .label = "Headroom", .val_sig = s->load_txt, .tone_sig = s->load_tone);
             ig_node_set_tooltip(ctx, h, "Live memo updated with 0 layout passes");
-            IG_SLIDER(&(ig_slider_t){
+            SLIDER(
                 .label = "GPU Headroom", .value = s->headroom.sig,
-                .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f,
-            });
+                .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f
+            );
             home_play_comp_mount_actions(ctx, s);
         }
     }
@@ -536,15 +336,14 @@ static void home_play_comp_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
 typedef struct {
     const char          *filename;
     const char          *a11y_label;
-    const char          *src;
     site_studio_mount_fn native_mount;
 } home_play_preset_t;
 
 static const home_play_preset_t k_home_play_presets[HOME_PLAY_PRESET_COUNT] = {
-    { "pulse_card.c",  "Load pulse_card.c preset",  k_home_play_default_src, home_play_default_mount },
-    { "live_signal.c", "Load live_signal.c preset", k_home_play_signal_src,  home_play_signal_mount  },
-    { "layout_grid.c", "Load layout_grid.c preset", k_home_play_grid_src,    home_play_grid_mount    },
-    { "components.c",  "Load components.c preset",  k_home_play_comp_src,    home_play_comp_mount    },
+    { "pulse_card.c",  "Load pulse_card.c preset",  home_play_default_mount },
+    { "live_signal.c", "Load live_signal.c preset", home_play_signal_mount  },
+    { "layout_grid.c", "Load layout_grid.c preset", home_play_grid_mount    },
+    { "components.c",  "Load components.c preset",  home_play_comp_mount    },
 };
 
 static const char k_home_play_default_hint[] =
@@ -639,16 +438,18 @@ static void home_play_on_compile_result(ig_ctx_t *ctx, site_app_t *app, bool ok,
         (void)ig_layout_solve(ctx, app->win);
         app->home_layout_base = ig_layout_stats(ctx).layout_pass_count;
 
-        ig_audit_report_t rep;
-        ig_audit_report_init(&rep, ig_alloc_default());
-        (void)ig_audit_window(ctx, app->win, &rep);
         uint32_t preview_issues = 0u;
-        for (uint32_t i = 0u; i < rep.count; i++) {
-            if (site_studio_node_in_subtree(ctx, rep.issues[i].node, app->home_play_preview_root)) {
-                preview_issues++;
+        if (app->audit_window_fn) {
+            ig_audit_report_t rep;
+            ig_audit_report_init(&rep, ig_alloc_default());
+            (void)app->audit_window_fn(ctx, app->win, &rep);
+            for (uint32_t i = 0u; i < rep.count; i++) {
+                if (site_studio_node_in_subtree(ctx, rep.issues[i].node, app->home_play_preview_root)) {
+                    preview_issues++;
+                }
             }
+            ig_audit_report_free(&rep);
         }
-        ig_audit_report_free(&rep);
 
         double kb = (double)bin_bytes / 1024.0;
         if (bin_bytes > 0u) {
@@ -747,8 +548,9 @@ static void home_play_apply_preset(ig_ctx_t *ctx, home_play_rt_t *rt, int32_t id
     const home_play_preset_t *pr = &k_home_play_presets[(uint32_t)idx];
 
     if (ig_doc_is_alive(ctx, app->home_play_doc)) {
+        const char *psrc = SC_GET_ARR(home_play_src)[(uint32_t)idx];
         rt->suppress_change = true;
-        ig_doc_set_text(ctx, app->home_play_doc, pr->src, strlen(pr->src));
+        ig_doc_set_text(ctx, app->home_play_doc, psrc, strlen(psrc));
         ig_doc_set_cursor(ctx, app->home_play_doc, 0u, false);
         rt->suppress_change = false;
     }

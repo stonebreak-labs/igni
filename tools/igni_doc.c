@@ -42,10 +42,12 @@ typedef struct {
     const ig_comp_cat_rec_t  *comp_cat;
     const ig_api_sym_rec_t   *api_syms;
     const ig_api_param_rec_t *api_params;
+    const uint32_t           *init_tmpls;
     const char                *strtab;
 } doc_store_t;
 
 static doc_store_t g_store;
+static unsigned int s_init_tmpl_offs[32];
 
 static const char *blob_str(uint32_t off) {
     if (off == IG_DOC_STR_NULL || !g_store.hdr || off >= g_store.hdr->strtab_size) return NULL;
@@ -65,9 +67,25 @@ static bool doc_store_load(void) {
         return false;
     }
     const ig_doc_blob_hdr_t *h = (const ig_doc_blob_hdr_t *)(const void *)buf;
-    if (h->magic != IG_DOC_BLOB_MAGIC || h->version != IG_DOC_BLOB_VERSION) {
+    if (h->magic != IG_DOC_BLOB_MAGIC || h->version != IG_DOC_BLOB_VERSION ||
+        h->strtab_off > IGNI_DOC_BLOB_RAW_SIZE || h->strtab_off < sizeof(ig_doc_blob_hdr_t)) {
         free(buf);
         return false;
+    }
+    if (h->strtab_off > sizeof(ig_doc_blob_hdr_t) + 4u) {
+        uint32_t off0 = (uint32_t)sizeof(ig_doc_blob_hdr_t);
+        uint32_t n4   = (h->strtab_off - off0) / 4u;
+        uint8_t *tmp  = (uint8_t *)malloc((size_t)n4 * 4u);
+        if (!tmp) { free(buf); return false; }
+        memcpy(tmp, buf + off0, (size_t)n4 * 4u);
+        uint8_t *dst = buf + off0;
+        for (uint32_t k = 0u; k < n4; k++) {
+            dst[k * 4u + 0u] = tmp[0u * n4 + k];
+            dst[k * 4u + 1u] = tmp[1u * n4 + k];
+            dst[k * 4u + 2u] = tmp[2u * n4 + k];
+            dst[k * 4u + 3u] = tmp[3u * n4 + k];
+        }
+        free(tmp);
     }
     g_store.buf        = buf;
     g_store.hdr        = h;
@@ -77,6 +95,7 @@ static bool doc_store_load(void) {
     g_store.comp_cat   = (const ig_comp_cat_rec_t *)(const void *)(buf + h->comp_cat_off);
     g_store.api_syms   = (const ig_api_sym_rec_t *)(const void *)(buf + h->api_syms_off);
     g_store.api_params = (const ig_api_param_rec_t *)(const void *)(buf + h->api_params_off);
+    g_store.init_tmpls = (const uint32_t *)(const void *)(buf + h->init_tmpls_off);
     g_store.strtab     = (const char *)(buf + h->strtab_off);
     return true;
 }
@@ -84,6 +103,31 @@ static bool doc_store_load(void) {
 static void doc_store_free(void) {
     free(g_store.buf);
     memset(&g_store, 0, sizeof(g_store));
+}
+
+char *igni_blob_inflate(const unsigned int **out_offs) {
+    if (!doc_store_load()) return NULL;
+    uint32_t n = g_store.hdr->init_tmpl_count;
+    if (n == 0u || n > 32u) { doc_store_free(); return NULL; }
+    size_t total = 0u;
+    for (uint32_t i = 0u; i < n; i++) {
+        const char *s = blob_str(g_store.init_tmpls[i]);
+        total += (s ? strlen(s) : 0u) + 1u;
+    }
+    char *out = (char *)malloc(total);
+    if (!out) { doc_store_free(); return NULL; }
+    size_t pos = 0u;
+    for (uint32_t i = 0u; i < n; i++) {
+        const char *s = blob_str(g_store.init_tmpls[i]);
+        size_t sl = s ? strlen(s) : 0u;
+        s_init_tmpl_offs[i] = (unsigned int)pos;
+        if (sl > 0u) memcpy(out + pos, s, sl);
+        out[pos + sl] = '\0';
+        pos += sl + 1u;
+    }
+    doc_store_free();
+    if (out_offs) *out_offs = s_init_tmpl_offs;
+    return out;
 }
 
 static const char *api_kind_name(uint8_t k) {
@@ -682,10 +726,9 @@ static int cmd_show(const char *topic, bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
 
     /* 0. Intuitive handbook topic aliases */
-    if (str_ieq(topic, "custom-components") || str_ieq(topic, "custom_components") ||
-        str_ieq(topic, "custom-component")  || str_ieq(topic, "containers") ||
-        str_ieq(topic, "slotted-containers")) {
-        topic = "components";
+    if (str_ieq(topic, "custom_components") || str_ieq(topic, "custom-component") ||
+        str_ieq(topic, "containers")        || str_ieq(topic, "slotted-containers")) {
+        topic = "custom-components";
     }
 
     /* 1. Exact doc page slug or title (including blueprint/<name> or bare <name>) */

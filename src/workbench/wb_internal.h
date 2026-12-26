@@ -1,4 +1,5 @@
 #include <igni/workbench/ig_workbench.h>
+#include <igni/short.h>
 
 #include <ctype.h>
 #include <math.h>
@@ -16,6 +17,12 @@
  * Compiles cleanly under gcc, clang, static musl-gcc, ASan+UBSan+LSan,
  * and freestanding clang --target=wasm32 -nostdlib.
  */
+
+#if defined(__GNUC__) || defined(__clang__)
+#define WB_NOINLINE __attribute__((noinline))
+#else
+#define WB_NOINLINE
+#endif
 
 #define WB_DIFF_MAX_OUTLINES 24u
 #define WB_DIFF_MAX_TEXTS     4u
@@ -448,9 +455,9 @@ static uint32_t wb_visible_shader_count(const ig_wb_t *wb);
 static void wb_shaders_update_pill(ig_wb_t *wb);
 static void wb_shader_set_isolated(ig_wb_t *wb, int32_t idx_or_neg1);
 static int32_t wb_shader_resolve_token(const ig_ctx_t *ctx, const char *tok);
-static void wb_render_review_tab(ig_wb_t *wb, float list_max_h);
+static WB_NOINLINE void wb_render_review_tab(ig_wb_t *wb, float list_max_h);
 static void wb_on_drawer_tab_change(ig_ctx_t *ctx, int32_t idx, void *ud);
-static void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h);
+static WB_NOINLINE void wb_render_shaders_tab(ig_wb_t *wb, float list_max_h);
 static void wb_on_shaders_btn(ig_ev_t *ev, void *ud);
 
 /* ==================== Host Notification & Coordinate Helpers ==================== */

@@ -172,6 +172,9 @@ typedef struct {
 
 ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec);
 ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec);
+ig_node_t ig_build_icon_button_fast_(ig_ctx_t *ctx, const char *a11y_label, const char *tooltip,
+                                     ig_ev_fn on_click, void *ud, uint32_t packed);
+void      ig_build_attach_icon_btn_vec_(ig_ctx_t *ctx, ig_node_t btn, const ig_icon_btn_t *spec);
 
 #if defined(__GNUC__) || defined(__clang__)
 static inline __attribute__((always_inline)) ig_node_t ig_build_icon_button_dispatch_(ig_ctx_t *ctx, const ig_icon_btn_t *spec)
@@ -179,14 +182,37 @@ static inline __attribute__((always_inline)) ig_node_t ig_build_icon_button_disp
 static inline ig_node_t ig_build_icon_button_dispatch_(ig_ctx_t *ctx, const ig_icon_btn_t *spec)
 #endif
 {
-    bool has_rev   = spec && spec->show_on_parent_hover;
-    ig_node_t node = (spec && !ig_sig_is_null(spec->icon_sig))
-                   ? ig_build_icon_button(ctx, spec)
-                   : ig_build_icon_button_plain_(ctx, spec);
-    if (has_rev) ig_build_attach_hover_reveal_(ctx, node);
-    return node;
+    bool is_rich = spec && (!ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL ||
+                            spec->show_on_parent_hover);
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
+    if (!spec) return ig_build_icon_button_fast_(ctx, NULL, NULL, NULL, NULL, 0u);
+    if (!is_rich && spec->vec_ud == NULL && spec->action == NULL && spec->action_arg == NULL &&
+        ig_sig_is_null(spec->tone_sig) && ig_sig_is_null(spec->disabled_sig) &&
+        ig_sig_is_null(spec->active_sig) && spec->size_rem == 0.0f && spec->icon_rem == 0.0f &&
+        (spec->show_from_bp | spec->show_until_bp) == 0u && !spec->disabled) {
+        uint32_t pk = (uint32_t)(uint16_t)spec->icon |
+                      ((uint32_t)(uint8_t)spec->variant << 16) |
+                      ((uint32_t)(uint8_t)(spec->tone & 0xFu) << 24) |
+                      ((uint32_t)(uint8_t)(spec->shape & 0xFu) << 28);
+        return ig_build_icon_button_fast_(ctx, spec->a11y_label, spec->tooltip, spec->on_click, spec->ud, pk);
+    }
+#endif
+    return is_rich ? (ig_build_icon_button)(ctx, spec) : ig_build_icon_button_plain_(ctx, spec);
 }
+#define ig_build_icon_button(ctx, ...) ig_build_icon_button_dispatch_((ctx), __VA_ARGS__)
 ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec);
+ig_node_t ig_build_badge_fast_(ig_ctx_t *ctx, const char *text, uint32_t tone);
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
+static inline __attribute__((always_inline)) ig_node_t ig_build_badge_dispatch_(ig_ctx_t *ctx, const ig_badge_t *spec) {
+    if (!spec) return ig_build_badge_fast_(ctx, NULL, 0u);
+    if (ig_sig_is_null(spec->text_sig) && ig_sig_is_null(spec->label_sig) &&
+        ig_sig_is_null(spec->tone_sig) && (spec->show_from_bp | spec->show_until_bp) == 0u) {
+        return ig_build_badge_fast_(ctx, spec->text, (uint32_t)(uint8_t)spec->tone);
+    }
+    return (ig_build_badge)(ctx, spec);
+}
+#define ig_build_badge(ctx, ...) ig_build_badge_dispatch_((ctx), __VA_ARGS__)
+#endif
 ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec);
 ig_node_t ig_build_checkbox(ig_ctx_t *ctx, const ig_checkbox_t *spec);
 ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec);

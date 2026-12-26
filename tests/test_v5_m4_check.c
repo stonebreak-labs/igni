@@ -436,9 +436,10 @@ static void test_bad_shader_backdrop_contrast(void) {
         "                IG_TEXT(\"Invisible White Headline\", &(ig_text_t){\n"
         "                    .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,\n"
         "                });\n"
-        "                IG_TEXT(\"Faint Gray Over White\", &(ig_text_t){\n"
-        "                    .role = IG_TYPE_BODY, .fg_color = ig_rgba(0.6f, 0.6f, 0.6f, 1.0f), .wrap = true,\n"
+        "                ig_node_t fg_bad = IG_TEXT(\"Faint Gray Over White\", &(ig_text_t){\n"
+        "                    .role = IG_TYPE_BODY, .wrap = true,\n"
         "                });\n"
+        "                ig_node_set_fg_color(ctx, fg_bad, ig_rgba(0.6f, 0.6f, 0.6f, 1.0f));\n"
         "            }\n"
         "        }\n"
         "    }\n"
@@ -748,7 +749,7 @@ static void test_real_apps_and_musl_parity(void) {
     CHECK(nrc == 0 && nout && strstr(nout, "\"ok\":true") != NULL, "igni-notes passes full M4 check");
     free(nout);
 
-    char *sav[] = { "./bin/igni", "check", "./bin/igni-sysmon", "--json", NULL };
+    char *sav[] = { "./bin/igni", "check", "./bin/igni-sysmon", "--app-arg", "--paused", "--json", NULL };
     char *sout = NULL;
     int src = run_capture(sav, &sout);
     CHECK(src == 0 && sout && strstr(sout, "\"ok\":true") != NULL, "igni-sysmon passes full M4 check");
@@ -877,12 +878,12 @@ static void test_shader_contrast_overlay_occlusion(void) {
         "                        .decorative = true,\n"
         "                    });\n"
         "                }\n"
-        "                IG_TEXT(\"Built with Igni v0.5.0\", &(ig_text_t){\n"
+        "                ig_node_t occ_t = IG_TEXT(\"Built with Igni v0.5.0\", &(ig_text_t){\n"
         "                    .role = IG_TYPE_H2,\n"
         "                    .fg_tok = g_bad_unoccluded ? IG_TOK_NONE : IG_TOK_FG_PRIMARY,\n"
-        "                    .fg_color = ig_rgba(0.08f, 0.09f, 0.12f, 1.0f),\n"
         "                    .wrap = true,\n"
         "                });\n"
+        "                if (g_bad_unoccluded) ig_node_set_fg_color(ctx, occ_t, ig_rgba(0.08f, 0.09f, 0.12f, 1.0f));\n"
         "            }\n"
         "        }\n"
         "    }\n"
@@ -987,9 +988,10 @@ static void test_audit_non_defect_route_failures_and_controls(void) {
         "                    .decorative = true,\n"
         "                });\n"
         "            }\n"
-        "            IG_TEXT(\"Constant Theme Surface\", &(ig_text_t){\n"
-        "                .role = IG_TYPE_H2, .fg_color = ig_rgba(0.95f, 0.96f, 0.98f, 1.0f), .wrap = true,\n"
+        "            ig_node_t ct_node = IG_TEXT(\"Constant Theme Surface\", &(ig_text_t){\n"
+        "                .role = IG_TYPE_H2, .wrap = true,\n"
         "            });\n"
+        "            ig_node_set_fg_color(ctx, ct_node, ig_rgba(0.95f, 0.96f, 0.98f, 1.0f));\n"
         "            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER }) {\n"
         "                IG_BUTTON(&(ig_btn_t){ .label = \"Run Probe\", .variant = IG_BTN_SOLID, .on_click = on_btn_a });\n"
         "                IG_BUTTON(&(ig_btn_t){ .label = \"Sync State\", .variant = IG_BTN_SOLID, .on_click = on_btn_a });\n"

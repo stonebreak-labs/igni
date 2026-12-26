@@ -328,12 +328,12 @@ static ig_node_t ig_slider_mount_header_(ig_ctx_t *ctx, const ig_slider_t *spec,
     ig_node_t wrap = IG_NODE_NULL;
     ig_node_t val_txt = IG_NODE_NULL;
     if (vertical) {
-        wrap = ig_build_col(ctx, &(ig_col_t){
+        wrap = ig_build_col(ctx, &(const ig_col_t){
             .gap = ig_rem(0.30f), .align_x = IG_CENTER, .h = v_fill_h ? root_h : ig_auto(),
         });
         if (ig_node_is_null(wrap)) return wrap;
         ig_builder_push(ctx, wrap);
-        val_txt = ig_build_text(ctx, "", &(ig_text_t){
+        val_txt = ig_build_text(ctx, "", &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
             .monospace = true, .fixed_box = true,
         });
@@ -343,16 +343,16 @@ static ig_node_t ig_slider_mount_header_(ig_ctx_t *ctx, const ig_slider_t *spec,
             if (vlx) vlx->min_w = ig_rem(3.0f);
         }
     } else {
-        wrap = ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.25f), .w = root_w });
+        wrap = ig_build_col(ctx, &(const ig_col_t){ .gap = ig_rem(0.25f), .w = root_w });
         if (ig_node_is_null(wrap)) return wrap;
         ig_builder_push(ctx, wrap);
-        ig_node_t hdr = ig_build_row(ctx, &(ig_row_t){
+        ig_node_t hdr = ig_build_row(ctx, &(const ig_row_t){
             .align_x = has_label ? IG_SPACE_BETWEEN : IG_END,
             .align_y = IG_CENTER, .gap = ig_rem(0.50f), .w = ig_pct(100.0f),
         });
         ig_builder_push(ctx, hdr);
         if (has_label) {
-            ig_node_t lbl = ig_build_text(ctx, spec->label, &(ig_text_t){
+            ig_node_t lbl = ig_build_text(ctx, spec->label, &(const ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
             });
             uint32_t lidx = 0u;
@@ -361,7 +361,7 @@ static ig_node_t ig_slider_mount_header_(ig_ctx_t *ctx, const ig_slider_t *spec,
                 ctx->nodes.layout_hot[lidx].flex_grow = 1.0f;
             }
         }
-        val_txt = ig_build_text(ctx, "", &(ig_text_t){
+        val_txt = ig_build_text(ctx, "", &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
             .monospace = true, .no_shrink = true, .fixed_box = true,
         });
@@ -408,7 +408,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
 
     /* Full >= 24px WCAG 2.5.8 hit target with transparent background */
     ig_len_t min_target_px = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum target */
-    ig_node_t track = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t track = ig_build_box(ctx, &(const ig_box_t){
                     .dir     = vertical ? IG_DIR_COL : IG_DIR_ROW,
             .w       = (!vertical && has_header) ? ig_pct(100.0f) : root_w,
             .h       = v_fill_h ? ig_grow(1.0f) : root_h,
@@ -435,7 +435,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     ig_builder_push(ctx, track);
     /* 1. Centered rail with absolute buffered + active fill bars (0 layout passes!) */
     const ig_tokens_t *tok = ig_ctx_tokens(ctx);
-    ig_node_t rail = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t rail = ig_build_box(ctx, &(const ig_box_t){
                     .dir           = vertical ? IG_DIR_COL : IG_DIR_ROW,
             .w             = vertical ? ig_rem(rail_th_rem) : ig_pct(100.0f),
             .h             = vertical ? ig_pct(100.0f) : ig_rem(rail_th_rem),
@@ -452,14 +452,14 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     ig_builder_push(ctx, rail);
     ig_node_t buf_fill = IG_NODE_NULL;
     if (has_buf) {
-        buf_fill = ig_build_box(ctx, &(ig_box_t){
+        buf_fill = ig_build_box(ctx, &(const ig_box_t){
             .w = ig_pct(100.0f), .h = ig_pct(100.0f),
             .bg_tok = IG_TOK_NONE, .radius_rem = rail_rad_rem, .z_index = 0,
         });
         ig_slider_set_abs_fill(ctx, buf_fill);
         ig_node_set_pointer_events(ctx, buf_fill, IG_PE_NONE);
     }
-    ig_node_t fill = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t fill = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_pct(100.0f),
         .bg_tok = IG_TOK_ACCENT, .radius_rem = rail_rad_rem, .z_index = 1,
     });
@@ -468,7 +468,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     ig_builder_pop(ctx);
 
     /* 2. Out-of-flow lane with centered circular thumb driven paint-only via paint_slide */
-    ig_node_t lane = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t lane = ig_build_box(ctx, &(const ig_box_t){
                     .dir     = vertical ? IG_DIR_COL : IG_DIR_ROW,
             .w       = ig_pct(100.0f),
             .h       = ig_pct(100.0f),
@@ -480,7 +480,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     ig_node_set_pointer_events(ctx, lane, IG_PE_NONE);
 
     ig_builder_push(ctx, lane);
-    ig_node_t thumb = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t thumb = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_rem(thumb_d_rem), .h = ig_rem(thumb_d_rem), .no_shrink = true,
                     .bg_tok = IG_TOK_ACCENT, .border_tok = IG_TOK_NONE, .border_w = 0.0f,
             .radius_rem = thumb_d_rem * 0.5f, .elev = IG_ELEV_1,
@@ -492,7 +492,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     ig_builder_pop(ctx); /* track */
     if (has_header) {
         if (vertical && has_label) {
-            ig_build_text(ctx, spec->label, &(ig_text_t){
+            ig_build_text(ctx, spec->label, &(const ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
             });
         }
@@ -587,16 +587,16 @@ static void ig_pb_sync(ig_ctx_t *ctx, void *ud) {
 }
 
 ig_node_t ig_build_progress_bar(ig_ctx_t *ctx, const ig_progress_t *spec) {
-    ig_node_t col = ig_build_col(ctx, &(ig_col_t){
+    ig_node_t col = ig_build_col(ctx, &(const ig_col_t){
         .gap = ig_rem(0.3f),
         .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
     if (ig_node_is_null(col)) return col;
     ig_builder_push(ctx, col);
     if (spec && spec->label) {
-        ig_build_text(ctx, spec->label, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
+        ig_build_text(ctx, spec->label, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
     }
-    ig_node_t track = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t track = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_rem(0.6f), .clip_overflow = true,
         .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
                     .border_w = 1.0f, .radius_rem = 0.35f,
@@ -604,7 +604,7 @@ ig_node_t ig_build_progress_bar(ig_ctx_t *ctx, const ig_progress_t *spec) {
         .a11y_label = (spec && spec->label) ? spec->label : "Progress",
     });
     ig_builder_push(ctx, track);
-    ig_node_t fill = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t fill = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_pct(100.0f),
         .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.35f,
     });
@@ -682,7 +682,7 @@ ig_node_t ig_build_progress_ring(ig_ctx_t *ctx, const ig_progress_ring_t *spec) 
     float sz_rem = (spec && spec->size_rem > 0.5f) ? spec->size_rem : 3.5f;
     float sw     = (spec && spec->stroke_px > 0.5f) ? spec->stroke_px : 4.0f;
 
-    ig_node_t wrap = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t wrap = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_rem(sz_rem), .h = ig_rem(sz_rem), .align_x = IG_CENTER, .align_y = IG_CENTER,
         .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
                     .border_w = 1.0f, .radius_rem = sz_rem * 0.5f,
@@ -793,7 +793,7 @@ static void ig_spark_sync(ig_ctx_t *ctx, void *ud) {
 }
 
 ig_node_t ig_build_sparkline(ig_ctx_t *ctx, const ig_sparkline_t *spec) {
-    ig_node_t box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t box = ig_build_box(ctx, &(const ig_box_t){
                     .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_rem(4.0f),
         .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,

@@ -174,7 +174,7 @@ static bool warm_app_boot(warm_app_t *app, const audit_cfg_t *cfg, const char *i
         if (ctl_send(app->sock, "state", sresp, sizeof(sresp))) {
             const char *fp = strstr(sresp, "\"font_px\":");
             if (fp) {
-                float fpx = (float)atof(fp + 10);
+                float fpx = (float)ig_tool_strtod(fp + 10, NULL);
                 if (fpx >= 10.0f && fpx <= 28.0f) {
                     snprintf(app->init_font, sizeof(app->init_font), "%.1f", (double)fpx);
                 }
@@ -193,7 +193,14 @@ static bool warm_app_prepare_route(warm_app_t *app, const audit_cfg_t *cfg, cons
      * Dismiss any overlays, reset zoom/preset/font/size, switch route, and
      * advance simulated timers by 6s (6 steps, ~1ms) to expire any prior toasts/springs. */
     int vw = 1280, vh = 760;
-    (void)sscanf(cfg->size_str, "%dx%d", &vw, &vh);
+    if (cfg->size_str && cfg->size_str[0]) {
+        char *ep = NULL;
+        long pw = strtol(cfg->size_str, &ep, 10);
+        if (ep && (*ep == 'x' || *ep == 'X')) {
+            long ph = strtol(ep + 1, &ep, 10);
+            if (pw > 0 && ph > 0) { vw = (int)pw; vh = (int)ph; }
+        }
+    }
     char rcmd[320], scmd[64], fcmd[64];
     snprintf(scmd, sizeof(scmd), "resize %d %d", vw, vh);
     snprintf(fcmd, sizeof(fcmd), "font %s", app->init_font[0] ? app->init_font : "15");
@@ -712,7 +719,7 @@ int igni_cmd_audit(int argc, char **argv) {
             if (max_jobs < 1) max_jobs = 1;
             if (max_jobs > MAX_WORKERS) max_jobs = MAX_WORKERS;
         } else if (strcmp(argv[i], "--timeout") == 0 && i + 1 < argc) {
-            timeout_sec = atof(argv[++i]);
+            timeout_sec = ig_tool_strtod(argv[++i], NULL);
             if (timeout_sec < 5.0) timeout_sec = 5.0;
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;

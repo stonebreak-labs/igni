@@ -130,13 +130,57 @@ ig_node_t ig_build_box_plain_(ig_ctx_t *ctx, const ig_box_t *spec) {
     return node;
 }
 
+void ig_build_attach_box_ext_(ig_ctx_t *ctx, ig_node_t node, const ig_box_t *spec) {
+    if (!ctx || !spec || ig_node_is_null(node)) return;
+    if (spec->heading_level >= 1u && spec->heading_level <= 6u) {
+        ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);
+        ig_a11y_set_heading_level(ctx, node, spec->heading_level);
+    }
+    if (!ig_sig_is_null(spec->bg_sig))      ig_bind_bg_color(ctx, node, spec->bg_sig);
+    if (!ig_sig_is_null(spec->opacity_sig)) ig_bind_opacity(ctx, node, spec->opacity_sig);
+    if (!ig_sig_is_null(spec->visible_sig)) ig_bind_visible(ctx, node, spec->visible_sig);
+    if (!ig_sig_is_null(spec->accent_sig))  ig_bind_accent(ctx, node, spec->accent_sig);
+    else if (spec->has_accent)              ig_node_set_accent(ctx, node, &spec->accent_color);
+}
+
 ig_node_t (ig_build_box)(ig_ctx_t *ctx, const ig_box_t *spec) {
-    return ig_build_box_dispatch_(ctx, spec);
+    return ig_build_box_core_(ctx, spec, false);
 }
 
 ig_node_t ig_build_box_push_(ig_ctx_t *ctx, const ig_box_t *spec) {
     ig_node_t node = ig_build_box_plain_(ctx, spec);
     ig_builder_push(ctx, node);
+    return node;
+}
+
+ig_node_t ig_build_box_fast_(ig_ctx_t *ctx, uint64_t wh, uint64_t pad_xy, int32_t gap_raw,
+                             uint64_t flags, float radius_rem, float border_w) {
+    ig_box_t s;
+    memset(&s, 0, sizeof(s));
+    s.w.raw          = (int32_t)(uint32_t)wh;
+    s.h.raw          = (int32_t)(uint32_t)(wh >> 32);
+    s.pad.left.raw   = (int32_t)(uint32_t)pad_xy;
+    s.pad.right.raw  = s.pad.left.raw;
+    s.pad.top.raw    = (int32_t)(uint32_t)(pad_xy >> 32);
+    s.pad.bottom.raw = s.pad.top.raw;
+    s.gap.raw        = gap_raw;
+    s.border_w       = border_w;
+    s.radius_rem     = radius_rem;
+    s.dir            = (ig_flex_dir_t)(uint8_t)flags;
+    s.align_x        = (ig_align_t)(uint8_t)(flags >> 8);
+    s.align_y        = (ig_align_t)(uint8_t)(flags >> 16);
+    s.bg_tok         = (ig_color_tok_t)(uint8_t)(flags >> 24);
+    s.border_tok     = (ig_color_tok_t)(uint8_t)(flags >> 32);
+    s.elev           = (ig_elev_t)(uint8_t)(flags >> 40);
+    s.fill           = (flags & (1ull << 48)) != 0u;
+    s.wrap           = (flags & (1ull << 49)) != 0u;
+    s.scroll_x       = (flags & (1ull << 50)) != 0u;
+    s.scroll_y       = (flags & (1ull << 51)) != 0u;
+    s.clip_overflow  = (flags & (1ull << 52)) != 0u;
+    s.auto_gutter    = (flags & (1ull << 53)) != 0u;
+    s.no_shrink      = (flags & (1ull << 54)) != 0u;
+    ig_node_t node   = ig_build_box_plain_(ctx, &s);
+    if ((flags & (1ull << 55)) != 0u) ig_builder_push(ctx, node);
     return node;
 }
 
@@ -174,8 +218,6 @@ ig_node_t ig_build_row_plain_(ig_ctx_t *ctx, const ig_row_t *spec) {
         li.gap_x = spec->gap;
         li.gap_y = spec->gap;
         li.pad   = spec->pad;
-        li.pos   = spec->pos;
-        li.inset = spec->inset;
         li.wrap  = spec->wrap;
         if (spec->align_x) li.justify     = spec->align_x;
         if (spec->align_y) li.align_items = spec->align_y;
@@ -212,8 +254,6 @@ ig_node_t ig_build_col_plain_(ig_ctx_t *ctx, const ig_col_t *spec) {
         li.gap_x = spec->gap;
         li.gap_y = spec->gap;
         li.pad   = spec->pad;
-        li.pos   = spec->pos;
-        li.inset = spec->inset;
         if (spec->align_y) li.justify     = spec->align_y;
         if (spec->align_x) li.align_items = spec->align_x;
         if (spec->fill) { li.width = ig_grow(1.0f); li.height = ig_grow(1.0f); li.flex_grow = 1.0f; }
@@ -240,32 +280,40 @@ ig_node_t ig_build_col_push_(ig_ctx_t *ctx, const ig_col_t *spec) {
     return node;
 }
 
-ig_node_t ig_build_grid(ig_ctx_t *ctx, const ig_grid_t *spec) {
-    ig_node_t node = ig_attach_new(ctx, IG_NODE_BOX);
-    ig_layout_in_t li = ig_layout_in_default();
-    li.display = IG_DISPLAY_GRID;
-    if (spec) {
-        li.pad = spec->pad;
-        li.gap_x = (ig_len_unit(spec->gap_x) != IG_LEN_AUTO) ? spec->gap_x : spec->gap;
-        li.gap_y = (ig_len_unit(spec->gap_y) != IG_LEN_AUTO) ? spec->gap_y : spec->gap;
-        if (spec->fill) { li.width = ig_grow(1.0f); li.height = ig_grow(1.0f); li.flex_grow = 1.0f; }
-        if (spec->cols) {
-            ig_grid_parse_tracks(spec->cols, li.grid_cols, &li.grid_col_count,
-                                  &li.grid_auto_fit, &li.grid_auto_fit_track);
-        }
-        if (spec->rows) {
-            bool dummy = false;
-            ig_grid_track_t dtr;
-            ig_grid_parse_tracks(spec->rows, li.grid_rows, &li.grid_row_count, &dummy, &dtr);
-        }
+ig_node_t ig_build_stack_fast_(ig_ctx_t *ctx, uint64_t wh, uint64_t pad_xy, int32_t gap_raw,
+                               uint32_t flags) {
+    ig_node_t node;
+    if ((flags & (1u << 18)) == 0u) {
+        ig_row_t s;
+        memset(&s, 0, sizeof(s));
+        s.w.raw          = (int32_t)(uint32_t)wh;
+        s.h.raw          = (int32_t)(uint32_t)(wh >> 32);
+        s.pad.left.raw   = (int32_t)(uint32_t)pad_xy;
+        s.pad.right.raw  = s.pad.left.raw;
+        s.pad.top.raw    = (int32_t)(uint32_t)(pad_xy >> 32);
+        s.pad.bottom.raw = s.pad.top.raw;
+        s.gap.raw        = gap_raw;
+        s.align_x        = (ig_align_t)(uint8_t)flags;
+        s.align_y        = (ig_align_t)(uint8_t)(flags >> 8);
+        s.wrap           = (flags & (1u << 16)) != 0u;
+        s.fill           = (flags & (1u << 17)) != 0u;
+        node             = ig_build_row_plain_(ctx, &s);
+    } else {
+        ig_col_t s;
+        memset(&s, 0, sizeof(s));
+        s.w.raw          = (int32_t)(uint32_t)wh;
+        s.h.raw          = (int32_t)(uint32_t)(wh >> 32);
+        s.pad.left.raw   = (int32_t)(uint32_t)pad_xy;
+        s.pad.right.raw  = s.pad.left.raw;
+        s.pad.top.raw    = (int32_t)(uint32_t)(pad_xy >> 32);
+        s.pad.bottom.raw = s.pad.top.raw;
+        s.gap.raw        = gap_raw;
+        s.align_x        = (ig_align_t)(uint8_t)flags;
+        s.align_y        = (ig_align_t)(uint8_t)(flags >> 8);
+        s.fill           = (flags & (1u << 17)) != 0u;
+        node             = ig_build_col_plain_(ctx, &s);
     }
-    ig_node_set_layout(ctx, node, &li);
-    return node;
-}
-
-ig_node_t ig_build_grid_push_(ig_ctx_t *ctx, const ig_grid_t *spec) {
-    ig_node_t node = ig_build_grid(ctx, spec);
-    ig_builder_push(ctx, node);
+    if ((flags & (1u << 19)) != 0u) ig_builder_push(ctx, node);
     return node;
 }
 
@@ -322,13 +370,13 @@ ig_node_t ig_build_card_plain_(ig_ctx_t *ctx, const ig_card_t *spec) {
     /* Optional card header (wraps cleanly at narrow 310px / 20px-font viewports) */
     if (spec && (spec->title || spec->badge)) {
         ig_builder_push(ctx, node);
-        ig_node_t hdr = ig_build_row_plain_(ctx, &(ig_row_t){
+        ig_node_t hdr = ig_build_row_plain_(ctx, &(const ig_row_t){
             .gap = ig_rem(0.5f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
             .wrap = true, .w = ig_pct(100.0f)
         });
         ig_builder_push(ctx, hdr);
         if (spec->title) {
-            ig_node_t t = ig_build_text_plain_(ctx, spec->title, &(ig_text_t){
+            ig_node_t t = ig_build_text_plain_(ctx, spec->title, &(const ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
             });
             if (!spec->badge && !ig_node_is_null(t)) {
@@ -340,21 +388,21 @@ ig_node_t ig_build_card_plain_(ig_ctx_t *ctx, const ig_card_t *spec) {
             ig_a11y_set_heading_level(ctx, t, 3u);
         }
         if (spec->badge) {
-            ig_node_t b = ig_build_box_plain_(ctx, &(ig_box_t){
+            ig_node_t b = ig_build_box_plain_(ctx, &(const ig_box_t){
                 .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.26f, 0.12f),
                 .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true,
                 .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
                 .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f
             });
             ig_builder_push(ctx, b);
-            ig_build_text_plain_(ctx, spec->badge, &(ig_text_t){
+            ig_build_text_plain_(ctx, spec->badge, &(const ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true
             });
             ig_builder_pop(ctx);
         }
         ig_builder_pop(ctx);
         if (spec->subtitle) {
-            ig_build_text_plain_(ctx, spec->subtitle, &(ig_text_t){
+            ig_build_text_plain_(ctx, spec->subtitle, &(const ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
             });
         }
@@ -375,17 +423,32 @@ ig_node_t ig_build_card_push_(ig_ctx_t *ctx, const ig_card_t *spec) {
     return node;
 }
 
+ig_node_t ig_build_card_fast_(ig_ctx_t *ctx, const char *title, const char *subtitle,
+                              const char *badge, uint64_t gap_maxw, uint32_t flags) {
+    ig_card_t s;
+    memset(&s, 0, sizeof(s));
+    s.title     = title;
+    s.subtitle  = subtitle;
+    s.badge     = badge;
+    s.gap.raw   = (int32_t)(uint32_t)gap_maxw;
+    s.max_w.raw = (int32_t)(uint32_t)(gap_maxw >> 32);
+    s.tone      = (ig_tone_t)(uint8_t)flags;
+    s.elev      = (ig_elev_t)(uint8_t)(flags >> 8);
+    ig_node_t node = ig_build_card_plain_(ctx, &s);
+    if ((flags & (1u << 16)) != 0u) ig_builder_push(ctx, node);
+    return node;
+}
+
 /* ==================== Leaves & Interactive Primitives ==================== */
 
 ig_node_t ig_build_text_plain_(ig_ctx_t *ctx, const char *str, const ig_text_t *spec) {
     ig_node_t node = ig_attach_new(ctx, IG_NODE_TEXT);
     if (ig_node_is_null(node)) return node;
     ig_type_role_t role   = spec ? spec->role : IG_TYPE_BODY;
-    ig_color_tok_t fg_tok = (spec && (spec->fg_tok != IG_TOK_NONE || spec->fg_color.a > 0.0f))
+    ig_color_tok_t fg_tok = (spec && spec->fg_tok != IG_TOK_NONE)
                            ? spec->fg_tok : IG_TOK_FG_PRIMARY;
-    ig_rgba_t fg_col      = spec ? spec->fg_color : ig_rgba(0, 0, 0, 0);
-    bool wrap              = spec ? spec->wrap : false;
-    ig_node_set_text_style(ctx, node, role, fg_tok, fg_col, wrap);
+    bool wrap             = spec ? spec->wrap : false;
+    ig_node_set_text_style(ctx, node, role, fg_tok, ig_rgba(0, 0, 0, 0), wrap);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, node, &idx)) {
         if (spec && spec->monospace) {
@@ -408,14 +471,67 @@ ig_node_t ig_build_text_plain_(ig_ctx_t *ctx, const char *str, const ig_text_t *
             ctx->nodes.style_hot[idx].cursor = (uint8_t)IG_CURSOR_INHERIT;
         }
     }
-    if (spec && spec->fixed_box) {
-        ig_node_set_text_fixed_box(ctx, node, true);
-    }
-    if (spec && spec->align != IG_TEXT_LEFT) {
-        ig_node_set_text_align(ctx, node, spec->align);
+    if (spec) {
+        if (spec->fixed_box) ig_node_set_text_fixed_box(ctx, node, true);
+        if (spec->align != IG_TEXT_LEFT) ig_node_set_text_align(ctx, node, spec->align);
+        if (spec->overflow != IG_TEXT_OVERFLOW_DEFAULT) ig_node_set_text_overflow(ctx, node, spec->overflow);
+        if (spec->max_lines > 0u) ig_node_set_text_max_lines(ctx, node, spec->max_lines);
     }
     ig_node_set_text_initial_(ctx, node, str ? str : "");
     return node;
+}
+
+void ig_build_attach_text_ov_(ig_ctx_t *ctx, ig_node_t node,
+                              ig_text_overflow_t overflow, uint16_t max_lines) {
+    if (!ctx || ig_node_is_null(node)) return;
+    if (overflow != IG_TEXT_OVERFLOW_DEFAULT) ig_node_set_text_overflow(ctx, node, overflow);
+    if (max_lines > 0u)                       ig_node_set_text_max_lines(ctx, node, max_lines);
+}
+
+void ig_build_attach_text_ext_(ig_ctx_t *ctx, ig_node_t node, const ig_text_t *spec) {
+    if (!ctx || !spec || ig_node_is_null(node)) return;
+    if (spec->heading_level >= 1u && spec->heading_level <= 6u) {
+        ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);
+        ig_a11y_set_heading_level(ctx, node, spec->heading_level);
+    }
+    if (spec->weight != IG_WEIGHT_AUTO)  ig_node_set_text_weight(ctx, node, spec->weight);
+    if (spec->tabular_nums)              ig_node_set_text_tabular_nums(ctx, node, true);
+    if (spec->letter_spacing_em != 0.0f) ig_node_set_text_letter_spacing(ctx, node, spec->letter_spacing_em);
+    if (!ig_sig_is_null(spec->fg_sig))   ig_bind_fg_color(ctx, node, spec->fg_sig);
+}
+
+ig_node_t ig_build_text_rich_(ig_ctx_t *ctx, const char *str, const ig_text_t *spec) {
+    ig_node_t node = ig_build_text_plain_(ctx, str, spec);
+    if (spec && !ig_node_is_null(node)) {
+        ig_build_attach_text_ext_(ctx, node, spec);
+    }
+    return node;
+}
+
+static void ig_unpack_text_fast_(uint64_t pk, ig_text_t *s) {
+    memset(s, 0, sizeof(*s));
+    s->role           = (ig_type_role_t)(uint8_t)pk;
+    s->fg_tok         = (ig_color_tok_t)(uint8_t)(pk >> 8);
+    s->overflow       = (ig_text_overflow_t)(uint8_t)(pk >> 16);
+    s->align          = (ig_text_align_t)(uint8_t)(pk >> 24);
+    s->max_lines      = (uint16_t)(pk >> 32);
+    s->wrap           = (pk & (1ull << 48)) != 0u;
+    s->monospace      = (pk & (1ull << 49)) != 0u;
+    s->no_shrink      = (pk & (1ull << 50)) != 0u;
+    s->non_selectable = (pk & (1ull << 51)) != 0u;
+    s->fixed_box      = (pk & (1ull << 52)) != 0u;
+}
+
+ig_node_t ig_build_text_fast_(ig_ctx_t *ctx, const char *str, uint64_t packed) {
+    ig_text_t s;
+    ig_unpack_text_fast_(packed, &s);
+    return ig_build_text_plain_(ctx, str, &s);
+}
+
+ig_node_t ig_build_text_bind_fast_(ig_ctx_t *ctx, ig_sig_t str_sig, uint64_t packed) {
+    ig_text_t s;
+    ig_unpack_text_fast_(packed, &s);
+    return ig_build_text_bind_plain_(ctx, str_sig, &s);
 }
 
 ig_node_t ig_build_text_str(ig_ctx_t *ctx, const char *str) {
@@ -426,12 +542,24 @@ ig_node_t (ig_build_text)(ig_ctx_t *ctx, const char *str, const ig_text_t *spec)
     return ig_build_text_dispatch_(ctx, str, spec);
 }
 
-ig_node_t (ig_build_text_bind)(ig_ctx_t *ctx, ig_sig_t str_sig, const ig_text_t *spec) {
-    ig_node_t node = ig_build_text(ctx, "", spec);
+ig_node_t ig_build_text_bind_plain_(ig_ctx_t *ctx, ig_sig_t str_sig, const ig_text_t *spec) {
+    ig_node_t node = ig_build_text_plain_(ctx, "", spec);
     if (!ig_node_is_null(node) && !ig_sig_is_null(str_sig)) {
         ig_bind_text(ctx, node, str_sig);
     }
     return node;
+}
+
+ig_node_t ig_build_text_bind_rich_(ig_ctx_t *ctx, ig_sig_t str_sig, const ig_text_t *spec) {
+    ig_node_t node = ig_build_text_bind_plain_(ctx, str_sig, spec);
+    if (spec && !ig_node_is_null(node)) {
+        ig_build_attach_text_ext_(ctx, node, spec);
+    }
+    return node;
+}
+
+ig_node_t (ig_build_text_bind)(ig_ctx_t *ctx, ig_sig_t str_sig, const ig_text_t *spec) {
+    return ig_build_text_bind_dispatch_(ctx, str_sig, spec);
 }
 
 static ig_color_tok_t ig_btn_tone_fg(ig_tone_t tone, ig_color_tok_t fallback) {
@@ -497,8 +625,6 @@ static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone,
 typedef struct {
     ig_node_t        btn;
     ig_node_t        icon_node;
-    ig_node_t        vec_fill_node;
-    ig_node_t        vec_stroke_node;
     ig_node_t        text_node;
     ig_btn_variant_t variant;
     ig_tone_t        base_tone;
@@ -507,10 +633,20 @@ typedef struct {
     ig_sig_t         active_sig;
     ig_ev_fn         on_click;
     void            *ud;
-    ig_vec_paint_fn  on_paint_vec;
-    void            *vec_ud;
     bool             has_action;
 } ig_btn_rt_t;
+
+typedef struct {
+    ig_node_t        btn;
+    ig_node_t        vec_fill_node;
+    ig_node_t        vec_stroke_node;
+    ig_btn_variant_t variant;
+    ig_tone_t        base_tone;
+    ig_sig_t         tone_sig;
+    ig_sig_t         active_sig;
+    ig_vec_paint_fn  on_paint_vec;
+    void            *vec_ud;
+} ig_btn_vec_rt_t;
 
 static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t tone, bool active,
                                              ig_bg_kind_t *out_bg_kind, ig_color_tok_t *out_bg_tok,
@@ -534,9 +670,17 @@ static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t ton
     }
 }
 
-static void ig_btn_sync_vec_icon_(ig_ctx_t *ctx, ig_btn_rt_t *rt, ig_color_tok_t fg_tok) {
+static void ig_btn_sync_vec_effect_(ig_ctx_t *ctx, void *ud) {
+    ig_btn_vec_rt_t *rt = (ig_btn_vec_rt_t *)ud;
     if (!rt || !rt->on_paint_vec) return;
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
+    ig_tone_t tone = !ig_sig_is_null(rt->tone_sig)
+                   ? (ig_tone_t)ig_sig_get_i32(ctx, rt->tone_sig) : rt->base_tone;
+    bool active    = !ig_sig_is_null(rt->active_sig) && ig_sig_get_bool(ctx, rt->active_sig);
+    ig_bg_kind_t bgk;
+    ig_color_tok_t bgt, bdt, fg_tok;
+    float bdw;
+    ig_btn_resolve_effective_visual_(rt->variant, tone, active, &bgk, &bgt, &bdw, &bdt, &fg_tok);
     ig_tokens_t ltok;
     const ig_tokens_t *tok = ig_node_tokens(ctx, rt->btn, &ltok);
     ig_rgba_t fg   = ig_tok_color(tok, fg_tok);
@@ -568,15 +712,28 @@ static void ig_btn_sync_vec_icon_(ig_ctx_t *ctx, ig_btn_rt_t *rt, ig_color_tok_t
     ig_path_free(&ps);
 }
 
-static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem, bool optical_floor,
-                                    ig_node_t *out_fill, ig_node_t *out_stroke) {
-    ig_node_t wrap = ig_attach_new(ctx, IG_NODE_BOX);
+void ig_build_attach_btn_vec_(ig_ctx_t *ctx, ig_node_t node, const ig_btn_t *spec) {
+    if (!ctx || ig_node_is_null(node) || !spec || !spec->on_paint_vec) return;
+    bool has_label_sig    = !ig_sig_is_null(spec->label_sig);
+    bool has_label_txt    = (spec->label && spec->label[0]);
+    bool icon_only        = !has_label_sig && !has_label_txt;
+    bool optical_ic_floor = icon_only && spec->icon_rem <= 0.0f && spec->size_rem > 0.0f;
+    float ic_rem          = (spec->icon_rem > 0.0f)
+                          ? spec->icon_rem
+                          : ((spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f)
+                                                     : (icon_only ? 1.125f : 1.05f));
+
+    ig_node_t wrap = ig_node_create(ctx, IG_NODE_BOX);
     if (ig_node_is_null(wrap)) return;
+    ig_node_t first = ig_node_first_child(ctx, node);
+    if (!ig_node_is_null(first)) ig_node_insert_before(ctx, node, wrap, first);
+    else                         ig_node_append(ctx, node, wrap);
+
     ig_layout_in_t wli = ig_layout_in_default();
     wli.width       = ig_rem(ic_rem);
     wli.height      = ig_rem(ic_rem);
     wli.flex_shrink = 0.0f;
-    if (optical_floor) {
+    if (optical_ic_floor) {
         wli.min_w = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
         wli.min_h = ig_px(12.5f); /* ig-lint-ok: optical icon floor inside 24px WCAG button */
     }
@@ -595,8 +752,20 @@ static void ig_btn_mount_vec_nodes_(ig_ctx_t *ctx, float ic_rem, bool optical_fl
     ig_node_append(ctx, wrap, vs);
     ig_node_set_layout(ctx, vs, &vli);
     ig_node_set_pointer_events(ctx, vs, IG_PE_NONE);
-    if (out_fill)   *out_fill   = vf;
-    if (out_stroke) *out_stroke = vs;
+
+    ig_btn_vec_rt_t *vrt = (ig_btn_vec_rt_t *)ig_scope_alloc(ctx, sizeof(ig_btn_vec_rt_t));
+    if (vrt) {
+        vrt->btn             = node;
+        vrt->vec_fill_node   = vf;
+        vrt->vec_stroke_node = vs;
+        vrt->variant         = spec->variant;
+        vrt->base_tone       = spec->tone;
+        vrt->tone_sig        = spec->tone_sig;
+        vrt->active_sig      = spec->active_sig;
+        vrt->on_paint_vec    = spec->on_paint_vec;
+        vrt->vec_ud          = spec->vec_ud ? spec->vec_ud : spec->ud;
+        ig_effect_create(ctx, ig_btn_sync_vec_effect_, vrt);
+    }
 }
 
 static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool active, bool disabled,
@@ -686,7 +855,6 @@ static void ig_btn_sync_visual(ig_ctx_t *ctx, void *ud) {
     }
     if (!ig_node_is_null(rt->icon_node)) ig_node_set_fg_tok(ctx, rt->icon_node, fgt);
     if (!ig_node_is_null(rt->text_node)) ig_node_set_fg_tok(ctx, rt->text_node, fgt);
-    if (rt->on_paint_vec) ig_btn_sync_vec_icon_(ctx, rt, fgt);
 }
 
 static void ig_btn_guarded_click(ig_ev_t *ev, void *ud) {
@@ -769,13 +937,10 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
                  ? spec->icon_rem
                  : ((spec && spec->size_rem > 0.0f) ? (spec->size_rem * 0.52f)
                                                     : (icon_only ? 1.125f : 1.05f));
-    ig_node_t icon_node = IG_NODE_NULL, vec_fill_node = IG_NODE_NULL;
-    ig_node_t vec_stroke_node = IG_NODE_NULL, text_node = IG_NODE_NULL;
+    ig_node_t icon_node = IG_NODE_NULL, text_node = IG_NODE_NULL;
     ig_builder_push(ctx, node);
-    if (has_vec_cb) {
-        ig_btn_mount_vec_nodes_(ctx, ic_rem, optical_ic_floor, &vec_fill_node, &vec_stroke_node);
-    } else if (spec && spec->icon != IG_ICON_NONE) {
-        icon_node = ig_build_icon(ctx, spec->icon, &(ig_icon_spec_t){ .size_rem = ic_rem, .fg_tok = fg_tok });
+    if (!has_vec_cb && spec && spec->icon != IG_ICON_NONE) {
+        icon_node = ig_build_icon(ctx, spec->icon, &(const ig_icon_spec_t){ .size_rem = ic_rem, .fg_tok = fg_tok });
         uint32_t iidx = 0u;
         if (ig_node_resolve(ctx, icon_node, &iidx)) {
             ctx->nodes.layout_hot[iidx].flex_shrink = 0.0f;
@@ -789,35 +954,31 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
         }
     }
     if (has_label_sig) {
-        text_node = ig_build_text_bind(ctx, spec->label_sig, &(ig_text_t){
+        text_node = ig_build_text_bind(ctx, spec->label_sig, &(const ig_text_t){
             .role = IG_TYPE_BODY, .fg_tok = fg_tok, .overflow = IG_TEXT_ELLIPSIS,
         });
     } else if (has_label_txt) {
-        text_node = ig_build_text(ctx, spec->label, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
+        text_node = ig_build_text(ctx, spec->label, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = fg_tok, .wrap = true });
     }
     ig_builder_pop(ctx);
 
     bool has_action = (spec && spec->action != NULL);
-    if (has_dis_sig || has_tone_sig || has_active_sig || has_vec_cb) {
+    if (has_dis_sig || has_tone_sig || has_active_sig) {
         ig_btn_rt_t *rt = (ig_btn_rt_t *)ig_scope_alloc(ctx, sizeof(ig_btn_rt_t));
         if (rt) {
-            rt->btn             = node;
-            rt->icon_node       = icon_node;
-            rt->vec_fill_node   = vec_fill_node;
-            rt->vec_stroke_node = vec_stroke_node;
-            rt->text_node       = text_node;
-            rt->variant         = var;
-            rt->base_tone       = tone;
-            rt->disabled_sig    = spec->disabled_sig;
-            rt->tone_sig        = spec->tone_sig;
-            rt->active_sig      = spec->active_sig;
-            rt->on_click        = spec->on_click;
-            rt->ud              = spec->ud;
-            rt->on_paint_vec    = spec->on_paint_vec;
-            rt->vec_ud          = spec->vec_ud ? spec->vec_ud : spec->ud;
-            rt->has_action      = has_action;
+            rt->btn          = node;
+            rt->icon_node    = icon_node;
+            rt->text_node    = text_node;
+            rt->variant      = var;
+            rt->base_tone    = tone;
+            rt->disabled_sig = spec->disabled_sig;
+            rt->tone_sig     = spec->tone_sig;
+            rt->active_sig   = spec->active_sig;
+            rt->on_click     = spec->on_click;
+            rt->ud           = spec->ud;
+            rt->has_action   = has_action;
             if (has_dis_sig) ig_effect_create(ctx, ig_btn_sync_disabled, rt);
-            if (has_tone_sig || has_active_sig || has_vec_cb) {
+            if (has_tone_sig || has_active_sig) {
                 ig_effect_create(ctx, ig_btn_sync_visual, rt);
             }
             if (!has_action && spec->on_click && !spec->disabled) {
@@ -834,18 +995,35 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     return node;
 }
 
+ig_node_t ig_build_button_fast_(ig_ctx_t *ctx, const char *label, ig_ev_fn on_click,
+                                void *ud, uint32_t packed) {
+    ig_btn_t s;
+    memset(&s, 0, sizeof(s));
+    s.label    = label;
+    s.on_click = on_click;
+    s.ud       = ud;
+    s.icon     = (ig_icon_t)(uint16_t)packed;
+    s.variant  = (ig_btn_variant_t)(uint8_t)(packed >> 16);
+    s.tone     = (ig_tone_t)(uint8_t)(packed >> 24);
+    return ig_build_button_plain_(ctx, &s);
+}
+
 ig_node_t (ig_build_button)(ig_ctx_t *ctx, const ig_btn_t *spec) {
-    if (!spec || ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL) {
-        ig_node_t btn = ig_build_button_plain_(ctx, spec);
-        if (spec && spec->href && spec->href[0]) ig_a11y_set_href(ctx, btn, spec->href);
-        return btn;
+    ig_node_t btn;
+    if (spec && !ig_sig_is_null(spec->icon_sig) && spec->on_paint_vec == NULL) {
+        ig_btn_t copy = *spec;
+        ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
+        copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
+        btn = ig_build_button_plain_(ctx, &copy);
+        ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
+    } else {
+        btn = ig_build_button_plain_(ctx, spec);
     }
-    ig_btn_t copy = *spec;
-    ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
-    copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
-    ig_node_t btn = ig_build_button_plain_(ctx, &copy);
-    if (spec->href && spec->href[0]) ig_a11y_set_href(ctx, btn, spec->href);
-    ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
+    if (spec && !ig_node_is_null(btn)) {
+        if (spec->href && spec->href[0]) ig_a11y_set_href(ctx, btn, spec->href);
+        if (spec->on_paint_vec)          ig_build_attach_btn_vec_(ctx, btn, spec);
+        if (spec->show_on_parent_hover)  ig_build_attach_hover_reveal_(ctx, btn);
+    }
     return btn;
 }
 

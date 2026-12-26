@@ -443,42 +443,6 @@ void ig_build_attach_box_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_box_t *s
     ig_interactive_attach(ctx, node, &ic);
 }
 
-void ig_build_attach_row_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_row_t *spec) {
-    if (!spec) return;
-    ig_interactive_cfg_t ic = {
-        .interactive     = spec->interactive,
-        .on_click        = spec->on_click,
-        .on_double_click = spec->on_double_click,
-        .on_right_click  = spec->on_right_click,
-        .ud              = spec->ud,
-        .menu_items      = spec->menu_items,
-        .menu_count      = spec->menu_count,
-        .active_sig      = spec->active_sig,
-        .hover_bg_tok    = spec->hover_bg_tok,
-        .press_bg_tok    = spec->press_bg_tok,
-        .explicit_cursor = false,
-    };
-    ig_interactive_attach(ctx, node, &ic);
-}
-
-void ig_build_attach_col_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_col_t *spec) {
-    if (!spec) return;
-    ig_interactive_cfg_t ic = {
-        .interactive     = spec->interactive,
-        .on_click        = spec->on_click,
-        .on_double_click = spec->on_double_click,
-        .on_right_click  = spec->on_right_click,
-        .ud              = spec->ud,
-        .menu_items      = spec->menu_items,
-        .menu_count      = spec->menu_count,
-        .active_sig      = spec->active_sig,
-        .hover_bg_tok    = spec->hover_bg_tok,
-        .press_bg_tok    = spec->press_bg_tok,
-        .explicit_cursor = false,
-    };
-    ig_interactive_attach(ctx, node, &ic);
-}
-
 void ig_build_attach_card_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_card_t *spec) {
     if (!spec) return;
     ig_interactive_cfg_t ic = {
@@ -495,6 +459,28 @@ void ig_build_attach_card_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_card_t 
         .explicit_cursor = false,
     };
     ig_interactive_attach(ctx, node, &ic);
+}
+
+ig_node_t ig_build_box_rich_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
+    ig_node_t node = ig_build_box_plain_(ctx, spec);
+    if (spec && !ig_node_is_null(node)) {
+        ig_build_attach_box_ext_(ctx, node, spec);
+        ig_build_attach_box_inter_(ctx, node, spec);
+        if (spec->tooltip)              ig_build_attach_tooltip_(ctx, node, spec->tooltip);
+        if (spec->show_on_parent_hover) ig_build_attach_hover_reveal_(ctx, node);
+    }
+    if (push) ig_builder_push(ctx, node);
+    return node;
+}
+
+ig_node_t ig_build_card_rich_(ig_ctx_t *ctx, const ig_card_t *spec, bool push) {
+    ig_node_t node = ig_build_card_plain_(ctx, spec);
+    if (spec && !ig_node_is_null(node)) {
+        ig_build_attach_card_inter_(ctx, node, spec);
+        if (spec->tooltip) ig_build_attach_tooltip_(ctx, node, spec->tooltip);
+    }
+    if (push) ig_builder_push(ctx, node);
+    return node;
 }
 
 /* ==================== Group-Hover & Focus-Within Reveal ==================== */

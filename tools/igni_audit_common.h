@@ -407,9 +407,20 @@ static bool extract_span_double(const char *start, const char *end, const char *
     const char *v = json_find_key_in_span(start, end, key);
     if (!v) return false;
     char *ep = NULL;
-    double val = strtod(v, &ep);
+    double val = ig_tool_strtod(v, &ep);
     if (ep == v) return false;
     if (out) *out = val;
+    return true;
+}
+
+static bool parse_json_floats_(const char *p, float *vals, int count) {
+    for (int i = 0; i < count; i++) {
+        while (*p && (isspace((unsigned char)*p) || (i > 0 && *p == ','))) p++;
+        char *ep = NULL;
+        vals[i] = (float)ig_tool_strtod(p, &ep);
+        if (!ep || ep == p) return false;
+        p = ep;
+    }
     return true;
 }
 
@@ -417,12 +428,12 @@ static bool extract_span_rect4(const char *start, const char *end, const char *k
                                float *x, float *y, float *w, float *h) {
     const char *v = json_find_key_in_span(start, end, key);
     if (!v || *v != '[') return false;
-    float a = 0, b = 0, c = 0, d = 0;
-    if (sscanf(v + 1, "%f , %f , %f , %f", &a, &b, &c, &d) == 4) {
-        if (x) *x = a;
-        if (y) *y = b;
-        if (w) *w = c;
-        if (h) *h = d;
+    float f[4] = { 0, 0, 0, 0 };
+    if (parse_json_floats_(v + 1, f, 4)) {
+        if (x) *x = f[0];
+        if (y) *y = f[1];
+        if (w) *w = f[2];
+        if (h) *h = f[3];
         return true;
     }
     return false;
@@ -508,7 +519,8 @@ static void parse_locators_json(const char *js, locator_list_t *out) {
 
     const char *vp = json_find_key_in_span(s + 1, e, "viewport");
     if (vp && *vp == '[') {
-        (void)sscanf(vp + 1, "%f , %f", &out->vp_w, &out->vp_h);
+        float vf[2] = { out->vp_w, out->vp_h };
+        if (parse_json_floats_(vp + 1, vf, 2)) { out->vp_w = vf[0]; out->vp_h = vf[1]; }
     }
 
     const char *arr = json_find_key_in_span(s + 1, e, "locators");

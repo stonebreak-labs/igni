@@ -79,7 +79,7 @@ jobs:
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm --force
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --force
           HSZ=$(stat -c%s site/igni_hello.wasm)
-          test "$HSZ" -le 249856 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 249856 B"; exit 1; }
+          test "$HSZ" -le 215040 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 215040 B"; exit 1; }
           test -s site/igni_site.wasm
           test -f site/.nojekyll
           test -s site/index.html
@@ -225,10 +225,10 @@ jobs:
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
           cat > release_notes.md <<EOF
-          **Modern UI. Native speed. Zero deps.** 65 retained components, 65 built-in vector icons, 17-Chapter Docs — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
+          **Modern UI. Native speed. Zero deps.** 65 retained components, 65 built-in vector icons, 19-Chapter Docs — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
 
           ### Live WebAssembly Site (GitHub Pages)
-          - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[17-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
+          - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[19-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
 
           ### Downloads
 

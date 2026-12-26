@@ -115,13 +115,20 @@ static void bld_push_native_release_ldflags(bld_argv_t *cmd, const char *cc, boo
             bld_argv_push(cmd, "-Wl,--fat-lto-objects");
         }
         bld_argv_push(cmd, "-Wl,--lto-O3");
-        bld_argv_push(cmd, "-Wl,--icf=safe");
+        if (bld_probe_cc_link_flag(cc, true, "-Wl,--icf=all", false)) {
+            bld_argv_push(cmd, "-Wl,--icf=all");
+        } else {
+            bld_argv_push(cmd, "-Wl,--icf=safe");
+        }
         if (bld_probe_cc_link_flag(cc, true, "-Wl,-z,pack-relative-relocs", true)) {
             bld_argv_push(cmd, "-Wl,-z,pack-relative-relocs");
         }
     }
-#if defined(__linux__) && (defined(__x86_64__) || defined(_M_X64))
+#if defined(__linux__)
+    bld_argv_push(cmd, "-Wl,-z,norelro");
+#if defined(__x86_64__) || defined(_M_X64)
     bld_argv_push(cmd, "-Wl,-z,noseparate-code");
+#endif
 #endif
     bld_argv_push(cmd, "-s");
 }
@@ -291,9 +298,12 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
         bld_argv_push(&cmd, "-fdata-sections");
         bld_argv_push(&cmd, "-fno-unwind-tables");
         bld_argv_push(&cmd, "-fno-asynchronous-unwind-tables");
-        bld_argv_push(&cmd, "-fstack-protector");
+        bld_argv_push(&cmd, "-fno-stack-protector");
         bld_argv_push(&cmd, "-fno-plt");
+        bld_argv_push(&cmd, "-fno-math-errno");
+        bld_argv_push(&cmd, "-fno-trapping-math");
         bld_argv_push(&cmd, "-fmerge-all-constants");
+        bld_argv_push(&cmd, "-fomit-frame-pointer");
     } else {
         bld_argv_push(&cmd, "-O0");
         bld_argv_push(&cmd, "-g");

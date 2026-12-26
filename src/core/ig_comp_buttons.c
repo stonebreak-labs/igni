@@ -125,15 +125,52 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     return btn;
 }
 
-ig_node_t ig_build_icon_button(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
-    if (!spec || ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL) {
-        return ig_build_icon_button_plain_(ctx, spec);
+void ig_build_attach_icon_btn_vec_(ig_ctx_t *ctx, ig_node_t btn, const ig_icon_btn_t *spec) {
+    if (!ctx || ig_node_is_null(btn) || !spec || !spec->on_paint_vec) return;
+    ig_btn_t bs;
+    memset(&bs, 0, sizeof(bs));
+    bs.variant      = spec->variant;
+    bs.tone         = spec->tone;
+    bs.tone_sig     = spec->tone_sig;
+    bs.active_sig   = spec->active_sig;
+    bs.size_rem     = spec->size_rem;
+    bs.icon_rem     = spec->icon_rem;
+    bs.on_paint_vec = spec->on_paint_vec;
+    bs.vec_ud       = spec->vec_ud ? spec->vec_ud : spec->ud;
+    ig_build_attach_btn_vec_(ctx, btn, &bs);
+    ctx->build_last = btn;
+}
+
+ig_node_t ig_build_icon_button_fast_(ig_ctx_t *ctx, const char *a11y_label, const char *tooltip,
+                                     ig_ev_fn on_click, void *ud, uint32_t packed) {
+    ig_icon_btn_t s;
+    memset(&s, 0, sizeof(s));
+    s.a11y_label = a11y_label;
+    s.tooltip    = tooltip;
+    s.on_click   = on_click;
+    s.ud         = ud;
+    s.icon       = (ig_icon_t)(uint16_t)packed;
+    s.variant    = (ig_btn_variant_t)(uint8_t)(packed >> 16);
+    s.tone       = (ig_tone_t)(uint8_t)((packed >> 24) & 0xFu);
+    s.shape      = (ig_btn_shape_t)(uint8_t)(packed >> 28);
+    return ig_build_icon_button_plain_(ctx, &s);
+}
+
+ig_node_t (ig_build_icon_button)(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
+    ig_node_t btn;
+    if (spec && !ig_sig_is_null(spec->icon_sig) && spec->on_paint_vec == NULL) {
+        ig_icon_btn_t copy = *spec;
+        ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
+        copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
+        btn = ig_build_icon_button_plain_(ctx, &copy);
+        ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
+    } else {
+        btn = ig_build_icon_button_plain_(ctx, spec);
     }
-    ig_icon_btn_t copy = *spec;
-    ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
-    copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
-    ig_node_t btn = ig_build_icon_button_plain_(ctx, &copy);
-    ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
+    if (spec && !ig_node_is_null(btn)) {
+        if (spec->on_paint_vec)         ig_build_attach_icon_btn_vec_(ctx, btn, spec);
+        if (spec->show_on_parent_hover) ig_build_attach_hover_reveal_(ctx, btn);
+    }
     return btn;
 }
 
@@ -153,7 +190,15 @@ static void ig_badge_sync_tone(ig_ctx_t *ctx, void *ud) {
     ig_node_set_fg_tok(ctx, rt->text_node, ig_comp_tone_fg_tok(tone));
 }
 
-ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
+ig_node_t ig_build_badge_fast_(ig_ctx_t *ctx, const char *text, uint32_t tone) {
+    ig_badge_t s;
+    memset(&s, 0, sizeof(s));
+    s.text = text;
+    s.tone = (ig_tone_t)(uint8_t)tone;
+    return (ig_build_badge)(ctx, &s);
+}
+
+ig_node_t (ig_build_badge)(ig_ctx_t *ctx, const ig_badge_t *spec) {
     ig_tone_t tone = spec ? spec->tone : IG_TONE_DEFAULT;
     if (spec && !ig_sig_is_null(spec->tone_sig)) {
         tone = (ig_tone_t)ig_sig_get_i32(ctx, spec->tone_sig);
@@ -162,7 +207,7 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     if (spec && !ig_sig_is_null(spec->label_sig))      lbl_sig = spec->label_sig;
     else if (spec && !ig_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
     bool dyn_label = !ig_sig_is_null(lbl_sig);
-    ig_node_t pill = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t pill = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                     .pad = ig_pad_xy_rem(0.26f, 0.12f),
                     .max_w = dyn_label ? ig_pct(100.0f) : ig_auto(), .no_shrink = true,
@@ -176,11 +221,11 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     ig_builder_push(ctx, pill);
     ig_node_t btxt = IG_NODE_NULL;
     if (dyn_label) {
-        btxt = ig_build_text_bind(ctx, lbl_sig, &(ig_text_t){
+        btxt = ig_build_text_bind(ctx, lbl_sig, &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = ftok, .wrap = true, .non_selectable = true
         });
     } else {
-        btxt = ig_build_text(ctx, (spec && spec->text) ? spec->text : "", &(ig_text_t){
+        btxt = ig_build_text(ctx, (spec && spec->text) ? spec->text : "", &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = ftok, .no_shrink = true, .non_selectable = true
         });
     }
@@ -268,7 +313,7 @@ static void ig_chip_on_click(ig_ev_t *ev, void *ud) {
 }
 
 ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
-    ig_node_t row = ig_build_row(ctx, &(ig_row_t){
+    ig_node_t row = ig_build_row(ctx, &(const ig_row_t){
         .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f),
     });
     if (!spec || spec->count == 0u || ig_node_is_null(row)) return row;
@@ -286,7 +331,7 @@ ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
     ig_builder_push(ctx, row);
     for (uint32_t i = 0u; i < spec->count; i++) {
         const char *lbl = spec->labels[i] ? spec->labels[i] : "Chip";
-        ig_node_t c = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t c = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.75f, 0.35f), .min_w = ig_rem(2.2f),
                         .max_w = ig_pct(100.0f), .min_h = ig_rem(2.15f),
@@ -298,7 +343,7 @@ ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
         if (ig_node_resolve(ctx, c, &cidx)) ctx->nodes.style_hot[cidx].cursor = (uint8_t)IG_CURSOR_POINTER;
         ig_a11y_set_states(ctx, c, IG_A11Y_STATE_FOCUSABLE, true);
         ig_builder_push(ctx, c);
-        ig_node_t t = ig_build_text(ctx, lbl, &(ig_text_t){
+        ig_node_t t = ig_build_text(ctx, lbl, &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
             .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
         });

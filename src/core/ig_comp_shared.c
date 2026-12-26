@@ -289,7 +289,7 @@ static bool tip_ensure_nodes(ig_tooltip_mgr_t *m, ig_node_t host) {
         ig_a11y_set_role(ctx, m->tip_box, IG_A11Y_ROLE_TOOLTIP);
     }
     IG_MOUNT(ctx, m->tip_box) {
-        m->tip_txt = ig_build_text(ctx, "", &(ig_text_t){
+        m->tip_txt = ig_build_text(ctx, "", &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true,
         });
     }

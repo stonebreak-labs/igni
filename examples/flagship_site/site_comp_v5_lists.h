@@ -103,24 +103,24 @@ static void cw_v5_list_on_inspect_btn(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_v5_list_mount_trailing(ig_ctx_t *ctx, void *ud) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     cw_v5_row_ud_t *ru = (cw_v5_row_ud_t *)ud;
     if (!ru || !ru->rt || ru->idx >= CW_V5_LIST_N) return;
     char pin_lbl[64], ins_lbl[64];
     snprintf(pin_lbl, sizeof(pin_lbl), "Pin %s", ru->rt->items[ru->idx].default_title);
     snprintf(ins_lbl, sizeof(ins_lbl), "Inspect %s", ru->rt->items[ru->idx].default_title);
 
-    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.20f), .align_y = IG_CENTER }) {
-        IG_ICON_BUTTON(&(ig_icon_btn_t){
+    ROW(.gap = rem(0.20f), .align_y = IG_CENTER) {
+        ICON_BUTTON(
             .icon = IG_ICON_PIN, .variant = IG_BTN_GHOST, .size_rem = 1.85f,
             .a11y_label = pin_lbl, .tooltip = "Pin item (Ctrl+Shift+P)",
-            .show_on_parent_hover = true, .on_click = cw_v5_list_on_pin_btn, .ud = ru,
-        });
-        IG_ICON_BUTTON(&(ig_icon_btn_t){
+            .show_on_parent_hover = true, .on_click = cw_v5_list_on_pin_btn, .ud = ru
+        );
+        ICON_BUTTON(
             .icon = IG_ICON_EYE, .variant = IG_BTN_GHOST, .size_rem = 1.85f,
             .a11y_label = ins_lbl, .tooltip = "Focus item for rename",
-            .show_on_parent_hover = true, .on_click = cw_v5_list_on_inspect_btn, .ud = ru,
-        });
+            .show_on_parent_hover = true, .on_click = cw_v5_list_on_inspect_btn, .ud = ru
+        );
     }
     }
 }
@@ -165,18 +165,18 @@ static void cw_v5_rename_cancel(ig_ctx_t *ctx, void *ud) {
 
 /* ── Card 1: IG_LIST_ITEM, IG_INLINE_EDIT & Scoped ig_keymap_t ── */
 static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     rt->keymap = ig_keymap_create(ctx, rt->app->win);
     if (rt->keymap) {
-        ig_keymap_add(rt->keymap, &(ig_cmd_spec_t){
+        ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
             .id = 101u, .category = "Workspace", .label = "Toggle Pin Item",
             .chord = "Ctrl+Shift+P", .icon = IG_ICON_PIN, .on_exec = cw_v5_keymap_exec, .ud = rt,
         });
-        ig_keymap_add(rt->keymap, &(ig_cmd_spec_t){
+        ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
             .id = 102u, .category = "Workspace", .label = "Select All Items",
             .chord = "Ctrl+Shift+A", .icon = IG_ICON_CHECK, .on_exec = cw_v5_keymap_exec, .ud = rt,
         });
-        ig_keymap_add(rt->keymap, &(ig_cmd_spec_t){
+        ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
             .id = 103u, .category = "Workspace", .label = "Reset Names",
             .chord = "Ctrl+Shift+0", .icon = IG_ICON_REPEAT, .on_exec = cw_v5_keymap_exec, .ud = rt,
         });
@@ -188,36 +188,36 @@ static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
 
     cw_v5_row_ud_t *ruds = (cw_v5_row_ud_t *)ig_scope_calloc(ctx, CW_V5_LIST_N, sizeof(cw_v5_row_ud_t));
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title    = "IG_LIST_ITEM, IG_INLINE_EDIT & Scoped ig_keymap_t",
         .subtitle = "Hover any row to reveal trailing actions with 0 layout shift, right-click for a keymap-generated context menu, or press F2 / double-click the inline rename bar.",
         .elev     = IG_ELEV_2,
-        .gap      = ig_rem(0.70f),
-    }) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.55f), .w = ig_pct(100.0f),
+        .gap      = rem(0.70f)
+    ) {
+        BOX(
+            .dir = IG_DIR_COL, .gap = rem(0.35f),
+                        .pad = pad_xy_rem(0.75f, 0.55f), .w = pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f,
-        }) {
-            IG_TEXT("Inline Rename (F2 or Double-Click):", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-            });
-            IG_INLINE_EDIT(&(ig_inline_edit_t){
+                        .border_w = 1.0f, .radius_rem = 0.50f
+        ) {
+            TEXT("Inline Rename (F2 or Double-Click):",
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+            );
+            INLINE_EDIT(
                 .value_sig  = rt->rename_sig,
                 .a11y_label = "Inline rename workspace item",
                 .role       = IG_TYPE_BODY,
-                .w          = ig_pct(100.0f),
+                .w          = pct(100.0f),
                 .on_commit  = cw_v5_rename_commit,
                 .on_cancel  = cw_v5_rename_cancel,
-                .ud         = rt,
-            });
+                .ud         = rt
+            );
         }
 
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.25f), .w = ig_pct(100.0f) }) {
+        COL(.gap = rem(0.25f), .w = pct(100.0f)) {
             for (uint32_t i = 0u; i < CW_V5_LIST_N; i++) {
                 if (ruds) { ruds[i].rt = rt; ruds[i].idx = i; }
-                IG_LIST_ITEM(&(ig_list_item_t){
+                LIST_ITEM(
                     .leading_icon      = rt->items[i].icon,
                     .leading_icon_tok  = IG_TOK_ACCENT_FG,
                     .title_sig         = rt->items[i].title_sig,
@@ -235,14 +235,14 @@ static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
                     .menu_items        = menu_n > 0u ? menu : NULL,
                     .menu_count        = menu_n,
                     .a11y_label        = rt->items[i].default_title,
-                    .ud                = ruds ? &ruds[i] : NULL,
-                });
+                    .ud                = ruds ? &ruds[i] : NULL
+                );
             }
         }
 
-        IG_TEXT_BIND(rt->list_status_sig, &(ig_text_t){
-            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-        });
+        TEXT_BIND(rt->list_status_sig,
+            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+        );
     }
     }
 }
@@ -312,8 +312,8 @@ static void cw_v5_vgrid_mount_cell(ig_ctx_t *ctx, ig_node_t cell_container,
     cw_v5_cell_ud_t *cu = (cw_v5_cell_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v5_cell_ud_t));
     if (cu) { cu->rt = rt; cu->index = index; cu->key = key; }
 
-    IG_MOUNT(ctx, cell_container) {
-        ig_node_t card = ig_build_box(ctx, &(ig_box_t){
+    MOUNT(ctx, cell_container) {
+        ig_node_t card = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
                             .pad = ig_pad_rem(0.60f), .gap = ig_rem(0.25f),
                             .w = ig_pct(100.0f), .h = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER,
@@ -324,20 +324,20 @@ static void cw_v5_vgrid_mount_cell(ig_ctx_t *ctx, ig_node_t cell_container,
         });
         ig_node_on(ctx, card, IG_EV_CLICK, false, cw_v5_cell_click, cu);
         if (cu) cu->card = card;
-        IG_INTO(card) {
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
-                IG_ICON(k_icons[k], &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG });
-                IG_BADGE(&(ig_badge_t){ .text = id_s, .tone = k_tones[k] });
+        INTO(card) {
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.30f), .w = pct(100.0f)) {
+                ICON(k_icons[k], .size_rem = 0.95f, .fg_tok = IG_TOK_ACCENT_FG);
+                BADGE(.text = id_s, .tone = k_tones[k]);
             }
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.10f), .w = ig_pct(100.0f) }) {
-                IG_TEXT(title_s, &(ig_text_t){
+            COL(.gap = rem(0.10f), .w = pct(100.0f)) {
+                TEXT(title_s,
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                });
-                IG_TEXT(k_kinds[k], &(ig_text_t){
+                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+                );
+                TEXT(k_kinds[k],
                     .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY,
-                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                });
+                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+                );
             }
         }
     }
@@ -374,49 +374,49 @@ static void cw_v5_vgrid_on_scroll(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     ig_node_t grid_wrap = IG_NODE_NULL;
     ig_node_t grid_scroll = IG_NODE_NULL;
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title    = "IG_VGRID (100,000-Item 2D Responsive Virtual Grid) + ig_selection_t",
         .subtitle = "Auto-fits columns at min_col_rem = 9.5rem while mounting only O(visible) cell scopes. Supports Click, Ctrl+Click, Shift+Click range, Ctrl+A, and 2D Arrow keys.",
         .elev     = IG_ELEV_2,
-        .gap      = ig_rem(0.70f),
-    }) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-            IG_BUTTON(&(ig_btn_t){
+        .gap      = rem(0.70f)
+    ) {
+        ROW(.gap = rem(0.45f), .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+            BUTTON(
                 .label = "Jump to #50,001", .icon = IG_ICON_ARROW_RIGHT, .variant = IG_BTN_TINTED,
-                .on_click = cw_v5_vgrid_jump_mid, .ud = rt,
-            });
-            IG_BUTTON(&(ig_btn_t){
+                .on_click = cw_v5_vgrid_jump_mid, .ud = rt
+            );
+            BUTTON(
                 .label = "Clear Selection", .icon = IG_ICON_CLOSE, .variant = IG_BTN_SURFACE,
-                .on_click = cw_v5_vgrid_clear_sel, .ud = rt,
-            });
+                .on_click = cw_v5_vgrid_clear_sel, .ud = rt
+            );
         }
-        IG_TEXT_BIND(rt->grid_status_sig, &(ig_text_t){
-            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true,
-        });
-        IG_BOX(&(ig_box_t){
-            .w = ig_pct(100.0f), .h = ig_rem(18.0f), .clip_overflow = true,
+        TEXT_BIND(rt->grid_status_sig,
+            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true
+        );
+        BOX(
+            .w = pct(100.0f), .h = rem(18.0f), .clip_overflow = true,
             .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.55f,
-        }) {
+                        .border_w = 1.0f, .radius_rem = 0.55f
+        ) {
             grid_wrap = ig_builder_parent(ctx);
-            ig_vgrid_nodes_t vgn = IG_VGRID(&(ig_vgrid_t){
+            ig_vgrid_nodes_t vgn = VGRID(
                 .total_count    = rt->total_sig,
                 .selection      = rt->grid_sel,
                 .min_col_rem    = 9.5f,
                 .row_height_rem = 5.6f,
                 .gap_rem        = 0.55f,
                 .overscan_rows  = 2u,
-                .w              = ig_pct(100.0f),
-                .h              = ig_pct(100.0f),
+                .w              = pct(100.0f),
+                .h              = pct(100.0f),
                 .a11y_label     = "100,000-item virtualized 2D asset grid",
                 .key_fn         = cw_v5_vgrid_key_at,
                 .mount_cell     = cw_v5_vgrid_mount_cell,
-                .ud             = rt,
-            });
+                .ud             = rt
+            );
             rt->vg = vgn.vg;
             grid_scroll = vgn.scroll_box;
         }

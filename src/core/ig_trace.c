@@ -28,6 +28,7 @@ const char *ig_trace_kind_name(ig_trace_kind_t kind) {
 
 void ig_trace_set_enabled(ig_ctx_t *ctx, bool enabled) {
     if (!ctx) return;
+    if (enabled) g_ig_trace_registered = 1u;
     if (enabled && !ctx->trace_ring) {
         ctx->trace_ring = (ig_trace_ev_t *)ig_mem_calloc(
             &ctx->alloc, IG_TRACE_DEFAULT_CAP, sizeof(ig_trace_ev_t));
@@ -73,7 +74,7 @@ bool ig_trace_get(const ig_ctx_t *ctx, uint32_t index, ig_trace_ev_t *out) {
 
 void ig_trace_record(ig_ctx_t *ctx, ig_trace_kind_t kind, uint32_t handle_raw,
                       uint32_t a, uint32_t b, uint64_t c) {
-    if (!ctx || !ctx->trace_enabled || !ctx->trace_ring || ctx->trace_cap == 0u) return;
+    if (!g_ig_trace_registered || !ctx || !ctx->trace_enabled || !ctx->trace_ring || ctx->trace_cap == 0u) return;
     uint32_t slot = ctx->trace_head;
     ig_trace_ev_t *ev = &ctx->trace_ring[slot];
     ev->seq        = ++ctx->trace_total;
@@ -89,7 +90,7 @@ void ig_trace_record(ig_ctx_t *ctx, ig_trace_kind_t kind, uint32_t handle_raw,
 }
 
 void ig_trace_shutdown_ctx(ig_ctx_t *ctx) {
-    if (!ctx) return;
+    if (!g_ig_trace_registered || !ctx) return;
     ig_mem_free(&ctx->alloc, ctx->trace_ring);
     ctx->trace_ring    = NULL;
     ctx->trace_cap     = 0u;

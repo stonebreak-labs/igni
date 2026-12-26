@@ -439,20 +439,44 @@ void                   ig_node_set_layout(ig_ctx_t *ctx, ig_node_t node, const i
 void                   ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in);
 void                   ig_sticky_register_(ig_ctx_t *ctx);
 void                   ig_baseline_register_(ig_ctx_t *ctx);
-#if defined(__GNUC__) || defined(__clang__)
+void                   ig_grid_register_(ig_ctx_t *ctx);
+#if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
 static inline __attribute__((always_inline)) void ig_node_set_layout_dispatch_(
     ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
+{
+    if (!in || (__builtin_constant_p(in->pos) &&
+                __builtin_constant_p(in->align_items) &&
+                __builtin_constant_p(in->align_self) &&
+                __builtin_constant_p(in->display) &&
+                __builtin_constant_p(in->grid_col_count) &&
+                __builtin_constant_p(in->grid_row_count) &&
+                __builtin_constant_p(in->grid_auto_fit))) {
+        bool is_sticky   = in && in->pos == IG_POS_STICKY;
+        bool is_baseline = in && (in->align_items == IG_ALIGN_BASELINE || in->align_self == IG_ALIGN_BASELINE);
+        bool is_grid     = in && (in->display == IG_DISPLAY_GRID || in->grid_col_count > 0u ||
+                                  in->grid_row_count > 0u || in->grid_auto_fit);
+        if (is_sticky)   ig_sticky_register_(ctx);
+        if (is_baseline) ig_baseline_register_(ctx);
+        if (is_grid)     ig_grid_register_(ctx);
+        ig_node_set_layout_core_(ctx, node, in);
+    } else {
+        (ig_node_set_layout)(ctx, node, in);
+    }
+}
 #else
 static inline void ig_node_set_layout_dispatch_(
     ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in)
-#endif
 {
     bool is_sticky   = in && in->pos == IG_POS_STICKY;
     bool is_baseline = in && (in->align_items == IG_ALIGN_BASELINE || in->align_self == IG_ALIGN_BASELINE);
-    ig_node_set_layout_core_(ctx, node, in);
+    bool is_grid     = in && (in->display == IG_DISPLAY_GRID || in->grid_col_count > 0u ||
+                              in->grid_row_count > 0u || in->grid_auto_fit);
     if (is_sticky)   ig_sticky_register_(ctx);
     if (is_baseline) ig_baseline_register_(ctx);
+    if (is_grid)     ig_grid_register_(ctx);
+    ig_node_set_layout_core_(ctx, node, in);
 }
+#endif
 #define ig_node_set_layout(ctx, node, ...) ig_node_set_layout_dispatch_((ctx), (node), __VA_ARGS__)
 const ig_layout_in_t *ig_node_get_layout(const ig_ctx_t *ctx, ig_node_t node);
 const ig_layout_out_t *ig_node_get_rect_out(const ig_ctx_t *ctx, ig_node_t node);

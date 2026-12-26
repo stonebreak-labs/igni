@@ -2,6 +2,9 @@
 #include "ig_vk.h"
 #include "../../core/ig_shader.h"
 
+extern uint32_t g_ig_image_hooks_registered;
+extern uint32_t g_ig_shader_hooks_registered;
+
 #include <ctype.h>
 #include <dirent.h>
 #include <math.h>
@@ -393,7 +396,7 @@ static void vk_record_scene_ops(ig_vk_t *v, VkCommandBuffer cmd, ig_vk_surf_t *s
             vkCmdPushConstants(cmd, v->sdf_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0u, sizeof(*sdf_pc), sdf_pc);
             vkCmdDraw(cmd, 6u, op->count, 0u, op->first);
-        } else if (op->kind == IG_VK_OP_IMAGE) {
+        } else if (g_ig_image_hooks_registered && op->kind == IG_VK_OP_IMAGE) {
             ig_vk_image_t *im = vk_find_image(v, op->image_id);
             VkDescriptorSet sets[2] = { s->sdf_ds[fi], (im && im->img_ds) ? im->img_ds : v->white_img_ds };
             vkCmdBindPipeline(cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, v->sdf_pipe);
@@ -408,7 +411,7 @@ static void vk_record_scene_ops(ig_vk_t *v, VkCommandBuffer cmd, ig_vk_surf_t *s
             vkCmdPushConstants(cmd, v->vec_pl, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT,
                                0u, sizeof(op->vec_pc), &op->vec_pc);
             vkCmdDrawIndexed(cmd, op->count, 1u, op->first, 0, 0u);
-        } else if (op->kind == IG_VK_OP_SHADER && op->shader_pipe != VK_NULL_HANDLE) {
+        } else if (g_ig_shader_hooks_registered && op->kind == IG_VK_OP_SHADER && op->shader_pipe != VK_NULL_HANDLE) {
             uint32_t dyn_off = op->first * v->shader_ubo_stride;
             if (op->drs_w > 0u && op->drs_h > 0u) {
                 if ((int32_t)i != pre_drs_idx) {
@@ -658,7 +661,7 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
     }
 
     /* Pre-compile/lookup ALL custom shader pipelines BEFORE command buffer recording / render pass */
-    if (v->shader_draw_count > 0u && plan->source_ctx) {
+    if (g_ig_shader_hooks_registered && v->shader_draw_count > 0u && plan->source_ctx) {
         for (uint32_t i = 0u; i < v->op_count; i++) {
             if (v->ops[i].kind == IG_VK_OP_SHADER) {
                 bool drs_1x = (v->ops[i].drs_w > 0u && v->ops[i].drs_h > 0u);
@@ -699,7 +702,8 @@ bool ig_vk_render_plan(ig_vk_t *v, ig_vk_surf_t *s, const ig_render_plan_t *plan
     for (uint32_t i = 0u; i < v->op_count; i++) {
         if (v->ops[i].kind == IG_VK_OP_BLUR) {
             rem_splits++;
-        } else if (v->ops[i].kind == IG_VK_OP_SHADER && v->ops[i].shader_pipe != VK_NULL_HANDLE &&
+        } else if (g_ig_shader_hooks_registered && v->ops[i].kind == IG_VK_OP_SHADER &&
+                   v->ops[i].shader_pipe != VK_NULL_HANDLE &&
                    v->ops[i].drs_w > 0u && v->ops[i].drs_h > 0u) {
             if (pre_drs_idx < 0) pre_drs_idx = (int32_t)i;
             else rem_splits++;

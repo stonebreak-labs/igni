@@ -6,5 +6,6 @@
 
 __attribute__((visibility("default"), export_name("ig_chunk_studio_mount")))
 void ig_chunk_studio_mount(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    if (ud) ((site_app_t *)ud)->audit_window_fn = ig_audit_window;
     studio_mount_section(ctx, parent, ud);
 }

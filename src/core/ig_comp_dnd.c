@@ -443,7 +443,7 @@ static void dnd_mount_custom_entry(ig_ctx_t *ctx, ig_dnd_rt_t *rt, uint32_t idx,
     const char *lbl = rt->label_fn ? rt->label_fn(idx, rt->ud) : NULL;
     if (!lbl || !lbl[0]) lbl = "Item";
     ig_builder_push(ctx, rt->list_box);
-    ig_node_t rw = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t rw = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = ig_pct(100.0f), .role = IG_A11Y_ROLE_LISTITEM, .a11y_label = lbl,
     });
     ig_builder_pop(ctx);
@@ -464,7 +464,7 @@ static void dnd_mount_custom_entry(ig_ctx_t *ctx, ig_dnd_rt_t *rt, uint32_t idx,
         ig_a11y_set_role(ctx, handle, IG_A11Y_ROLE_BUTTON); ig_a11y_set_label(ctx, handle, albl);
         ig_a11y_set_states(ctx, handle, IG_A11Y_STATE_FOCUSABLE, true);
         ig_builder_push(ctx, handle);
-        ig_build_icon(ctx, IG_ICON_MENU, &(ig_icon_spec_t){ .size_rem = 0.90f, .fg_tok = IG_TOK_FG_SECONDARY });
+        ig_build_icon(ctx, IG_ICON_MENU, &(const ig_icon_spec_t){ .size_rem = 0.90f, .fg_tok = IG_TOK_FG_SECONDARY });
         ig_builder_pop(ctx);
     }
     ig_builder_push(ctx, rw);
@@ -571,7 +571,7 @@ static void ig_dnd_cleanup(void *ud) {
 static void dnd_build_ghost(ig_ctx_t *ctx, ig_dnd_rt_t *rt) {
     rt->ghost_w_px = ig_rem_px(&ctx->tokens, 18.0f);
     ig_builder_push(ctx, rt->portal_root);
-    rt->ghost = ig_build_box(ctx, &(ig_box_t){
+    rt->ghost = ig_build_box(ctx, &(const ig_box_t){
         .pos = IG_POS_ABSOLUTE, .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.75f, 0.45f),
                     .w = ig_rem(18.0f), .max_w = ig_rem(18.0f), .min_h = ig_rem(2.25f), .clip_overflow = true,
         .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f,
@@ -581,11 +581,11 @@ static void dnd_build_ghost(ig_ctx_t *ctx, ig_dnd_rt_t *rt) {
     ig_builder_pop(ctx);
     ig_a11y_set_states(ctx, rt->ghost, IG_A11Y_STATE_HIDDEN, true);
     ig_builder_push(ctx, rt->ghost);
-    ig_node_t gic = ig_build_icon(ctx, IG_ICON_MENU, &(ig_icon_spec_t){ .size_rem = 0.90f, .fg_tok = IG_TOK_FG_SECONDARY });
+    ig_node_t gic = ig_build_icon(ctx, IG_ICON_MENU, &(const ig_icon_spec_t){ .size_rem = 0.90f, .fg_tok = IG_TOK_FG_SECONDARY });
     ig_node_set_pointer_events(ctx, gic, IG_PE_NONE);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, gic, &idx)) ctx->nodes.layout_hot[idx].flex_shrink = 0.0f;
-    rt->ghost_lbl = ig_build_text(ctx, " ", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true });
+    rt->ghost_lbl = ig_build_text(ctx, " ", &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .non_selectable = true });
     ig_node_set_pointer_events(ctx, rt->ghost_lbl, IG_PE_NONE);
     if (ig_node_resolve(ctx, rt->ghost_lbl, &idx)) {
         ctx->nodes.layout_hot[idx].flex_grow = 1.0f;
@@ -603,7 +603,7 @@ static void dnd_mount_legacy_rows(ig_ctx_t *ctx, ig_dnd_rt_t *rt, const ig_dnd_l
     ig_builder_push(ctx, rt->list_box);
     for (uint32_t i = 0u; i < spec->count; i++) {
         const char *lbl = (spec->items && spec->items[i]) ? spec->items[i] : "";
-        ig_node_t r = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t r = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(0.75f, 0.45f),
                         .w = ig_pct(100.0f), .min_h = ig_px(24.0f) /* ig-lint-ok: WCAG 2.5.8 24px minimum target */,
             .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f,
@@ -614,8 +614,8 @@ static void dnd_mount_legacy_rows(ig_ctx_t *ctx, ig_dnd_rt_t *rt, const ig_dnd_l
         if (ig_node_resolve(ctx, r, &ridx)) ctx->nodes.style_hot[ridx].cursor = (uint8_t)IG_CURSOR_GRAB;
         ig_a11y_set_states(ctx, r, IG_A11Y_STATE_FOCUSABLE, true);
         ig_builder_push(ctx, r);
-        ig_build_icon(ctx, IG_ICON_MENU, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
-        ig_node_t txt = ig_build_text(ctx, lbl, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+        ig_build_icon(ctx, IG_ICON_MENU, &(const ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_FG_SECONDARY });
+        ig_node_t txt = ig_build_text(ctx, lbl, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
         ig_builder_pop(ctx);
         ig_dnd_entry_t *e = &rt->entries[i];
         e->key = (uint64_t)i; e->row_node = r; e->lbl_node = txt;
@@ -627,7 +627,7 @@ static void dnd_mount_legacy_rows(ig_ctx_t *ctx, ig_dnd_rt_t *rt, const ig_dnd_l
 
 ig_node_t ig_build_dnd_list(ig_ctx_t *ctx, const ig_dnd_list_t *spec) {
     ig_len_t gap = (spec && ig_len_unit(spec->gap) != IG_LEN_AUTO) ? spec->gap : ig_rem(0.4f);
-    ig_node_t box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t box = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .gap = gap, .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
         .role   = IG_A11Y_ROLE_LIST, .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Reorderable list",
     });

@@ -127,7 +127,194 @@ static void cw_forms_sync_color(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-static void cw_mount_playground_forms_pickers(ig_ctx_t *ctx, site_app_t *app, bool compact) {
+static SITE_NOINLINE void cw_mount_forms_top_(ig_ctx_t *ctx, cw_v4_forms_rt_t *rt) {
+    VIEW(ctx) {
+        /* 1. FormField + NumberInput */
+        GRID(
+            .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
+            .gap  = rem(0.85f)
+        ) {
+            CARD(
+                .title    = "FormField (Live Validation)",
+                .subtitle = "Type uppercase letters, spaces, or delete below 3 chars to trigger reactive inline error state.",
+                .elev     = IG_ELEV_1,
+                .gap      = rem(0.60f)
+            ) {
+                FORM_FIELD(
+                    .label     = "Workspace Slug",
+                    .helper    = "Lowercase letters, digits, and hyphens (min 3 chars).",
+                    .error_sig = rt->slug_err_sig,
+                    .required  = true
+                ) {
+                    TEXTFIELD(
+                        .value_sig   = rt->slug_sig,
+                        .placeholder = "stonebreak-ui",
+                        .a11y_label  = "Workspace slug input",
+                        .w           = pct(100.0f)
+                    );
+                }
+            }
+
+            CARD(
+                .title    = "NumberInput (Drag-to-Scrub + Units)",
+                .subtitle = "Drag horizontally on the label or unit badge, use +/- steppers, or press Up/Down (Shift = 10x).",
+                .elev     = IG_ELEV_1,
+                .gap      = rem(0.60f)
+            ) {
+                NUMBER_INPUT(
+                    .label         = "Backdrop Blur",
+                    .unit          = "px",
+                    .value         = rt->num_blur,
+                    .min_val       = 0.0f,
+                    .max_val       = 48.0f,
+                    .step          = 1.0f,
+                    .precision     = 0,
+                    .has_precision = true
+                );
+                NUMBER_INPUT(
+                    .label         = "Corner Radius",
+                    .unit          = "rem",
+                    .value         = rt->num_border,
+                    .min_val       = 0.0f,
+                    .max_val       = 2.0f,
+                    .step          = 0.05f,
+                    .precision     = 2,
+                    .has_precision = true
+                );
+                TEXT_BIND(rt->num_status,
+                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+                );
+            }
+        }
+
+        /* 2. Combobox (Single & Multi-Select) */
+        CARD(
+            .title    = "Combobox (Single & Multi-Select Filterable)",
+            .subtitle = "Type to filter options live; multi-select renders removable chips and supports Backspace removal.",
+            .elev     = IG_ELEV_1,
+            .gap      = rem(0.65f)
+        ) {
+            GRID(
+                .cols = "repeat(auto-fit, minmax(14rem, 1fr))",
+                .gap  = rem(0.85f)
+            ) {
+                COMBOBOX(
+                    .label       = "Render Backend (Single)",
+                    .placeholder = "Filter backends...",
+                    .options     = k_cw_backends,
+                    .count       = 6u,
+                    .selected    = rt->combo_single,
+                    .on_change   = cw_forms_on_combo_single,
+                    .ud          = rt
+                );
+                COMBOBOX(
+                    .label           = "Pipeline Features (Multi)",
+                    .placeholder     = "Add feature...",
+                    .options         = k_cw_features,
+                    .count           = 6u,
+                    .multi           = true,
+                    .initial_mask    = (1ull << 0) | (1ull << 2) | (1ull << 4),
+                    .selected_flags  = rt->combo_flags,
+                    .version_sig     = rt->combo_multi_ver,
+                    .on_multi_change = cw_forms_on_combo_multi,
+                    .ud              = rt
+                );
+            }
+            TEXT_BIND(rt->combo_status,
+                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+            );
+        }
+    }
+}
+
+static SITE_NOINLINE void cw_mount_forms_pickers_(ig_ctx_t *ctx, cw_v4_forms_rt_t *rt) {
+    VIEW(ctx) {
+        /* 3. DatePicker (Temporal) + ColorPicker (HSV + Hex + Swatches) */
+        GRID(
+            .cols = "repeat(auto-fit, minmax(15.5rem, 1fr))",
+            .gap  = rem(0.85f)
+        ) {
+            CARD(
+                .title    = "DatePicker (Pure-C11 Temporal)",
+                .subtitle = "Single date + HH:MM time and inclusive range mode with Today jump & ISO 8601 output.",
+                .elev     = IG_ELEV_1,
+                .gap      = rem(0.65f)
+            ) {
+                {
+                    ig_node_t dsc1 = ig_build_box(ctx, &(const ig_box_t){ .w = ig_pct(100.0f) });
+                    ig_layout_in_t dli1 = *ig_node_get_layout(ctx, dsc1);
+                    dli1.scroll_x = true; dli1.clip_overflow = true;
+                    ig_node_set_layout(ctx, dsc1, &dli1);
+                    INTO(dsc1) {
+                        BOX(.w = pct(100.0f), .min_w = rem(14.5f)) {
+                            DATE_PICKER(
+                                .label              = "Deploy Timestamp (Date + Time)",
+                                .iso_sig            = rt->date_single_iso,
+                                .initial            = ig_plain_date(2026, 6, 15),
+                                .today              = ig_plain_date(2026, 6, 15),
+                                .show_time          = true,
+                                .initial_time       = ig_plain_time(9, 30, 0, 0),
+                                .on_datetime_change = cw_forms_on_datetime,
+                                .ud                 = rt
+                            );
+                        }
+                    }
+                }
+                {
+                    ig_node_t dsc = ig_build_box(ctx, &(const ig_box_t){ .w = ig_pct(100.0f) });
+                    ig_layout_in_t dli = *ig_node_get_layout(ctx, dsc);
+                    dli.scroll_x = true; dli.clip_overflow = true;
+                    ig_node_set_layout(ctx, dsc, &dli);
+                    INTO(dsc) {
+                        BOX(.w = pct(100.0f), .min_w = rem(19.0f)) {
+                            DATE_PICKER(
+                                .label           = "Release Window (Range Mode)",
+                                .iso_sig         = rt->date_range_iso,
+                                .initial         = ig_plain_date(2026, 6, 10),
+                                .initial_end     = ig_plain_date(2026, 6, 24),
+                                .today           = ig_plain_date(2026, 6, 15),
+                                .range_mode      = true,
+                                .on_range_change = cw_forms_on_range,
+                                .ud              = rt
+                            );
+                        }
+                    }
+                }
+                TEXT_BIND(rt->date_status,
+                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+                );
+            }
+
+            CARD(
+                .title    = "ColorPicker (HSV Plane + Hex + Swatches)",
+                .subtitle = "Drag across the 2D HSV plane, adjust Hue/Alpha, edit #RRGGBBAA hex, or tap any swatch.",
+                .elev     = IG_ELEV_1,
+                .gap      = rem(0.65f)
+            ) {
+                COLOR_PICKER(
+                    .color      = rt->color_sig,
+                    .show_alpha = true,
+                    .a11y_label = "Accent color picker playground"
+                );
+                BOX(
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = rem(0.65f),
+                    .w = pct(100.0f), .pad = pad_xy_rem(0.65f, 0.50f),
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f
+                ) {
+                    BOX(
+                        .w = rem(1.75f), .h = rem(1.75f), .no_shrink = true,
+                        .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.35f
+                    ) { rt->swatch_box = ig_builder_parent(ctx); }
+                    rt->swatch_txt = TEXT_BIND(rt->color_status,
+                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                    );
+                }
+            }
+        }
+    }
+}
+
+static SITE_NOINLINE void cw_mount_playground_forms_pickers(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
     cw_v4_forms_rt_t *rt = (cw_v4_forms_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v4_forms_rt_t));
     if (!rt) return;
@@ -150,186 +337,8 @@ static void cw_mount_playground_forms_pickers(ig_ctx_t *ctx, site_app_t *app, bo
     rt->color_sig       = ig_sig_rgba(ctx, tok ? tok->accent : ig_rgba_a(ig_ctx_theme(ctx)->accent, 1.0f));
     rt->color_status    = ig_sig_str(ctx, "");
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        /* 1. FormField + NumberInput */
-        IG_GRID(&(ig_grid_t){
-            .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
-            .gap  = ig_rem(0.85f),
-        }) {
-            IG_CARD(&(ig_card_t){
-                .title    = "FormField (Live Validation)",
-                .subtitle = "Type uppercase letters, spaces, or delete below 3 chars to trigger reactive inline error state.",
-                .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.60f),
-            }) {
-                IG_FORM_FIELD(&(ig_form_field_t){
-                    .label     = "Workspace Slug",
-                    .helper    = "Lowercase letters, digits, and hyphens (min 3 chars).",
-                    .error_sig = rt->slug_err_sig,
-                    .required  = true,
-                }) {
-                    IG_TEXTFIELD(&(ig_textfield_t){
-                        .value_sig   = rt->slug_sig,
-                        .placeholder = "stonebreak-ui",
-                        .a11y_label  = "Workspace slug input",
-                        .w           = ig_pct(100.0f),
-                    });
-                }
-            }
-
-            IG_CARD(&(ig_card_t){
-                .title    = "NumberInput (Drag-to-Scrub + Units)",
-                .subtitle = "Drag horizontally on the label or unit badge, use +/- steppers, or press Up/Down (Shift = 10x).",
-                .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.60f),
-            }) {
-                IG_NUMBER_INPUT(&(ig_number_input_t){
-                    .label         = "Backdrop Blur",
-                    .unit          = "px",
-                    .value         = rt->num_blur,
-                    .min_val       = 0.0f,
-                    .max_val       = 48.0f,
-                    .step          = 1.0f,
-                    .precision     = 0,
-                    .has_precision = true,
-                });
-                IG_NUMBER_INPUT(&(ig_number_input_t){
-                    .label         = "Corner Radius",
-                    .unit          = "rem",
-                    .value         = rt->num_border,
-                    .min_val       = 0.0f,
-                    .max_val       = 2.0f,
-                    .step          = 0.05f,
-                    .precision     = 2,
-                    .has_precision = true,
-                });
-                IG_TEXT_BIND(rt->num_status, &(ig_text_t){
-                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                });
-            }
-        }
-
-        /* 2. Combobox (Single & Multi-Select) */
-        IG_CARD(&(ig_card_t){
-            .title    = "Combobox (Single & Multi-Select Filterable)",
-            .subtitle = "Type to filter options live; multi-select renders removable chips and supports Backspace removal.",
-            .elev     = IG_ELEV_1,
-            .gap      = ig_rem(0.65f),
-        }) {
-            IG_GRID(&(ig_grid_t){
-                .cols = "repeat(auto-fit, minmax(14rem, 1fr))",
-                .gap  = ig_rem(0.85f),
-            }) {
-                IG_COMBOBOX(&(ig_combobox_t){
-                    .label       = "Render Backend (Single)",
-                    .placeholder = "Filter backends...",
-                    .options     = k_cw_backends,
-                    .count       = 6u,
-                    .selected    = rt->combo_single,
-                    .on_change   = cw_forms_on_combo_single,
-                    .ud          = rt,
-                });
-                IG_COMBOBOX(&(ig_combobox_t){
-                    .label           = "Pipeline Features (Multi)",
-                    .placeholder     = "Add feature...",
-                    .options         = k_cw_features,
-                    .count           = 6u,
-                    .multi           = true,
-                    .initial_mask    = (1ull << 0) | (1ull << 2) | (1ull << 4),
-                    .selected_flags  = rt->combo_flags,
-                    .version_sig     = rt->combo_multi_ver,
-                    .on_multi_change = cw_forms_on_combo_multi,
-                    .ud              = rt,
-                });
-            }
-            IG_TEXT_BIND(rt->combo_status, &(ig_text_t){
-                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-            });
-        }
-
-        /* 3. DatePicker (Temporal) + ColorPicker (HSV + Hex + Swatches) */
-        IG_GRID(&(ig_grid_t){
-            .cols = "repeat(auto-fit, minmax(15.5rem, 1fr))",
-            .gap  = ig_rem(0.85f),
-        }) {
-            IG_CARD(&(ig_card_t){
-                .title    = "DatePicker (Pure-C11 Temporal)",
-                .subtitle = "Single date + HH:MM time and inclusive range mode with Today jump & ISO 8601 output.",
-                .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.65f),
-            }) {
-                {
-                    ig_node_t dsc1 = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
-                    ig_layout_in_t dli1 = *ig_node_get_layout(ctx, dsc1);
-                    dli1.scroll_x = true; dli1.clip_overflow = true;
-                    ig_node_set_layout(ctx, dsc1, &dli1);
-                    IG_INTO(dsc1) {
-                        IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(14.5f) }) {
-                            IG_DATE_PICKER(&(ig_date_picker_t){
-                                .label              = "Deploy Timestamp (Date + Time)",
-                                .iso_sig            = rt->date_single_iso,
-                                .initial            = ig_plain_date(2026, 6, 15),
-                                .today              = ig_plain_date(2026, 6, 15),
-                                .show_time          = true,
-                                .initial_time       = ig_plain_time(9, 30, 0, 0),
-                                .on_datetime_change = cw_forms_on_datetime,
-                                .ud                 = rt,
-                            });
-                        }
-                    }
-                }
-                {
-                    ig_node_t dsc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
-                    ig_layout_in_t dli = *ig_node_get_layout(ctx, dsc);
-                    dli.scroll_x = true; dli.clip_overflow = true;
-                    ig_node_set_layout(ctx, dsc, &dli);
-                    IG_INTO(dsc) {
-                        IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(19.0f) }) {
-                            IG_DATE_PICKER(&(ig_date_picker_t){
-                                .label           = "Release Window (Range Mode)",
-                                .iso_sig         = rt->date_range_iso,
-                                .initial         = ig_plain_date(2026, 6, 10),
-                                .initial_end     = ig_plain_date(2026, 6, 24),
-                                .today           = ig_plain_date(2026, 6, 15),
-                                .range_mode      = true,
-                                .on_range_change = cw_forms_on_range,
-                                .ud              = rt,
-                            });
-                        }
-                    }
-                }
-                IG_TEXT_BIND(rt->date_status, &(ig_text_t){
-                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                });
-            }
-
-            IG_CARD(&(ig_card_t){
-                .title    = "ColorPicker (HSV Plane + Hex + Swatches)",
-                .subtitle = "Drag across the 2D HSV plane, adjust Hue/Alpha, edit #RRGGBBAA hex, or tap any swatch.",
-                .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.65f),
-            }) {
-                IG_COLOR_PICKER(&(ig_color_picker_t){
-                    .color      = rt->color_sig,
-                    .show_alpha = true,
-                    .a11y_label = "Accent color picker playground",
-                });
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
-                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.50f),
-                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f,
-                }) {
-                    IG_BOX(&(ig_box_t){
-                        .w = ig_rem(1.75f), .h = ig_rem(1.75f), .no_shrink = true,
-                        .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.35f,
-                    }) { rt->swatch_box = ig_builder_parent(ctx); }
-                    rt->swatch_txt = IG_TEXT_BIND(rt->color_status, &(ig_text_t){
-                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
-                }
-            }
-        }
-    }
+    cw_mount_forms_top_(ctx, rt);
+    cw_mount_forms_pickers_(ctx, rt);
 
     ig_effect_create(ctx, cw_forms_validate_slug, rt);
     ig_effect_create(ctx, cw_forms_sync_num, rt);

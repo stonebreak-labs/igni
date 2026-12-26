@@ -152,7 +152,7 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
     }
 
     ig_builder_push(ctx, scrim);
-    ig_node_t dlg = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t dlg = ig_build_box(ctx, &(const ig_box_t){
                     .dir   = IG_DIR_COL,
             .pad   = ig_pad_rem(1.25f),
             .gap   = ig_rem(0.75f),
@@ -186,7 +186,7 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
     }
 
     ig_builder_push(ctx, dlg);
-    ig_node_t hdr = ig_build_row(ctx, &(ig_row_t){
+    ig_node_t hdr = ig_build_row(ctx, &(const ig_row_t){
         .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.5f), .w = ig_pct(100.0f),
     });
     {
@@ -196,15 +196,15 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
         }
     }
     ig_builder_push(ctx, hdr);
-    ig_node_t title_wrap = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t title_wrap = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
     });
     ig_builder_push(ctx, title_wrap);
-    ig_build_text(ctx, title ? title : "Dialog", &(ig_text_t){
+    ig_build_text(ctx, title ? title : "Dialog", &(const ig_text_t){
         .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
     });
     ig_builder_pop(ctx);
-    ig_node_t close_btn = ig_build_icon_button(ctx, &(ig_icon_btn_t){
+    ig_node_t close_btn = ig_build_icon_button(ctx, &(const ig_icon_btn_t){
         .icon = IG_ICON_CLOSE, .a11y_label = "Close dialog", .variant = IG_BTN_GHOST,
         .on_click = ig_modal_close_click, .ud = rt,
     });
@@ -216,7 +216,7 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
     }
     ig_builder_pop(ctx);
 
-    ig_node_t body = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t body = ig_build_box(ctx, &(const ig_box_t){
                     .dir             = IG_DIR_COL,
             .gap             = ig_rem(0.65f),
             .w               = ig_pct(100.0f),
@@ -760,7 +760,7 @@ static bool toast_push_internal(ig_toast_mgr_t *mgr, uint64_t event_key, const c
     float rem = (ctx->tokens.rem_px > 1.0f) ? ctx->tokens.rem_px : 16.0f;
     float max_card_w = fminf(rem * 22.0f, fmaxf(rem * 10.0f, bounds.w - rem * 2.0f));
     IG_MOUNT(ctx, mgr->stack) {
-        it->card = ig_build_box(ctx, &(ig_box_t){
+        it->card = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.6f),
                         .pad = ig_pad_xy_rem(0.85f, 0.55f), .max_w = ig_px(max_card_w),
             .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
@@ -771,9 +771,9 @@ static bool toast_push_internal(ig_toast_mgr_t *mgr, uint64_t event_key, const c
         ig_builder_push(ctx, it->card);
         ig_build_icon(ctx, (tone == IG_TONE_DANGER) ? IG_ICON_ERROR
                           : (tone == IG_TONE_WARNING ? IG_ICON_WARNING : IG_ICON_INFO),
-                       &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = ig_comp_tone_fg_tok(tone) });
-        ig_build_text(ctx, message, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-        ig_build_icon_button_plain_(ctx, &(ig_icon_btn_t){
+                       &(const ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = ig_comp_tone_fg_tok(tone) });
+        ig_build_text(ctx, message, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+        ig_build_icon_button_plain_(ctx, &(const ig_icon_btn_t){
             .icon = IG_ICON_CLOSE, .a11y_label = "Dismiss notification", .variant = IG_BTN_GHOST,
             .on_click = toast_close_cb, .ud = it,
         });

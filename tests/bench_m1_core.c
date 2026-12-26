@@ -130,6 +130,17 @@ int main(int argc, char **argv) {
 
     printf("=== Igni " IGNI_VERSION_TAG " Core Benchmark (100,000 Nodes & Fine-Grained Signals) ===\n");
 
+    /* Brief CPU P-state warmup (~35 ms) so standalone runs from an idle shell measure
+     * steady-state core instructions rather than governor C-state wakeup ramp. */
+    {
+        volatile uint64_t spin = 1u;
+        double tw0 = now_ms();
+        while (now_ms() - tw0 < 35.0) {
+            for (uint32_t k = 0u; k < 65536u; k++) spin = spin * 6364136223846793005ULL + 1ULL;
+        }
+        (void)spin;
+    }
+
     /* 1a. Dynamic un-reserved 100k-node mount (verifies geometric growth stays fast) */
     double t_dyn = 0.0;
     {
@@ -139,6 +150,7 @@ int main(int argc, char **argv) {
         t_dyn = mount_100k_tree(dctx, droot, false, NULL);
         printf("1a. Mount 100,101 nodes (dynamic):   %.2f ms (%.0f nodes/ms)\n",
                t_dyn, (double)ig_node_alive_count(dctx) / (t_dyn > 0.001 ? t_dyn : 0.001));
+        ig_layout_solve(dctx, dwin);
         ig_ctx_destroy(dctx);
     }
 

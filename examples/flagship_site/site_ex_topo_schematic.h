@@ -189,43 +189,43 @@ static void ex_mc_schematic_vp_effect(ig_ctx_t *ctx, void *ud) {
 
 static void ex_mc_mount_schematic_stage(ig_ctx_t *ctx, ex_mc_rt_t *rt) {
     rt->schematic_auto_fitted = false;
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .w = ig_pct(100.0f), .h = ig_grow(1.0f), .min_h = ig_rem(24.0f),
-        }) {
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
-                IG_TEXT("INTERACTIVE PAN & ZOOM SCHEMATIC (Wheel zoom · Drag pan · Click nodes)", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.28f), .align_y = IG_CENTER }) {
-                    IG_ICON_BUTTON(&(ig_icon_btn_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        BOX(
+            .dir = IG_DIR_COL, .gap = rem(0.45f), .w = pct(100.0f), .h = grow(1.0f), .min_h = rem(24.0f)
+        ) {
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.45f), .wrap = true, .w = pct(100.0f)) {
+                TEXT("INTERACTIVE PAN & ZOOM SCHEMATIC (Wheel zoom · Drag pan · Click nodes)",
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true
+                );
+                ROW(.gap = rem(0.28f), .align_y = IG_CENTER) {
+                    ICON_BUTTON(
                         .icon = IG_ICON_MINUS, .shape = IG_BTN_CIRCLE, .size_rem = 1.90f,
                         .variant = IG_BTN_SURFACE, .a11y_label = "Zoom out topology schematic",
-                        .tooltip = "Zoom Out", .on_click = ex_mc_schematic_zoom_out, .ud = rt,
-                    });
-                    IG_TEXT_BIND(rt->schematic_zoom_txt, &(ig_text_t){
+                        .tooltip = "Zoom Out", .on_click = ex_mc_schematic_zoom_out, .ud = rt
+                    );
+                    TEXT_BIND(rt->schematic_zoom_txt,
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true,
-                    });
-                    IG_ICON_BUTTON(&(ig_icon_btn_t){
+                        .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true
+                    );
+                    ICON_BUTTON(
                         .icon = IG_ICON_PLUS, .shape = IG_BTN_CIRCLE, .size_rem = 1.90f,
                         .variant = IG_BTN_SURFACE, .a11y_label = "Zoom in topology schematic",
-                        .tooltip = "Zoom In", .on_click = ex_mc_schematic_zoom_in, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .tooltip = "Zoom In", .on_click = ex_mc_schematic_zoom_in, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Fit", .a11y_label = "Fit topology schematic to viewport",
-                        .variant = IG_BTN_SURFACE, .on_click = ex_mc_schematic_fit, .ud = rt,
-                    });
+                        .variant = IG_BTN_SURFACE, .on_click = ex_mc_schematic_fit, .ud = rt
+                    );
                 }
             }
-            rt->schematic_cv = IG_CANVAS_2D(&(ig_canvas_2d_t){
-                .w = ig_pct(100.0f), .h = ig_grow(1.0f), .min_h = ig_rem(22.0f),
+            rt->schematic_cv = CANVAS_2D(
+                .w = pct(100.0f), .h = grow(1.0f), .min_h = rem(22.0f),
                 .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .radius_rem = 0.65f,
                 .watch_sig = rt->app->ex_mc_rev,
                 .viewport = &rt->schematic_vp,
                 .on_paint = ex_mc_schematic_paint, .on_hit = ex_mc_schematic_on_hit, .ud = rt,
-                .a11y_label = "Interactive zoomable hardware topology routing schematic",
-            });
+                .a11y_label = "Interactive zoomable hardware topology routing schematic"
+            );
             ig_node_on_layout(ctx, rt->schematic_cv, ex_mc_schematic_on_layout, rt);
         }
     }

@@ -1,14 +1,4 @@
-#ifndef IGNI_LAYOUT_BASELINE_H
-#define IGNI_LAYOUT_BASELINE_H
-
-/*
- * src/core/ig_layout_baseline.h — Typographic First-Line Baseline Resolver
- *
- * Included directly by src/core/ig_layout.c (pure ISO C11, 0 hot_slab growth).
- * Resolves a flex item's first-line baseline offset from its outer top border-box edge
- * so horizontal rows with IG_ALIGN_BASELINE align mixed-scale text, icons, badges,
- * and nested containers cleanly without stale layout_out reads.
- */
+#include "ig_layout_internal.h"
 
 static inline float ig_text_first_line_baseline_px(const ig_ctx_t *ctx, float fpx, bool mono) {
     float eff = fpx > 1.0f ? fpx : 14.0f;
@@ -94,7 +84,7 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
             if (!n->alive[c] || ig_env_node_hidden(env, c) || !ig_pos_is_in_flow(n->layout_hot[c].pos)) continue;
             float mt, mr, mb, ml;
             ig_resolve_margin(ig_node_layout_ext_ro(ctx, c), inner_w, inner_h, env->rem_px, &mt, &mr, &mb, &ml);
-            ig_vec2_t cs = ig_measure_node(env, c, inner_w, inner_h);
+            ig_vec2_t cs = ig_measure_node_(env, c, inner_w, inner_h);
             if (cnt++ > 0u) used += gap_y;
             used += cs.y + mt + mb;
         }
@@ -114,7 +104,7 @@ static float ig_node_baseline_y_rec(ig_solve_env_t *env, uint32_t idx,
             const ig_layout_ext_t *clx = ig_node_layout_ext_ro(ctx, iter);
             float mt, mr, mb, ml;
             ig_resolve_margin(clx, inner_w, inner_h, env->rem_px, &mt, &mr, &mb, &ml);
-            ig_vec2_t cs = ig_measure_node(env, iter, inner_w, inner_h);
+            ig_vec2_t cs = ig_measure_node_(env, iter, inner_w, inner_h);
             float m_ext = cs.x + ml + mr;
             if (is_wrap && line_cnt > 0u && inner_w > 0.0f &&
                 (line_main + gap_x + m_ext) > inner_w + 0.01f) {
@@ -186,4 +176,11 @@ static float ig_node_baseline_y(ig_solve_env_t *env, uint32_t idx, float box_w, 
     return ig_node_baseline_y_rec(env, idx, box_w, box_h, 0u, &has_text);
 }
 
-#endif /* IGNI_LAYOUT_BASELINE_H */
+static float ig_node_baseline_y_cb_(void *env_ptr, uint32_t idx, float box_w, float box_h) {
+    return ig_node_baseline_y((ig_solve_env_t *)env_ptr, idx, box_w, box_h);
+}
+
+void ig_baseline_register_(ig_ctx_t *ctx) {
+    g_ig_baseline_hooks_registered = 1u;
+    if (ctx && !ctx->baseline_y_fn) ctx->baseline_y_fn = ig_node_baseline_y_cb_;
+}

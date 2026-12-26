@@ -339,7 +339,9 @@ static void test_interactive_and_hover_reveal(void) {
                 IG_TEXT("Click or right-click me", &(ig_text_t){ .role = IG_TYPE_BODY });
             }
 
-            IG_ROW(&(ig_row_t){
+            IG_BOX(&(ig_box_t){
+                .dir         = IG_DIR_ROW,
+                .align_y     = IG_CENTER,
                 .w           = ig_rem(22.0f),
                 .h           = ig_rem(3.0f),
                 .pad         = ig_pad_xy_rem(0.75f, 0.25f),
@@ -656,7 +658,8 @@ static ig_node_t mount_stack_menu_and_tip_row(ig_ctx_t *ctx, ig_node_t parent, i
     };
     ig_node_t row = IG_NODE_NULL;
     IG_MOUNT(ctx, parent) {
-        IG_ROW(&(ig_row_t){
+        IG_BOX(&(ig_box_t){
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER,
             .w = ig_pct(100.0f), .h = ig_rem(2.5f),
             .tooltip = tip_buf,
             .menu_items = items, .menu_count = 2u,
@@ -720,12 +723,12 @@ static void test_m1b_regressions_menu_sticky_aspect(void) {
             IG_SCROLL(&(ig_scroll_t){ .w = ig_pct(100.0f), .h = ig_px(200.0f), .scroll_y = true }) { /* ig-lint-ok: test viewport */
                 sc = ig_builder_parent(ctx);
                 if (kind == 0) {
-                    IG_ROW(&(ig_row_t){ .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                    IG_BOX(&(ig_box_t){ .dir = IG_DIR_ROW, .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
                                         .w = ig_pct(100.0f), .h = ig_px(32.0f) }) { /* ig-lint-ok: sticky height */
                         st = ig_builder_parent(ctx);
                     }
                 } else if (kind == 1) {
-                    IG_COL(&(ig_col_t){ .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                    IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
                                         .w = ig_pct(100.0f), .h = ig_px(32.0f) }) { /* ig-lint-ok: sticky height */
                         st = ig_builder_parent(ctx);
                     }
@@ -961,7 +964,9 @@ static void test_bg_transition_token_audit_regression(void) {
                     card_row = ig_builder_parent(ctx);
                     IG_TEXT("Neutral card row", &(ig_text_t){ .role = IG_TYPE_BODY });
                 }
-                IG_ROW(&(ig_row_t){
+                IG_BOX(&(ig_box_t){
+                    .dir         = IG_DIR_ROW,
+                    .align_y     = IG_CENTER,
                     .w           = ig_rem(18.0f),
                     .h           = ig_rem(3.0f),
                     .pad         = ig_pad_xy_rem(0.75f, 0.25f),

@@ -360,8 +360,10 @@ static void m2_showcase_mount(ig_ctx_t *ctx, ig_win_t win, m2_showcase_t *m) {
                                         .radius_rem = 0.65f, .elev = IG_ELEV_2,
                         }) {
                             m->spring_badge_node = ig_builder_parent(ctx);
-                            IG_TEXT("Rotated GPU Layer", &(ig_text_t){ .role = IG_TYPE_H3, .fg_color = ig_rgba_hex("#f8fafc", 1.0f) });
-                            IG_TEXT("Crisp SDF + Text AA", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_color = ig_rgba_hex("#e2e8f0", 1.0f) });
+                            ig_node_t t1 = IG_TEXT("Rotated GPU Layer", &(ig_text_t){ .role = IG_TYPE_H3 });
+                            ig_node_t t2 = IG_TEXT("Crisp SDF + Text AA", &(ig_text_t){ .role = IG_TYPE_SMALL });
+                            ig_node_set_fg_color(ctx, t1, ig_rgba_hex("#f8fafc", 1.0f));
+                            ig_node_set_fg_color(ctx, t2, ig_rgba_hex("#e2e8f0", 1.0f));
                         }
                         /* Radial gradient + subtle initial rotation (-4 deg) */
                         ig_style_t rst = *ig_node_get_style(ctx, m->spring_badge_node);

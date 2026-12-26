@@ -165,8 +165,9 @@ static void test_spacing_layout_and_centroid_invariance(void) {
             .bg_color = neutral_gray(0.063f),
         }) {
             txt_node = IG_TEXT(k_word, &(ig_text_t){
-                .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.933f), .wrap = true,
+                .role = IG_TYPE_BODY, .wrap = true,
             });
+            ig_node_set_fg_color(ctx, txt_node, neutral_gray(0.933f));
         }
     }
 
@@ -300,8 +301,9 @@ static void test_oled_lcd_mirror_arc_transparent_and_roundtrip(void) {
         });
         IG_INTO(bg_box) {
             body_node = IG_TEXT("Illumination HMN EFG 0123456789 ig_scope_alloc()", &(ig_text_t){
-                .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.925f), .wrap = true,
+                .role = IG_TYPE_BODY, .wrap = true,
             });
+            ig_node_set_fg_color(ctx, body_node, neutral_gray(0.925f));
             arc_node = IG_ARC_TEXT(&(ig_arc_text_t){
                 .text = "ROTATED ARC TEXT", .rise_rem = 1.15f,
                 .role = IG_TYPE_H3, .fg_color = neutral_gray(0.925f),
@@ -484,14 +486,16 @@ static void test_translated_layer_snapping(void) {
             layer_a = ig_build_box(ctx, &(ig_box_t){ .dir = IG_DIR_ROW });
             IG_INTO(layer_a) {
                 txt_a = IG_TEXT("HHHHH EEEEE FFFFF ZZZZZ", &(ig_text_t){
-                    .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.941f), .wrap = true,
+                    .role = IG_TYPE_BODY, .wrap = true,
                 });
+                ig_node_set_fg_color(ctx, txt_a, neutral_gray(0.941f));
             }
             layer_b = ig_build_box(ctx, &(ig_box_t){ .dir = IG_DIR_ROW });
             IG_INTO(layer_b) {
                 txt_b = IG_TEXT("HHHHH EEEEE FFFFF ZZZZZ", &(ig_text_t){
-                    .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.941f), .wrap = true,
+                    .role = IG_TYPE_BODY, .wrap = true,
                 });
+                ig_node_set_fg_color(ctx, txt_b, neutral_gray(0.941f));
             }
         }
     }

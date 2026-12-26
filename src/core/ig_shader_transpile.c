@@ -3792,10 +3792,20 @@ static void sht_emit_webgl2(const sht_prog_t *prog, sht_sb_t *out) {
 
 /* ==================== Public Pure ISO C11 Entry Points ==================== */
 
+#if !defined(IGNI_SHADER_STANDALONE) && !defined(IGNI_SHADER_TRANSPILE_ONLY)
+extern uint32_t g_ig_runtime_glsl_registered;
+#endif
+
 bool ig_shader_transpile_glsl(const char *src, size_t src_len,
                               const char *filename,
                               bool emit_backends,
                               ig_shader_transpile_result_t *out) {
+#if !defined(IGNI_SHADER_STANDALONE) && !defined(IGNI_SHADER_TRANSPILE_ONLY)
+    g_ig_runtime_glsl_registered = 1u;
+#endif
+#if defined(IG_NO_CTL) && !defined(__wasm__) && !defined(IGNI_SHADER_STANDALONE) && !defined(IGNI_SHADER_TRANSPILE_ONLY)
+    emit_backends = false;
+#endif
     if (!out) return false;
     memset(out, 0, sizeof(*out));
 

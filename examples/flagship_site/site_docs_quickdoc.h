@@ -112,19 +112,19 @@ static void docs_c11_sig_sync(ig_ctx_t *ctx, void *ud) {
 }
 
 static void docs_mount_c11_sig(ig_ctx_t *ctx, const char *sig) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     if (!sig || !sig[0]) return;
     ig_node_t tnode = IG_NODE_NULL;
-    IG_BOX(&(ig_box_t){
-        .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.75f, 0.52f),
+    BOX(
+        .w = pct(100.0f), .pad = pad_xy_rem(0.75f, 0.52f),
                     .scroll_x = true, .clip_overflow = true,
         .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.45f,
-    }) {
-        tnode = IG_TEXT(sig, &(ig_text_t){ /* ig-lint-ok: horizontal scroll_x signature box */
+                    .border_w = 1.0f, .radius_rem = 0.45f
+    ) {
+        tnode = TEXT(sig, /* ig-lint-ok: horizontal scroll_x signature box */
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
-            .monospace = true, .wrap = false, .selectable = true,
-        });
+            .monospace = true, .wrap = false, .selectable = true
+        );
     }
     docs_c11_sig_rt_t *srt = (docs_c11_sig_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(docs_c11_sig_rt_t));
     if (srt && !ig_node_is_null(tnode)) {
@@ -151,17 +151,17 @@ static uint32_t docs_resolve_api_link(const char *sym, uint32_t len, void *ud) {
 
 static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
                                    ig_type_role_t role, ig_color_tok_t fg_tok) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     if (!text) return IG_NODE_NULL;
     docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
-    return IG_PROSE(&(ig_prose_t){
+    return PROSE(
         .text          = text,
         .role          = role,
         .fg_tok        = fg_tok,
         .resolve_link  = drt ? docs_resolve_api_link : NULL,
         .on_link_click = drt ? docs_on_api_span_click : NULL,
-        .ud            = drt,
-    });
+        .ud            = drt
+    );
     }
     return IG_NODE_NULL;
 }
@@ -474,8 +474,8 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
     int32_t sym_ch_idx  = docs_find_chapter_by_slug(sym->chapter_slug);
     bool show_chapter_btn = (sym_ch_idx != cur_doc_idx && sym_ch_idx < (int32_t)SITE_DOC_HANDBOOK_COUNT);
 
-    IG_MOUNT(ctx, parent) {
-        ig_node_t card = ig_build_box(ctx, &(ig_box_t){
+    MOUNT(ctx, parent) {
+        ig_node_t card = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                         .pad = ig_pad_xy_rem(1.05f, 0.90f),
                         .w = ig_rem(w_rem),
@@ -499,69 +499,69 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
             drt->qd_card_node = card;
         }
 
-        IG_INTO(card) {
+        INTO(card) {
             /* 1. Header: Symbol Name + Kind Badge + Header Path + Close Button */
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.22f), .w = ig_pct(100.0f) }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN,
-                                      .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER,
-                                          .wrap = true, .w = ig_grow(1.0f) }) {
-                        IG_TEXT(sym->name, &(ig_text_t){
+            COL(.gap = rem(0.22f), .w = pct(100.0f)) {
+                ROW( .gap = rem(0.45f), .align_x = IG_SPACE_BETWEEN,
+                                      .align_y = IG_CENTER, .w = pct(100.0f) ) {
+                    ROW( .gap = rem(0.45f), .align_y = IG_CENTER,
+                                          .wrap = true, .w = grow(1.0f) ) {
+                        TEXT(sym->name,
                             .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY,
-                            .monospace = true, .wrap = true, .selectable = true,
-                        });
-                        IG_BADGE(&(ig_badge_t){
+                            .monospace = true, .wrap = true, .selectable = true
+                        );
+                        BADGE(
                             .text = docs_api_kind_label(sym->kind),
-                            .tone = docs_api_kind_tone(sym->kind),
-                        });
+                            .tone = docs_api_kind_tone(sym->kind)
+                        );
                     }
-                    ig_node_t close_btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    ig_node_t close_btn = ICON_BUTTON(
                         .icon = IG_ICON_CLOSE, .a11y_label = "Close quick documentation",
-                        .variant = IG_BTN_GHOST, .on_click = docs_qd_on_close, .ud = drt,
-                    });
+                        .variant = IG_BTN_GHOST, .on_click = docs_qd_on_close, .ud = drt
+                    );
                     if (!ig_node_is_null(close_btn)) {
                         ig_focus_set(ctx, close_btn);
                     }
                 }
-                IG_TEXT(sym->header, &(ig_text_t){
+                TEXT(sym->header,
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                    .monospace = true, .wrap = true, .selectable = true,
-                });
+                    .monospace = true, .wrap = true, .selectable = true
+                );
             }
 
             /* 2. Exact C11 Signature Block */
             docs_mount_c11_sig(ctx, sym->signature);
 
             /* 3. Plain-English Summary */
-            IG_TEXT(sym->summary, &(ig_text_t){
+            TEXT(sym->summary,
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY,
-                .wrap = true, .selectable = true,
-            });
+                .wrap = true, .selectable = true
+            );
 
             /* 4. Compact Parameters List */
             if (sym->param_count > 0u) {
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_pct(100.0f) }) {
-                    IG_TEXT("PARAMETERS", &(ig_text_t){
+                COL(.gap = rem(0.32f), .w = pct(100.0f)) {
+                    TEXT("PARAMETERS",
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                        .monospace = true, .non_selectable = true,
-                    });
+                        .monospace = true, .non_selectable = true
+                    );
                     for (uint8_t pi = 0u; pi < sym->param_count; pi++) {
-                        IG_COL(&(ig_col_t){ .gap = ig_rem(0.08f), .w = ig_pct(100.0f) }) {
-                            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER,
-                                                  .wrap = true, .w = ig_pct(100.0f) }) {
-                                IG_TEXT(sym->params[pi].name, &(ig_text_t){
+                        COL(.gap = rem(0.08f), .w = pct(100.0f)) {
+                            ROW( .gap = rem(0.40f), .align_y = IG_CENTER,
+                                                  .wrap = true, .w = pct(100.0f) ) {
+                                TEXT(sym->params[pi].name,
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true,
-                                });
-                                IG_TEXT(sym->params[pi].type, &(ig_text_t){
+                                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true
+                                );
+                                TEXT(sym->params[pi].type,
                                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                                    .monospace = true, .wrap = true,
-                                });
+                                    .monospace = true, .wrap = true
+                                );
                             }
-                            IG_TEXT(sym->params[pi].desc, &(ig_text_t){
+                            TEXT(sym->params[pi].desc,
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                                .wrap = true,
-                            });
+                                .wrap = true
+                            );
                         }
                     }
                 }
@@ -569,12 +569,12 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
 
             /* 5. Related Symbols Chips (Click Switches Popover Live!) */
             if (any_rel) {
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_pct(100.0f) }) {
-                    IG_TEXT("RELATED", &(ig_text_t){
+                COL(.gap = rem(0.32f), .w = pct(100.0f)) {
+                    TEXT("RELATED",
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                        .monospace = true, .non_selectable = true,
-                    });
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .wrap = true, .w = ig_pct(100.0f) }) {
+                        .monospace = true, .non_selectable = true
+                    );
+                    ROW(.gap = rem(0.35f), .wrap = true, .w = pct(100.0f)) {
                         for (int r = 0; r < 3; r++) {
                             int16_t ri = sym->related[r];
                             if (ri < 0 || (uint32_t)ri >= SITE_API_SYM_COUNT) continue;
@@ -585,38 +585,38 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                             const site_api_sym_t *rsym = site_get_api_sym((uint32_t)ri);
                             char r_a11y[96];
                             snprintf(r_a11y, sizeof(r_a11y), "Inspect related symbol %s", rsym->name);
-                            IG_BUTTON(&(ig_btn_t){
+                            BUTTON(
                                 .label = rsym->name,
                                 .a11y_label = r_a11y,
                                 .variant = IG_BTN_SURFACE,
-                                .on_click = docs_qd_on_switch_sym, .ud = su,
-                            });
+                                .on_click = docs_qd_on_switch_sym, .ud = su
+                            );
                         }
                     }
                 }
             }
 
             /* Hairline separator */
-            IG_BOX(&(ig_box_t){
-                .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
-                .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.55f,
-            }) {}
+            BOX(
+                .w = pct(100.0f), .h = px(1.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.55f
+            ) {}
 
             /* 6. Footer Actions: Open in API Reference + Read Chapter */
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN,
-                                  .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
+            ROW( .gap = rem(0.45f), .align_x = IG_SPACE_BETWEEN,
+                                  .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f) ) {
                 docs_sym_ud_t *api_su = (docs_sym_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
                 if (api_su) {
                     api_su->drt     = drt;
                     api_su->sym_idx = sym_idx;
-                    IG_BUTTON(&(ig_btn_t){
+                    BUTTON(
                         .label = "Open in API Reference",
                         .a11y_label = "Open symbol in API Reference",
                         .href = "#/docs/api",
                         .icon = IG_ICON_ARROW_RIGHT,
                         .variant = IG_BTN_TINTED,
-                        .on_click = docs_qd_on_open_in_api, .ud = api_su,
-                    });
+                        .on_click = docs_qd_on_open_in_api, .ud = api_su
+                    );
                 }
                 if (show_chapter_btn) {
                     docs_sym_ud_t *ch_su = (docs_sym_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(docs_sym_ud_t));
@@ -627,14 +627,14 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                         snprintf(ch_href, sizeof(ch_href), "#/docs/%s",
                                  k_site_doc_meta[(sym_ch_idx >= 0 && (uint32_t)sym_ch_idx < SITE_DOC_COUNT)
                                                      ? (uint32_t)sym_ch_idx : 0u].slug);
-                        IG_BUTTON(&(ig_btn_t){
+                        BUTTON(
                             .label = "Read Chapter",
                             .a11y_label = "Read handbook chapter for this symbol",
                             .href = ch_href,
                             .icon = IG_ICON_FILE,
                             .variant = IG_BTN_GHOST,
-                            .on_click = docs_qd_on_read_chapter, .ud = ch_su,
-                        });
+                            .on_click = docs_qd_on_read_chapter, .ud = ch_su
+                        );
                     }
                 }
             }

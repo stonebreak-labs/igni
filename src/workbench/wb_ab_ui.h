@@ -258,38 +258,38 @@ static void wb_sync_ab_effect(ig_ctx_t *ctx, void *ud) {
 
 static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t ai,
                                            const ig_ab_item_info_t *info) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     if (info->selected_idx > 0) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                        .pad = ig_pad_xy_rem(0.68f, 0.55f), .gap = ig_rem(0.38f),
-            .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f,
-        }) {
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
-                IG_TEXT("Diff vs Original", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true,
-                });
-                IG_TEXT(wb->ab_diff_summary[0] ? wb->ab_diff_summary : "Matches Original", &(ig_text_t){
+        BOX(
+            .dir = IG_DIR_COL, .w = pct(100.0f),
+                        .pad = pad_xy_rem(0.68f, 0.55f), .gap = rem(0.38f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f
+        ) {
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.35f), .w = pct(100.0f), .wrap = true) {
+                TEXT("Diff vs Original",
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true
+                );
+                TEXT(wb->ab_diff_summary[0] ? wb->ab_diff_summary : "Matches Original",
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                });
+                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+                );
             }
             if (wb->ab_diff_modified > 0u || wb->ab_diff_added > 0u || wb->ab_diff_moved > 0u) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .wrap = true, .align_y = IG_CENTER }) {
+                ROW(.gap = rem(0.55f), .wrap = true, .align_y = IG_CENTER) {
                     if (wb->ab_diff_modified > 0u) {
-                        IG_TEXT("\xE2\x97\x8F Modified", &(ig_text_t){
-                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true,
-                        });
+                        TEXT("\xE2\x97\x8F Modified",
+                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true
+                        );
                     }
                     if (wb->ab_diff_added > 0u) {
-                        IG_TEXT("\xE2\x97\x8F Added", &(ig_text_t){
-                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_SUCCESS_FG, .non_selectable = true,
-                        });
+                        TEXT("\xE2\x97\x8F Added",
+                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_SUCCESS_FG, .non_selectable = true
+                        );
                     }
                     if (wb->ab_diff_moved > 0u) {
-                        IG_TEXT("\xE2\x97\x8F Moved/Resized", &(ig_text_t){
-                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_WARNING_FG, .non_selectable = true,
-                        });
+                        TEXT("\xE2\x97\x8F Moved/Resized",
+                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_WARNING_FG, .non_selectable = true
+                        );
                     }
                 }
             }
@@ -302,7 +302,7 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t a
                                    diff_buf, sizeof(diff_buf),
                                    spans, &sp_n, WB_DIFF_MAX_SPANS);
                 if (diff_buf[0]) {
-                    ig_node_t tn = ig_build_text(wb->ctx, diff_buf, &(ig_text_t){
+                    ig_node_t tn = ig_build_text(wb->ctx, diff_buf, &(const ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
                     });
                     if (sp_n > 0u) ig_node_set_text_spans(wb->ctx, tn, spans, sp_n);
@@ -329,14 +329,14 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t a
     }
 
     if (cur_pin_n > 0u || has_sib_pins) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.38f), .w = ig_pct(100.0f) }) {
+        COL(.gap = rem(0.38f), .w = pct(100.0f)) {
             char pin_hdr[96];
             snprintf(pin_hdr, sizeof(pin_hdr), "Pins on %s (%u)",
                      info->options[info->selected_idx], cur_pin_n);
-            IG_TEXT(pin_hdr, &(ig_text_t){
+            TEXT(pin_hdr,
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-            });
+                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+            );
 
             for (uint32_t ci = 0u; ci < wb->comment_count; ci++) {
                 const wb_comment_t *c = &wb->comments[ci];
@@ -352,37 +352,37 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t a
                 snprintf(j_a11y, sizeof(j_a11y), "Jump to option pin #%u", c->id);
                 snprintf(r_a11y, sizeof(r_a11y), "%s option pin #%u", c->resolved ? "Reopen" : "Resolve", c->id);
 
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                                .pad = ig_pad_xy_rem(0.60f, 0.48f), .gap = ig_rem(0.28f),
-                    .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f,
-                }) {
-                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
-                        IG_BADGE(&(ig_badge_t){
+                BOX(
+                    .dir = IG_DIR_COL, .w = pct(100.0f),
+                                .pad = pad_xy_rem(0.60f, 0.48f), .gap = rem(0.28f),
+                    .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f
+                ) {
+                    ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.30f), .w = pct(100.0f)) {
+                        BADGE(
                             .text = pid,
-                            .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING,
-                        });
-                        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.25f), .align_y = IG_CENTER }) {
-                            IG_BUTTON(&(ig_btn_t){
+                            .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING
+                        );
+                        ROW(.gap = rem(0.25f), .align_y = IG_CENTER) {
+                            BUTTON(
                                 .label = "Jump", .a11y_label = j_a11y,
                                 .variant = IG_BTN_TINTED,
-                                .on_click = wb_on_drawer_jump_btn, .ud = cu,
-                            });
-                            IG_BUTTON(&(ig_btn_t){
+                                .on_click = wb_on_drawer_jump_btn, .ud = cu
+                            );
+                            BUTTON(
                                 .label = c->resolved ? "Reopen" : "Resolve", .a11y_label = r_a11y,
                                 .variant = IG_BTN_SURFACE,
-                                .on_click = wb_on_thread_resolve_btn, .ud = cu,
-                            });
+                                .on_click = wb_on_thread_resolve_btn, .ud = cu
+                            );
                         }
                     }
-                    IG_TEXT(c->text, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
+                    TEXT(c->text,
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                    );
                 }
             }
 
             if (has_sib_pins) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .wrap = true, .align_y = IG_CENTER }) {
+                ROW(.gap = rem(0.30f), .wrap = true, .align_y = IG_CENTER) {
                     for (uint32_t oi = 0u; oi < info->option_count; oi++) {
                         if ((int32_t)oi == info->selected_idx) continue;
                         uint32_t sp = wb_ab_count_option_pins(wb, info->id, (int32_t)oi);
@@ -394,11 +394,11 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t a
                         snprintf(slbl, sizeof(slbl), "%s (%u pin%s)", info->options[oi], sp, sp == 1u ? "" : "s");
                         snprintf(sa11y, sizeof(sa11y), "Switch to %s with %u open pin%s",
                                  info->options[oi], sp, sp == 1u ? "" : "s");
-                        IG_BUTTON(&(ig_btn_t){
+                        BUTTON(
                             .label = slbl, .a11y_label = sa11y,
                             .variant = IG_BTN_TINTED,
-                            .on_click = wb_ab_on_opt_click, .ud = ou,
-                        });
+                            .on_click = wb_ab_on_opt_click, .ud = ou
+                        );
                     }
                 }
             }
@@ -407,14 +407,14 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t a
     }
 }
 
-static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
+static WB_NOINLINE void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
     uint32_t n      = ig_ab_count(wb->ctx);
     uint32_t picked = wb_ab_count_picked(wb->ctx);
     int32_t  ai     = ig_ab_active_idx(wb->ctx);
     ig_ab_item_info_t info;
     if (n == 0u || ai < 0 || !ig_ab_item_info(wb->ctx, (uint32_t)ai, &info)) return;
 
-    ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
+    ig_node_t sc = ig_build_scroll(wb->ctx, &(const ig_scroll_t){
         .scroll_y = true, .w = ig_pct(100.0f),
     });
     {
@@ -423,36 +423,36 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
         ig_node_set_layout(wb->ctx, sc, &sli);
     }
 
-    IG_MOUNT(wb->ctx, sc) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
+    MOUNT(wb->ctx, sc) {
+        COL(.gap = rem(0.60f), .w = pct(100.0f)) {
             if (picked == n) {
                 char ready_txt[96];
                 snprintf(ready_txt, sizeof(ready_txt), "All %u picked \xE2\x80\x94 ready for agent", n);
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
-                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.45f),
+                BOX(
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = rem(0.45f),
+                                .w = pct(100.0f), .pad = pad_xy_rem(0.65f, 0.45f),
                     .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_SUCCESS_FG,
-                                .border_w = 1.0f, .radius_rem = 0.55f,
-                }) {
-                    IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_SUCCESS_FG });
-                    IG_TEXT(ready_txt, &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .non_selectable = true,
-                    });
+                                .border_w = 1.0f, .radius_rem = 0.55f
+                ) {
+                    ICON(IG_ICON_CHECK, .size_rem = 0.95f, .fg_tok = IG_TOK_SUCCESS_FG);
+                    TEXT(ready_txt,
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .non_selectable = true
+                    );
                 }
             }
 
             char q_hdr[144];
             snprintf(q_hdr, sizeof(q_hdr), "%d / %u \xC2\xB7 %s", ai + 1, n, info.title);
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
-                IG_ICON_BUTTON(&(ig_icon_btn_t){
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.35f), .w = pct(100.0f)) {
+                ICON_BUTTON(
                     .icon = IG_ICON_CHEVRON_LEFT, .a11y_label = "Previous review item",
                     .variant = IG_BTN_SURFACE, .disabled = (n <= 1u),
-                    .on_click = wb_ab_on_prev_btn, .ud = wb,
-                });
+                    .on_click = wb_ab_on_prev_btn, .ud = wb
+                );
                 wb_ab_opt_cb_ud_t *iu = (wb_ab_opt_cb_ud_t *)ig_scope_alloc(
                     wb->ctx, sizeof(wb_ab_opt_cb_ud_t));
                 if (iu) { iu->wb = wb; iu->item_idx = (uint32_t)ai; iu->option_idx = -1; }
-                ig_node_t item_hdr = ig_build_box(wb->ctx, &(ig_box_t){
+                ig_node_t item_hdr = ig_build_box(wb->ctx, &(const ig_box_t){
                     .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_h = ig_rem(2.1f),
                                 .pad = ig_pad_xy_rem(0.35f, 0.25f), .gap = ig_rem(0.18f),
                                 .align_x = IG_CENTER, .align_y = IG_CENTER,
@@ -462,28 +462,28 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                 });
                 ig_a11y_set_states(wb->ctx, item_hdr, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(wb->ctx, item_hdr, IG_EV_CLICK, false, wb_ab_on_item_click, iu);
-                IG_INTO(item_hdr) {
-                    IG_TEXT(q_hdr, &(ig_text_t){
+                INTO(item_hdr) {
+                    TEXT(q_hdr,
                         .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
-                        .wrap = true, .align = IG_TEXT_CENTER, .non_selectable = true,
-                    });
+                        .wrap = true, .align = IG_TEXT_CENTER, .non_selectable = true
+                    );
                     if (info.picked_idx >= 0) {
-                        IG_BADGE(&(ig_badge_t){ .text = "Picked", .tone = IG_TONE_SUCCESS });
+                        BADGE(.text = "Picked", .tone = IG_TONE_SUCCESS);
                     }
                 }
-                IG_ICON_BUTTON(&(ig_icon_btn_t){
+                ICON_BUTTON(
                     .icon = IG_ICON_CHEVRON_RIGHT, .a11y_label = "Next review item",
                     .variant = IG_BTN_SURFACE, .disabled = (n <= 1u),
-                    .on_click = wb_ab_on_next_btn, .ud = wb,
-                });
+                    .on_click = wb_ab_on_next_btn, .ud = wb
+                );
             }
             if (info.description[0]) {
-                IG_TEXT(info.description, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true,
-                });
+                TEXT(info.description,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .non_selectable = true
+                );
             }
 
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.40f), .w = ig_pct(100.0f) }) {
+            COL(.gap = rem(0.40f), .w = pct(100.0f)) {
                 for (uint32_t oi = 0u; oi < info.option_count; oi++) {
                     bool is_sel    = ((int32_t)oi == info.selected_idx);
                     bool is_picked = ((int32_t)oi == info.picked_idx);
@@ -495,7 +495,7 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                     snprintf(opt_a11y, sizeof(opt_a11y), "Option %u: %s%s",
                              oi + 1u, info.options[oi], is_picked ? " (picked)" : "");
 
-                    ig_node_t card = ig_build_box(wb->ctx, &(ig_box_t){
+                    ig_node_t card = ig_build_box(wb->ctx, &(const ig_box_t){
                         .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_h = ig_rem(2.3f),
                                     .pad = ig_pad_xy_rem(0.68f, 0.52f), .gap = ig_rem(0.22f),
                         .bg_tok = is_sel ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_BASE,
@@ -514,62 +514,62 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                     ig_a11y_set_states(wb->ctx, card, IG_A11Y_STATE_PRESSED, is_sel);
                     ig_node_on(wb->ctx, card, IG_EV_CLICK, false, wb_ab_on_opt_click, ou);
 
-                    IG_INTO(card) {
-                        IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
-                            IG_TEXT(info.options[oi], &(ig_text_t){
+                    INTO(card) {
+                        ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.35f), .w = pct(100.0f)) {
+                            TEXT(info.options[oi],
                                 .role = IG_TYPE_SMALL,
                                 .fg_tok = is_sel ? IG_TOK_ACCENT_FG : IG_TOK_FG_PRIMARY,
-                                .wrap = true, .non_selectable = true,
-                            });
-                            IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.25f) }) {
+                                .wrap = true, .non_selectable = true
+                            );
+                            ROW(.align_y = IG_CENTER, .gap = rem(0.25f)) {
                                 if (is_picked) {
-                                    IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
-                                        .size_rem = 0.85f, .fg_tok = IG_TOK_SUCCESS_FG,
-                                    });
+                                    ICON(IG_ICON_CHECK,
+                                        .size_rem = 0.85f, .fg_tok = IG_TOK_SUCCESS_FG
+                                    );
                                 } else if (oi == 0u) {
-                                    IG_TEXT("Base", &(ig_text_t){
-                                        .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true,
-                                    });
+                                    TEXT("Base",
+                                        .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY, .non_selectable = true
+                                    );
                                 }
                             }
                         }
                         if (info.option_notes[oi][0]) {
-                            IG_TEXT(info.option_notes[oi], &(ig_text_t){
+                            TEXT(info.option_notes[oi],
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                                .wrap = true, .non_selectable = true,
-                            });
+                                .wrap = true, .non_selectable = true
+                            );
                         }
                     }
                 }
             }
 
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                ig_node_t peek_btn = IG_BUTTON(&(ig_btn_t){
+            ROW(.gap = rem(0.35f), .wrap = true, .align_y = IG_CENTER, .w = pct(100.0f)) {
+                ig_node_t peek_btn = BUTTON(
                     .label = "Peek Original",
                     .a11y_label = "Hold to peek Original baseline",
                     .icon = IG_ICON_EYE,
                     .variant = IG_BTN_SURFACE,
-                    .disabled = (info.selected_idx == 0),
-                });
+                    .disabled = (info.selected_idx == 0)
+                );
                 if (info.selected_idx > 0 && ig_node_is_alive(wb->ctx, peek_btn)) {
                     ig_node_on(wb->ctx, peek_btn, IG_EV_POINTER_DOWN,  false, wb_ab_on_peek_down, wb);
                     ig_node_on(wb->ctx, peek_btn, IG_EV_POINTER_UP,    false, wb_ab_on_peek_up,   wb);
                     ig_node_on(wb->ctx, peek_btn, IG_EV_POINTER_LEAVE, false, wb_ab_on_peek_up,   wb);
                 }
-                IG_BUTTON(&(ig_btn_t){
+                BUTTON(
                     .label = "Pick",
                     .a11y_label = "Pick active option and advance",
                     .icon = IG_ICON_CHECK,
                     .variant = IG_BTN_SOLID,
-                    .on_click = wb_ab_on_pick_btn, .ud = wb,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .on_click = wb_ab_on_pick_btn, .ud = wb
+                );
+                BUTTON(
                     .label = "Pin",
                     .a11y_label = "Drop review pin on active option",
                     .icon = IG_ICON_MESSAGE,
                     .variant = IG_BTN_SURFACE,
-                    .on_click = wb_ab_on_pin_btn, .ud = wb,
-                });
+                    .on_click = wb_ab_on_pin_btn, .ud = wb
+                );
             }
 
             wb_render_review_diff_and_pins(wb, wb->ctx, ai, &info);

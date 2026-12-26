@@ -50,7 +50,7 @@ static void cw_dual_tex_swap_b(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     ig_shader_t sh = cw_register_dual_tex_shader(ctx);
     if (ig_shader_is_null(sh)) return;
 
@@ -65,73 +65,74 @@ static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
     rt->mix_sig       = ig_sig_f32(ctx, 0.45f);
     rt->status_sig    = ig_sig_str(ctx, "u_image: Nocturnal Skyline  <->  u_image_b: Sunset Synthwave  |  Crossfade: 45% (0 layout passes)");
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title    = "Dual-Texture GPU Crossfade (u_image + u_image_b)",
         .subtitle = "Binds two scope-owned ig_image_t textures at bindings 1 & 2 and blends them in linear light with 0 layout passes.",
         .elev     = IG_ELEV_1,
-        .gap      = ig_rem(0.70f),
-    }) {
+        .gap      = rem(0.70f)
+    ) {
         float init_p[4] = { 0.45f, 0.0f, 0.0f, 1.0f };
-        rt->canvas = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
+        rt->canvas = SHADER_CANVAS(
             .shader              = sh,
             .image               = rt->tex_a,
             .image_b             = rt->tex_b_pool[rt->tex_b_idx],
-            .w                   = ig_pct(100.0f),
-            .h                   = ig_rem(compact ? 8.5f : 10.5f),
+            .w                   = pct(100.0f),
+            .h                   = rem(compact ? 8.5f : 10.5f),
             .radius_rem          = 0.60f,
             .initial_params      = init_p,
             .initial_param_count = 4u,
-            .a11y_label          = "Dual-texture GPU crossfade shader preview",
-        });
+            .a11y_label          = "Dual-texture GPU crossfade shader preview"
+        );
         if (compact) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.65f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                    IG_TEXT("Mix", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true });
-                    IG_SLIDER(&(ig_slider_t){
+            COL(.gap = rem(0.55f), .w = pct(100.0f)) {
+                ROW(.gap = rem(0.65f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+                    TEXT("Mix", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true);
+                    SLIDER(
                         .variant    = IG_SLIDER_SLIM,
                         .a11y_label = "Dual-texture crossfade mix",
                         .value      = rt->mix_sig,
                         .min_val    = 0.0f,
                         .max_val    = 1.0f,
                         .step       = 0.05f,
-                        .w          = ig_grow(1.0f),
-                    });
+                        .w          = grow(1.0f)
+                    );
                 }
-                IG_BUTTON(&(ig_btn_t){
+                BUTTON(
                     .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
-                    .on_click = cw_dual_tex_swap_b, .ud = rt,
-                });
+                    .on_click = cw_dual_tex_swap_b, .ud = rt
+                );
             }
         } else {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
-                IG_TEXT("Mix", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true });
-                IG_SLIDER(&(ig_slider_t){
+            ROW(.gap = rem(0.75f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+                TEXT("Mix", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true);
+                SLIDER(
                     .variant    = IG_SLIDER_SLIM,
                     .a11y_label = "Dual-texture crossfade mix",
                     .value      = rt->mix_sig,
                     .min_val    = 0.0f,
                     .max_val    = 1.0f,
                     .step       = 0.05f,
-                    .w          = ig_grow(1.0f),
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .w          = grow(1.0f)
+                );
+                BUTTON(
                     .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
-                    .on_click = cw_dual_tex_swap_b, .ud = rt,
-                });
+                    .on_click = cw_dual_tex_swap_b, .ud = rt
+                );
             }
         }
-        IG_TEXT_BIND(rt->status_sig, &(ig_text_t){
-            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-        });
+        TEXT_BIND(rt->status_sig,
+            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+        );
     }
     ig_effect_create(ctx, cw_dual_tex_sync, rt);
     }
 }
 #endif
 
+#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT) && !defined(IG_WASM_CHUNK_V5_COMP)
 /* ── Page 10 (Shader Canvas) ── */
-static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    IG_VIEW(ctx) {
+static SITE_NOINLINE void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compact) {
+    VIEW(ctx) {
     static const char *const k_sh_modes[3] = { "Spectrum", "Waveform", "Radial" };
     ig_shader_t sh = site_music_viz_register(ctx);
     cw_sh_rt_t *srt = (cw_sh_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_sh_rt_t));
@@ -141,55 +142,55 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
         site_viz_init_frozen_pose(&srt->sim, 0, ig_sig_get_f32(ctx, app->cw_sh_intensity));
     }
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title    = "Live Pre-Compiled Shader Canvas",
         .subtitle = "Single-source GLSL 450 compiled at build time into SPIR-V, WebGPU WGSL, and WebGL2 via igni shader compile. Click the canvas or toggle Play/Pause and sliders to update u_params with 0 layout passes.",
         .elev     = IG_ELEV_2,
-        .gap      = ig_rem(0.75f),
-    }) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.75f, 0.50f), .w = ig_pct(100.0f),
+        .gap      = rem(0.75f)
+    ) {
+        BOX(
+            .dir = IG_DIR_ROW, .pad = pad_xy_rem(0.75f, 0.50f), .w = pct(100.0f),
             .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f,
-        }) {
+                        .border_w = 0.0f, .radius_rem = 0.45f
+        ) {
             ig_node_t st_host = ig_builder_parent(ctx);
             ig_node_t *st_ud = (ig_node_t *)ig_scope_alloc(ctx, sizeof(ig_node_t));
             if (st_ud) {
                 *st_ud = st_host;
                 ig_effect_create(ctx, cw_recessed_bg_sync, st_ud);
             }
-            IG_TEXT_BIND(app->cw_sh_status, &(ig_text_t){
-                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true,
-            });
+            TEXT_BIND(app->cw_sh_status,
+                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true
+            );
         }
 
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.60f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-            IG_TABS(&(ig_tabs_t){
+        ROW(.gap = rem(0.60f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+            TABS(
                 .labels = k_sh_modes, .count = 3u, .active = app->cw_sh_mode,
-                .a11y_label = "Shader Canvas visualizer mode",
-            });
-            IG_BOX(&(ig_box_t){ .w = ig_rem(11.2f), .no_shrink = true }) {
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
+                .a11y_label = "Shader Canvas visualizer mode"
+            );
+            BOX(.w = rem(11.2f), .no_shrink = true) {
+                TOGGLE_SWITCH(
                     .label = "Play / Pause",
-                    .checked = app->cw_sh_playing,
-                });
+                    .checked = app->cw_sh_playing
+                );
             }
         }
 
-        IG_BOX(&(ig_box_t){
-            .w = ig_pct(100.0f), .h = ig_rem(compact ? 11.5f : 14.0f), .clip_overflow = true,
+        BOX(
+            .w = pct(100.0f), .h = rem(compact ? 11.5f : 14.0f), .clip_overflow = true,
             .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-        }) {
+                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1
+        ) {
             float init_p[IG_SHADER_MAX_PARAMS];
             site_viz_pack_params(srt ? &srt->sim : NULL,
                                  ig_sig_get_i32(ctx, app->cw_sh_mode), true,
                                  0.50f, ig_sig_get_f32(ctx, app->cw_sh_intensity),
                                  false, ig_rgba(0, 0, 0, 0), 0.96f, 0.22f, init_p);
-            ig_node_t cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
+            ig_node_t cv = SHADER_CANVAS(
                 .shader              = sh,
-                .w                   = ig_pct(100.0f),
-                .h                   = ig_pct(100.0f),
+                .w                   = pct(100.0f),
+                .h                   = pct(100.0f),
                 .radius_rem          = 0.65f,
                 .animate_sig         = app->cw_sh_playing,
                 .on_frame            = cw_sh_on_frame,
@@ -198,61 +199,58 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
                 .initial_param_count = IG_SHADER_MAX_PARAMS,
                 .a11y_label          = "Live GPU Shader Canvas preview (click to cycle Spectrum, Waveform, Radial)",
                 .on_click            = cw_sh_on_cycle,
-                .on_click_ud         = app,
-            });
+                .on_click_ud         = app
+            );
             if (srt) {
                 srt->canvas = cv;
                 (void)ig_effect_create(ctx, cw_sh_sync_effect, srt);
             }
         }
 
-        IG_GRID(&(ig_grid_t){
+        GRID(
             .cols = "repeat(auto-fit, minmax(11.5rem, 1fr))",
-            .gap  = ig_rem(0.85f),
-        }) {
-            IG_SLIDER(&(ig_slider_t){
+            .gap  = rem(0.85f)
+        ) {
+            SLIDER(
                 .label = "Speed", .value = app->cw_sh_speed,
-                .min_val = 0.25f, .max_val = 2.50f, .step = 0.05f,
-            });
-            IG_SLIDER(&(ig_slider_t){
+                .min_val = 0.25f, .max_val = 2.50f, .step = 0.05f
+            );
+            SLIDER(
                 .label = "Frequency", .value = app->cw_sh_freq,
-                .min_val = 0.50f, .max_val = 2.50f, .step = 0.05f,
-            });
-            IG_SLIDER(&(ig_slider_t){
+                .min_val = 0.50f, .max_val = 2.50f, .step = 0.05f
+            );
+            SLIDER(
                 .label = "Glow", .value = app->cw_sh_intensity,
-                .min_val = 0.40f, .max_val = 1.60f, .step = 0.05f,
-            });
+                .min_val = 0.40f, .max_val = 1.60f, .step = 0.05f
+            );
         }
     }
 
-#if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT) && !defined(IG_WASM_CHUNK_V5_COMP)
     cw_mount_pg_dual_tex_card(ctx, compact);
-#else
-    (void)compact;
-#endif
     }
 }
+#endif
 
 /* ── Page 11 (Shader Playground) ── */
-static void cw_mount_pg_shader_playground(ig_ctx_t *ctx, site_app_t *app, bool compact) {
+static SITE_NOINLINE void cw_mount_pg_shader_playground(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
 #if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_SHADER_PG)
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     ig_sig_t freq_sig = ig_sig_f32(ctx, 2.20f);
     ig_sig_t glow_sig = ig_sig_f32(ctx, 1.05f);
 
     ig_shader_set_dynamic_scale(ctx, true, 60.0f, 0.50f);
     ig_on_cleanup(ctx, cw_shader_drs_cleanup, ctx);
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title    = "Live GLSL 450 Shader Playground",
         .subtitle = "Edit single-source GLSL 450 and press Compile & Run (or Ctrl+Enter). Compiles in-memory to WebGPU WGSL & WebGL2 in WASM and to SPIR-V via glslc natively; sliders update u_params[0].xyz with 0 layout passes.",
         .elev     = IG_ELEV_2,
-        .gap      = ig_rem(0.75f),
-    }) {
+        .gap      = rem(0.75f)
+    ) {
         ig_shader_desc_t pg_desc = ig_shader_desc_playground_waves("site.cw.shader_playground");
         ig_shader_t pg_sh = ig_shader_register_glsl(ctx, &pg_desc, NULL, 0u);
-        (void)IG_SHADER_PLAYGROUND(&(ig_shader_playground_t){
+        (void)SHADER_PLAYGROUND(
             .title          = "Stonebreak Energy Waves (GLSL 450)",
             .shader_name    = "site.cw.shader_playground",
             .initial_shader = pg_sh,
@@ -260,27 +258,27 @@ static void cw_mount_pg_shader_playground(ig_ctx_t *ctx, site_app_t *app, bool c
             .param_sigs     = { app->cw_pg_speed, freq_sig, glow_sig },
             .param_count    = 3u,
             .frameless      = true,
-            .w              = ig_pct(100.0f),
+            .w              = pct(100.0f),
             .radius_rem     = 0.65f,
-            .a11y_label     = "Live GLSL 450 shader playground",
-        });
+            .a11y_label     = "Live GLSL 450 shader playground"
+        );
 
-        IG_GRID(&(ig_grid_t){
+        GRID(
             .cols = "repeat(auto-fit, minmax(11.5rem, 1fr))",
-            .gap  = ig_rem(0.85f),
-        }) {
-            IG_SLIDER(&(ig_slider_t){
+            .gap  = rem(0.85f)
+        ) {
+            SLIDER(
                 .label = "Speed", .value = app->cw_pg_speed,
-                .min_val = 0.25f, .max_val = 2.50f, .step = 0.05f,
-            });
-            IG_SLIDER(&(ig_slider_t){
+                .min_val = 0.25f, .max_val = 2.50f, .step = 0.05f
+            );
+            SLIDER(
                 .label = "Frequency", .value = freq_sig,
-                .min_val = 1.00f, .max_val = 5.00f, .step = 0.10f,
-            });
-            IG_SLIDER(&(ig_slider_t){
+                .min_val = 1.00f, .max_val = 5.00f, .step = 0.10f
+            );
+            SLIDER(
                 .label = "Glow", .value = glow_sig,
-                .min_val = 0.30f, .max_val = 1.80f, .step = 0.05f,
-            });
+                .min_val = 0.30f, .max_val = 1.80f, .step = 0.05f
+            );
         }
     }
     }

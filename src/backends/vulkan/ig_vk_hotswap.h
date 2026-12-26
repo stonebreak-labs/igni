@@ -90,7 +90,7 @@ static bool vk_rebuild_on_phys(ig_vk_t *v, VkPhysicalDevice target_pd, uint32_t 
     vk_destroy_device_objects(v, false);
     if (vk_create_logical_device_for_phys(v, target_pd, target_qf, v->need_wayland_surface) &&
         vk_init_device_subsystems(v)) {
-        (void)vk_images_reupload_after_hotswap(v);
+        if (g_ig_image_hooks_registered) (void)vk_images_reupload_after_hotswap(v);
         return true;
     }
 
@@ -99,7 +99,7 @@ static bool vk_rebuild_on_phys(ig_vk_t *v, VkPhysicalDevice target_pd, uint32_t 
     if (prev_pd != VK_NULL_HANDLE && prev_qf != UINT32_MAX &&
         vk_create_logical_device_for_phys(v, prev_pd, prev_qf, v->need_wayland_surface) &&
         vk_init_device_subsystems(v)) {
-        (void)vk_images_reupload_after_hotswap(v);
+        if (g_ig_image_hooks_registered) (void)vk_images_reupload_after_hotswap(v);
     }
     return false;
 }
@@ -108,7 +108,7 @@ static bool vk_try_bringup_phys(ig_vk_t *v, VkPhysicalDevice pd, uint32_t qf) {
     if (!v || !v->instance || pd == VK_NULL_HANDLE || qf == UINT32_MAX) return false;
     if (vk_create_logical_device_for_phys(v, pd, qf, v->need_wayland_surface) &&
         vk_init_device_subsystems(v)) {
-        (void)vk_images_reupload_after_hotswap(v);
+        if (g_ig_image_hooks_registered) (void)vk_images_reupload_after_hotswap(v);
         return true;
     }
     vk_destroy_device_objects(v, false);

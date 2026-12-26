@@ -190,20 +190,31 @@ CORE_HEADERS := \
 	include/igni/core/ig_channel.h \
 	include/igni/core/ig_action.h
 
-CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_baseline.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h src/core/ig_layout_fit.h src/core/ig_channel_json.h src/core/ig_channel_replay.h src/core/ig_resource_view.h
+CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_internal.h src/core/ig_audit_walk.h src/core/ig_doc_internal.h src/core/ig_doc_ops.h src/core/ig_code_editor_wrap.h src/core/ig_w4_internal.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h src/core/ig_channel_json.h src/core/ig_channel_replay.h src/core/ig_resource_view.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
 
 CORE_SRCS := \
 	src/core/ig_types.c \
 	src/core/ig_theme.c \
 	src/core/ig_scene.c \
+	src/core/ig_history.c \
+	src/core/ig_ab_host.c \
 	src/core/ig_signal.c \
+	src/core/ig_layout_text.c \
 	src/core/ig_layout.c \
+	src/core/ig_layout_solve.c \
+	src/core/ig_layout_scroll.c \
+	src/core/ig_layout_baseline.c \
+	src/core/ig_layout_sticky.c \
+	src/core/ig_layout_grid.c \
+	src/core/ig_layout_fit.c \
 	src/core/ig_event.c \
 	src/core/ig_gesture.c \
 	src/core/ig_anim.c \
 	src/core/ig_async.c \
 	src/core/ig_a11y.c \
+	src/core/ig_audit.c \
+	src/core/ig_a11y_query.c \
 	src/core/ig_vector.c \
 	src/core/ig_vector_icons.c \
 	src/core/ig_image.c \
@@ -212,7 +223,12 @@ CORE_SRCS := \
 	src/core/ig_builder.c \
 	src/core/ig_interactive.c \
 	src/core/ig_doc.c \
+	src/core/ig_syntax.c \
+	src/core/ig_textfield.c \
+	src/core/ig_code_editor.c \
+	src/core/ig_inflate.c \
 	src/core/ig_shader.c \
+	src/core/ig_shader_inspect.c \
 	src/core/ig_shader_transpile.c \
 	src/core/ig_comp_shared.c \
 	src/core/ig_comp_buttons.c \
@@ -229,6 +245,7 @@ CORE_SRCS := \
 	src/core/ig_comp_overlays.c \
 	src/core/ig_comp_menus.c \
 	src/core/ig_comp_palette.c \
+	src/core/ig_comp_hints.c \
 	src/core/ig_comp_inspector.c \
 	src/core/ig_keymap.c \
 	src/core/ig_collections.c \
@@ -236,7 +253,13 @@ CORE_SRCS := \
 	src/core/ig_comp_listitem.c \
 	src/core/ig_datagrid.c \
 	src/core/ig_resource.c \
-	src/core/ig_widgets_v4.c \
+	src/core/ig_comp_forms.c \
+	src/core/ig_comp_number.c \
+	src/core/ig_comp_datepicker.c \
+	src/core/ig_comp_menubar.c \
+	src/core/ig_comp_colorpicker.c \
+	src/core/ig_comp_avatar.c \
+	src/core/ig_comp_chart.c \
 	src/core/ig_agent.c \
 	src/core/ig_agent_ui.c \
 	src/core/ig_find.c \
@@ -265,8 +288,9 @@ WASM_SDK_CFLAGS  := --target=wasm32 -std=c11 -Oz $(WASM_ISA_CFLAGS) -ffunction-s
 WASM_CORE_CFLAGS := $(WASM_SDK_CFLAGS) -flto
 WASM_OPT_LDFLAGS := --no-entry --allow-undefined --gc-sections --strip-all \
                     --compress-relocations --merge-data-segments -O2 --lto-O3
-WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
+WASM_OPT_FLAGS   := -Oz --converge --low-memory-unused --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \
                     --enable-mutable-globals --enable-multivalue --enable-reference-types --enable-simd
+WASM_OPT         := $(shell command -v wasm-opt 2>/dev/null || { [ -x "$(HOME)/.local/bin/wasm-opt" ] && echo "$(HOME)/.local/bin/wasm-opt"; })
 
 .PHONY: all core core-musl core-wasm wasm-core shaders tools musl-tools tools-musl bench-tools \
         update-api-docs update-benchmarks update-benchmarks-ci examples release release-pgo flagship-mod \
@@ -334,64 +358,30 @@ $(WASM_DIR)/wasm_core_full.o: src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADE
 $(WASM_DIR)/wasm_core_unity.o: src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
+WASM_OS_CORE_MODS := \
+	psig keymap collections vgrid agent agent_ui interactive canvas canvas_viewport \
+	comp_listitem comp_dnd comp_arctext gesture smooth channel action \
+	audit a11y_query shader_transpile shader_playground datagrid resource \
+	image history inflate shader_inspect ab_host comp_hints comp_inspector find \
+	comp_forms comp_number comp_datepicker comp_menubar comp_colorpicker comp_avatar comp_chart
+
+WASM_PIC_CORE_MODS := \
+	keymap collections vgrid psig datagrid resource temporal agent agent_ui interactive \
+	canvas canvas_viewport comp_listitem comp_dnd comp_arctext gesture smooth action \
+	shader_transpile shader_playground channel audit a11y_query \
+	image history inflate shader_inspect ab_host comp_hints comp_inspector find \
+	comp_forms comp_number comp_datepicker comp_menubar comp_colorpicker comp_avatar comp_chart
+
 $(WASM_DIR)/wasm_os.o: src/backends/wasm/ig_wasm_os.c src/core/ig_os.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_DIR)/wasm_temporal.o: src/backends/wasm/ig_wasm_temporal.c src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+$(WASM_DIR)/wasm_%.o: src/core/ig_%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_DIR)/wasm_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_keymap.o: src/core/ig_keymap.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_collections.o: src/core/ig_collections.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_vgrid.o: src/core/ig_vgrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_psig.o: src/core/ig_psig.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_interactive.o: src/core/ig_interactive.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_canvas.o: src/core/ig_canvas.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_canvas_viewport.o: src/core/ig_canvas_viewport.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_comp_listitem.o: src/core/ig_comp_listitem.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_dnd.o: src/core/ig_comp_dnd.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_smooth.o: src/core/ig_smooth.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_channel.o: src/core/ig_channel.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/wasm_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_psig.o $(WASM_DIR)/wasm_keymap.o $(WASM_DIR)/wasm_collections.o $(WASM_DIR)/wasm_vgrid.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_agent.o $(WASM_DIR)/wasm_agent_ui.o $(WASM_DIR)/wasm_interactive.o $(WASM_DIR)/wasm_canvas.o $(WASM_DIR)/wasm_canvas_viewport.o $(WASM_DIR)/wasm_comp_listitem.o $(WASM_DIR)/wasm_dnd.o $(WASM_DIR)/wasm_arctext.o $(WASM_DIR)/wasm_gesture.o $(WASM_DIR)/wasm_smooth.o $(WASM_DIR)/wasm_channel.o $(WASM_DIR)/wasm_action.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
+$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_temporal.o $(patsubst %,$(WASM_DIR)/wasm_%.o,$(WASM_OS_CORE_MODS)) $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c $(wildcard src/backends/wasm/ig_wasm_*.h) include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
@@ -403,30 +393,7 @@ $(WASM_DIR)/wasm_image_load.o: src/backends/ig_image_load.c include/igni/backend
 # Dedicated ABI-stable non-LTO wasm32 relocatable objects for `make install` SDK tarballs & fast dev builds
 # (true WebAssembly binary modules, NOT LLVM-version-locked IR bitcode), plus LTO objects for `--wasm --release`.
 WASM_SDK_PIC_CFLAGS := $(WASM_SDK_CFLAGS) -fPIC -fvisibility=hidden
-WASM_SDK_PIC_OBJS   := \
-	$(WASM_SDK_DIR)/chunk_keymap.o \
-	$(WASM_SDK_DIR)/chunk_collections.o \
-	$(WASM_SDK_DIR)/chunk_vgrid.o \
-	$(WASM_SDK_DIR)/chunk_psig.o \
-	$(WASM_SDK_DIR)/chunk_datagrid.o \
-	$(WASM_SDK_DIR)/chunk_resource.o \
-	$(WASM_SDK_DIR)/chunk_temporal.o \
-	$(WASM_SDK_DIR)/chunk_widgets_v4.o \
-	$(WASM_SDK_DIR)/chunk_agent.o \
-	$(WASM_SDK_DIR)/chunk_agent_ui.o \
-	$(WASM_SDK_DIR)/chunk_interactive.o \
-	$(WASM_SDK_DIR)/chunk_canvas.o \
-	$(WASM_SDK_DIR)/chunk_canvas_viewport.o \
-	$(WASM_SDK_DIR)/chunk_comp_listitem.o \
-	$(WASM_SDK_DIR)/chunk_dnd.o \
-	$(WASM_SDK_DIR)/chunk_arctext.o \
-	$(WASM_SDK_DIR)/chunk_gesture.o \
-	$(WASM_SDK_DIR)/chunk_smooth.o \
-	$(WASM_SDK_DIR)/chunk_action.o \
-	$(WASM_SDK_DIR)/chunk_shader_transpile.o \
-	$(WASM_SDK_DIR)/chunk_shader_playground.o \
-	$(WASM_SDK_DIR)/chunk_workbench_ui.o \
-	$(WASM_SDK_DIR)/chunk_channel.o
+WASM_SDK_PIC_OBJS   := $(patsubst %,$(WASM_SDK_DIR)/chunk_%.o,$(WASM_PIC_CORE_MODS)) $(WASM_SDK_DIR)/chunk_workbench_ui.o
 WASM_SDK_OBJS := $(WASM_SDK_DIR)/wasm_libc.o $(WASM_SDK_DIR)/wasm_core_unity.o $(WASM_SDK_DIR)/wasm_backend.o \
                  $(WASM_SDK_DIR)/libigni_wasm_os.a $(WASM_SDK_DIR)/libigni_wasm_pic.a $(WASM_SDK_DIR)/wasm_image_load.o
 WASM_PIC_LIB  := $(WASM_DIR)/libigni_wasm_pic.a
@@ -447,125 +414,14 @@ $(WASM_SDK_DIR)/wasm_os.o: src/backends/wasm/ig_wasm_os.c src/core/ig_os.c $(COR
 $(WASM_SDK_DIR)/wasm_temporal.o: src/backends/wasm/ig_wasm_temporal.c src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_SDK_DIR)/wasm_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/wasm_%.o: src/core/ig_%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_SDK_DIR)/wasm_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_keymap.o: src/core/ig_keymap.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_collections.o: src/core/ig_collections.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_vgrid.o: src/core/ig_vgrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_psig.o: src/core/ig_psig.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_interactive.o: src/core/ig_interactive.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_canvas.o: src/core/ig_canvas.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_canvas_viewport.o: src/core/ig_canvas_viewport.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_comp_listitem.o: src/core/ig_comp_listitem.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_dnd.o: src/core/ig_comp_dnd.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_smooth.o: src/core/ig_smooth.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_channel.o: src/core/ig_channel.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/wasm_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_psig.o $(WASM_SDK_DIR)/wasm_keymap.o $(WASM_SDK_DIR)/wasm_collections.o $(WASM_SDK_DIR)/wasm_vgrid.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o $(WASM_SDK_DIR)/wasm_agent.o $(WASM_SDK_DIR)/wasm_agent_ui.o $(WASM_SDK_DIR)/wasm_interactive.o $(WASM_SDK_DIR)/wasm_canvas.o $(WASM_SDK_DIR)/wasm_canvas_viewport.o $(WASM_SDK_DIR)/wasm_comp_listitem.o $(WASM_SDK_DIR)/wasm_dnd.o $(WASM_SDK_DIR)/wasm_arctext.o $(WASM_SDK_DIR)/wasm_gesture.o $(WASM_SDK_DIR)/wasm_smooth.o $(WASM_SDK_DIR)/wasm_channel.o $(WASM_SDK_DIR)/wasm_action.o $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_temporal.o $(patsubst %,$(WASM_SDK_DIR)/wasm_%.o,$(WASM_OS_CORE_MODS)) $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
 	rm -f $@ && ar rcs $@ $^
 
-$(WASM_SDK_DIR)/chunk_keymap.o: src/core/ig_keymap.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/chunk_%.o: src/core/ig_%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_collections.o: src/core/ig_collections.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_vgrid.o: src/core/ig_vgrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_psig.o: src/core/ig_psig.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_datagrid.o: src/core/ig_datagrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_resource.o: src/core/ig_resource.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_interactive.o: src/core/ig_interactive.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_canvas.o: src/core/ig_canvas.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_canvas_viewport.o: src/core/ig_canvas_viewport.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_comp_listitem.o: src/core/ig_comp_listitem.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_dnd.o: src/core/ig_comp_dnd.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_smooth.o: src/core/ig_smooth.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_channel.o: src/core/ig_channel.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
-
-$(WASM_SDK_DIR)/chunk_shader_playground.o: src/core/ig_shader_playground.c $(CORE_HEADERS) | $(WASM_SDK_DIR)
-	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
 
 $(WASM_SDK_DIR)/chunk_workbench_ui.o: $(WORKBENCH_SRCS) include/igni/workbench/ig_workbench.h $(CORE_HEADERS) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -c $< -o $@
@@ -585,7 +441,7 @@ $(WASM_CORE_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_full.o tests/was
 	$(WASM_LD) $(WASM_OPT_LDFLAGS) \
 		-z stack-size=1048576 --initial-memory=16777216 --max-memory=33554432 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_full.o $(WASM_DIR)/wasm_core_smoke.o -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+	@if [ -n "$(WASM_OPT)" ]; then "$(WASM_OPT)" $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 	@SZ=$$(stat -c%s $@); echo "core-wasm size: $$SZ bytes (budget <= $(WASM_CORE_MAX_BYTES) bytes)"; \
 		test $$SZ -le $(WASM_CORE_MAX_BYTES) || { echo "FAIL: $@ exceeds 80 KB budget ($$SZ > $(WASM_CORE_MAX_BYTES))"; exit 1; }
 
@@ -605,8 +461,14 @@ $(TEST_M1_ASAN): tests/test_m1_core.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_D
 test-m1: $(TEST_M1_BIN)
 	./$(TEST_M1_BIN)
 
+HAS_CLANG_LLD := $(shell echo 'int main(void){return 0;}' | $(CLANG) -x c - -Oz -flto -fuse-ld=lld -Wl,--icf=all -o /dev/null 2>/dev/null && echo 1 || echo 0)
+ifeq ($(HAS_CLANG_LLD),1)
+$(BENCH_M1_BIN): tests/bench_m1_core.c src/core/ig_core_unity.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) -O3 -flto -fuse-ld=lld -Wl,--lto-O3 -fno-math-errno -fno-trapping-math -D_POSIX_C_SOURCE=200809L -Iinclude -Iinclude/igni/core -Isrc/core tests/bench_m1_core.c src/core/ig_core_unity.c -o $@ -lm
+else
 $(BENCH_M1_BIN): tests/bench_m1_core.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
 	gcc $(STRICT_C11) -O2 -D_POSIX_C_SOURCE=200809L -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+endif
 
 bench-m1: $(BENCH_M1_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -656,6 +518,7 @@ M2_SPV_HEADERS := \
 	$(SHADER_OUT)/ui_blur.frag.spv.h \
 	$(SHADER_OUT)/ui_shader.vert.spv.h
 
+SPIRV_OPT    := $(shell command -v spirv-opt 2>/dev/null)
 PACK_SPV_BIN := $(BIN_DIR)/pack_spv
 
 $(PACK_SPV_BIN): tools/pack_spv.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h src/backends/vulkan/ig_vk_spv_delta.h | $(BIN_DIR)
@@ -663,10 +526,12 @@ $(PACK_SPV_BIN): tools/pack_spv.c tools/ig_deflate.c tools/ig_deflate.h tools/ig
 
 $(SHADER_OUT)/ui_sdf_nodual.frag.spv.h: shaders/ui_sdf.frag $(SHADER_OUT)/ui_sdf.frag.spv.h $(PACK_SPV_BIN) | $(SHADER_OUT)
 	$(GLSLC) -Os -DIG_NO_DUAL_SRC -fshader-stage=frag $< -o $(SHADER_OUT)/ui_sdf_nodual.frag.spv
+	$(if $(SPIRV_OPT),$(SPIRV_OPT) --strip-debug --compact-ids $(SHADER_OUT)/ui_sdf_nodual.frag.spv -o $(SHADER_OUT)/ui_sdf_nodual.frag.spv,true)
 	./$(PACK_SPV_BIN) --delta $(SHADER_OUT)/ui_sdf.frag.spv $(SHADER_OUT)/ui_sdf_nodual.frag.spv $@ k_ui_sdf_nodual_frag_spv
 
 $(SHADER_OUT)/%.spv.h: shaders/% $(PACK_SPV_BIN) | $(SHADER_OUT)
 	$(GLSLC) -Os $< -o $(SHADER_OUT)/$*.spv
+	$(if $(SPIRV_OPT),$(SPIRV_OPT) --strip-debug --compact-ids $(SHADER_OUT)/$*.spv -o $(SHADER_OUT)/$*.spv,true)
 	./$(PACK_SPV_BIN) $(SHADER_OUT)/$*.spv $@ k_$(subst .,_,$*)_spv
 
 shaders: $(M2_SPV_HEADERS)
@@ -809,9 +674,10 @@ endif
 RELLIB_DIR       := $(BUILD_DIR)/release-lib
 RELLIB_COMMON    := $(RELLIB_OPT) $(RELLIB_LTO) -fPIC -ffunction-sections -fdata-sections \
                     -fno-unwind-tables -fno-asynchronous-unwind-tables \
-                    -fstack-protector -fno-plt -fmerge-all-constants \
+                    -fno-stack-protector -fno-plt -fmerge-all-constants \
+                    -fno-math-errno -fno-trapping-math \
                     -fvisibility=hidden -fomit-frame-pointer
-RELLIB_CORE_FLAGS := $(STRICT_C11) $(RELLIB_COMMON) -Iinclude -Iinclude/igni/core
+RELLIB_CORE_FLAGS := $(STRICT_C11) $(RELLIB_COMMON) -DIG_NO_CTL -Iinclude -Iinclude/igni/core
 RELLIB_NAT_FLAGS  := $(STRICT_C11) $(RELLIB_COMMON) -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
                      -Iinclude -Iinclude/igni/core \
                      -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
@@ -920,7 +786,7 @@ DOC_BLOB_DEPS    := examples/flagship_site/site_nav_meta.h \
                     tools/ig_doc_blob.h tools/ig_minipng.h tools/igni_init_templates.h \
                     tools/igni_blueprints.h $(sort $(wildcard tools/igni_bp_*.h))
 
-$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_strpool_opt.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 $(DOC_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
@@ -961,8 +827,8 @@ $(IGNI_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(IGNI_OBJ
 $(IGNI_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) tools/ig_minipng.h $(INIT_BLOB_HDR) | $(IGNI_OBJ_DIR)
-	$(CC) $(STRICT_C11) $(OPT) -I$(BUILD_DIR) -c $< -o $@
+$(IGNI_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 IGNI_BUILD_HDRS := tools/igni_build_common.h tools/igni_build_deps.h tools/igni_build_wasm.h tools/igni_build_mod_wrap.h
 
@@ -972,7 +838,7 @@ $(IGNI_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_BUILD_HDRS) $(IGNI_HDR) 
 $(IGNI_OBJ_DIR)/igni_lint.o: tools/igni_lint.c tools/igni_lint_offroad.h tools/igni_lint_antislop.h $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core/ig_shader_transpile.h tools/ig_deflate.h tools/ig_minipng.h | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_shader.o: tools/igni_shader.c tools/igni_shader_spv.h $(IGNI_HDR) include/igni/core/ig_shader_transpile.h tools/ig_deflate.h tools/ig_minipng.h | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core -c $< -o $@
 
 $(IGNI_OBJ_DIR)/igni_verify.o: tools/igni_verify.c $(IGNI_HDR) tools/ig_minipng.h tools/ig_cdp_bridge.h tools/ig_wasm_verify.h | $(IGNI_OBJ_DIR)
@@ -1042,10 +908,11 @@ MUSL_IGNI_BIN     := $(MUSL_BIN_DIR)/igni
 MUSL_OPT          := $(shell echo 'int main(void){return 0;}' | $(MUSL_CC) -x c - -Oz -o /dev/null 2>/dev/null && echo -Oz || echo -Os)
 MUSL_TOOL_CFLAGS  := $(STRICT_C11) $(MUSL_OPT) -flto=auto -ffunction-sections -fdata-sections \
                      -fno-asynchronous-unwind-tables -fno-unwind-tables \
-                     -fstack-protector -fno-plt \
+                     -fno-stack-protector -fno-plt \
+                     -fno-math-errno -fno-trapping-math \
                      -fmerge-all-constants -fomit-frame-pointer -fno-ident \
                      -falign-functions=1 -falign-jumps=1 -falign-loops=1
-MUSL_TOOL_LDFLAGS := $(MUSL_OPT) -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
+MUSL_TOOL_LDFLAGS := $(MUSL_OPT) -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,norelro $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
@@ -1073,13 +940,13 @@ $(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/sit
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_HEADLESS_ONLY -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_COMPACT_DEFLATE -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ig_minipng.o: tools/ig_minipng.c tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) tools/ig_minipng.h $(INIT_BLOB_HDR) | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -I$(BUILD_DIR) -c $< -o $@
+$(MUSL_TOOL_OBJ_DIR)/igni_init.o: tools/igni_init.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_BUILD_HDRS) $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
@@ -1087,8 +954,8 @@ $(MUSL_TOOL_OBJ_DIR)/igni_build.o: tools/igni_build.c $(IGNI_BUILD_HDRS) $(IGNI_
 $(MUSL_TOOL_OBJ_DIR)/igni_lint.o: tools/igni_lint.c tools/igni_lint_offroad.h tools/igni_lint_antislop.h $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_shader.o: tools/igni_shader.c $(IGNI_HDR) include/igni/core/ig_shader_transpile.h tools/ig_deflate.h tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
-	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -Iinclude -Iinclude/igni/core -c $< -o $@
+$(MUSL_TOOL_OBJ_DIR)/igni_shader.o: tools/igni_shader.c tools/igni_shader_spv.h $(IGNI_HDR) include/igni/core/ig_shader_transpile.h tools/ig_deflate.h tools/ig_minipng.h | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_COMPACT_SHADER -Iinclude -Iinclude/igni/core -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ig_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_SHADER_TRANSPILE_ONLY -Iinclude -Iinclude/igni/core -c $< -o $@
@@ -1120,12 +987,22 @@ $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_
 $(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) | $(MUSL_BIN_DIR)
-	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) -o $@ -lm
+MUSL_NO_EH_LDS := $(MUSL_DIR)/musl_strip_eh.lds
 
-MUSL_IGNI_MAX_BYTES := 688128
+$(MUSL_NO_EH_LDS): Makefile | $(MUSL_DIR)
+	@$(MUSL_CC) -static -Wl,-z,norelro $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -Wl,--verbose 2>/dev/null | \
+		awk '/^========/{f=!f; next} !f{next} \
+		     /^[[:space:]]*\.(eh_frame|eh_frame_hdr|sframe|comment|note\.gnu\.property)([[:space:]]+0)?[[:space:]]*:.*\}[[:space:]]*$$/{next} \
+		     /^[[:space:]]*\/DISCARD\/[[:space:]]*:/{sub(/\{/, "{ *(.eh_frame*) *(.sframe*) *(.note.gnu.property) *(.comment) ")} \
+		     {print}' > $@.tmp && \
+		test -s $@.tmp && mv $@.tmp $@ || { rm -f $@.tmp; touch $@; }
+
+$(MUSL_IGNI_BIN): $(MUSL_IGNI_OBJS) $(MUSL_NO_EH_LDS) | $(MUSL_BIN_DIR)
+	$(MUSL_CC) $(MUSL_IGNI_OBJS) $(MUSL_TOOL_LDFLAGS) $$(test -s $(MUSL_NO_EH_LDS) && echo "-Wl,-T,$(MUSL_NO_EH_LDS)") -o $@ -lm
+
+MUSL_IGNI_MAX_BYTES := 619520
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
-MUSL_IGNI_MAX_BYTES := 737280
+MUSL_IGNI_MAX_BYTES := 688128
 endif
 
 musl-tools: $(MUSL_IGNI_BIN)
@@ -1174,7 +1051,7 @@ SHADER_TOOL_BIN := $(BIN_DIR)/ig-shader
 HAS_GLSLC       := $(shell command -v $(GLSLC) >/dev/null 2>&1 && echo 1 || echo 0)
 SHADER_SPV_FLAG := $(if $(filter 1,$(HAS_GLSLC)),,--no-spv)
 
-$(SHADER_TOOL_BIN): tools/igni_shader.c src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
+$(SHADER_TOOL_BIN): tools/igni_shader.c tools/igni_shader_spv.h src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 -DIGNI_SHADER_STANDALONE -Iinclude -Iinclude/igni/core tools/igni_shader.c src/core/ig_shader_transpile.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 SITE_SHADER_HDRS := \
@@ -1203,7 +1080,9 @@ SITE_DATA_BLOB_HDRS := \
 	$(SITE_DATA_DIR)/site_api_blob_z.h \
 	$(SITE_DATA_DIR)/site_components_blob_z.h \
 	$(SITE_DATA_DIR)/site_studio_blob_z.h \
-	$(SITE_DATA_DIR)/site_studio_demos_blob_z.h
+	$(SITE_DATA_DIR)/site_studio_demos_blob_z.h \
+	$(SITE_DATA_DIR)/site_copy_blob_z.h \
+	$(SITE_DATA_DIR)/site_native_master_blob_z.h
 SITE_DATA_DEPS := \
 	examples/flagship_site/site_nav_meta.h \
 	examples/flagship_site/site_docs_data.h \
@@ -1212,12 +1091,17 @@ SITE_DATA_DEPS := \
 	examples/flagship_site/site_studio_templates.h \
 	examples/flagship_site/site_studio_demos.h \
 	examples/flagship_site/site_benchmarks_data.h \
+	examples/flagship_site/site_copy_data.h \
+	examples/flagship_site/site_copy_extra.h \
+	tools/igni_cli_catalog.h \
+	tools/gen_site_copy_blob.h \
+	tools/gen_site_master_blob.h \
 	tools/ig_deflate.h tools/ig_minipng.h
 
 $(SITE_DATA_DIR):
 	@mkdir -p $@
 
-$(GEN_SITE_DATA_BIN): tools/gen_site_data_blob.c tools/ig_deflate.c tools/ig_minipng.c $(SITE_DATA_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+$(GEN_SITE_DATA_BIN): tools/gen_site_data_blob.c tools/ig_strpool_opt.h tools/ig_deflate.c tools/ig_minipng.c $(SITE_DATA_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_site_data_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 $(SITE_DATA_DIR)/.stamp: $(GEN_SITE_DATA_BIN) | $(SITE_DATA_DIR)
@@ -1272,14 +1156,13 @@ $(SITE_APP_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKB
 
 # ── Size- & Speed-Optimized LTO Dead-Code-Stripped Native Linux Release Binaries ─
 REL_BIN_DIR    := $(BIN_DIR)/release
-HAS_CLANG_LLD  := $(shell echo 'int main(void){return 0;}' | $(CLANG) -x c - -Oz -flto -fuse-ld=lld -Wl,--icf=safe -o /dev/null 2>/dev/null && echo 1 || echo 0)
 ifeq ($(HAS_CLANG_LLD),1)
 REL_CC             := $(CLANG)
 REL_OPT            := -Oz
 REL_LTO            := -flto
 REL_XCFLAGS        :=
-REL_XLDFLAGS       := -fuse-ld=lld -Wl,-O2 -Wl,--lto-O3 -Wl,--icf=safe
-REL_OUTLINE_LDFLAG := -Wl,-mllvm,-enable-machine-outliner
+REL_XLDFLAGS       := -fuse-ld=lld -Wl,-O2 -Wl,--lto-O3 -Wl,--icf=all
+REL_OUTLINE_LDFLAG := -Wl,-mllvm,-enable-machine-outliner -Wl,-mllvm,-inline-threshold=-25 -Wl,-mllvm,-inlinehint-threshold=0
 else
 REL_CC             := $(CC)
 REL_OPT            := -Os
@@ -1290,13 +1173,13 @@ REL_OUTLINE_LDFLAG :=
 endif
 REL_DIR        := $(BUILD_DIR)/release-$(notdir $(REL_CC))
 REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
-                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fstack-protector -fno-plt \
-                  -fmerge-all-constants -fomit-frame-pointer \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-stack-protector -fno-plt \
+                  -fno-math-errno -fno-trapping-math -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core
 REL_CORE_SITE_FLAGS := $(filter-out -fvisibility=hidden,$(REL_CORE_FLAGS))
 REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
-                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fstack-protector -fno-plt \
-                  -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
+                  -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-stack-protector -fno-plt \
+                  -fno-math-errno -fno-trapping-math -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core \
                   -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
@@ -1305,7 +1188,7 @@ REL_RELR_FLAG  :=
 ifeq ($(HAS_PACK_RELR),1)
 REL_RELR_FLAG  := -Wl,-z,pack-relative-relocs
 endif
-REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none $(REL_RELR_FLAG) $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
+REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,norelro $(REL_RELR_FLAG) $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
 
 REL_PROTO_OBJS    := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ      := $(REL_DIR)/ig_core_unity.o
@@ -1322,7 +1205,7 @@ $(REL_DIR) $(REL_BIN_DIR):
 	@mkdir -p $@
 
 $(REL_DIR)/%-protocol.o: $(PROTO_OUT)/%-protocol.c $(PROTO_HDRS) | $(REL_DIR)
-	$(REL_CC) -std=c11 $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables -fstack-protector -fno-plt -fmerge-all-constants $(REL_XCFLAGS) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
+	$(REL_CC) -std=c11 $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-stack-protector -fno-plt -fmerge-all-constants $(REL_XCFLAGS) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS) -c $< -o $@
 
 $(REL_CORE_OBJ): src/backends/wasm/wasm_core_base.c $(CORE_SRCS) $(CORE_HEADERS) $(CORE_INTERNAL) | $(REL_DIR)
 	$(REL_CC) $(REL_CORE_FLAGS) -Isrc/core -c $< -o $@
@@ -1368,11 +1251,11 @@ $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
-REL_HELLO_MAX_BYTES := 434176
-REL_SITE_MAX_BYTES  := 1720320
+REL_HELLO_MAX_BYTES := 363520
+REL_SITE_MAX_BYTES  := 1454080
 ifneq ($(filter aarch64 arm64,$(HOST_ARCH)),)
-REL_HELLO_MAX_BYTES := 585728
-REL_SITE_MAX_BYTES  := 1753088
+REL_HELLO_MAX_BYTES := 560128
+REL_SITE_MAX_BYTES  := 1650688
 endif
 
 release: $(REL_HELLO_BIN) $(REL_SITE_BIN) $(REL_NOTES_BIN) $(REL_SYSMON_BIN)
@@ -1421,7 +1304,7 @@ GEN_BENCH_BIN := $(BIN_DIR)/gen_benchmarks
 $(GEN_BENCH_BIN): tools/gen_benchmarks.c | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 $< -o $@ -lm
 
-update-benchmarks: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(IGNI_BIN) $(MUSL_IGNI_BIN) \
+update-benchmarks: $(GEN_BENCH_BIN) $(BENCH_M1_BIN) $(IGNI_BIN) $(MUSL_IGNI_BIN) $(RELEASE_LIB) \
                    core-wasm _wasm-hello-internal _wasm-site-internal release $(HELLO_APP_BIN) $(SITE_APP_BIN)
 	./$(GEN_BENCH_BIN) --local
 
@@ -1716,7 +1599,7 @@ WASM_M2_OUT    := site/igni_m2.wasm
 WASM_M3_OUT    := site/igni_m3.wasm
 WASM_SITE_OUT  := site/igni_site.wasm
 
-WASM_HELLO_MAX_BYTES := 249856
+WASM_HELLO_MAX_BYTES := 215040
 
 wasm-hello:
 	@echo "ERROR: Use \`./bin/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm\` (make is SDK & tests only)." >&2; exit 2
@@ -1758,30 +1641,7 @@ studio-sdk: $(STUDIO_SDK_JSON)
 
 IGNI_CLI_BIN       ?= $(if $(wildcard $(IGNI_BIN)),$(IGNI_BIN),$(if $(wildcard $(MUSL_IGNI_BIN)),$(MUSL_IGNI_BIN),$(IGNI_BIN)))
 WASM_CHUNK_CFLAGS  := $(WASM_CORE_CFLAGS) -fPIC -fvisibility=hidden -I$(BUILD_DIR)
-WASM_PIC_OBJS      := \
-	$(WASM_DIR)/chunk_keymap.o \
-	$(WASM_DIR)/chunk_collections.o \
-	$(WASM_DIR)/chunk_vgrid.o \
-	$(WASM_DIR)/chunk_psig.o \
-	$(WASM_DIR)/chunk_datagrid.o \
-	$(WASM_DIR)/chunk_resource.o \
-	$(WASM_DIR)/chunk_temporal.o \
-	$(WASM_DIR)/chunk_widgets_v4.o \
-	$(WASM_DIR)/chunk_agent.o \
-	$(WASM_DIR)/chunk_agent_ui.o \
-	$(WASM_DIR)/chunk_interactive.o \
-	$(WASM_DIR)/chunk_canvas.o \
-	$(WASM_DIR)/chunk_canvas_viewport.o \
-	$(WASM_DIR)/chunk_comp_listitem.o \
-	$(WASM_DIR)/chunk_dnd.o \
-	$(WASM_DIR)/chunk_arctext.o \
-	$(WASM_DIR)/chunk_gesture.o \
-	$(WASM_DIR)/chunk_smooth.o \
-	$(WASM_DIR)/chunk_action.o \
-	$(WASM_DIR)/chunk_shader_transpile.o \
-	$(WASM_DIR)/chunk_shader_playground.o \
-	$(WASM_DIR)/chunk_workbench_ui.o \
-	$(WASM_DIR)/chunk_channel.o
+WASM_PIC_OBJS      := $(patsubst %,$(WASM_DIR)/chunk_%.o,$(WASM_PIC_CORE_MODS)) $(WASM_DIR)/chunk_workbench_ui.o
 
 wasm-site:
 	@echo "ERROR: Use \`./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm\` (make is SDK & tests only)." >&2; exit 2
@@ -1806,7 +1666,7 @@ $(WASM_M2_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m2_showcase.o $(WASM_DIR)/libigni_wasm_os.a -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+	@if [ -n "$(WASM_OPT)" ]; then "$(WASM_OPT)" $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR)/wasm_backend.o \
                 $(WASM_DIR)/libigni_wasm_os.a examples/m3_showcase.c examples/m3_showcase_scene.h | $(WASM_DIR)
@@ -1816,7 +1676,7 @@ $(WASM_M3_OUT): $(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o $(WASM_DIR
 		-z stack-size=1048576 --initial-memory=25165824 --max-memory=67108864 \
 		$(WASM_DIR)/wasm_libc.o $(WASM_DIR)/wasm_core_unity.o \
 		$(WASM_DIR)/wasm_backend.o $(WASM_DIR)/wasm_m3_showcase.o $(WASM_DIR)/libigni_wasm_os.a -o $@
-	@if command -v wasm-opt >/dev/null 2>&1; then wasm-opt $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
+	@if [ -n "$(WASM_OPT)" ]; then "$(WASM_OPT)" $(WASM_OPT_FLAGS) "$@" -o "$@.opt" && mv "$@.opt" "$@"; fi
 
 $(WASM_DIR)/ig_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEADERS) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -c $< -o $@
@@ -1827,70 +1687,7 @@ $(WASM_DIR)/chunk_workbench_ui.o: $(WORKBENCH_SRCS) $(WORKBENCH_HDR) $(CORE_HEAD
 workbench-wasm-obj: $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
 	@ls -lh $(WASM_DIR)/ig_workbench_ui.o $(WASM_DIR)/chunk_workbench_ui.o
 
-$(WASM_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
-
-$(WASM_DIR)/chunk_shader_playground.o: src/core/ig_shader_playground.c $(CORE_HEADERS) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -c $< -o $@
-
-$(WASM_DIR)/chunk_datagrid.o: src/core/ig_datagrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_keymap.o: src/core/ig_keymap.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_smooth.o: src/core/ig_smooth.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_channel.o: src/core/ig_channel.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_collections.o: src/core/ig_collections.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_vgrid.o: src/core/ig_vgrid.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_psig.o: src/core/ig_psig.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_resource.o: src/core/ig_resource.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_temporal.o: src/core/ig_temporal.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_widgets_v4.o: src/core/ig_widgets_v4.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_agent.o: src/core/ig_agent.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_agent_ui.o: src/core/ig_agent_ui.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_interactive.o: src/core/ig_interactive.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_canvas.o: src/core/ig_canvas.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_canvas_viewport.o: src/core/ig_canvas_viewport.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_comp_listitem.o: src/core/ig_comp_listitem.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_dnd.o: src/core/ig_comp_dnd.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
-	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
-
-$(WASM_DIR)/chunk_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+$(WASM_DIR)/chunk_%.o: src/core/ig_%.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_PIC_LIB): $(WASM_PIC_OBJS) | $(WASM_DIR)
@@ -2460,7 +2257,7 @@ check-explore-sysmon: $(IGNI_BIN) $(SYSMON_APP_BIN)
 	./$(IGNI_BIN) audit --bin ./$(SYSMON_APP_BIN) --paused --explore --json
 
 check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
-	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/benchmarks,#/studio" --json
+	./$(IGNI_BIN) audit --bin ./$(SITE_APP_BIN) --explore --routes "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/custom-components,#/benchmarks,#/studio" --json
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 

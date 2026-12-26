@@ -149,8 +149,8 @@ static void doc_async_on_cancel(ig_ev_t *ev, void *ud) {
 
 static void doc_async_mount_idle(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_async_rt_t *rt = (doc_async_rt_t *)ud;
-    IG_MOUNT(ctx, parent) {
-        IG_EMPTY_STATE(&(ig_empty_state_t){
+    MOUNT(ctx, parent) {
+        EMPTY_STATE(
             .icon         = IG_ICON_ZAP,
             .title        = "Resource is IG_RES_IDLE",
             .description  = "Trigger a simulated async fetch to observe LOADING -> READY -> REFRESHING transitions.",
@@ -158,26 +158,26 @@ static void doc_async_mount_idle(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             .action_icon  = IG_ICON_ZAP,
             .on_action    = doc_async_on_fetch_ok,
             .ud           = rt,
-            .a11y_label   = "Async resource idle state",
-        });
+            .a11y_label   = "Async resource idle state"
+        );
     }
 }
 
 static void doc_async_mount_loading(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_async_rt_t *rt = (doc_async_rt_t *)ud;
     ig_sig_t loading_sig = rt && rt->res ? ig_resource_loading_sig(rt->res) : IG_SIG_NULL;
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.65f), .w = ig_pct(100.0f) }) {
-            IG_SPINNER(&(ig_spinner_t){
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.65f), .w = pct(100.0f)) {
+            SPINNER(
                 .size_rem   = 1.5f,
                 .tone       = IG_TONE_ACCENT,
                 .label      = "IG_RES_LOADING — fetching cluster telemetry...",
-                .active_sig = loading_sig,
-            });
-            IG_SKELETON(&(ig_skeleton_t){
+                .active_sig = loading_sig
+            );
+            SKELETON(
                 .kind = IG_SKELETON_TEXT, .lines = 3u, .active_sig = loading_sig,
-                .a11y_label = "Async telemetry loading skeleton",
-            });
+                .a11y_label = "Async telemetry loading skeleton"
+            );
         }
     }
 }
@@ -200,27 +200,27 @@ static void doc_async_mount_data_inner(ig_ctx_t *ctx, ig_node_t parent, void *ud
         snprintf(seq_s, sizeof(seq_s), "#%u", (unsigned)pl->seq);
     }
 
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-                IG_BADGE(&(ig_badge_t){
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.55f), .w = pct(100.0f)) {
+            ROW(.gap = rem(0.50f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+                BADGE(
                     .text = (st == IG_RES_REFRESHING) ? "IG_RES_REFRESHING (stale visible)" : "IG_RES_READY",
-                    .tone = (st == IG_RES_REFRESHING) ? IG_TONE_WARNING : IG_TONE_SUCCESS,
-                });
+                    .tone = (st == IG_RES_REFRESHING) ? IG_TONE_WARNING : IG_TONE_SUCCESS
+                );
                 if (st == IG_RES_REFRESHING) {
-                    IG_SPINNER(&(ig_spinner_t){
+                    SPINNER(
                         .size_rem   = 1.25f,
                         .tone       = IG_TONE_ACCENT,
                         .label      = "Revalidating...",
-                        .active_sig = ig_resource_loading_sig(rt->res),
-                    });
+                        .active_sig = ig_resource_loading_sig(rt->res)
+                    );
                 }
             }
-            IG_KV_ROW(&(ig_kv_row_t){ .key = "Snapshot Sequence", .value = seq_s, .tone = IG_TONE_ACCENT });
-            IG_KV_ROW(&(ig_kv_row_t){ .key = "Active Region",     .value = reg });
-            IG_KV_ROW(&(ig_kv_row_t){ .key = "Commit SHA",        .value = sha });
-            IG_KV_ROW(&(ig_kv_row_t){ .key = "Frame Solve p50",   .value = p50_s, .tone = IG_TONE_SUCCESS });
-            IG_KV_ROW(&(ig_kv_row_t){ .key = "Frame Solve p99",   .value = p99_s });
+            KV_ROW(.key = "Snapshot Sequence", .value = seq_s, .tone = IG_TONE_ACCENT);
+            KV_ROW(.key = "Active Region",     .value = reg);
+            KV_ROW(.key = "Commit SHA",        .value = sha);
+            KV_ROW(.key = "Frame Solve p50",   .value = p50_s, .tone = IG_TONE_SUCCESS);
+            KV_ROW(.key = "Frame Solve p99",   .value = p99_s);
         }
     }
 }
@@ -228,7 +228,7 @@ static void doc_async_mount_data_inner(ig_ctx_t *ctx, ig_node_t parent, void *ud
 static void doc_async_mount_ready(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_async_rt_t *rt = (doc_async_rt_t *)ud;
     if (!rt || !rt->res) return;
-    IG_MOUNT(ctx, parent) {
+    MOUNT(ctx, parent) {
         IG_REACTIVE_SLOT(ig_resource_version_sig(rt->res), doc_async_mount_data_inner, rt);
     }
 }
@@ -236,19 +236,19 @@ static void doc_async_mount_ready(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 static void doc_async_mount_error(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     doc_async_rt_t *rt = (doc_async_rt_t *)ud;
     const char *err = (rt && rt->res) ? ig_resource_error(ctx, rt->res) : "Unknown error";
-    IG_MOUNT(ctx, parent) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
-            IG_ALERT(&(ig_alert_t){
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.60f), .w = pct(100.0f)) {
+            ALERT(
                 .tone        = IG_ALERT_ERROR,
                 .title       = "IG_RES_ERROR",
                 .description = err,
-                .a11y_label  = "Async resource error banner",
-            });
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f) }) {
-                IG_BUTTON(&(ig_btn_t){
+                .a11y_label  = "Async resource error banner"
+            );
+            ROW(.gap = rem(0.45f)) {
+                BUTTON(
                     .label = "Retry Fetch", .icon = IG_ICON_PLAY,
-                    .variant = IG_BTN_SOLID, .on_click = doc_async_on_fetch_ok, .ud = rt,
-                });
+                    .variant = IG_BTN_SOLID, .on_click = doc_async_on_fetch_ok, .ud = rt
+                );
             }
         }
     }
@@ -261,7 +261,7 @@ static void doc_mount_demo_async_data(ig_ctx_t *ctx, site_app_t *app) {
     rt->log_sig = ig_sig_str(ctx, "Seeded with initial snapshot #1 (IG_RES_READY). Click any action below to run live async transitions.");
     rt->seq     = 1u;
 
-    rt->res = ig_resource_create(ctx, &(ig_resource_desc_t){
+    rt->res = ig_resource_create(ctx, &(const ig_resource_desc_t){
         .fetch     = doc_async_fetch,
         .free_data = doc_async_free_payload,
         .ud        = rt,
@@ -281,34 +281,34 @@ static void doc_mount_demo_async_data(ig_ctx_t *ctx, site_app_t *app) {
         free(seed);
     }
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f), .w = ig_pct(100.0f) }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
-                IG_BUTTON(&(ig_btn_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        COL(.gap = rem(0.75f), .w = pct(100.0f)) {
+            ROW(.gap = rem(0.45f), .wrap = true, .w = pct(100.0f)) {
+                BUTTON(
                     .label = "Refetch (SWR)", .icon = IG_ICON_PLAY,
                     .a11y_label = "Trigger stale-while-revalidate fetch",
-                    .variant = IG_BTN_SOLID, .on_click = doc_async_on_fetch_ok, .ud = rt,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .variant = IG_BTN_SOLID, .on_click = doc_async_on_fetch_ok, .ud = rt
+                );
+                BUTTON(
                     .label = "Race 3 Requests", .icon = IG_ICON_ZAP,
                     .a11y_label = "Dispatch 3 overlapping requests to test stale cancellation",
-                    .variant = IG_BTN_TINTED, .on_click = doc_async_on_race_3, .ud = rt,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .variant = IG_BTN_TINTED, .on_click = doc_async_on_race_3, .ud = rt
+                );
+                BUTTON(
                     .label = "Simulate Error", .icon = IG_ICON_WARNING,
                     .a11y_label = "Simulate network error on async resource",
-                    .variant = IG_BTN_SURFACE, .on_click = doc_async_on_fetch_err, .ud = rt,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .variant = IG_BTN_SURFACE, .on_click = doc_async_on_fetch_err, .ud = rt
+                );
+                BUTTON(
                     .label = "Cancel", .icon = IG_ICON_CLOSE,
                     .a11y_label = "Cancel active async request",
-                    .variant = IG_BTN_GHOST, .on_click = doc_async_on_cancel, .ud = rt,
-                });
+                    .variant = IG_BTN_GHOST, .on_click = doc_async_on_cancel, .ud = rt
+                );
             }
 
-            IG_TEXT_BIND(rt->log_sig, &(ig_text_t){
-                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-            });
+            TEXT_BIND(rt->log_sig,
+                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+            );
 
             if (rt->res) {
                 IG_SWITCH(ig_resource_state_sig(rt->res)) {
@@ -417,66 +417,66 @@ static void doc_mount_demo_platform_apis(ig_ctx_t *ctx, site_app_t *app) {
     rt->art_img     = site_art_create_album_cover(ctx, 2);
     rt->blur_sig    = ig_sig_f32(ctx, 14.0f);
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_GRID(&(ig_grid_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        GRID(
             .cols = "repeat(auto-fit, minmax(15rem, 1fr))",
-            .gap  = ig_rem(0.85f),
-        }) {
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
-                IG_TEXT("Pure-C11 Temporal Calendar Math", &(ig_text_t){
-                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                });
-                IG_TEXT_BIND(rt->iso_sig, &(ig_text_t){
-                    .role = IG_TYPE_H2, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true,
-                });
-                IG_TEXT_BIND(rt->meta_sig, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true, .w = ig_pct(100.0f) }) {
-                    IG_BUTTON(&(ig_btn_t){
+            .gap  = rem(0.85f)
+        ) {
+            COL(.gap = rem(0.55f), .w = pct(100.0f)) {
+                TEXT("Pure-C11 Temporal Calendar Math",
+                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                );
+                TEXT_BIND(rt->iso_sig,
+                    .role = IG_TYPE_H2, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true
+                );
+                TEXT_BIND(rt->meta_sig,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+                );
+                ROW(.gap = rem(0.40f), .wrap = true, .w = pct(100.0f)) {
+                    BUTTON(
                         .label = "+1 Day", .variant = IG_BTN_SURFACE,
-                        .on_click = doc_plat_on_add_day, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_plat_on_add_day, .ud = rt
+                    );
+                    BUTTON(
                         .label = "+1 Month (Clamp)", .variant = IG_BTN_TINTED,
-                        .on_click = doc_plat_on_add_month, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_plat_on_add_month, .ud = rt
+                    );
+                    BUTTON(
                         .label = "+1 Year", .variant = IG_BTN_SURFACE,
-                        .on_click = doc_plat_on_add_year, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_plat_on_add_year, .ud = rt
+                    );
+                    BUTTON(
                         .label = "2028-01-31 (Leap)", .variant = IG_BTN_GHOST,
-                        .on_click = doc_plat_on_jan31, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_plat_on_jan31, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Today", .variant = IG_BTN_GHOST,
-                        .on_click = doc_plat_on_today, .ud = rt,
-                    });
+                        .on_click = doc_plat_on_today, .ud = rt
+                    );
                 }
             }
 
-            IG_COL(&(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) }) {
-                IG_TEXT("Direct-to-Metal GPU Image Backdrop", &(ig_text_t){
-                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                });
-                IG_BOX(&(ig_box_t){
+            COL(.gap = rem(0.55f), .w = pct(100.0f)) {
+                TEXT("Direct-to-Metal GPU Image Backdrop",
+                    .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                );
+                BOX(
                     .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                .w = ig_pct(100.0f), .h = ig_rem(6.8f), .pad = ig_pad_rem(0.75f),
+                                .w = pct(100.0f), .h = rem(6.8f), .pad = pad_rem(0.75f),
                                 .clip_overflow = true,
-                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f,
-                }) {
-                    rt->img_node = IG_IMAGE(rt->art_img, &(ig_image_spec_t){
-                        .w              = ig_pct(100.0f),
-                        .h              = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f
+                ) {
+                    rt->img_node = IMAGE(rt->art_img,
+                        .w              = pct(100.0f),
+                        .h              = pct(100.0f),
                         .fit            = IG_FIT_COVER,
                         .radius_rem     = 0.60f,
                         .dimmed         = true,
                         .blur_px        = 14.0f,
                         .saturation     = 1.20f,
                         .has_saturation = true,
-                        .alt            = "Oceanic waves GPU blurred backdrop",
-                    });
+                        .alt            = "Oceanic waves GPU blurred backdrop"
+                    );
                     if (!ig_node_is_null(rt->img_node)) {
                         ig_layout_in_t li = *ig_node_get_layout(ctx, rt->img_node);
                         li.pos     = IG_POS_ABSOLUTE;
@@ -485,19 +485,19 @@ static void doc_mount_demo_platform_apis(ig_ctx_t *ctx, site_app_t *app) {
                         ig_node_set_layout(ctx, rt->img_node, &li);
                         ig_node_set_pointer_events(ctx, rt->img_node, IG_PE_NONE);
                     }
-                    IG_BOX(&(ig_box_t){
-                        .pad = ig_pad_xy_rem(0.75f, 0.40f),
-                        .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1,
-                    }) {
-                        IG_TEXT("GPU Mip-Blur — 0 layout passes", &(ig_text_t){
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                        });
+                    BOX(
+                        .pad = pad_xy_rem(0.75f, 0.40f),
+                        .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1
+                    ) {
+                        TEXT("GPU Mip-Blur — 0 layout passes",
+                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                        );
                     }
                 }
-                IG_SLIDER(&(ig_slider_t){
+                SLIDER(
                     .label = "Mip Blur (px)", .value = rt->blur_sig,
-                    .min_val = 0.0f, .max_val = 32.0f, .step = 1.0f,
-                });
+                    .min_val = 0.0f, .max_val = 32.0f, .step = 1.0f
+                );
             }
         }
     }

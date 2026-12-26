@@ -338,7 +338,7 @@ static void bld_run_wasm_opt(const char *wasm_path) {
     char opt_tmp[BLD_PATH_CAP];
     snprintf(opt_tmp, sizeof(opt_tmp), "%.950s.opt", wasm_path);
     char *oav[] = {
-        (char *)"wasm-opt", (char *)"-Oz",
+        (char *)"wasm-opt", (char *)"-Oz", (char *)"--converge", (char *)"--low-memory-unused",
         (char *)"--enable-bulk-memory", (char *)"--enable-sign-ext",
         (char *)"--enable-nontrapping-float-to-int", (char *)"--enable-mutable-globals",
         (char *)"--enable-multivalue", (char *)"--enable-reference-types",

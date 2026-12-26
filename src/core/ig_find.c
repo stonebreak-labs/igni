@@ -1074,7 +1074,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
 
     IG_MOUNT(ctx, f->overlay_root) {
         /* Stonebreak Core frosted crystal-glass floating card (responsive down to 310px tiles) */
-        f->card = ig_build_box(ctx, &(ig_box_t){
+        f->card = ig_build_box(ctx, &(const ig_box_t){
                             .dir     = IG_DIR_ROW,
                 .wrap    = true,
                 .align_y = IG_CENTER,
@@ -1097,7 +1097,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         ig_builder_push(ctx, f->card);
 
         /* Search icon + query TextField group */
-        ig_node_t input_group = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t input_group = ig_build_box(ctx, &(const ig_box_t){
                             .dir     = IG_DIR_ROW,
                 .align_y = IG_CENTER,
                 .gap     = ig_rem(0.35f),
@@ -1115,11 +1115,11 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
             }
         }
         ig_builder_push(ctx, input_group);
-        ig_build_icon(ctx, IG_ICON_SEARCH, &(ig_icon_spec_t){
+        ig_build_icon(ctx, IG_ICON_SEARCH, &(const ig_icon_spec_t){
             .size_rem = 0.90f,
             .fg_tok   = IG_TOK_FG_TERTIARY,
         });
-        f->input_node = ig_build_textfield(ctx, &(ig_textfield_t){
+        f->input_node = ig_build_textfield(ctx, &(const ig_textfield_t){
             .doc         = f->query_doc,
             .placeholder = "Find...",
             .a11y_label  = "Find in page query",
@@ -1143,7 +1143,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         ig_builder_pop(ctx); /* input_group */
 
         /* Fixed-width paint-only match counter -> 0 layout passes on Next/Prev! */
-        f->counter_node = ig_build_text(ctx, "", &(ig_text_t){
+        f->counter_node = ig_build_text(ctx, "", &(const ig_text_t){
             .role           = IG_TYPE_SMALL,
             .fg_tok         = IG_TOK_FG_SECONDARY,
             .align          = IG_TEXT_RIGHT,
@@ -1161,7 +1161,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         }
 
         /* Case-sensitive ("Aa") toggle button (>= 24x24px at 12px+ font!) */
-        f->case_btn = ig_build_box(ctx, &(ig_box_t){
+        f->case_btn = ig_build_box(ctx, &(const ig_box_t){
                             .dir       = IG_DIR_ROW,
                 .align_x   = IG_CENTER,
                 .align_y   = IG_CENTER,
@@ -1176,7 +1176,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         });
         ig_a11y_set_states(ctx, f->case_btn, IG_A11Y_STATE_FOCUSABLE, true);
         ig_builder_push(ctx, f->case_btn);
-        f->case_lbl = ig_build_text(ctx, "Aa", &(ig_text_t){
+        f->case_lbl = ig_build_text(ctx, "Aa", &(const ig_text_t){
             .role           = IG_TYPE_SMALL,
             .fg_tok         = IG_TOK_FG_SECONDARY,
             .no_shrink      = true,
@@ -1186,7 +1186,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         ig_node_on(ctx, f->case_btn, IG_EV_CLICK, false, find_on_case_click, f);
 
         /* Previous match button */
-        f->prev_btn = ig_build_icon_button(ctx, &(ig_icon_btn_t){
+        f->prev_btn = ig_build_icon_button(ctx, &(const ig_icon_btn_t){
             .icon       = IG_ICON_CHEVRON_UP,
             .a11y_label = "Previous match",
             .variant    = IG_BTN_GHOST,
@@ -1203,7 +1203,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         }
 
         /* Next match button */
-        f->next_btn = ig_build_icon_button(ctx, &(ig_icon_btn_t){
+        f->next_btn = ig_build_icon_button(ctx, &(const ig_icon_btn_t){
             .icon       = IG_ICON_CHEVRON_DOWN,
             .a11y_label = "Next match",
             .variant    = IG_BTN_GHOST,
@@ -1220,7 +1220,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         }
 
         /* Close button */
-        f->close_btn = ig_build_icon_button(ctx, &(ig_icon_btn_t){
+        f->close_btn = ig_build_icon_button(ctx, &(const ig_icon_btn_t){
             .icon       = IG_ICON_CLOSE,
             .a11y_label = "Close find bar",
             .variant    = IG_BTN_GHOST,

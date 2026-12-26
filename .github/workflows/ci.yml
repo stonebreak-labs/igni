@@ -62,7 +62,7 @@ jobs:
           ./bin/test_workbench_shared
           test -s site/igni_hello.wasm
           HSZ=$(stat -c%s site/igni_hello.wasm)
-          test "$HSZ" -le 249856 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 249856 B"; exit 1; }
+          test "$HSZ" -le 215040 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 215040 B"; exit 1; }
           test -s site/igni_site.wasm
           for c in manifesto components examples docs benchmarks studio shader_pg ai_chat v5_comp; do
             test -s "site/chunks/igni_site_${c}.wasm"
@@ -162,7 +162,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            pkg-config musl-tools libwayland-dev libwayland-bin wayland-protocols \
+            pkg-config clang lld musl-tools libwayland-dev libwayland-bin wayland-protocols \
             libvulkan-dev glslc libxkbcommon-dev \
             libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
 
@@ -187,7 +187,7 @@ jobs:
           ./bin/igni build examples/hello_app --release --out build/ci_hello_igni_rel
           test -x build/ci_hello_igni_rel
           CSZ=$(stat -c%s build/ci_hello_igni_rel)
-          if [ "${{ matrix.arch }}" = "linux-arm64" ]; then CCAP=720896; else CCAP=524288; fi
+          if [ "${{ matrix.arch }}" = "linux-arm64" ]; then CCAP=560128; else CCAP=363520; fi
           echo "consumer release hello size: ${CSZ} B (budget <= ${CCAP} B)"
           test "$CSZ" -le "$CCAP" || { echo "FAIL: consumer release hello (${CSZ} B) > ${CCAP} B"; exit 1; }
           make install PREFIX="$PWD/build/ci-sdk"

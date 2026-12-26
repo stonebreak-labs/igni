@@ -1,14 +1,21 @@
 /*
- * Igni v0.4.0 — WASM Base Core Unity TU (excludes opt-in ig_os.c, which is bundled
- * with src/backends/wasm/ig_wasm_os.c inside libigni_wasm_os.a so apps that never
- * call OS plumbing APIs dead-code-strip both core + WASM OS glue to 0 bytes).
+ * Igni v0.5.0 — WASM Base Core & Native Release Unity TU
+ * Excludes opt-in ig_os.c / ig_psig.c (bundled inside libigni_wasm_os.a / libigni_rel_os.a).
+ * Under __wasm__, optional route/widget/auditor modules live in libigni_wasm_os.a and
+ * libigni_wasm_pic.a so minimal apps and initial route shells dead-code-strip them to 0 B.
  */
 
 #include "../../core/ig_types.c"
 #include "../../core/ig_theme.c"
 #include "../../core/ig_scene.c"
 #include "../../core/ig_signal.c"
+#include "../../core/ig_layout_text.c"
 #include "../../core/ig_layout.c"
+#include "../../core/ig_layout_solve.c"
+#include "../../core/ig_layout_scroll.c"
+#include "../../core/ig_layout_baseline.c"
+#include "../../core/ig_layout_sticky.c"
+#include "../../core/ig_layout_grid.c"
 #include "../../core/ig_event.c"
 #include "../../core/ig_anim.c"
 #include "../../core/ig_async.c"
@@ -18,8 +25,10 @@
 #include "../../core/ig_render_plan.c"
 #include "../../core/ig_builder.c"
 #include "../../core/ig_doc.c"
+#include "../../core/ig_syntax.c"
+#include "../../core/ig_textfield.c"
+#include "../../core/ig_code_editor.c"
 #include "../../core/ig_shader.c"
-#include "../../core/ig_shader_transpile.c"
 #include "../../core/ig_comp_shared.c"
 #include "../../core/ig_comp_buttons.c"
 #include "../../core/ig_comp_rich.c"
@@ -34,14 +43,23 @@
 #include "../../core/ig_comp_overlays.c"
 #include "../../core/ig_comp_menus.c"
 #include "../../core/ig_comp_palette.c"
+#include "../../core/ig_router.c"
+#ifndef __wasm__
+#include "../../core/ig_image.c"
+#include "../../core/ig_history.c"
+#include "../../core/ig_inflate.c"
+#include "../../core/ig_shader_inspect.c"
+#include "../../core/ig_ab_host.c"
+#include "../../core/ig_comp_hints.c"
 #include "../../core/ig_comp_inspector.c"
+#include "../../core/ig_find.c"
+#include "../../core/ig_layout_fit.c"
+#include "../../core/ig_audit.c"
+#include "../../core/ig_a11y_query.c"
+#include "../../core/ig_shader_transpile.c"
+#include "../../core/ig_shader_playground.c"
 #include "../../core/ig_datagrid.c"
 #include "../../core/ig_resource.c"
-#include "../../core/ig_find.c"
-#include "../../core/ig_shader_playground.c"
-#include "../../core/ig_router.c"
-#include "../../core/ig_image.c"
-#ifndef __wasm__
 #include "../../core/ig_comp_dnd.c"
 #include "../../core/ig_keymap.c"
 #include "../../core/ig_collections.c"
@@ -49,7 +67,13 @@
 #include "../../core/ig_comp_listitem.c"
 #include "../../core/ig_interactive.c"
 #include "../../core/ig_temporal.c"
-#include "../../core/ig_widgets_v4.c"
+#include "../../core/ig_comp_forms.c"
+#include "../../core/ig_comp_number.c"
+#include "../../core/ig_comp_datepicker.c"
+#include "../../core/ig_comp_menubar.c"
+#include "../../core/ig_comp_colorpicker.c"
+#include "../../core/ig_comp_avatar.c"
+#include "../../core/ig_comp_chart.c"
 #include "../../core/ig_agent.c"
 #include "../../core/ig_agent_ui.c"
 #include "../../core/ig_canvas.c"

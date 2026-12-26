@@ -108,12 +108,7 @@ static const char *const k_bh_stage_lbls[SITE_BH_STAGE_COUNT] = {
     "Igni", "Native", "Electron", "node_modules"
 };
 
-static const char *const k_bh_stage_a11y[SITE_BH_STAGE_COUNT] = {
-    "Jump to Beat 1: Igni footprints in focus",
-    "Jump to Beat 2: Native toolkits GPUI and Qt 6",
-    "Jump to Beat 3: Electron gravity well",
-    "Jump to Beat 4: node_modules black hole singularity"
-};
+#define k_bh_stage_a11y (&SC_GET_ARR(home_copy)[10])
 
 static const double k_bh_fp_bytes[SITE_BH_ROW_COUNT] = {
     (double)IG_BENCH_HELLO_WASM_RAW_BYTES,
@@ -125,25 +120,8 @@ static const double k_bh_fp_bytes[SITE_BH_ROW_COUNT] = {
     (double)(150u * 1024u * 1024u),
 };
 
-static const char *const k_bh_fp_names[SITE_BH_ROW_COUNT] = {
-    "Hello App \xC2\xB7 WASM",
-    "Hello App \xC2\xB7 Linux",
-    "Showcase Shell \xC2\xB7 WASM",
-    "Showcase App \xC2\xB7 Linux",
-    "GPUI \xC2\xB7 Rust",
-    "Qt 6 \xC2\xB7 C++ / QML",
-    "Electron \xC2\xB7 Chromium",
-};
-
-static const char *const k_bh_fp_badges[SITE_BH_ROW_COUNT] = {
-    "tree-shaken \xC2\xB7 " IG_BENCH_HELLO_WASM_BR_STR " br",
-    "tree-shaken \xC2\xB7 Wayland+Vulkan",
-    IG_BENCH_SITE_WASM_BR_STR " br + " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " chunks",
-    "single native binary",
-    "Rust + Blade",
-    "",
-    "",
-};
+#define k_bh_fp_names  (&SC_GET_ARR(home_copy)[14])
+#define k_bh_fp_badges (&SC_GET_ARR(home_copy)[21])
 
 static const char *const k_bh_fp_sizes[SITE_BH_ROW_COUNT] = {
     IG_BENCH_HELLO_WASM_RAW_STR,
@@ -155,16 +133,7 @@ static const char *const k_bh_fp_sizes[SITE_BH_ROW_COUNT] = {
     "150+ MB",
 };
 
-static const char *const k_bh_debris_lbls[SITE_BH_DEBRIS_COUNT] = {
-    "node_modules/",
-    "500+ MB",
-    "1,428 pkgs",
-    "webpack",
-    "is-odd",
-    "chromium.bin",
-    "v8_snapshot.blob",
-    "babel-core",
-};
+#define k_bh_debris_lbls (&SC_GET_ARR(home_copy)[28])
 
 static float site_bh_smooth(float e0, float e1, float x) {
     if (e1 <= e0) return (x >= e1) ? 1.0f : 0.0f;
@@ -259,14 +228,14 @@ static ig_node_t site_bh_add_vec_layer(ig_ctx_t *ctx, ig_node_t parent) {
 static ig_node_t site_bh_mount_ruler_lbl(ig_ctx_t *ctx, float w_pct,
                                          ig_align_t align_x, ig_text_align_t ta,
                                          const char *txt) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     ig_node_t out = IG_NODE_NULL;
-    IG_BOX(&(ig_box_t){ .dir = IG_DIR_ROW, .align_x = align_x, .w = ig_pct(w_pct) }) {
-        out = IG_TEXT(txt, &(ig_text_t){
+    BOX(.dir = IG_DIR_ROW, .align_x = align_x, .w = pct(w_pct)) {
+        out = TEXT(txt,
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY,
             .monospace = true, .fixed_box = true, .non_selectable = true,
-            .overflow = IG_TEXT_ELLIPSIS, .align = ta,
-        });
+            .overflow = IG_TEXT_ELLIPSIS, .align = ta
+        );
         site_bh_fill_text_box(ctx, out);
     }
     return out;
@@ -384,7 +353,7 @@ static void site_bh_apply_gravity(ig_ctx_t *ctx, ig_node_t node,
     ig_a11y_set_states(ctx, node, IG_A11Y_STATE_HIDDEN, op < 0.05f);
 }
 
-static void site_bh_sync_dock_and_beat(ig_ctx_t *ctx, site_bh_rt_t *rt,
+static SITE_NOINLINE void site_bh_sync_dock_and_beat(ig_ctx_t *ctx, site_bh_rt_t *rt,
                                        const ig_theme_t *th, const ig_tokens_t *tok,
                                        float t, float u_disp, float app_disp, float exit_ease,
                                        bool narrow, bool reduced, bool theme_changed) {
@@ -489,7 +458,7 @@ static void site_bh_sync_dock_and_beat(ig_ctx_t *ctx, site_bh_rt_t *rt,
     }
 }
 
-static void site_bh_sync_ruler_and_bars(ig_ctx_t *ctx, site_bh_rt_t *rt,
+static SITE_NOINLINE void site_bh_sync_ruler_and_bars(ig_ctx_t *ctx, site_bh_rt_t *rt,
                                         const ig_theme_t *th, const ig_tokens_t *tok,
                                         float view_mb, float tw, float t1, float t2,
                                         float f1, float f2, bool narrow, bool theme_changed) {
@@ -579,16 +548,32 @@ static void site_bh_sync_ruler_and_bars(ig_ctx_t *ctx, site_bh_rt_t *rt,
     }
 }
 
-static void site_bh_sync_gravity_and_debris(ig_ctx_t *ctx, site_bh_rt_t *rt, float t,
-                                            float bh_x, float bh_y, float gx, float gy,
-                                            float min_dim, float sag_k, float nat_vis, float elec_vis,
-                                            float tw, float f1, float f2, bool narrow, bool reduced) {
-    site_bh_apply_gravity(ctx, rt->hdr_eyebrow,   gx, gy, min_dim, sag_k * 0.35f, site_bh_smooth(0.82f, 1.00f, t), 0.42f,  1.0f,  0.22f, 1.0f, true, reduced);
-    site_bh_apply_gravity(ctx, rt->hdr_title,     gx, gy, min_dim, sag_k * 0.45f, site_bh_smooth(0.80f, 1.00f, t), 0.46f,  1.0f,  0.18f, 1.0f, true, reduced);
-    site_bh_apply_gravity(ctx, rt->hdr_sub,       gx, gy, min_dim, sag_k * 0.65f, site_bh_smooth(0.78f, 0.99f, t), 0.62f,  1.0f,  0.28f, 1.0f, true, reduced);
-    site_bh_apply_gravity(ctx, rt->hdr_stat_pill, gx, gy, min_dim, sag_k * 0.75f, site_bh_smooth(0.77f, 0.96f, t), 0.68f, -1.0f, -0.34f, 1.0f, true, reduced);
-
-    site_bh_apply_gravity(ctx, rt->ruler_vec, gx, gy, min_dim, sag_k * 0.10f, site_bh_smooth(0.79f, 0.96f, t), 0.72f, 1.0f, 0.15f, 1.0f, true, reduced);
+static SITE_NOINLINE void site_bh_sync_gravity_and_debris(ig_ctx_t *ctx, site_bh_rt_t *rt, float t,
+                                                          float bh_x, float bh_y, float gx, float gy,
+                                                          float min_dim, float sag_k, float nat_vis, float elec_vis,
+                                                          float tw, float f1, float f2, bool narrow, bool reduced) {
+    ig_node_t grav_nodes[10] = {
+        rt->hdr_eyebrow, rt->hdr_title, rt->hdr_sub, rt->hdr_stat_pill, rt->ruler_vec,
+        rt->divider_nat, rt->divider_elec, rt->row_nodes[4], rt->row_nodes[5], rt->row_nodes[6]
+    };
+    static const struct { float sk; float e0; float e1; float mp; float sgn; float sp; uint8_t vis_kind; } k_g[10] = {
+        { 0.35f, 0.82f, 1.00f, 0.42f,  1.0f,  0.22f, 0u },
+        { 0.45f, 0.80f, 1.00f, 0.46f,  1.0f,  0.18f, 0u },
+        { 0.65f, 0.78f, 0.99f, 0.62f,  1.0f,  0.28f, 0u },
+        { 0.75f, 0.77f, 0.96f, 0.68f, -1.0f, -0.34f, 0u },
+        { 0.10f, 0.79f, 0.96f, 0.72f,  1.0f,  0.15f, 0u },
+        { 0.45f, 0.78f, 0.92f, 0.80f,  1.0f,  0.12f, 1u },
+        { 0.60f, 0.76f, 0.89f, 0.88f, -1.0f, -0.18f, 2u },
+        { 0.55f, 0.78f, 0.97f, 0.64f,  1.0f,  0.22f, 1u },
+        { 0.72f, 0.76f, 0.95f, 0.72f,  1.0f,  0.30f, 1u },
+        { 0.22f, 0.75f, 0.92f, 0.90f, -1.0f, -0.35f, 2u },
+    };
+    for (uint32_t gi = 0u; gi < 10u; gi++) {
+        float bop = (k_g[gi].vis_kind == 1u) ? nat_vis : ((k_g[gi].vis_kind == 2u) ? elec_vis : 1.0f);
+        site_bh_apply_gravity(ctx, grav_nodes[gi], gx, gy, min_dim, sag_k * k_g[gi].sk,
+                              site_bh_smooth(k_g[gi].e0, k_g[gi].e1, t),
+                              k_g[gi].mp, k_g[gi].sgn, k_g[gi].sp, bop, true, reduced);
+    }
     for (int ri = 0; ri < 4; ri++) {
         if (!ig_node_is_alive(ctx, rt->ruler_lbls[ri])) continue;
         float r_u = site_bh_smooth(0.77f + 0.02f * (float)ri, 0.99f, t);
@@ -607,9 +592,6 @@ static void site_bh_sync_gravity_and_debris(ig_ctx_t *ctx, site_bh_rt_t *rt, flo
         }
     }
 
-    site_bh_apply_gravity(ctx, rt->divider_nat,  gx, gy, min_dim, sag_k * 0.45f, site_bh_smooth(0.78f, 0.92f, t), 0.80f,  1.0f,  0.12f, nat_vis,  true, reduced);
-    site_bh_apply_gravity(ctx, rt->divider_elec, gx, gy, min_dim, sag_k * 0.60f, site_bh_smooth(0.76f, 0.89f, t), 0.88f, -1.0f, -0.18f, elec_vis, true, reduced);
-
     float igni_handoff = 1.0f - site_bh_smooth(0.80f, 0.91f, t);
     for (int i = 0; i < 4; i++) {
         if (!ig_node_is_alive(ctx, rt->row_nodes[i])) continue;
@@ -617,10 +599,6 @@ static void site_bh_sync_gravity_and_debris(ig_ctx_t *ctx, site_bh_rt_t *rt, flo
         ig_node_set_opacity(ctx, rt->row_nodes[i], igni_handoff);
         ig_a11y_set_states(ctx, rt->row_nodes[i], IG_A11Y_STATE_HIDDEN, igni_handoff < 0.05f);
     }
-
-    site_bh_apply_gravity(ctx, rt->row_nodes[4], gx, gy, min_dim, sag_k * 0.55f, site_bh_smooth(0.78f, 0.97f, t), 0.64f,  1.0f,  0.22f, nat_vis,  true, reduced);
-    site_bh_apply_gravity(ctx, rt->row_nodes[5], gx, gy, min_dim, sag_k * 0.72f, site_bh_smooth(0.76f, 0.95f, t), 0.72f,  1.0f,  0.30f, nat_vis,  true, reduced);
-    site_bh_apply_gravity(ctx, rt->row_nodes[6], gx, gy, min_dim, sag_k * 0.22f, site_bh_smooth(0.75f, 0.92f, t), 0.90f, -1.0f, -0.35f, elec_vis, true, reduced);
 
     for (int di = 0; di < SITE_BH_DEBRIS_COUNT; di++) {
         if (!ig_node_is_alive(ctx, rt->debris_nodes[di])) continue;

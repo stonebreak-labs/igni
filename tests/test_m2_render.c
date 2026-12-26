@@ -305,23 +305,22 @@ static void test_oled_calibration_strip(ig_wl_backend_t *be, ig_ctx_t *ctx) {
                 for (size_t i = 0u; i < 8u; i++) {
                     char line[128];
                     snprintf(line, sizeof(line), "%-15s %s", k_dark_sw[i].name, sample);
-                    dark_nodes[i] = IG_TEXT(line, &(ig_text_t){
-                        .role = IG_TYPE_BODY, .fg_color = hex_rgba(k_dark_sw[i].hex),
-                    });
+                    dark_nodes[i] = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_BODY });
+                    ig_node_set_fg_color(ctx, dark_nodes[i], hex_rgba(k_dark_sw[i].hex));
                 }
-                IG_TEXT(mono_sample, &(ig_text_t){
-                    .role = IG_TYPE_BODY, .monospace = true, .fg_color = hex_rgba(0xfafafau),
-                });
+                ig_node_set_fg_color(ctx, IG_TEXT(mono_sample, &(ig_text_t){
+                    .role = IG_TYPE_BODY, .monospace = true,
+                }), hex_rgba(0xfafafau));
                 for (size_t s = 0u; s < 5u; s++) {
                     char line[96];
                     snprintf(line, sizeof(line), "%s  iliili minim AVATAR Ignite OLED 0123", k_role_lbl[s]);
-                    IG_TEXT(line, &(ig_text_t){
-                        .role = k_roles[s], .fg_color = hex_rgba(0xfafafau),
-                    });
+                    ig_node_set_fg_color(ctx, IG_TEXT(line, &(ig_text_t){
+                        .role = k_roles[s],
+                    }), hex_rgba(0xfafafau));
                 }
-                IG_TEXT("14px Ember Accent: iliili minim AVATAR Igni OLED", &(ig_text_t){
-                    .role = IG_TYPE_BODY, .fg_color = hex_rgba(0xf05d2eu),
-                });
+                ig_node_set_fg_color(ctx, IG_TEXT("14px Ember Accent: iliili minim AVATAR Igni OLED", &(ig_text_t){
+                    .role = IG_TYPE_BODY,
+                }), hex_rgba(0xf05d2eu));
             }
 
             /* Right pane: Alabaster Light (#f5f5f7) */
@@ -334,23 +333,22 @@ static void test_oled_calibration_strip(ig_wl_backend_t *be, ig_ctx_t *ctx) {
                 for (size_t i = 0u; i < 4u; i++) {
                     char line[128];
                     snprintf(line, sizeof(line), "%-15s %s", k_light_sw[i].name, sample);
-                    light_nodes[i] = IG_TEXT(line, &(ig_text_t){
-                        .role = IG_TYPE_BODY, .fg_color = hex_rgba(k_light_sw[i].hex),
-                    });
+                    light_nodes[i] = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_BODY });
+                    ig_node_set_fg_color(ctx, light_nodes[i], hex_rgba(k_light_sw[i].hex));
                 }
-                IG_TEXT(mono_sample, &(ig_text_t){
-                    .role = IG_TYPE_BODY, .monospace = true, .fg_color = hex_rgba(0x100f0fu),
-                });
+                ig_node_set_fg_color(ctx, IG_TEXT(mono_sample, &(ig_text_t){
+                    .role = IG_TYPE_BODY, .monospace = true,
+                }), hex_rgba(0x100f0fu));
                 for (size_t s = 0u; s < 5u; s++) {
                     char line[96];
                     snprintf(line, sizeof(line), "%s  iliili minim AVATAR Ignite OLED 0123", k_role_lbl[s]);
-                    IG_TEXT(line, &(ig_text_t){
-                        .role = k_roles[s], .fg_color = hex_rgba(0x100f0fu),
-                    });
+                    ig_node_set_fg_color(ctx, IG_TEXT(line, &(ig_text_t){
+                        .role = k_roles[s],
+                    }), hex_rgba(0x100f0fu));
                 }
-                IG_TEXT("14px Deep Ember: iliili minim AVATAR Igni OLED", &(ig_text_t){
-                    .role = IG_TYPE_BODY, .fg_color = hex_rgba(0xc2410cu),
-                });
+                ig_node_set_fg_color(ctx, IG_TEXT("14px Deep Ember: iliili minim AVATAR Igni OLED", &(ig_text_t){
+                    .role = IG_TYPE_BODY,
+                }), hex_rgba(0xc2410cu));
             }
         }
     }
@@ -753,8 +751,9 @@ static void test_hidpi_scale_render_and_glyphs(ig_wl_backend_t *be, ig_ctx_t *ct
                 .bg_color = bg_dark, .radius_rem = 0.25f,
             }) {
                 txt_node = IG_TEXT("HiDPI OLED Glyph Alignment 0123456789 iliili", &(ig_text_t){
-                    .role = IG_TYPE_BODY, .fg_color = fg_white,
+                    .role = IG_TYPE_BODY,
                 });
+                ig_node_set_fg_color(ctx, txt_node, fg_white);
             }
             ed = IG_CODE_EDITOR(&(ig_editor_t){
                 .doc = doc, .lang = IG_LANG_NONE, .line_numbers = true,
@@ -1538,13 +1537,13 @@ static void test_mid_frame_atlas_wipe_guard(ig_wl_backend_t *be, ig_ctx_t *ctx) 
             .bg_color = hex_rgba(0x0b0e14u),
         }) {
             early_node = IG_TEXT("EARLY FRAME TEXT SURVIVES", &(ig_text_t){
-                .role     = IG_TYPE_SMALL,
-                .fg_color = hex_rgba(0xf8fafcu),
+                .role = IG_TYPE_SMALL,
             });
+            ig_node_set_fg_color(ctx, early_node, hex_rgba(0xf8fafcu));
             late_node  = IG_TEXT("WIPE", &(ig_text_t){
-                .role     = IG_TYPE_DISPLAY,
-                .fg_color = hex_rgba(0xf8fafcu),
+                .role = IG_TYPE_DISPLAY,
             });
+            ig_node_set_fg_color(ctx, late_node, hex_rgba(0xf8fafcu));
         }
     }
 

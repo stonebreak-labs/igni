@@ -13,7 +13,6 @@
  *                             Avatar (GPU image + initials/icon + status), Chart (multi-series line/area/bar)
  */
 #include "site_comp_v4_data.h"
-#include "site_comp_v4_forms.h"
 
 
 typedef struct {
@@ -127,8 +126,8 @@ static void cw_chart_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         { "WebGPU",     rt->s_webgpu, 8u, IG_TONE_ACCENT,  ig_rgba(0, 0, 0, 0), false },
         { "WebGL2",     rt->s_webgl2, 8u, IG_TONE_WARNING, ig_rgba(0, 0, 0, 0), false },
     };
-    IG_MOUNT(ctx, parent) {
-        IG_CHART(&(ig_chart_t){
+    MOUNT(ctx, parent) {
+        CHART(
             .title         = "Frame Time Across Backends (hover for crosshair)",
             .series        = series,
             .series_count  = 3u,
@@ -140,59 +139,59 @@ static void cw_chart_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             .fixed_range   = true,
             .y_min         = 0.0f,
             .y_max         = 6.5f,
-            .h             = ig_rem(13.5f),
-            .a11y_label    = "Multi-series backend frame time chart",
-        });
+            .h             = rem(13.5f),
+            .a11y_label    = "Multi-series backend frame time chart"
+        );
     }
 }
 
 static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     static const char *const k_fit_labels[3]    = { "Contain", "Cover", "Fill" };
     static const char *const k_status_labels[5] = { "None", "Online", "Busy", "Away", "Offline" };
 
-    IG_GRID(&(ig_grid_t){
+    GRID(
         .cols = "repeat(auto-fit, minmax(15.5rem, 1fr))",
-        .gap  = ig_rem(0.85f),
-    }) {
-        IG_CARD(&(ig_card_t){
+        .gap  = rem(0.85f)
+    ) {
+        CARD(
             .title    = "Image (GPU Fit Modes & Blurred Backdrop)",
             .subtitle = "Procedural RGBA8 texture uploaded once via ig_image_create_rgba8(); sliders update blur & saturation with 0 layout passes.",
             .elev     = IG_ELEV_1,
-            .gap      = ig_rem(0.65f),
-        }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_SEGMENTED(&(ig_segmented_t){
+            .gap      = rem(0.65f)
+        ) {
+            ROW(.gap = rem(0.55f), .align_y = IG_CENTER, .wrap = true) {
+                SEGMENTED(
                     .labels = k_fit_labels, .count = 3u, .active = rt->img_fit_sig,
-                    .a11y_label = "Select GPU Image fit mode",
-                });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
-                    .label = "Rounded Clip", .checked = rt->img_round_sig,
-                });
+                    .a11y_label = "Select GPU Image fit mode"
+                );
+                TOGGLE_SWITCH(
+                    .label = "Rounded Clip", .checked = rt->img_round_sig
+                );
             }
 
-            IG_BOX(&(ig_box_t){
-                .w = ig_pct(100.0f), .h = ig_rem(7.5f), .clip_overflow = true,
-                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.55f,
-            }) {
-                rt->img_preview_node = IG_IMAGE(rt->art_img, &(ig_image_spec_t){
-                    .w          = ig_pct(100.0f),
-                    .h          = ig_pct(100.0f),
+            BOX(
+                .w = pct(100.0f), .h = rem(7.5f), .clip_overflow = true,
+                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.55f
+            ) {
+                rt->img_preview_node = IMAGE(rt->art_img,
+                    .w          = pct(100.0f),
+                    .h          = pct(100.0f),
                     .fit        = IG_FIT_COVER,
                     .radius_rem = 1.25f,
-                    .alt        = "Procedural nocturnal skyline GPU texture preview",
-                });
+                    .alt        = "Procedural nocturnal skyline GPU texture preview"
+                );
             }
 
-            IG_BOX(&(ig_box_t){
+            BOX(
                 .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                            .w = ig_pct(100.0f), .h = ig_rem(6.2f), .pad = ig_pad_rem(0.75f),
+                            .w = pct(100.0f), .h = rem(6.2f), .pad = pad_rem(0.75f),
                             .clip_overflow = true,
-                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.65f,
-            }) {
-                rt->img_backdrop_node = IG_IMAGE(rt->art_img, &(ig_image_spec_t){
-                    .w              = ig_pct(100.0f),
-                    .h              = ig_pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.65f
+            ) {
+                rt->img_backdrop_node = IMAGE(rt->art_img,
+                    .w              = pct(100.0f),
+                    .h              = pct(100.0f),
                     .pos            = IG_POS_ABSOLUTE,
                     .inset          = ig_pad_px(0.0f),
                     .pointer_events = IG_PE_NONE,
@@ -202,75 +201,75 @@ static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
                     .blur_px        = 18.0f,
                     .saturation     = 1.25f,
                     .has_saturation = true,
-                    .alt            = "Blurred GPU image backdrop",
-                });
-                IG_BOX(&(ig_box_t){
-                    .pad = ig_pad_xy_rem(0.85f, 0.45f),
-                    .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1,
-                }) {
-                    IG_TEXT("Hardware Mip-Blur + Tint Backdrop", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                    });
+                    .alt            = "Blurred GPU image backdrop"
+                );
+                BOX(
+                    .pad = pad_xy_rem(0.85f, 0.45f),
+                    .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1
+                ) {
+                    TEXT("Hardware Mip-Blur + Tint Backdrop",
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                    );
                 }
             }
 
-            IG_GRID(&(ig_grid_t){
+            GRID(
                 .cols = "repeat(auto-fit, minmax(10rem, 1fr))",
-                .gap  = ig_rem(0.65f),
-            }) {
-                IG_SLIDER(&(ig_slider_t){
+                .gap  = rem(0.65f)
+            ) {
+                SLIDER(
                     .label = "Blur (px)", .value = rt->img_blur_sig,
-                    .min_val = 0.0f, .max_val = 36.0f, .step = 1.0f,
-                });
-                IG_SLIDER(&(ig_slider_t){
+                    .min_val = 0.0f, .max_val = 36.0f, .step = 1.0f
+                );
+                SLIDER(
                     .label = "Saturation", .value = rt->img_sat_sig,
-                    .min_val = 0.0f, .max_val = 2.0f, .step = 0.05f,
-                });
+                    .min_val = 0.0f, .max_val = 2.0f, .step = 0.05f
+                );
             }
         }
 
-        IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(0.85f) }) {
-            IG_CARD(&(ig_card_t){
+        COL(.w = pct(100.0f), .gap = rem(0.85f)) {
+            CARD(
                 .title    = "Avatar (GPU Image, Initials/Icon & Status)",
                 .subtitle = "Auto-computes WCAG >= 4.5:1 initials ink and binds presence status dots reactively.",
                 .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.75f),
-            }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.85f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_AVATAR(&(ig_avatar_t){
+                .gap      = rem(0.75f)
+            ) {
+                ROW(.gap = rem(0.85f), .align_y = IG_CENTER, .wrap = true) {
+                    AVATAR(
                         .image      = rt->avatar_img,
                         .name       = "Stonebreak Engineer",
                         .size       = IG_AVATAR_LG,
-                        .status_sig = rt->avatar_status_sig,
-                    });
-                    IG_AVATAR(&(ig_avatar_t){
+                        .status_sig = rt->avatar_status_sig
+                    );
+                    AVATAR(
                         .name       = "Ada Lovelace",
                         .size       = IG_AVATAR_MD,
                         .tone       = IG_TONE_ACCENT,
-                        .status_sig = rt->avatar_status_sig,
-                    });
-                    IG_AVATAR(&(ig_avatar_t){
+                        .status_sig = rt->avatar_status_sig
+                    );
+                    AVATAR(
                         .name         = "Grace Hopper",
                         .size         = IG_AVATAR_MD,
                         .tone         = IG_TONE_SUCCESS,
                         .rounded_rect = true,
-                        .status       = IG_AVATAR_STATUS_BUSY,
-                    });
-                    IG_AVATAR(&(ig_avatar_t){
+                        .status       = IG_AVATAR_STATUS_BUSY
+                    );
+                    AVATAR(
                         .fallback_icon = IG_ICON_CODE,
                         .size          = IG_AVATAR_SM,
                         .tone          = IG_TONE_WARNING,
                         .status        = IG_AVATAR_STATUS_AWAY,
-                        .a11y_label    = "Icon fallback avatar",
-                    });
+                        .a11y_label    = "Icon fallback avatar"
+                    );
                 }
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
-                    IG_TEXT("Reactive Presence Status", &(ig_text_t){
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                    });
-                    IG_CHIP_FLOW(&(ig_chip_flow_t){
-                        .labels = k_status_labels, .count = 5u, .active_sig = rt->avatar_status_sig,
-                    });
+                COL(.gap = rem(0.35f), .w = pct(100.0f)) {
+                    TEXT("Reactive Presence Status",
+                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY
+                    );
+                    CHIP_FLOW(
+                        .labels = k_status_labels, .count = 5u, .active_sig = rt->avatar_status_sig
+                    );
                 }
             }
         }
@@ -278,7 +277,7 @@ static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
     }
 }
 
-static void cw_mount_playground_desktop_media(ig_ctx_t *ctx, site_app_t *app, bool compact) {
+static SITE_NOINLINE void cw_mount_playground_desktop_media(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
     cw_v4_media_rt_t *rt = (cw_v4_media_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v4_media_rt_t));
     if (!rt) return;
@@ -322,41 +321,41 @@ static void cw_mount_playground_desktop_media(ig_ctx_t *ctx, site_app_t *app, bo
 
     static const char *const k_chart_modes[3] = { "Line", "Area", "Bar" };
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_CARD(&(ig_card_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        CARD(
             .title    = "MenuBar (Desktop Hover-Switch)",
             .subtitle = "Open any top-level menu and glide across File, Edit, and View — menus switch smoothly and clamp inside the portal root.",
             .elev     = IG_ELEV_1,
-            .gap      = ig_rem(0.60f),
-        }) {
-            IG_MENU_BAR(&(ig_menubar_t){
+            .gap      = rem(0.60f)
+        ) {
+            MENU_BAR(
                 .menus      = menus,
                 .menu_count = 3u,
-                .a11y_label = "Desktop showcase menu bar",
-            });
-            IG_TEXT_BIND(rt->menu_status, &(ig_text_t){
-                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-            });
+                .a11y_label = "Desktop showcase menu bar"
+            );
+            TEXT_BIND(rt->menu_status,
+                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+            );
         }
 
         cw_mount_v4_image_avatar_grid(ctx, rt);
 
-        IG_CARD(&(ig_card_t){
+        CARD(
             .title    = "Chart (Multi-Series 4x MSAA Vector)",
             .subtitle = "Switch Line, Area, or Bar geometry and sweep the pointer across the plot to inspect per-series crosshair readouts.",
             .elev     = IG_ELEV_2,
-            .gap      = ig_rem(0.70f),
-        }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-                IG_SEGMENTED(&(ig_segmented_t){
+            .gap      = rem(0.70f)
+        ) {
+            ROW(.gap = rem(0.50f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+                SEGMENTED(
                     .labels = k_chart_modes, .count = 3u, .active = rt->chart_mode_sig,
-                    .a11y_label = "Select Chart rendering mode",
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .a11y_label = "Select Chart rendering mode"
+                );
+                BUTTON(
                     .label = "Toggle Dataset", .icon = IG_ICON_ZAP,
                     .a11y_label = "Switch sample telemetry dataset",
-                    .variant = IG_BTN_SURFACE, .on_click = cw_chart_on_next_data, .ud = rt,
-                });
+                    .variant = IG_BTN_SURFACE, .on_click = cw_chart_on_next_data, .ud = rt
+                );
             }
             IG_REACTIVE_SLOT(rt->chart_mode_sig, cw_chart_mount_slot, rt);
         }

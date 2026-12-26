@@ -12,6 +12,8 @@
 #ifndef IG_CDP_BRIDGE_H
 #define IG_CDP_BRIDGE_H
 
+#include "igni_cmds.h"
+
 #include <arpa/inet.h>
 #include <ctype.h>
 #include <dirent.h>
@@ -529,7 +531,7 @@ static inline bool cdp_j_read_double(const char *p, double *out, const char **en
     p = cdp_jws(p);
     if (!p || (*p != '-' && !isdigit((unsigned char)*p))) return false;
     char *e = NULL;
-    double v = strtod(p, &e);
+    double v = ig_tool_strtod(p, &e);
     if (!e || e == p) return false;
     if (out) *out = v;
     if (end_out) *end_out = e;

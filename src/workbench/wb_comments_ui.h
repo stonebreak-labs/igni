@@ -384,72 +384,72 @@ static void wb_comments_open_thread(ig_wb_t *wb, uint32_t id) {
     snprintf(res_a11y, sizeof(res_a11y), "%s comment #%u", c->resolved ? "Reopen" : "Resolve", c->id);
     snprintf(del_a11y, sizeof(del_a11y), "Delete comment #%u", c->id);
 
-    IG_MOUNT(wb->ctx, wb->thread_body) {
-        IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f) }) {
-            IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.35f) }) {
-                IG_BADGE(&(ig_badge_t){
+    MOUNT(wb->ctx, wb->thread_body) {
+        ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.4f), .w = pct(100.0f)) {
+            ROW(.align_y = IG_CENTER, .gap = rem(0.35f)) {
+                BADGE(
                     .text = badge_txt,
-                    .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING,
-                });
-                IG_TEXT(c->route, &(ig_text_t){
+                    .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING
+                );
+                TEXT(c->route,
                     .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
-                    .overflow = IG_TEXT_ELLIPSIS,
-                });
+                    .overflow = IG_TEXT_ELLIPSIS
+                );
             }
-            IG_ICON_BUTTON(&(ig_icon_btn_t){
+            ICON_BUTTON(
                 .icon = IG_ICON_CLOSE, .a11y_label = "Close comment thread",
-                .variant = IG_BTN_GHOST, .on_click = wb_on_thread_close_btn, .ud = wb,
-            });
+                .variant = IG_BTN_GHOST, .on_click = wb_on_thread_close_btn, .ud = wb
+            );
         }
 
-        IG_TEXT(hdr_txt, &(ig_text_t){
+        TEXT(hdr_txt,
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
-            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-        });
+            .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+        );
         if (c->ab_id[0]) {
             char ab_tag[160];
             snprintf(ab_tag, sizeof(ab_tag), "A/B: %.64s \xC2\xB7 %.56s",
                      c->ab_id, c->ab_option_label[0] ? c->ab_option_label : "Option");
-            IG_BADGE(&(ig_badge_t){ .text = ab_tag, .tone = IG_TONE_ACCENT });
+            BADGE(.text = ab_tag, .tone = IG_TONE_ACCENT);
         }
 
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.35f),
-            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f,
-        }) {
-            IG_TEXT(c->text, &(ig_text_t){
-                .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-            });
+        BOX(
+            .dir = IG_DIR_COL, .w = pct(100.0f), .pad = pad_xy_rem(0.70f, 0.58f), .gap = rem(0.35f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f
+        ) {
+            TEXT(c->text,
+                .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+            );
         }
 
         if (c->reply[0]) {
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.25f),
-                .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f,
-            }) {
-                IG_TEXT("Agent Reply", &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true,
-                });
-                IG_TEXT(c->reply, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                });
+            BOX(
+                .dir = IG_DIR_COL, .w = pct(100.0f), .pad = pad_xy_rem(0.70f, 0.55f), .gap = rem(0.25f),
+                .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f
+            ) {
+                TEXT("Agent Reply",
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true
+                );
+                TEXT(c->reply,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                );
             }
         }
 
-        IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.45f), .w = ig_pct(100.0f) }) {
-            IG_BUTTON(&(ig_btn_t){
+        ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.45f), .w = pct(100.0f)) {
+            BUTTON(
                 .label = c->resolved ? "Reopen" : "Resolve",
                 .a11y_label = res_a11y,
                 .icon = IG_ICON_CHECK,
                 .variant = c->resolved ? IG_BTN_SURFACE : IG_BTN_SOLID,
-                .on_click = wb_on_thread_resolve_btn, .ud = cb_ud,
-            });
-            IG_BUTTON(&(ig_btn_t){
+                .on_click = wb_on_thread_resolve_btn, .ud = cb_ud
+            );
+            BUTTON(
                 .label = "Delete",
                 .a11y_label = del_a11y,
                 .variant = IG_BTN_GHOST, .tone = IG_TONE_DANGER,
-                .on_click = wb_on_thread_delete_btn, .ud = cb_ud,
-            });
+                .on_click = wb_on_thread_delete_btn, .ud = cb_ud
+            );
         }
     }
     ig_scope_pop(wb->ctx);
@@ -497,7 +497,72 @@ static void wb_comments_position_drawer(ig_wb_t *wb) {
 }
 
 
-static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
+static WB_NOINLINE void wb_comments_mount_card_(ig_wb_t *wb, const wb_comment_t *c) {
+    VIEW(wb->ctx) {
+        wb_comment_cb_ud_t *cu = (wb_comment_cb_ud_t *)ig_scope_alloc(
+            wb->ctx, sizeof(wb_comment_cb_ud_t));
+        if (cu) { cu->wb = wb; cu->comment_id = c->id; }
+
+        char pid[24], meta[160], j_a11y[176], r_a11y[64], d_a11y[64];
+        snprintf(pid, sizeof(pid), c->resolved ? "#%u Done" : "#%u", c->id);
+        wb_format_target_header(c->target_kind, c->target_role, c->target_label,
+                                c->target_rect[2], c->target_rect[3], meta, sizeof(meta));
+        snprintf(j_a11y, sizeof(j_a11y), "Jump to comment #%u on %s", c->id, c->route);
+        snprintf(r_a11y, sizeof(r_a11y), "%s comment #%u", c->resolved ? "Reopen" : "Resolve", c->id);
+        snprintf(d_a11y, sizeof(d_a11y), "Delete comment #%u", c->id);
+
+        BOX(
+            .dir = IG_DIR_COL, .w = pct(100.0f),
+            .pad = pad_xy_rem(0.70f, 0.58f), .gap = rem(0.32f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
+            .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+            .radius_rem = 0.55f
+        ) {
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.35f), .w = pct(100.0f), .wrap = true) {
+                BADGE(.text = pid, .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING);
+                TEXT(c->route,
+                    .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
+                    .overflow = IG_TEXT_ELLIPSIS
+                );
+            }
+            if (c->ab_id[0]) {
+                char ab_tag[160];
+                snprintf(ab_tag, sizeof(ab_tag), "A/B: %.64s \xC2\xB7 %.56s",
+                         c->ab_id, c->ab_option_label[0] ? c->ab_option_label : "Option");
+                BADGE(.text = ab_tag, .tone = IG_TONE_ACCENT);
+            }
+            TEXT(meta,
+                .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
+                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+            );
+            TEXT(c->text, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
+            if (c->reply[0]) {
+                char rep_line[540];
+                snprintf(rep_line, sizeof(rep_line), "Reply: %.500s", c->reply);
+                TEXT(rep_line, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true);
+            }
+            ROW(.gap = rem(0.30f), .wrap = true, .align_y = IG_CENTER) {
+                BUTTON(
+                    .label = "Jump", .a11y_label = j_a11y,
+                    .variant = IG_BTN_TINTED,
+                    .on_click = wb_on_drawer_jump_btn, .ud = cu
+                );
+                BUTTON(
+                    .label = c->resolved ? "Reopen" : "Resolve", .a11y_label = r_a11y,
+                    .variant = IG_BTN_SURFACE,
+                    .on_click = wb_on_thread_resolve_btn, .ud = cu
+                );
+                BUTTON(
+                    .label = "Delete", .a11y_label = d_a11y,
+                    .variant = IG_BTN_GHOST, .tone = IG_TONE_DANGER,
+                    .on_click = wb_on_thread_delete_btn, .ud = cu
+                );
+            }
+        }
+    }
+}
+
+static WB_NOINLINE void wb_comments_rebuild_drawer(ig_wb_t *wb) {
     if (!wb || !wb->ctx || !ig_node_is_alive(wb->ctx, wb->drawer_body)) return;
     if (!ig_scope_is_null(wb->drawer_scope)) {
         ig_scope_dispose(wb->ctx, wb->drawer_scope);
@@ -550,22 +615,22 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
     char summary[64];
     snprintf(summary, sizeof(summary), "Comments (%u open)", open_n);
 
-    IG_MOUNT(wb->ctx, wb->drawer_body) {
+    MOUNT(wb->ctx, wb->drawer_body) {
         if (wb->drawer_tab_count > 1u) {
-            IG_BOX(&(ig_box_t){
+            BOX(
                 .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                            .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true, .no_shrink = true,
-            }) {
-                IG_SEGMENTED(&(ig_segmented_t){
+                            .gap = rem(0.4f), .w = pct(100.0f), .wrap = true, .no_shrink = true
+            ) {
+                SEGMENTED(
                     .labels = tab_labels, .count = wb->drawer_tab_count,
                     .active = wb->drawer_tab_sig,
                     .a11y_label = "Studio sidebar tab",
-                    .on_change = wb_on_drawer_tab_change, .ud = wb,
-                });
-                IG_ICON_BUTTON(&(ig_icon_btn_t){
+                    .on_change = wb_on_drawer_tab_change, .ud = wb
+                );
+                ICON_BUTTON(
                     .icon = IG_ICON_CLOSE, .a11y_label = "Close studio sidebar",
-                    .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb,
-                });
+                    .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb
+                );
             }
         }
 
@@ -574,28 +639,28 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
         } else if (sh_n > 0u && wb->drawer_tab == 2) {
             wb_render_shaders_tab(wb, list_max_h);
         } else {
-            IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true }) {
-                IG_TEXT(summary, &(ig_text_t){
+            ROW(.align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = rem(0.4f), .w = pct(100.0f), .wrap = true) {
+                TEXT(summary,
                     .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
-                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                });
-                IG_ROW(&(ig_row_t){ .align_y = IG_CENTER, .gap = ig_rem(0.25f) }) {
-                    IG_BUTTON(&(ig_btn_t){
+                    .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
+                );
+                ROW(.align_y = IG_CENTER, .gap = rem(0.25f)) {
+                    BUTTON(
                         .label = wb->show_resolved ? "Hide Done" : "Show Done",
                         .a11y_label = wb->show_resolved ? "Hide resolved pins on canvas" : "Show resolved pins on canvas",
                         .variant = IG_BTN_GHOST,
-                        .on_click = wb_on_drawer_toggle_resolved, .ud = wb,
-                    });
+                        .on_click = wb_on_drawer_toggle_resolved, .ud = wb
+                    );
                     if (wb->drawer_tab_count <= 1u) {
-                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                        ICON_BUTTON(
                             .icon = IG_ICON_CLOSE, .a11y_label = "Close comments drawer",
-                            .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb,
-                        });
+                            .variant = IG_BTN_GHOST, .on_click = wb_on_drawer_close_btn, .ud = wb
+                        );
                     }
                 }
             }
 
-            ig_node_t sc = ig_build_scroll(wb->ctx, &(ig_scroll_t){
+            ig_node_t sc = ig_build_scroll(wb->ctx, &(const ig_scroll_t){
                 .scroll_y = true, .w = ig_pct(100.0f),
             });
             {
@@ -604,85 +669,17 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
                 ig_node_set_layout(wb->ctx, sc, &sli);
             }
 
-            IG_INTO(sc) {
-                IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_pct(100.0f) }) {
+            INTO(sc) {
+                COL(.gap = rem(0.50f), .w = pct(100.0f)) {
                     if (wb->comment_count == 0u) {
-                        IG_TEXT("No review comments yet. Click Comment (Ctrl+Shift+C) and click any element to drop a pin.",
-                                &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                        TEXT("No review comments yet. Click Comment (Ctrl+Shift+C) and click any element to drop a pin.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
                     } else {
                         for (int pass = 0; pass < 2; pass++) {
                             bool want_res = (pass == 1);
                             for (uint32_t i = 0u; i < wb->comment_count; i++) {
                                 const wb_comment_t *c = &wb->comments[i];
                                 if (c->resolved != want_res) continue;
-
-                                wb_comment_cb_ud_t *cu = (wb_comment_cb_ud_t *)ig_scope_alloc(
-                                    wb->ctx, sizeof(wb_comment_cb_ud_t));
-                                if (cu) { cu->wb = wb; cu->comment_id = c->id; }
-
-                                char pid[24], meta[160], j_a11y[176], r_a11y[64], d_a11y[64];
-                                snprintf(pid, sizeof(pid), c->resolved ? "#%u Done" : "#%u", c->id);
-                                wb_format_target_header(c->target_kind, c->target_role, c->target_label,
-                                                        c->target_rect[2], c->target_rect[3], meta, sizeof(meta));
-                                snprintf(j_a11y, sizeof(j_a11y), "Jump to comment #%u on %s", c->id, c->route);
-                                snprintf(r_a11y, sizeof(r_a11y), "%s comment #%u", c->resolved ? "Reopen" : "Resolve", c->id);
-                                snprintf(d_a11y, sizeof(d_a11y), "Delete comment #%u", c->id);
-
-                                IG_BOX(&(ig_box_t){
-                                    .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                                                .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.32f),
-                                    .bg_tok = IG_TOK_SURFACE_BASE,
-                                                .border_tok = IG_TOK_NONE, .border_w = 0.0f,
-                                                .radius_rem = 0.55f,
-                                }) {
-                                    IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
-                                        IG_BADGE(&(ig_badge_t){
-                                            .text = pid,
-                                            .tone = c->resolved ? IG_TONE_SUCCESS : IG_TONE_WARNING,
-                                        });
-                                        IG_TEXT(c->route, &(ig_text_t){
-                                            .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
-                                            .overflow = IG_TEXT_ELLIPSIS,
-                                        });
-                                    }
-                                    if (c->ab_id[0]) {
-                                        char ab_tag[160];
-                                        snprintf(ab_tag, sizeof(ab_tag), "A/B: %.64s \xC2\xB7 %.56s",
-                                                 c->ab_id, c->ab_option_label[0] ? c->ab_option_label : "Option");
-                                        IG_BADGE(&(ig_badge_t){ .text = ab_tag, .tone = IG_TONE_ACCENT });
-                                    }
-                                    IG_TEXT(meta, &(ig_text_t){
-                                        .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true,
-                                        .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
-                                    });
-                                    IG_TEXT(c->text, &(ig_text_t){
-                                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-                                    });
-                                    if (c->reply[0]) {
-                                        char rep_line[540];
-                                        snprintf(rep_line, sizeof(rep_line), "Reply: %.500s", c->reply);
-                                        IG_TEXT(rep_line, &(ig_text_t){
-                                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                                        });
-                                    }
-                                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .wrap = true, .align_y = IG_CENTER }) {
-                                        IG_BUTTON(&(ig_btn_t){
-                                            .label = "Jump", .a11y_label = j_a11y,
-                                            .variant = IG_BTN_TINTED,
-                                            .on_click = wb_on_drawer_jump_btn, .ud = cu,
-                                        });
-                                        IG_BUTTON(&(ig_btn_t){
-                                            .label = c->resolved ? "Reopen" : "Resolve", .a11y_label = r_a11y,
-                                            .variant = IG_BTN_SURFACE,
-                                            .on_click = wb_on_thread_resolve_btn, .ud = cu,
-                                        });
-                                        IG_BUTTON(&(ig_btn_t){
-                                            .label = "Delete", .a11y_label = d_a11y,
-                                            .variant = IG_BTN_GHOST, .tone = IG_TONE_DANGER,
-                                            .on_click = wb_on_thread_delete_btn, .ud = cu,
-                                        });
-                                    }
-                                }
+                                wb_comments_mount_card_(wb, c);
                             }
                         }
                     }
@@ -786,7 +783,7 @@ static void wb_comments_rebuild_pins(ig_wb_t *wb) {
     wb->pins_scope = ig_scope_create(wb->ctx, wb->ui_scope);
     ig_scope_push(wb->ctx, wb->pins_scope);
 
-    IG_MOUNT(wb->ctx, wb->pins_layer) {
+    MOUNT(wb->ctx, wb->pins_layer) {
         for (uint32_t i = 0u; i < wb->comment_count; i++) {
             const wb_comment_t *c = &wb->comments[i];
             if (!wb_routes_equal(c->route, cur_route)) continue;
@@ -814,7 +811,7 @@ static void wb_comments_rebuild_pins(ig_wb_t *wb) {
             wb_sanitize_short(c->text, preview, sizeof(preview), 40u);
             snprintf(albl, sizeof(albl), "Comment #%u: %s", c->id, preview[0] ? preview : "Review pin");
 
-            ig_node_t pin = ig_build_box(wb->ctx, &(ig_box_t){
+            ig_node_t pin = ig_build_box(wb->ctx, &(const ig_box_t){
                 .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                             .min_w = ig_rem(2.05f), .min_h = ig_rem(1.85f),
                             .pad = ig_pad_xy_rem(0.38f, 0.15f),
@@ -839,8 +836,8 @@ static void wb_comments_rebuild_pins(ig_wb_t *wb) {
                 pli.pos     = IG_POS_ABSOLUTE;
                 ig_node_set_layout(wb->ctx, pin, &pli);
             }
-            IG_INTO(pin) {
-                ig_node_t ptxt = ig_build_text(wb->ctx, num_lbl, &(ig_text_t){
+            INTO(pin) {
+                ig_node_t ptxt = ig_build_text(wb->ctx, num_lbl, &(const ig_text_t){
                     .role = IG_TYPE_SMALL,
                     .fg_tok = c->resolved ? IG_TOK_SUCCESS_FG : IG_TOK_WARNING_ON,
                     .non_selectable = true,

@@ -97,27 +97,12 @@ typedef struct {
 #include "../examples/flagship_site/site_studio_templates.h"
 #include "../examples/flagship_site/site_studio_demos.h"
 
-/* ==================== Deduplicated String Pool ==================== */
-
-#define STR_NULL 0xFFFFFFFFu
-
-typedef struct {
-    char     *data;
-    uint32_t  size;
-    uint32_t  cap;
-    uint32_t *offs;
-    uint32_t  count;
-    uint32_t  ocap;
-} strpool_t;
-
-static void *xmalloc(size_t n) {
-    void *p = malloc(n ? n : 1u);
-    if (!p) {
-        fprintf(stderr, "ERROR: gen_site_data_blob out of memory (%zu B)\n", n);
-        exit(1);
-    }
-    return p;
-}
+/* ==================== Domain-Grouped & Suffix-Deduplicated String Pool ==================== */
+#include "ig_strpool_opt.h"
+typedef ig_opt_strpool_t strpool_t;
+#define sp_init     ig_sp_init
+#define sp_free     ig_sp_free
+#define sp_finalize ig_sp_finalize
 
 static void *xcalloc(size_t cnt, size_t sz) {
     void *p = calloc(cnt ? cnt : 1u, sz ? sz : 1u);
@@ -128,73 +113,35 @@ static void *xcalloc(size_t cnt, size_t sz) {
     return p;
 }
 
-static void *xrealloc(void *ptr, size_t n) {
-    void *p = realloc(ptr, n ? n : 1u);
-    if (!p) {
-        fprintf(stderr, "ERROR: gen_site_data_blob realloc out of memory (%zu B)\n", n);
-        exit(1);
-    }
-    return p;
-}
-
-static void sp_init(strpool_t *sp) {
-    sp->cap     = 16384u;
-    sp->data    = (char *)xmalloc(sp->cap);
-    sp->size    = 1u;
-    sp->data[0] = '\0'; /* offset 0 = "" */
-    sp->ocap    = 1024u;
-    sp->offs    = (uint32_t *)xmalloc(sp->ocap * sizeof(uint32_t));
-    sp->offs[0] = 0u;
-    sp->count   = 1u;
-}
-
-static uint32_t sp_intern(strpool_t *sp, const char *s) {
-    if (!s) return STR_NULL;
-    if (s[0] == '\0') return 0u;
-    for (uint32_t i = 0u; i < sp->count; i++) {
-        if (strcmp(sp->data + sp->offs[i], s) == 0) return sp->offs[i];
-    }
-    uint32_t slen = (uint32_t)strlen(s) + 1u;
-    if (sp->size + slen > sp->cap) {
-        while (sp->size + slen > sp->cap) sp->cap *= 2u;
-        sp->data = (char *)xrealloc(sp->data, sp->cap);
-    }
-    uint32_t off = sp->size;
-    memcpy(sp->data + off, s, slen);
-    sp->size += slen;
-    if (sp->count >= sp->ocap) {
-        sp->ocap *= 2u;
-        sp->offs = (uint32_t *)xrealloc(sp->offs, sp->ocap * sizeof(uint32_t));
-    }
-    sp->offs[sp->count++] = off;
-    return off;
-}
-
-static void sp_free(strpool_t *sp) {
-    free(sp->data);
-    free(sp->offs);
-}
-
 static uint32_t align4(uint32_t v) { return (v + 3u) & ~3u; }
 
-static bool compress_and_verify(const uint8_t *raw, uint32_t raw_size, uint32_t split_off,
-                                uint8_t **out_z, size_t *out_zlen, const char *label) {
+static bool compress_and_verify_shuffled(const uint8_t *raw, uint32_t raw_size,
+                                         uint32_t hdr_size, uint32_t split_off,
+                                         uint8_t **out_z, size_t *out_zlen, const char *label) {
+    uint8_t *sbuf = (uint8_t *)malloc(raw_size);
+    if (!sbuf) return false;
+    memcpy(sbuf, raw, raw_size);
+    ig_pod_byte_shuffle4(sbuf, hdr_size, split_off);
+
     size_t zlen = 0u;
-    uint8_t *zbuf = ig_deflate_raw_split(raw, raw_size, split_off, &zlen);
+    uint8_t *zbuf = ig_deflate_raw_split(sbuf, raw_size, split_off, &zlen);
     if (!zbuf || zlen == 0u) {
         fprintf(stderr, "ERROR: gen_site_data_blob deflate failed for %s\n", label);
+        free(sbuf);
         free(zbuf);
         return false;
     }
     uint8_t *check = (uint8_t *)malloc(raw_size);
     if (!check) {
+        free(sbuf);
         free(zbuf);
         return false;
     }
     size_t check_len = 0u;
     bool ok = ig_minipng_inflate_raw(zbuf, zlen, check, raw_size, &check_len) &&
-              check_len == raw_size && memcmp(raw, check, raw_size) == 0;
+              check_len == raw_size && memcmp(sbuf, check, raw_size) == 0;
     free(check);
+    free(sbuf);
     if (!ok) {
         fprintf(stderr, "ERROR: gen_site_data_blob roundtrip verify FAILED for %s\n", label);
         free(zbuf);
@@ -203,6 +150,24 @@ static bool compress_and_verify(const uint8_t *raw, uint32_t raw_size, uint32_t 
     *out_z    = zbuf;
     *out_zlen = zlen;
     return true;
+}
+
+static void emit_unshuffle_helper(FILE *fp, const char *fn_name) {
+    fprintf(fp,
+        "#if !defined(__wasm__) || defined(IG_SITE_BLOB_DEFLATE_WASM)\n"
+        "static void %s(unsigned char *buf, uint32_t off0, uint32_t off1, unsigned char *tmp) {\n"
+        "    if (off1 <= off0 + 4u) return;\n"
+        "    uint32_t n4 = (off1 - off0) / 4u;\n"
+        "    memcpy(tmp, buf + off0, (size_t)n4 * 4u);\n"
+        "    unsigned char *dst = buf + off0;\n"
+        "    for (uint32_t k = 0u; k < n4; k++) {\n"
+        "        dst[k * 4u + 0u] = tmp[0u * n4 + k];\n"
+        "        dst[k * 4u + 1u] = tmp[1u * n4 + k];\n"
+        "        dst[k * 4u + 2u] = tmp[2u * n4 + k];\n"
+        "        dst[k * 4u + 3u] = tmp[3u * n4 + k];\n"
+        "    }\n"
+        "}\n"
+        "#endif\n\n", fn_name);
 }
 
 static void emit_hex_array(FILE *fp, const char *arr_name, const uint8_t *zbuf, size_t zlen) {
@@ -279,40 +244,41 @@ static bool emit_docs_blob(const char *out_dir) {
 
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         const site_doc_page_t *p = site_get_doc_page(i);
-        d_recs[i].slug         = sp_intern(&sp, p->slug);
-        d_recs[i].section      = sp_intern(&sp, p->section);
-        d_recs[i].title        = sp_intern(&sp, p->title);
-        d_recs[i].subtitle     = sp_intern(&sp, p->subtitle);
-        d_recs[i].badge        = sp_intern(&sp, p->badge);
-        d_recs[i].lead         = sp_intern(&sp, p->lead);
-        d_recs[i].body_a       = sp_intern(&sp, p->body_a);
-        d_recs[i].heading_b    = sp_intern(&sp, p->heading_b);
-        d_recs[i].body_b       = sp_intern(&sp, p->body_b);
-        d_recs[i].code_title   = sp_intern(&sp, p->code_title);
-        d_recs[i].code_snippet = sp_intern(&sp, p->code_snippet);
-        d_recs[i].demo_title   = sp_intern(&sp, p->demo_title);
-        d_recs[i].demo_caption = sp_intern(&sp, p->demo_caption);
+        ig_sp_bind(&sp, &d_recs[i].slug,         p->slug,         IG_SP_DOM_META);
+        ig_sp_bind(&sp, &d_recs[i].section,      p->section,      IG_SP_DOM_META);
+        ig_sp_bind(&sp, &d_recs[i].title,        p->title,        IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &d_recs[i].subtitle,     p->subtitle,     IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &d_recs[i].badge,        p->badge,        IG_SP_DOM_META);
+        ig_sp_bind(&sp, &d_recs[i].lead,         p->lead,         IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &d_recs[i].body_a,       p->body_a,       IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &d_recs[i].heading_b,    p->heading_b,    IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &d_recs[i].body_b,       p->body_b,       IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &d_recs[i].code_title,   p->code_title,   IG_SP_DOM_META);
+        ig_sp_bind(&sp, &d_recs[i].code_snippet, p->code_snippet, IG_SP_DOM_CODE);
+        ig_sp_bind(&sp, &d_recs[i].demo_title,   p->demo_title,   IG_SP_DOM_META);
+        ig_sp_bind(&sp, &d_recs[i].demo_caption, p->demo_caption, IG_SP_DOM_PROSE);
 
         const site_doc_guide_t *g = site_get_doc_guide(i);
-        g_recs[i].chapter_num   = sp_intern(&sp, g->chapter_num);
-        g_recs[i].sidebar_label = sp_intern(&sp, g->sidebar_label);
-        g_recs[i].shell_cmd     = sp_intern(&sp, g->shell_cmd);
-        g_recs[i].shell_desc    = sp_intern(&sp, g->shell_desc);
-        g_recs[i].steps_heading = sp_intern(&sp, g->steps_heading);
+        ig_sp_bind(&sp, &g_recs[i].chapter_num,   g->chapter_num,   IG_SP_DOM_META);
+        ig_sp_bind(&sp, &g_recs[i].sidebar_label, g->sidebar_label, IG_SP_DOM_META);
+        ig_sp_bind(&sp, &g_recs[i].shell_cmd,     g->shell_cmd,     IG_SP_DOM_CODE);
+        ig_sp_bind(&sp, &g_recs[i].shell_desc,    g->shell_desc,    IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &g_recs[i].steps_heading, g->steps_heading, IG_SP_DOM_PROSE);
         g_recs[i].step_start    = s_pos;
         g_recs[i].step_count    = g->step_count;
-        g_recs[i].gotcha_title  = sp_intern(&sp, g->gotcha_title);
-        g_recs[i].gotcha_body   = sp_intern(&sp, g->gotcha_body);
+        ig_sp_bind(&sp, &g_recs[i].gotcha_title,  g->gotcha_title,  IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &g_recs[i].gotcha_body,   g->gotcha_body,   IG_SP_DOM_PROSE);
         for (uint32_t j = 0u; j < g->step_count; j++) {
-            s_recs[s_pos].num        = sp_intern(&sp, g->steps[j].num);
-            s_recs[s_pos].title      = sp_intern(&sp, g->steps[j].title);
-            s_recs[s_pos].body       = sp_intern(&sp, g->steps[j].body);
-            s_recs[s_pos].shell_cmd  = sp_intern(&sp, g->steps[j].shell_cmd);
-            s_recs[s_pos].code_title = sp_intern(&sp, g->steps[j].code_title);
-            s_recs[s_pos].code       = sp_intern(&sp, g->steps[j].code);
+            ig_sp_bind(&sp, &s_recs[s_pos].num,        g->steps[j].num,        IG_SP_DOM_META);
+            ig_sp_bind(&sp, &s_recs[s_pos].title,      g->steps[j].title,      IG_SP_DOM_PROSE);
+            ig_sp_bind(&sp, &s_recs[s_pos].body,       g->steps[j].body,       IG_SP_DOM_PROSE);
+            ig_sp_bind(&sp, &s_recs[s_pos].shell_cmd,  g->steps[j].shell_cmd,  IG_SP_DOM_CODE);
+            ig_sp_bind(&sp, &s_recs[s_pos].code_title, g->steps[j].code_title, IG_SP_DOM_META);
+            ig_sp_bind(&sp, &s_recs[s_pos].code,       g->steps[j].code,       IG_SP_DOM_CODE);
             s_pos++;
         }
     }
+    sp_finalize(&sp);
 
     docs_blob_hdr_t hdr;
     memset(&hdr, 0, sizeof(hdr));
@@ -334,7 +300,7 @@ static bool emit_docs_blob(const char *out_dir) {
 
     uint8_t *zbuf = NULL;
     size_t zlen = 0u;
-    bool ok = compress_and_verify(raw, raw_size, hdr.strtab_off, &zbuf, &zlen, "site_docs");
+    bool ok = compress_and_verify_shuffled(raw, raw_size, (uint32_t)sizeof(hdr), hdr.strtab_off, &zbuf, &zlen, "site_docs");
     if (!ok) { free(raw); return false; }
 
     char path[512];
@@ -351,34 +317,37 @@ static bool emit_docs_blob(const char *out_dir) {
             "#include <stddef.h>\n"
             "#include <stdint.h>\n"
             "#include <string.h>\n\n"
+            "#ifndef IGNI_SITE_DOCS_TYPES_DEFINED\n"
+            "#define IGNI_SITE_DOCS_TYPES_DEFINED\n"
             "#undef SITE_DOC_COUNT\n"
             "#define SITE_DOC_COUNT          %uu\n"
             "#define SITE_DOC_HANDBOOK_COUNT %uu\n"
             "#define SITE_DOC_API_IDX        %uu\n"
             "#define SITE_DOC_MAX_STEPS      %uu\n"
+            "typedef struct {\n"
+            "    const char *num;\n"
+            "    const char *title;\n"
+            "    const char *body;\n"
+            "    const char *shell_cmd;\n"
+            "    const char *code_title;\n"
+            "    const char *code;\n"
+            "} site_doc_step_t;\n\n"
+            "typedef struct {\n"
+            "    const char     *chapter_num;\n"
+            "    const char     *sidebar_label;\n"
+            "    const char     *shell_cmd;\n"
+            "    const char     *shell_desc;\n"
+            "    const char     *steps_heading;\n"
+            "    uint32_t        step_count;\n"
+            "    site_doc_step_t steps[SITE_DOC_MAX_STEPS];\n"
+            "    const char     *gotcha_title;\n"
+            "    const char     *gotcha_body;\n"
+            "} site_doc_guide_t;\n"
+            "#endif\n\n"
+            "#ifdef __wasm__\n"
             "#define SITE_DOCS_BLOB_RAW_SIZE %uu\n\n",
             (unsigned)SITE_DOC_COUNT, (unsigned)SITE_DOC_HANDBOOK_COUNT,
             (unsigned)SITE_DOC_API_IDX, (unsigned)SITE_DOC_MAX_STEPS, raw_size);
-    fputs(
-        "typedef struct {\n"
-        "    const char *num;\n"
-        "    const char *title;\n"
-        "    const char *body;\n"
-        "    const char *shell_cmd;\n"
-        "    const char *code_title;\n"
-        "    const char *code;\n"
-        "} site_doc_step_t;\n\n"
-        "typedef struct {\n"
-        "    const char     *chapter_num;\n"
-        "    const char     *sidebar_label;\n"
-        "    const char     *shell_cmd;\n"
-        "    const char     *shell_desc;\n"
-        "    const char     *steps_heading;\n"
-        "    uint32_t        step_count;\n"
-        "    site_doc_step_t steps[SITE_DOC_MAX_STEPS];\n"
-        "    const char     *gotcha_title;\n"
-        "    const char     *gotcha_body;\n"
-        "} site_doc_guide_t;\n\n", fp);
 
     fputs("#if defined(__wasm__) && !defined(IG_SITE_BLOB_DEFLATE_WASM)\n", fp);
     emit_hex_array(fp, "k_site_docs_blob_raw", raw, raw_size);
@@ -411,6 +380,7 @@ static bool emit_docs_blob(const char *out_dir) {
         "    if (off == 0xFFFFFFFFu || off >= st_len) return NULL;\n"
         "    return st + off;\n"
         "}\n\n", fp);
+    emit_unshuffle_helper(fp, "site_docs_unshuf_");
     fputs(
         "static void site_docs_ensure_(void) {\n"
         "    if (s_site_docs_ready) return;\n"
@@ -434,6 +404,9 @@ static bool emit_docs_blob(const char *out_dir) {
         "        (h.step_count > 0u && h.steps_off > SITE_DOCS_BLOB_RAW_SIZE - h.step_count * sizeof(site_docs_step_rec_t))) {\n"
         "        return;\n"
         "    }\n"
+        "#if !defined(__wasm__) || defined(IG_SITE_BLOB_DEFLATE_WASM)\n"
+        "    { unsigned char sh_tmp[16384]; if (h.strtab_off <= sizeof(sh_tmp)) site_docs_unshuf_(raw, (uint32_t)sizeof(h), h.strtab_off, sh_tmp); }\n"
+        "#endif\n"
         "    const char *st = (const char *)(raw + h.strtab_off);\n"
         "    uint32_t st_len = SITE_DOCS_BLOB_RAW_SIZE - h.strtab_off;\n", fp);
     fputs(
@@ -489,7 +462,10 @@ static bool emit_docs_blob(const char *out_dir) {
         "    site_docs_ensure_();\n"
         "    if (idx >= SITE_DOC_COUNT) idx = 0u;\n"
         "    return &s_site_docs_guides[idx];\n"
-        "}\n\n"
+        "}\n"
+        "#else\n"
+        "#include \"site_native_master_blob_z.h\"\n"
+        "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_DOCS_BLOB_Z_H */\n", fp);
     fclose(fp);
     printf("gen_site_data_blob: docs  (%u pages, %u steps) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
@@ -542,12 +518,12 @@ static bool emit_api_blob(const char *out_dir) {
 
     for (uint32_t i = 0u; i < SITE_API_SYM_COUNT; i++) {
         const site_api_sym_t *s = &k_site_api_syms[i];
-        s_recs[i].name         = sp_intern(&sp, s->name);
-        s_recs[i].category     = sp_intern(&sp, s->category);
-        s_recs[i].header       = sp_intern(&sp, s->header);
-        s_recs[i].chapter_slug = sp_intern(&sp, s->chapter_slug);
-        s_recs[i].signature    = sp_intern(&sp, s->signature);
-        s_recs[i].summary      = sp_intern(&sp, s->summary);
+        ig_sp_bind(&sp, &s_recs[i].name,         s->name,         IG_SP_DOM_IDENT);
+        ig_sp_bind(&sp, &s_recs[i].category,     s->category,     IG_SP_DOM_META);
+        ig_sp_bind(&sp, &s_recs[i].header,       s->header,       IG_SP_DOM_META);
+        ig_sp_bind(&sp, &s_recs[i].chapter_slug, s->chapter_slug, IG_SP_DOM_META);
+        ig_sp_bind(&sp, &s_recs[i].signature,    s->signature,    IG_SP_DOM_SIG);
+        ig_sp_bind(&sp, &s_recs[i].summary,      s->summary,      IG_SP_DOM_PROSE);
         s_recs[i].param_start  = p_pos;
         s_recs[i].related[0]   = s->related[0];
         s_recs[i].related[1]   = s->related[1];
@@ -555,12 +531,13 @@ static bool emit_api_blob(const char *out_dir) {
         s_recs[i].kind         = (uint8_t)s->kind;
         s_recs[i].param_count  = s->param_count;
         for (uint8_t j = 0u; j < s->param_count; j++) {
-            p_recs[p_pos].name = sp_intern(&sp, s->params[j].name);
-            p_recs[p_pos].type = sp_intern(&sp, s->params[j].type);
-            p_recs[p_pos].desc = sp_intern(&sp, s->params[j].desc);
+            ig_sp_bind(&sp, &p_recs[p_pos].name, s->params[j].name, IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &p_recs[p_pos].type, s->params[j].type, IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &p_recs[p_pos].desc, s->params[j].desc, IG_SP_DOM_PROSE);
             p_pos++;
         }
     }
+    sp_finalize(&sp);
 
     api_blob_hdr_t hdr;
     memset(&hdr, 0, sizeof(hdr));
@@ -580,7 +557,7 @@ static bool emit_api_blob(const char *out_dir) {
 
     uint8_t *zbuf = NULL;
     size_t zlen = 0u;
-    bool ok = compress_and_verify(raw, raw_size, hdr.strtab_off, &zbuf, &zlen, "site_api");
+    bool ok = compress_and_verify_shuffled(raw, raw_size, (uint32_t)sizeof(hdr), hdr.strtab_off, &zbuf, &zlen, "site_api");
     if (!ok) { free(raw); return false; }
 
     char path[512];
@@ -597,32 +574,35 @@ static bool emit_api_blob(const char *out_dir) {
             "#include <stddef.h>\n"
             "#include <stdint.h>\n"
             "#include <string.h>\n\n"
+            "#ifndef IGNI_SITE_API_TYPES_DEFINED\n"
+            "#define IGNI_SITE_API_TYPES_DEFINED\n"
             "#define SITE_API_SYM_COUNT     %uu\n"
+            "typedef enum {\n"
+            "    SITE_API_FUNC  = 0,\n"
+            "    SITE_API_MACRO = 1,\n"
+            "    SITE_API_TYPE  = 2\n"
+            "} site_api_kind_t;\n\n"
+            "typedef struct {\n"
+            "    const char *name;\n"
+            "    const char *type;\n"
+            "    const char *desc;\n"
+            "} site_api_param_t;\n\n"
+            "typedef struct {\n"
+            "    const char      *name;\n"
+            "    site_api_kind_t  kind;\n"
+            "    const char      *category;\n"
+            "    const char      *header;\n"
+            "    const char      *chapter_slug;\n"
+            "    const char      *signature;\n"
+            "    const char      *summary;\n"
+            "    uint8_t          param_count;\n"
+            "    site_api_param_t params[6];\n"
+            "    int16_t          related[3];\n"
+            "} site_api_sym_t;\n"
+            "#endif\n\n"
+            "#ifdef __wasm__\n"
             "#define SITE_API_BLOB_RAW_SIZE %uu\n\n",
             (unsigned)SITE_API_SYM_COUNT, raw_size);
-    fputs(
-        "typedef enum {\n"
-        "    SITE_API_FUNC  = 0,\n"
-        "    SITE_API_MACRO = 1,\n"
-        "    SITE_API_TYPE  = 2\n"
-        "} site_api_kind_t;\n\n"
-        "typedef struct {\n"
-        "    const char *name;\n"
-        "    const char *type;\n"
-        "    const char *desc;\n"
-        "} site_api_param_t;\n\n"
-        "typedef struct {\n"
-        "    const char      *name;\n"
-        "    site_api_kind_t  kind;\n"
-        "    const char      *category;\n"
-        "    const char      *header;\n"
-        "    const char      *chapter_slug;\n"
-        "    const char      *signature;\n"
-        "    const char      *summary;\n"
-        "    uint8_t          param_count;\n"
-        "    site_api_param_t params[6];\n"
-        "    int16_t          related[3];\n"
-        "} site_api_sym_t;\n\n", fp);
 
     fputs("#if defined(__wasm__) && !defined(IG_SITE_BLOB_DEFLATE_WASM)\n", fp);
     emit_hex_array(fp, "k_site_api_blob_raw", raw, raw_size);
@@ -651,6 +631,7 @@ static bool emit_api_blob(const char *out_dir) {
         "    if (off == 0xFFFFFFFFu || off >= st_len) return NULL;\n"
         "    return st + off;\n"
         "}\n\n", fp);
+    emit_unshuffle_helper(fp, "site_api_unshuf_");
     fputs(
         "static void site_api_ensure_(void) {\n"
         "    if (s_site_api_ready) return;\n"
@@ -673,6 +654,9 @@ static bool emit_api_blob(const char *out_dir) {
         "        (h.param_count > 0u && h.params_off > SITE_API_BLOB_RAW_SIZE - h.param_count * sizeof(site_api_param_rec_t))) {\n"
         "        return;\n"
         "    }\n"
+        "#if !defined(__wasm__) || defined(IG_SITE_BLOB_DEFLATE_WASM)\n"
+        "    { static unsigned char sh_tmp[65536]; if (h.strtab_off <= sizeof(sh_tmp)) site_api_unshuf_(raw, (uint32_t)sizeof(h), h.strtab_off, sh_tmp); }\n"
+        "#endif\n"
         "    const char *st = (const char *)(raw + h.strtab_off);\n"
         "    uint32_t st_len = SITE_API_BLOB_RAW_SIZE - h.strtab_off;\n", fp);
     fputs(
@@ -707,7 +691,10 @@ static bool emit_api_blob(const char *out_dir) {
         "    site_api_ensure_();\n"
         "    if (idx >= SITE_API_SYM_COUNT) idx = 0u;\n"
         "    return &s_site_api_syms[idx];\n"
-        "}\n\n"
+        "}\n"
+        "#else\n"
+        "#include \"site_native_master_blob_z.h\"\n"
+        "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_API_BLOB_Z_H */\n", fp);
     fclose(fp);
     printf("gen_site_data_blob: api   (%u syms, %u params) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
@@ -779,36 +766,37 @@ static bool emit_components_blob(const char *out_dir) {
 
     for (uint32_t i = 0u; i < SITE_COMP_COUNT; i++) {
         const site_comp_page_t *p = site_get_comp_page(i);
-        pg_recs[i].slug          = sp_intern(&sp, p->slug);
-        pg_recs[i].category      = sp_intern(&sp, p->category);
-        pg_recs[i].title         = sp_intern(&sp, p->title);
-        pg_recs[i].short_label   = sp_intern(&sp, p->short_label);
-        pg_recs[i].subtitle      = sp_intern(&sp, p->subtitle);
-        pg_recs[i].badge         = sp_intern(&sp, p->badge);
-        pg_recs[i].overview      = sp_intern(&sp, p->overview);
-        pg_recs[i].code_title    = sp_intern(&sp, p->code_title);
-        pg_recs[i].code_snippet  = sp_intern(&sp, p->code_snippet);
-        pg_recs[i].kb_contract   = sp_intern(&sp, p->kb_contract);
-        pg_recs[i].wcag_contract = sp_intern(&sp, p->wcag_contract);
+        ig_sp_bind(&sp, &pg_recs[i].slug,          p->slug,          IG_SP_DOM_META);
+        ig_sp_bind(&sp, &pg_recs[i].category,      p->category,      IG_SP_DOM_META);
+        ig_sp_bind(&sp, &pg_recs[i].title,         p->title,         IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &pg_recs[i].short_label,   p->short_label,   IG_SP_DOM_META);
+        ig_sp_bind(&sp, &pg_recs[i].subtitle,      p->subtitle,      IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &pg_recs[i].badge,         p->badge,         IG_SP_DOM_META);
+        ig_sp_bind(&sp, &pg_recs[i].overview,      p->overview,      IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &pg_recs[i].code_title,    p->code_title,    IG_SP_DOM_META);
+        ig_sp_bind(&sp, &pg_recs[i].code_snippet,  p->code_snippet,  IG_SP_DOM_CODE);
+        ig_sp_bind(&sp, &pg_recs[i].kb_contract,   p->kb_contract,   IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &pg_recs[i].wcag_contract, p->wcag_contract, IG_SP_DOM_PROSE);
         pg_recs[i].prop_start    = pr_pos;
         pg_recs[i].prop_count    = p->prop_count;
         for (uint32_t j = 0u; j < p->prop_count; j++) {
-            pr_recs[pr_pos].name    = sp_intern(&sp, p->props[j].name);
-            pr_recs[pr_pos].type    = sp_intern(&sp, p->props[j].type);
-            pr_recs[pr_pos].def_val = sp_intern(&sp, p->props[j].def_val);
-            pr_recs[pr_pos].desc    = sp_intern(&sp, p->props[j].desc);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].name,    p->props[j].name,    IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].type,    p->props[j].type,    IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].def_val, p->props[j].def_val, IG_SP_DOM_IDENT);
+            ig_sp_bind(&sp, &pr_recs[pr_pos].desc,    p->props[j].desc,    IG_SP_DOM_PROSE);
             pr_pos++;
         }
     }
 
     for (uint32_t i = 0u; i < cat_n; i++) {
-        cat_recs[i].name     = sp_intern(&sp, cat[i].name);
-        cat_recs[i].category = sp_intern(&sp, cat[i].category);
+        ig_sp_bind(&sp, &cat_recs[i].name,     cat[i].name,     IG_SP_DOM_IDENT);
+        ig_sp_bind(&sp, &cat_recs[i].category, cat[i].category, IG_SP_DOM_META);
         cat_recs[i].page_idx = cat[i].page_idx;
-        cat_recs[i].badge    = sp_intern(&sp, cat[i].badge);
-        cat_recs[i].summary  = sp_intern(&sp, cat[i].summary);
+        ig_sp_bind(&sp, &cat_recs[i].badge,    cat[i].badge,    IG_SP_DOM_META);
+        ig_sp_bind(&sp, &cat_recs[i].summary,  cat[i].summary,  IG_SP_DOM_PROSE);
         cat_recs[i].icon     = (uint32_t)cat[i].icon;
     }
+    sp_finalize(&sp);
 
     comp_blob_hdr_t hdr;
     memset(&hdr, 0, sizeof(hdr));
@@ -831,7 +819,7 @@ static bool emit_components_blob(const char *out_dir) {
 
     uint8_t *zbuf = NULL;
     size_t zlen = 0u;
-    bool ok = compress_and_verify(raw, raw_size, hdr.strtab_off, &zbuf, &zlen, "site_components");
+    bool ok = compress_and_verify_shuffled(raw, raw_size, (uint32_t)sizeof(hdr), hdr.strtab_off, &zbuf, &zlen, "site_components");
     if (!ok) { free(raw); return false; }
 
     char path[512];
@@ -848,7 +836,11 @@ static bool emit_components_blob(const char *out_dir) {
             "#include <stddef.h>\n"
             "#include <stdint.h>\n"
             "#include <string.h>\n\n"
+            "#ifndef IGNI_SITE_COMP_TYPES_DEFINED\n"
+            "#define IGNI_SITE_COMP_TYPES_DEFINED\n"
             "#define SITE_COMP_PROP_TOTAL    %uu\n"
+            "#endif\n"
+            "#ifdef __wasm__\n"
             "#define SITE_COMP_BLOB_RAW_SIZE %uu\n\n",
             total_props ? total_props : 1u, raw_size);
 
@@ -884,6 +876,7 @@ static bool emit_components_blob(const char *out_dir) {
         "    if (off == 0xFFFFFFFFu || off >= st_len) return NULL;\n"
         "    return st + off;\n"
         "}\n\n", fp);
+    emit_unshuffle_helper(fp, "site_comp_unshuf_");
     fputs(
         "static void site_comp_ensure_(void) {\n"
         "    if (s_site_comp_ready) return;\n"
@@ -907,6 +900,9 @@ static bool emit_components_blob(const char *out_dir) {
         "        (h.cat_count > 0u && h.cat_off > SITE_COMP_BLOB_RAW_SIZE - h.cat_count * sizeof(site_comp_cat_rec_t))) {\n"
         "        return;\n"
         "    }\n"
+        "#if !defined(__wasm__) || defined(IG_SITE_BLOB_DEFLATE_WASM)\n"
+        "    { unsigned char sh_tmp[16384]; if (h.strtab_off <= sizeof(sh_tmp)) site_comp_unshuf_(raw, (uint32_t)sizeof(h), h.strtab_off, sh_tmp); }\n"
+        "#endif\n"
         "    const char *st = (const char *)(raw + h.strtab_off);\n"
         "    uint32_t st_len = SITE_COMP_BLOB_RAW_SIZE - h.strtab_off;\n", fp);
     fputs(
@@ -962,7 +958,10 @@ static bool emit_components_blob(const char *out_dir) {
         "    site_comp_ensure_();\n"
         "    if (out_count) *out_count = s_site_comp_cat_count;\n"
         "    return s_site_comp_catalog;\n"
-        "}\n\n"
+        "}\n"
+        "#else\n"
+        "#include \"site_native_master_blob_z.h\"\n"
+        "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_COMPONENTS_BLOB_Z_H */\n", fp);
     fclose(fp);
     printf("gen_site_data_blob: comps (%u pages, %u props, %u catalog) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
@@ -995,12 +994,13 @@ static bool emit_studio_blob(const char *out_dir) {
     studio_tmpl_rec_t *recs = (studio_tmpl_rec_t *)xcalloc(SITE_STUDIO_TEMPLATE_COUNT, sizeof(*recs));
     for (uint32_t i = 0u; i < SITE_STUDIO_TEMPLATE_COUNT; i++) {
         const site_studio_template_t *t = site_get_studio_template(i);
-        recs[i].id         = sp_intern(&sp, t->id);
-        recs[i].name       = sp_intern(&sp, t->name);
-        recs[i].short_name = sp_intern(&sp, t->short_name);
-        recs[i].tagline    = sp_intern(&sp, t->tagline);
-        recs[i].source     = sp_intern(&sp, t->source);
+        ig_sp_bind(&sp, &recs[i].id,         t->id,         IG_SP_DOM_META);
+        ig_sp_bind(&sp, &recs[i].name,       t->name,       IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &recs[i].short_name, t->short_name, IG_SP_DOM_META);
+        ig_sp_bind(&sp, &recs[i].tagline,    t->tagline,    IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &recs[i].source,     t->source,     IG_SP_DOM_CODE);
     }
+    sp_finalize(&sp);
 
     studio_blob_hdr_t hdr;
     memset(&hdr, 0, sizeof(hdr));
@@ -1018,7 +1018,7 @@ static bool emit_studio_blob(const char *out_dir) {
 
     uint8_t *zbuf = NULL;
     size_t zlen = 0u;
-    bool ok = compress_and_verify(raw, raw_size, hdr.strtab_off, &zbuf, &zlen, "site_studio");
+    bool ok = compress_and_verify_shuffled(raw, raw_size, 0u, 0u, &zbuf, &zlen, "site_studio");
     if (!ok) { free(raw); return false; }
 
     char path[512];
@@ -1035,15 +1035,19 @@ static bool emit_studio_blob(const char *out_dir) {
             "#include <stddef.h>\n"
             "#include <stdint.h>\n"
             "#include <string.h>\n\n"
+            "#ifndef IGNI_SITE_STUDIO_TYPES_DEFINED\n"
+            "#define IGNI_SITE_STUDIO_TYPES_DEFINED\n"
             "#define SITE_STUDIO_TEMPLATE_COUNT %uu\n"
-            "#define SITE_STUDIO_BLOB_RAW_SIZE  %uu\n\n"
             "typedef struct {\n"
             "    const char *id;\n"
             "    const char *name;\n"
             "    const char *short_name;\n"
             "    const char *tagline;\n"
             "    const char *source;\n"
-            "} site_studio_template_t;\n\n",
+            "} site_studio_template_t;\n"
+            "#endif\n"
+            "#ifdef __wasm__\n"
+            "#define SITE_STUDIO_BLOB_RAW_SIZE  %uu\n\n",
             (unsigned)SITE_STUDIO_TEMPLATE_COUNT, raw_size);
 
     fputs("#if defined(__wasm__) && !defined(IG_SITE_BLOB_DEFLATE_WASM)\n", fp);
@@ -1105,7 +1109,10 @@ static bool emit_studio_blob(const char *out_dir) {
         "    site_studio_ensure_();\n"
         "    if (idx >= SITE_STUDIO_TEMPLATE_COUNT) idx = 0u;\n"
         "    return &s_site_studio_tmpls[idx];\n"
-        "}\n\n"
+        "}\n"
+        "#else\n"
+        "#include \"site_native_master_blob_z.h\"\n"
+        "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_STUDIO_BLOB_Z_H */\n", fp);
     fclose(fp);
     printf("gen_site_data_blob: studio (%u templates) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
@@ -1153,25 +1160,26 @@ static bool emit_studio_demos_blob(const char *out_dir) {
         k_studio_pins_after,
     };
     uint32_t src_offs[8];
-    for (uint32_t i = 0u; i < 8u; i++) src_offs[i] = sp_intern(&sp, srcs[i]);
+    for (uint32_t i = 0u; i < 8u; i++) ig_sp_bind(&sp, &src_offs[i], srcs[i], IG_SP_DOM_CODE);
 
     sd_sess_rec_t srs[STUDIO_SESSION_COUNT];
     memset(srs, 0, sizeof(srs));
     for (uint32_t i = 0u; i < STUDIO_SESSION_COUNT; i++) {
         const studio_session_spec_t *ss = studio_get_session(i);
         srs[i].id          = (uint32_t)ss->id;
-        srs[i].label       = sp_intern(&sp, ss->label);
-        srs[i].user_prompt = sp_intern(&sp, ss->user_prompt);
-        srs[i].summary     = sp_intern(&sp, ss->summary);
+        ig_sp_bind(&sp, &srs[i].label,       ss->label,       IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &srs[i].user_prompt, ss->user_prompt, IG_SP_DOM_PROSE);
+        ig_sp_bind(&sp, &srs[i].summary,     ss->summary,     IG_SP_DOM_PROSE);
         srs[i].step_count  = ss->step_count;
         for (uint32_t k = 0u; k < STUDIO_MAX_STEPS; k++) {
-            srs[i].steps[k].prompt_or_reply = sp_intern(&sp, ss->steps[k].prompt_or_reply);
-            srs[i].steps[k].tool_label      = sp_intern(&sp, ss->steps[k].tool_label);
-            srs[i].steps[k].code_title      = sp_intern(&sp, ss->steps[k].code_title);
-            srs[i].steps[k].code_src        = sp_intern(&sp, ss->steps[k].code_src);
+            ig_sp_bind(&sp, &srs[i].steps[k].prompt_or_reply, ss->steps[k].prompt_or_reply, IG_SP_DOM_PROSE);
+            ig_sp_bind(&sp, &srs[i].steps[k].tool_label,      ss->steps[k].tool_label,      IG_SP_DOM_META);
+            ig_sp_bind(&sp, &srs[i].steps[k].code_title,      ss->steps[k].code_title,      IG_SP_DOM_META);
+            ig_sp_bind(&sp, &srs[i].steps[k].code_src,        ss->steps[k].code_src,        IG_SP_DOM_CODE);
             srs[i].steps[k].action          = (uint32_t)ss->steps[k].action;
         }
     }
+    sp_finalize(&sp);
 
     sd_blob_hdr_t hdr;
     uint32_t off = align4((uint32_t)sizeof(hdr));
@@ -1189,7 +1197,7 @@ static bool emit_studio_demos_blob(const char *out_dir) {
 
     uint8_t *zbuf = NULL;
     size_t zlen = 0u;
-    bool ok = compress_and_verify(raw, raw_size, hdr.strtab_off, &zbuf, &zlen, "site_studio_demos");
+    bool ok = compress_and_verify_shuffled(raw, raw_size, 0u, 0u, &zbuf, &zlen, "site_studio_demos");
     if (!ok) { free(raw); return false; }
 
     char path[512];
@@ -1206,10 +1214,11 @@ static bool emit_studio_demos_blob(const char *out_dir) {
             "#include <stddef.h>\n"
             "#include <stdint.h>\n"
             "#include <string.h>\n\n"
+            "#ifndef IGNI_SITE_SD_TYPES_DEFINED\n"
+            "#define IGNI_SITE_SD_TYPES_DEFINED\n"
             "#define STUDIO_SESSION_COUNT 3u\n"
             "#define STUDIO_GUIDED_COUNT  3u\n"
             "#define STUDIO_MAX_STEPS     4u\n"
-            "#define SITE_STUDIO_DEMOS_RAW_SIZE %uu\n\n"
             "typedef enum {\n"
             "    STUDIO_SESS_BUILD_AUDIT = 0, STUDIO_SESS_AB_REVIEW = 1,\n"
             "    STUDIO_SESS_REVIEW_PINS = 2\n"
@@ -1234,7 +1243,10 @@ static bool emit_studio_demos_blob(const char *out_dir) {
             "} studio_session_spec_t;\n\n"
             "static const char *const k_studio_thread_labels[STUDIO_SESSION_COUNT] = {\n"
             "    \"Build & Audit (Demo)\", \"A/B Review (Demo)\", \"Review Pins (Demo)\"\n"
-            "};\n\n", raw_size);
+            "};\n"
+            "#endif\n"
+            "#ifdef __wasm__\n"
+            "#define SITE_STUDIO_DEMOS_RAW_SIZE %uu\n\n", raw_size);
 
     fputs("#if defined(__wasm__) && !defined(IG_SITE_BLOB_DEFLATE_WASM)\n", fp);
     emit_hex_array(fp, "k_site_sd_blob_raw", raw, raw_size);
@@ -1309,7 +1321,10 @@ static bool emit_studio_demos_blob(const char *out_dir) {
         "    if (opt_idx == 1) return k_studio_ab_baked_a;\n"
         "    if (opt_idx == 2) return k_studio_ab_baked_b;\n"
         "    return k_studio_ab_baked_orig;\n"
-        "}\n\n"
+        "}\n"
+        "#else\n"
+        "#include \"site_native_master_blob_z.h\"\n"
+        "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H */\n", fp);
     fclose(fp);
     printf("gen_site_data_blob: studio_demos (3 sessions, 8 C11 sources) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
@@ -1318,6 +1333,9 @@ static bool emit_studio_demos_blob(const char *out_dir) {
     free(zbuf);
     return true;
 }
+
+#include "gen_site_copy_blob.h"
+#include "gen_site_master_blob.h"
 
 int main(int argc, char **argv) {
     if (argc != 2) {
@@ -1340,10 +1358,12 @@ int main(int argc, char **argv) {
             return 1;
         }
     }
-    if (!emit_docs_blob(out_dir))         return 1;
-    if (!emit_api_blob(out_dir))          return 1;
-    if (!emit_components_blob(out_dir))   return 1;
-    if (!emit_studio_blob(out_dir))       return 1;
-    if (!emit_studio_demos_blob(out_dir)) return 1;
+    if (!emit_docs_blob(out_dir))          return 1;
+    if (!emit_api_blob(out_dir))           return 1;
+    if (!emit_components_blob(out_dir))    return 1;
+    if (!emit_studio_blob(out_dir))        return 1;
+    if (!emit_studio_demos_blob(out_dir))  return 1;
+    if (!emit_site_copy_blob(out_dir))     return 1;
+    if (!emit_native_master_blob(out_dir)) return 1;
     return 0;
 }

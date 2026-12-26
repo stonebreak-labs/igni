@@ -192,8 +192,8 @@ static int cmd_diff(int argc, char **argv) {
     int tol = 0; /* exact 0-LSB default: never silently mask 1..3 LSB drift */
     const char *out_path = NULL;
     for (int i = 2; i < argc; i++) {
-        if (strcmp(argv[i], "--min-pct") == 0 && i + 1 < argc) min_pct = atof(argv[++i]);
-        else if (strcmp(argv[i], "--max-pct") == 0 && i + 1 < argc) max_pct = atof(argv[++i]);
+        if (strcmp(argv[i], "--min-pct") == 0 && i + 1 < argc) min_pct = ig_tool_strtod(argv[++i], NULL);
+        else if (strcmp(argv[i], "--max-pct") == 0 && i + 1 < argc) max_pct = ig_tool_strtod(argv[++i], NULL);
         else if (strcmp(argv[i], "--tol") == 0 && i + 1 < argc) { tol = atoi(argv[++i]); if (tol < 0) tol = 0; }
         else if (strcmp(argv[i], "--out") == 0 && i + 1 < argc) out_path = argv[++i];
     }
@@ -412,7 +412,7 @@ static bool extract_json_f64(const char *json, const char *key, double *out) {
     p += strlen(pat);
     while (*p && isspace((unsigned char)*p)) p++;
     char *ep = NULL;
-    double v = strtod(p, &ep);
+    double v = ig_tool_strtod(p, &ep);
     if (ep == p) return false;
     *out = v;
     return true;
@@ -922,7 +922,7 @@ static int run_assert_pixel_changed(const char *args) {
     }
     while (next_token_cli(&p, tok, sizeof(tok))) {
         if (strcmp(tok, "--min-pct") == 0 && next_token_cli(&p, tok, sizeof(tok))) {
-            min_pct = atof(tok);
+            min_pct = ig_tool_strtod(tok, NULL);
         }
     }
     double pct = 0.0;
@@ -995,7 +995,19 @@ static int run_screenshot_full(const char *sock, const char *args) {
 
     double sr_x = 0.0, sr_y = 0.0, sr_w = 0.0, sr_h = 0.0;
     const char *srp = strstr(resp, "\"scroll_rect\":[");
-    if (srp) (void)sscanf(srp + strlen("\"scroll_rect\":["), "%lf,%lf,%lf,%lf", &sr_x, &sr_y, &sr_w, &sr_h);
+    if (srp) {
+        const char *qp = srp + strlen("\"scroll_rect\":[");
+        double vals[4] = { 0.0, 0.0, 0.0, 0.0 };
+        bool ok4 = true;
+        for (int k = 0; k < 4; k++) {
+            while (*qp && (isspace((unsigned char)*qp) || (k > 0 && *qp == ','))) qp++;
+            char *ep = NULL;
+            vals[k] = ig_tool_strtod(qp, &ep);
+            if (!ep || ep == qp) { ok4 = false; break; }
+            qp = ep;
+        }
+        if (ok4) { sr_x = vals[0]; sr_y = vals[1]; sr_w = vals[2]; sr_h = vals[3]; }
+    }
 
     char fold_paths[32][512];
     double fold_sy[32];

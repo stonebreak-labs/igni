@@ -13,7 +13,7 @@
 #define SITE_COMP_COUNT        18u
 #define SITE_COMP_CATALOG_MAX  65u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         18u
+#define SITE_DOC_COUNT         19u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 typedef struct {
@@ -38,9 +38,10 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "backends",      "Builds, Linking & WebAssembly",                "Backends"      },
     { "igni-cli",      "The igni CLI, Workbench & Agent Workflow",     "igni CLI"      },
     { "async-data",    "Async Data & Networking",                      "Async Data"    },
-    { "platform-apis", "GPU Images, Temporal & OS Plumbing",           "Platform APIs" },
-    { "canvas-motion", "2D Canvas, Custom Vectors & Motion",           "Canvas & Motion" },
-    { "api",           "C11 API Reference",                            "API Reference" },
+    { "platform-apis",     "GPU Images, Temporal & OS Plumbing",                 "Platform APIs"     },
+    { "canvas-motion",     "2D Canvas, Custom Vectors & Motion",                 "Canvas & Motion"   },
+    { "custom-components", "Authoring Custom Components & C11 Widget Libraries", "Custom Components" },
+    { "api",               "C11 API Reference",                                  "API Reference"     },
 };
 
 static const site_slug_meta_t k_site_comp_meta[SITE_COMP_COUNT] = {
@@ -75,6 +76,9 @@ static inline uint32_t site_find_doc_slug(const char *slug) {
     if (strcmp(slug, "reactivity") == 0)             eff = "signals";
     else if (strcmp(slug, "accessibility") == 0)     eff = "wcag";
     else if (strcmp(slug, "backends-devtools") == 0) eff = "backends";
+    else if (strcmp(slug, "custom_components") == 0 ||
+             strcmp(slug, "custom-component") == 0 ||
+             strcmp(slug, "slotted-containers") == 0) eff = "custom-components";
     for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
         if (strcmp(k_site_doc_meta[i].slug, eff) == 0) return i;
     }

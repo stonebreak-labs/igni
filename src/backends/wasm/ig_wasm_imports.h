@@ -2,6 +2,17 @@
 #define IG_WASM_IMPORTS_H
 
 extern uint32_t g_ig_typo_ext_registered;
+extern uint32_t g_ig_spans_registered;
+extern uint32_t g_ig_wrapped_spans_registered;
+extern uint32_t g_ig_span_pills_registered;
+extern uint32_t g_ig_router_hooks_registered;
+extern uint32_t g_ig_href_registered;
+extern uint32_t g_ig_blur_registered;
+extern uint32_t g_ig_shader_hooks_registered;
+extern uint32_t g_ig_image_hooks_registered;
+extern uint32_t g_ig_drs_registered;
+extern uint32_t g_ig_frame_subs_registered;
+extern uint32_t g_ig_find_hooks_registered;
 
 /* ==================== Imported JS Host Functions (site/igni_host.js) ==================== */
 
@@ -49,6 +60,7 @@ extern void     ig_wasm_js_image_update(uint32_t img_id, const uint8_t *pixels,
 extern void     ig_wasm_js_image_external(uint32_t img_id, uint32_t web_handle_id,
                                           uint32_t w, uint32_t h, uint32_t flags);
 extern void     ig_wasm_js_image_destroy(uint32_t img_id);
+extern uint32_t (*g_ig_image_drain_fn)(ig_ctx_t *ctx, ig_image_sync_cb_t cb, void *ud);
 
 /* ==================== Shared 256-Byte GPU Quad & Draw Op Stream ==================== */
 
@@ -129,6 +141,11 @@ static ig_wasm_studio_info_t  g_studio_info;
 static ig_wasm_studio_hooks_t g_studio_hooks;
 static bool                    g_studio_hooks_set = false;
 static char                    g_studio_diag_buf[4096];
+
+static uint32_t                g_aux_chunk_registered = 0u;
+static char                    g_aux_chunk_name[48];
+static ig_wasm_aux_chunk_fn    g_aux_chunk_cb = NULL;
+static void                   *g_aux_chunk_ud = NULL;
 
 static ig_wasm_app_t  g_app_desc;
 static bool            g_app_registered = false;
@@ -251,6 +268,24 @@ void ig_wasm_studio_register(const ig_wasm_studio_hooks_t *hooks) {
 void ig_wasm_studio_compile_run(const char *src, uint32_t len) {
     if (!src || len == 0u) return;
     ig_studio_compile_run(src, len);
+}
+
+void ig_wasm_request_aux_chunk(const char *chunk, const char *entry,
+                               ig_wasm_aux_chunk_fn on_ready, void *ud) {
+    if (!chunk || !chunk[0] || !entry || !entry[0]) return;
+    g_aux_chunk_registered = 1u;
+    uint32_t idx = ig_wasm_js_chunk_request(chunk, (uint32_t)strlen(chunk),
+                                            entry, (uint32_t)strlen(entry));
+    if (idx != 0u) {
+        if (on_ready) on_ready(g_ctx, (uintptr_t)idx, ud);
+        return;
+    }
+    size_t clen = strlen(chunk);
+    if (clen >= sizeof(g_aux_chunk_name)) clen = sizeof(g_aux_chunk_name) - 1u;
+    memcpy(g_aux_chunk_name, chunk, clen);
+    g_aux_chunk_name[clen] = '\0';
+    g_aux_chunk_cb = on_ready;
+    g_aux_chunk_ud = ud;
 }
 
 __attribute__((export_name("ig_wasm_studio_sandbox_info")))

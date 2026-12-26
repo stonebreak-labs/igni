@@ -844,7 +844,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
 
     const char *label = (spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Data grid";
 
-    ig_node_t root = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t root = ig_build_box(ctx, &(const ig_box_t){
                     .dir  = IG_DIR_COL,
             .fill = spec->fill,
             .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
@@ -911,7 +911,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     ig_builder_push(ctx, root);
 
     /* Inner column canvas (guarantees header + virtual body scroll horizontally in 1:1 lockstep) */
-    dg->inner = ig_build_box(ctx, &(ig_box_t){
+    dg->inner = ig_build_box(ctx, &(const ig_box_t){
                     .dir   = IG_DIR_COL,
             .w     = ig_pct(100.0f),
             .h     = ig_pct(100.0f),
@@ -920,7 +920,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     ig_builder_push(ctx, dg->inner);
 
     /* Sticky Header Row */
-    dg->header_row = ig_build_box(ctx, &(ig_box_t){
+    dg->header_row = ig_build_box(ctx, &(const ig_box_t){
                     .dir       = IG_DIR_ROW,
             .align_y   = IG_CENTER,
             .w         = ig_pct(100.0f),
@@ -933,7 +933,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
 
     for (uint32_t c = 0u; c < spec->col_count; c++) {
         const char *title = (spec->cols[c].title && spec->cols[c].title[0]) ? spec->cols[c].title : "Column";
-        ig_node_t hc = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t hc = ig_build_box(ctx, &(const ig_box_t){
                             .dir           = IG_DIR_ROW,
                 .align_y       = IG_CENTER,
                 .gap           = ig_rem(0.30f),
@@ -952,7 +952,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
         if (dg->cols[c].sortable) ig_a11y_set_states(ctx, hc, IG_A11Y_STATE_FOCUSABLE, true);
 
         ig_builder_push(ctx, hc);
-        ig_build_text(ctx, title, &(ig_text_t){
+        ig_build_text(ctx, title, &(const ig_text_t){
             .role           = IG_TYPE_SMALL,
             .fg_tok         = IG_TOK_FG_SECONDARY,
             .overflow       = IG_TEXT_ELLIPSIS,
@@ -960,7 +960,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
             .non_selectable = true,
         });
         if (dg->cols[c].sortable) {
-            dg->cols[c].hdr_icon = ig_build_icon(ctx, IG_ICON_CHEVRON_UP, &(ig_icon_spec_t){
+            dg->cols[c].hdr_icon = ig_build_icon(ctx, IG_ICON_CHEVRON_UP, &(const ig_icon_spec_t){
                 .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG,
             });
             ig_node_set_display(ctx, dg->cols[c].hdr_icon, IG_DISPLAY_NONE);
@@ -982,7 +982,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
         if (dg->cols[c].resizable) {
             char rlbl[96];
             snprintf(rlbl, sizeof(rlbl), "Resize %.64s column", title);
-            ig_node_t rh = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t rh = ig_build_box(ctx, &(const ig_box_t){
                                     .dir       = IG_DIR_ROW,
                     .align_x   = IG_CENTER,
                     .align_y   = IG_CENTER,
@@ -994,7 +994,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
                 .a11y_label = rlbl,
             });
             ig_builder_push(ctx, rh);
-            ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
+            ig_node_t bar = ig_build_box(ctx, &(const ig_box_t){
                 .w = ig_px(1.0f), .h = ig_rem(1.15f),
                 .bg_tok = IG_TOK_BORDER_SUBTLE,
             });
@@ -1021,7 +1021,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
 
     /* Subtle 1px horizontal hairline separating header from scrolling rows */
     {
-        ig_node_t hdiv = ig_build_box(ctx, &(ig_box_t){
+        ig_node_t hdiv = ig_build_box(ctx, &(const ig_box_t){
             .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
             .bg_tok = IG_TOK_BORDER_SUBTLE,
         });
@@ -1031,7 +1031,7 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     /* Vertically scrolling virtualized body viewport */
     char vlbl[96];
     snprintf(vlbl, sizeof(vlbl), "%.72s rows", label);
-    dg->viewport = ig_build_box(ctx, &(ig_box_t){
+    dg->viewport = ig_build_box(ctx, &(const ig_box_t){
                     .dir           = IG_DIR_COL,
             .w             = ig_pct(100.0f),
             .h             = ig_grow(1.0f),

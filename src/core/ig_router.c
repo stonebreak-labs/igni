@@ -478,13 +478,13 @@ static void ig_router_free_rt(ig_router_rt_t *rt) {
 static void ig_router_default_loading(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
     IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
+        IG_BOX(&(const ig_box_t){
             .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_rem(2.0f), .gap = ig_rem(0.5f),
             .role   = IG_A11Y_ROLE_REGION,
             .a11y_label = "Loading route",
         }) {
-            IG_TEXT("Loading view...", &(ig_text_t){
+            IG_TEXT("Loading view...", &(const ig_text_t){
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .non_selectable = true,
             });
         }
@@ -494,13 +494,13 @@ static void ig_router_default_loading(ig_ctx_t *ctx, ig_node_t parent, void *ud)
 static void ig_router_default_fallback(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
     IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
+        IG_BOX(&(const ig_box_t){
             .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_rem(2.0f), .gap = ig_rem(0.5f),
             .role   = IG_A11Y_ROLE_REGION,
             .a11y_label = "Page not found",
         }) {
-            IG_TEXT("404 — Route not found", &(ig_text_t){
+            IG_TEXT("404 — Route not found", &(const ig_text_t){
                 .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
             });
         }
@@ -1011,6 +1011,7 @@ ig_node_t ig_router(ig_ctx_t *ctx, ig_node_t parent, const ig_router_t *spec) {
     rt->can_forward_sig = ig_sig_bool(ctx, false);
 
     ctx->router_ptr             = rt;
+    g_ig_router_hooks_registered = 1u;
     ctx->router_post_layout     = ig_router_post_layout;
     ctx->router_go              = ig_router_go;
     ctx->router_prefetch        = ig_router_prefetch;

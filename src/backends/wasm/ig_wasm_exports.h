@@ -199,7 +199,7 @@ void ig_wasm_set_mods(uint32_t mods) {
 
 __attribute__((export_name("ig_wasm_hovered_href_len")))
 uint32_t ig_wasm_hovered_href_len(void) {
-    if (!g_ctx) return 0u;
+    if (!g_ig_href_registered || !g_ctx) return 0u;
     ig_node_t hov = ig_hovered_node(g_ctx);
     while (!ig_node_is_null(hov)) {
         const char *href = ig_a11y_get_href(g_ctx, hov);
@@ -378,14 +378,16 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
     }
     ig_win_t target_win = wasm_active_input_win();
     bool find_consumed = false;
+    bool is_ctrl_f     = false;
     if (pressed && ((mods & IG_MOD_ALT) == 0u)) {
         uint32_t ch = (key >= IG_KEY_CHAR) ? (key - IG_KEY_CHAR) : 0u;
         if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
         bool mod_cmd = (mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u;
         if (mod_cmd && ((mods & IG_MOD_SHIFT) == 0u) && ch == 'f') {
-            find_consumed = ig_ctx_has_find_win(g_ctx, target_win);
+            is_ctrl_f     = true;
+            find_consumed = g_ig_find_hooks_registered != 0u && ig_ctx_has_find_win(g_ctx, target_win);
         } else if (key == IG_KEY_F3 || (mod_cmd && ch == 'g')) {
-            find_consumed = ig_ctx_find_is_open(g_ctx, target_win);
+            find_consumed = g_ig_find_hooks_registered != 0u && ig_ctx_find_is_open(g_ctx, target_win);
         }
     }
     ig_node_t trap_before  = ig_focus_trap_current(g_ctx);
@@ -433,7 +435,7 @@ uint32_t ig_wasm_key(uint32_t key, uint32_t mods, int pressed, const char *txt, 
         g_last_scroll_ms    = now_ms > 0.0 ? now_ms : ig_wasm_js_now_ms();
     }
     uint32_t ret = consumed ? 1u : 0u;
-    if (find_consumed && consumed) ret |= 3u; /* bit 0 = consumed, bit 1 = preventDefault (Ctrl/Cmd+F, F3, Ctrl/Cmd+G) */
+    if ((find_consumed || is_ctrl_f) && consumed) ret |= 3u; /* bit 0 = consumed, bit 1 = preventDefault (Ctrl/Cmd+F, F3, Ctrl/Cmd+G) */
     return ret;
 }
 

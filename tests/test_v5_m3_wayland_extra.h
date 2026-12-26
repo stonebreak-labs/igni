@@ -205,15 +205,16 @@ static void *hr360_driver_thread(void *arg) {
     CHECK(wait_for_frame_req(s, 2, 1000), "hr360: baseline vblank requested wl_surface.frame #2");
 
     /* Establish steady 360 Hz (2.778 ms) real-clock vblank cadence with integer-ms truncated cb_ms */
-    base_ns = hr360_now_ns();
+    int64_t prev_fire_ns = hr360_now_ns();
     int min_dt_on_2ms_delta = 1000000;
     int two_ms_delta_count  = 0;
     int sub_ms_samples      = 0;
     int req_n = 2;
     for (int i = 0; i < 18; i++) {
-        int64_t target_ns = base_ns + (int64_t)(i + 1) * 2778000LL;
+        int64_t target_ns = prev_fire_ns + 2778000LL;
         hr360_sleep_until_ns(target_ns);
         int64_t fire_ns = hr360_now_ns();
+        prev_fire_ns = fire_ns;
         uint32_t cb_ms = (uint32_t)(fire_ns / 1000000LL);
         if (cb_ms <= prev_cb_ms) cb_ms = prev_cb_ms + 1u;
         uint32_t delta_ms = cb_ms - prev_cb_ms;

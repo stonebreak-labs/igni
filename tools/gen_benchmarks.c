@@ -444,6 +444,8 @@ static loc_counts_t measure_codebase_loc(void) {
 
 typedef struct {
     bool     loaded;
+    uint64_t consumer_min_bytes;
+    uint64_t consumer_hello_bytes;
     uint64_t hello_linux_bytes;
     uint64_t site_linux_bytes;
     uint64_t core_wasm_raw;
@@ -512,7 +514,9 @@ static baseline_t load_baseline(const char *path) {
     baseline_t b;
     memset(&b, 0, sizeof(b));
     /* Honest hardware-measured defaults only used if no prior header exists */
-    b.hello_linux_bytes = 311296u;
+    b.consumer_min_bytes   = 295816u;
+    b.consumer_hello_bytes = 353912u;
+    b.hello_linux_bytes    = 311296u;
     b.site_linux_bytes  = 942080u;
     b.igni_musl_bytes   = 284672u;
     b.igni_build_s      = 0.72;
@@ -529,6 +533,8 @@ static baseline_t load_baseline(const char *path) {
     fclose(fp);
 
     b.loaded = true;
+    (void)parse_define_u64(buf, "IG_BENCH_CONSUMER_MIN_BYTES",   &b.consumer_min_bytes);
+    (void)parse_define_u64(buf, "IG_BENCH_CONSUMER_HELLO_BYTES", &b.consumer_hello_bytes);
     (void)parse_define_u64(buf, "IG_BENCH_HELLO_LINUX_BYTES",    &b.hello_linux_bytes);
     (void)parse_define_u64(buf, "IG_BENCH_SITE_LINUX_BYTES",     &b.site_linux_bytes);
     (void)parse_define_u64(buf, "IG_BENCH_CORE_WASM_RAW_BYTES",  &b.core_wasm_raw);
@@ -1044,6 +1050,53 @@ int main(int argc, char **argv) {
         igni_musl = base.igni_musl_bytes;
     }
 
+    uint64_t consumer_min = base.consumer_min_bytes;
+    uint64_t consumer_hello = base.consumer_hello_bytes;
+    if (!ci_mode && is_executable("./bin/igni") && native_live &&
+        file_exists_nonempty("build/libigni_release.a", NULL)) {
+        char ctmp[] = "/tmp/ig_gen_cons_XXXXXX";
+        if (mkdtemp(ctmp)) {
+            char min_c[256], min_bin[256], hlo_bin[256];
+            snprintf(min_c,   sizeof(min_c),   "%s/min.c",   ctmp);
+            snprintf(min_bin, sizeof(min_bin), "%s/min_app", ctmp);
+            snprintf(hlo_bin, sizeof(hlo_bin), "%s/hlo_app", ctmp);
+            FILE *mfp = fopen(min_c, "wb");
+            if (mfp) {
+                fputs("#include <igni/short.h>\n"
+                      "static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+                      "    (void)ud;\n"
+                      "    MOUNT_WIN(ctx, win) { TEXT(\"Hello, Igni\"); }\n"
+                      "}\n"
+                      "int main(int argc, char **argv) {\n"
+                      "    return ig_app_run(argc, argv, \"Igni\", 640, 400, on_mount, NULL);\n"
+                      "}\n", mfp);
+                fclose(mfp);
+                char *bmin_av[] = { "./bin/igni", "build", min_c, "--release", "--out", min_bin, "--force", NULL };
+                if (run_silent(bmin_av) == 0) {
+                    uint64_t msz = 0u;
+                    if (file_exists_nonempty(min_bin, &msz)) consumer_min = msz;
+                }
+            }
+            char *bhlo_av[] = { "./bin/igni", "build", "examples/hello_app", "--release", "--out", hlo_bin, "--force", NULL };
+            if (run_silent(bhlo_av) == 0) {
+                uint64_t hsz = 0u;
+                if (file_exists_nonempty(hlo_bin, &hsz)) consumer_hello = hsz;
+            }
+            DIR *cd = opendir(ctmp);
+            if (cd) {
+                struct dirent *ce;
+                while ((ce = readdir(cd)) != NULL) {
+                    if (ce->d_name[0] == '.' && (ce->d_name[1] == '\0' || (ce->d_name[1] == '.' && ce->d_name[2] == '\0'))) continue;
+                    char fp_rm[512];
+                    snprintf(fp_rm, sizeof(fp_rm), "%s/%s", ctmp, ce->d_name);
+                    unlink(fp_rm);
+                }
+                closedir(cd);
+            }
+            (void)rmdir(ctmp);
+        }
+    }
+
     uint64_t cc_raw = 0u, cc_gz = 0u, cc_br = 0u;
     if (file_exists_nonempty("site/studio/cc.wasm", &cc_raw)) {
         cc_gz = measure_compressed_bytes("gzip", "site/studio/cc.wasm");
@@ -1108,7 +1161,7 @@ int main(int argc, char **argv) {
     uint32_t skill_count = count_agent_skills();
     uint32_t api_sym_count = parse_api_sym_count();
     uint32_t doc_chapter_count = parse_doc_chapter_count();
-    uint32_t matrix_cases = 864u;
+    uint32_t matrix_cases = 1080u;
 
     if (igni_bin) {
         /* Build live file list for `igni lint` */
@@ -1191,7 +1244,7 @@ int main(int argc, char **argv) {
         "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
         "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
         "#/components/lists-collections,#/components/canvas-2d,"
-        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/benchmarks,#/studio";
+        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/custom-components,#/benchmarks,#/studio";
     uint32_t explore_routes = 1u;
     for (const char *rp = k_audit_routes; *rp; rp++) {
         if (*rp == ',') explore_routes++;
@@ -1275,6 +1328,9 @@ int main(int argc, char **argv) {
     fmt_kb(site_all_wasm_br, all_wasm_br_s, sizeof(all_wasm_br_s));
 
     char hello_lin_s[32], site_lin_s[32], site_lin_mb_s[32], igni_musl_s[32];
+    char cons_min_s[32], cons_hello_s[32];
+    fmt_kb(consumer_min,   cons_min_s,   sizeof(cons_min_s));
+    fmt_kb(consumer_hello, cons_hello_s, sizeof(cons_hello_s));
     fmt_kb(hello_linux, hello_lin_s, sizeof(hello_lin_s));
     fmt_kb(site_linux,  site_lin_s,  sizeof(site_lin_s));
     fmt_mb(site_linux,  site_lin_mb_s, sizeof(site_lin_mb_s));
@@ -1353,12 +1409,12 @@ int main(int argc, char **argv) {
     snprintf(verify_s_str, sizeof(verify_s_str), "%.2f s", verify_fast_ms / 1000.0);
     snprintf(audit_s_str,  sizeof(audit_s_str),  "%.1f s", audit_explore_s);
     if (gpu_timings_live) {
-        snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases) / ~1.1 s (864 cases)",
+        snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases) / ~1.1 s (1,080 cases)",
                  verify_fast_ms / 1000.0, verify_fast_cases);
         snprintf(audit_cell, sizeof(audit_cell), "%.1f s (%u routes + 0.0000%% diff + anti-flicker)",
                  audit_explore_s, explore_routes);
     } else {
-        snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases, hw-baseline) / ~1.1 s (864 cases)",
+        snprintf(verify_cell, sizeof(verify_cell), "%.2f s (%u cases, hw-baseline) / ~1.1 s (1,080 cases)",
                  verify_fast_ms / 1000.0, verify_fast_cases);
         snprintf(audit_cell, sizeof(audit_cell), "%.1f s (%u routes + 0.0000%% diff, hw-baseline)",
                  audit_explore_s, explore_routes);
@@ -1468,6 +1524,10 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_SITE_WEB_TOTAL_GZ_STR   \"%s\"\n"
         "#define IG_BENCH_SITE_WEB_TOTAL_BR_STR   \"%s\"\n"
         "\n"
+        "#define IG_BENCH_CONSUMER_MIN_BYTES    %lluu\n"
+        "#define IG_BENCH_CONSUMER_MIN_STR      \"%s\"\n"
+        "#define IG_BENCH_CONSUMER_HELLO_BYTES  %lluu\n"
+        "#define IG_BENCH_CONSUMER_HELLO_STR    \"%s\"\n"
         "#define IG_BENCH_HELLO_LINUX_BYTES     %lluu\n"
         "#define IG_BENCH_HELLO_LINUX_STR       \"%s\"\n"
         "#define IG_BENCH_SITE_LINUX_BYTES      %lluu\n"
@@ -1521,6 +1581,8 @@ int main(int argc, char **argv) {
         web_shell_raw_s, web_shell_gz_s, web_shell_br_s,
         hello_wt_raw_s, hello_wt_gz_s, hello_wt_br_s,
         site_wt_raw_s,  site_wt_gz_s,  site_wt_br_s,
+        (unsigned long long)consumer_min, cons_min_s,
+        (unsigned long long)consumer_hello, cons_hello_s,
         (unsigned long long)hello_linux, hello_lin_s,
         (unsigned long long)site_linux,  site_lin_s, site_lin_mb_s,
         native_live ? 1 : 0,
@@ -1689,8 +1751,8 @@ int main(int argc, char **argv) {
            core_pair_s, hello_w_full_s, site_w_full_s,
            site_chunk_count, chunk_min_br_s, chunk_max_br_s,
            all_wasm_raw_s, all_wasm_br_s, studio_tot_br_s);
-    printf("  Native:    hello=%s, site=%s (%s), musl igni=%s (cold build %s)\n",
-           hello_lin_s, site_lin_s, native_live ? "live" : "baseline", igni_musl_s, build_s_str);
+    printf("  Native:    consumer_min=%s, consumer_hello=%s, hello=%s, site=%s (%s), musl igni=%s (cold build %s)\n",
+           cons_min_s, cons_hello_s, hello_lin_s, site_lin_s, native_live ? "live" : "baseline", igni_musl_s, build_s_str);
     printf("  Core 100k: mount=%.1f ms (%.1f MB), layout=%.1f ms, subtree=%.2f ms (%uv), paint=%.0f ns, vscroll=%.2f us/fr\n",
            cb.mount_ms, cb.mount_ram_mb, cb.layout_ms, cb.subtree_ms, cb.subtree_visits, cb.paint_ns, cb.vscroll_us);
     printf("  igni CLI:  lint=%s (%u files), doc=%s, schema=%s, doctor=%s, verify=%s, audit=%s (%s)\n",

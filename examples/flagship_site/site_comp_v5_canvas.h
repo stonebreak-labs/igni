@@ -242,7 +242,7 @@ static void cw_cv_reset_view(ig_ev_t *ev, void *ud) {
 
 /* ── Page 17 Entrypoint ── */
 static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    IG_VIEW(ctx) {
+    VIEW(ctx) {
     cw_v5_canvas_rt_t *rt = (cw_v5_canvas_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v5_canvas_rt_t));
     if (!rt) return;
     rt->app         = app;
@@ -252,41 +252,41 @@ static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool c
     ig_viewport_2d_init(&rt->vp, 0.35f, 3.0f);
     ig_viewport_2d_set_change_sig(&rt->vp, rt->watch_sig);
 
-    IG_CARD(&(ig_card_t){
+    CARD(
         .title    = "Interactive Node & Signal Graph (IG_CANVAS_2D + ig_viewport_2d_t)",
         .subtitle = "Streams shadows, gradients, cubic Bezier cables, dashed active paths, shaped text, and hit regions straight into ig_render_plan_t with 0 per-frame heap allocations.",
         .elev     = IG_ELEV_2,
-        .gap      = ig_rem(0.75f),
-    }) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_BUTTON(&(ig_btn_t){
+        .gap      = rem(0.75f)
+    ) {
+        ROW(.gap = rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+            ROW(.gap = rem(0.40f), .align_y = IG_CENTER, .wrap = true) {
+                BUTTON(
                     .label = "Zoom Out", .icon = IG_ICON_MINUS, .variant = IG_BTN_SURFACE,
-                    .on_click = cw_cv_zoom_out, .ud = rt,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .on_click = cw_cv_zoom_out, .ud = rt
+                );
+                BUTTON(
                     .label = "Zoom In", .icon = IG_ICON_PLUS, .variant = IG_BTN_SURFACE,
-                    .on_click = cw_cv_zoom_in, .ud = rt,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .on_click = cw_cv_zoom_in, .ud = rt
+                );
+                BUTTON(
                     .label = "Fit Graph", .icon = IG_ICON_MAXIMIZE, .variant = IG_BTN_TINTED,
-                    .on_click = cw_cv_fit_graph, .ud = rt,
-                });
-                IG_BUTTON(&(ig_btn_t){
+                    .on_click = cw_cv_fit_graph, .ud = rt
+                );
+                BUTTON(
                     .label = "Reset View", .icon = IG_ICON_REPEAT, .variant = IG_BTN_GHOST,
-                    .on_click = cw_cv_reset_view, .ud = rt,
-                });
+                    .on_click = cw_cv_reset_view, .ud = rt
+                );
             }
-            IG_BADGE(&(ig_badge_t){ .text = "0 Alloc / Frame", .tone = IG_TONE_SUCCESS });
+            BADGE(.text = "0 Alloc / Frame", .tone = IG_TONE_SUCCESS);
         }
 
-        IG_TEXT_BIND(rt->status_sig, &(ig_text_t){
-            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-        });
+        TEXT_BIND(rt->status_sig,
+            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+        );
 
-        rt->canvas = IG_CANVAS_2D(&(ig_canvas_2d_t){
-            .w          = ig_pct(100.0f),
-            .h          = ig_rem(compact ? 16.5f : 20.0f),
+        rt->canvas = CANVAS_2D(
+            .w          = pct(100.0f),
+            .h          = rem(compact ? 16.5f : 20.0f),
             .bg_tok     = IG_TOK_SURFACE_BASE,
             .border_tok = IG_TOK_BORDER_SUBTLE,
             .radius_rem = 0.65f,
@@ -295,8 +295,8 @@ static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool c
             .on_paint   = cw_cv_on_paint,
             .on_hit     = cw_cv_on_hit,
             .a11y_label = "Interactive 2D node and signal graph canvas",
-            .ud         = rt,
-        });
+            .ud         = rt
+        );
     }
     ig_effect_create(ctx, cw_cv_status_effect, rt);
     }

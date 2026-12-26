@@ -352,7 +352,7 @@ static void wb_ab_rebuild_diff_outlines(ig_wb_t *wb) {
     const ig_tokens_t *tok = ig_ctx_tokens(wb->ctx);
     wb->diff_scope = ig_scope_create(wb->ctx, wb->ui_scope);
     ig_scope_push(wb->ctx, wb->diff_scope);
-    IG_MOUNT(wb->ctx, wb->diff_layer) {
+    MOUNT(wb->ctx, wb->diff_layer) {
         for (uint32_t i = 0u; i < wb->diff_outline_count; i++) {
             wb_diff_outline_t *ol = &wb->diff_outlines[i];
             ig_color_tok_t btok = IG_TOK_ACCENT_FG;
@@ -367,7 +367,7 @@ static void wb_ab_rebuild_diff_outlines(ig_wb_t *wb) {
             }
             ig_rgba_t tint = tok ? ig_rgba_a(ig_tok_color(tok, btok), fill_alpha)
                                  : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
-            ig_node_t box = ig_build_box(wb->ctx, &(ig_box_t){
+            ig_node_t box = ig_build_box(wb->ctx, &(const ig_box_t){
                                     .bg_color   = tint,
                     .border_tok = btok,
                     .border_w   = 1.5f,

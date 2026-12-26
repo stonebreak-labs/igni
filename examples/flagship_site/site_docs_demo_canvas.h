@@ -174,39 +174,39 @@ static void doc_mount_demo_canvas_motion(ig_ctx_t *ctx, site_app_t *app, bool co
     ig_viewport_2d_init(&rt->vp, 0.35f, 3.5f);
     ig_viewport_2d_set_change_sig(&rt->vp, rt->watch_sig.sig);
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                                .wrap = true, .w = ig_pct(100.0f) }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        COL(.gap = rem(0.60f), .w = pct(100.0f)) {
+            ROW( .gap = rem(0.45f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .wrap = true, .w = pct(100.0f) ) {
+                ROW(.gap = rem(0.40f), .align_y = IG_CENTER, .wrap = true) {
+                    BUTTON(
                         .label = "Cycle Curve", .icon = IG_ICON_SPARKLES, .variant = IG_BTN_SOLID,
-                        .on_click = doc_cv_on_cycle_curve, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_cv_on_cycle_curve, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Zoom Out", .icon = IG_ICON_MINUS, .variant = IG_BTN_SURFACE,
-                        .on_click = doc_cv_on_zoom_out, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_cv_on_zoom_out, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Zoom In", .icon = IG_ICON_PLUS, .variant = IG_BTN_SURFACE,
-                        .on_click = doc_cv_on_zoom_in, .ud = rt,
-                    });
-                    IG_BUTTON(&(ig_btn_t){
+                        .on_click = doc_cv_on_zoom_in, .ud = rt
+                    );
+                    BUTTON(
                         .label = "Reset", .icon = IG_ICON_REPEAT, .variant = IG_BTN_GHOST,
-                        .on_click = doc_cv_on_reset, .ud = rt,
-                    });
+                        .on_click = doc_cv_on_reset, .ud = rt
+                    );
                 }
-                IG_BADGE(&(ig_badge_t){ .text = "0 Layout / Paint", .tone = IG_TONE_SUCCESS });
+                BADGE(.text = "0 Layout / Paint", .tone = IG_TONE_SUCCESS);
             }
 
-            IG_TEXT_BIND(rt->status_sig.sig, &(ig_text_t){
+            TEXT_BIND(rt->status_sig.sig,
                 .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
-                .wrap = true, .fixed_box = true,
-            });
+                .wrap = true, .fixed_box = true
+            );
 
-            rt->canvas = IG_CANVAS_2D(&(ig_canvas_2d_t){
-                .w          = ig_pct(100.0f),
-                .h          = ig_rem(compact ? 12.5f : 14.5f),
+            rt->canvas = CANVAS_2D(
+                .w          = pct(100.0f),
+                .h          = rem(compact ? 12.5f : 14.5f),
                 .bg_tok     = IG_TOK_SURFACE_BASE,
                 .border_tok = IG_TOK_BORDER_SUBTLE,
                 .radius_rem = 0.65f,
@@ -215,8 +215,8 @@ static void doc_mount_demo_canvas_motion(ig_ctx_t *ctx, site_app_t *app, bool co
                 .on_paint   = doc_cv_on_paint,
                 .on_hit     = doc_cv_on_hit,
                 .a11y_label = "Docs Ch. 17 interactive 2D Bezier canvas",
-                .ud         = rt,
-            });
+                .ud         = rt
+            );
         }
     }
     (void)ig_effect_create(ctx, doc_cv_status_effect, rt);

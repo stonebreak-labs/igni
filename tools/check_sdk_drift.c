@@ -434,7 +434,7 @@ static void check_hello_wasm_leak_tripwire(const char *root) {
 
 static void check_sdk_wasm_caps_and_chunks(const char *root, bool explicit_mode) {
     check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
-    check_file_size_cap(root, "site/igni_hello.wasm", 244u * 1024u, "WASM_SIZE_CAP");
+    check_file_size_cap(root, "site/igni_hello.wasm", 210u * 1024u, "WASM_SIZE_CAP");
     check_hello_wasm_leak_tripwire(root);
     if (!explicit_mode) {
 #if defined(__aarch64__) || defined(__arm64__)
@@ -442,11 +442,11 @@ static void check_sdk_wasm_caps_and_chunks(const char *root, bool explicit_mode)
 #else
         const size_t k_elf_page_pad = 0u;
 #endif
-        check_file_size_cap(root, "bin/release/igni-hello",  424u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-sysmon", 452u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-notes",  484u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1680u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/musl/igni",           672u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-hello",  355u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-sysmon", 416u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-notes",  436u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1420u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/musl/igni",           605u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
     }
 
     char site_wasm_p[512];
@@ -464,7 +464,7 @@ static void check_sdk_wasm_caps_and_chunks(const char *root, bool explicit_mode)
         return;
     }
 
-    const size_t k_site_cap = 604u * 1024u;
+    const size_t k_site_cap = 532u * 1024u;
     if (site_len > k_site_cap) {
         char msg[512];
         snprintf(msg, sizeof(msg),
@@ -723,9 +723,10 @@ static void check_ci_workflow_drift(const char *root) {
     static const char *const k_req[3] = {
         "v5_comp",
         "make check-drift",
-        "249856"
+        "215040"
     };
-    static const char *const k_banned[3] = {
+    static const char *const k_banned[4] = {
+        "249856",
         "237568",
         "15-Chapter Docs",
         "doctor --check-drift"
@@ -745,7 +746,7 @@ static void check_ci_workflow_drift(const char *root) {
                 add_drift(k_workflows[wi], 0, "CI_WORKFLOW_DRIFT", msg);
             }
         }
-        for (size_t bi = 0u; bi < 3u; bi++) {
+        for (size_t bi = 0u; bi < 4u; bi++) {
             const char *hit = strstr(txt, k_banned[bi]);
             if (hit != NULL) {
                 char msg[256];
@@ -890,16 +891,23 @@ static void run_sdk_drift_checks(const char *root) {
                 add_drift("igni schema", 0, "SCHEMA_DRIFT", msg);
             }
         }
-        char home_path[512];
+        char home_path[512], copy_path[512];
         snprintf(home_path, sizeof(home_path), "%s/examples/flagship_site/site_view_home.h", root);
+        snprintf(copy_path, sizeof(copy_path), "%s/examples/flagship_site/site_copy_data.h", root);
         char *home_txt = read_file_text(home_path);
-        if (home_txt) {
-            if (strstr(home_txt, "igni_cli_catalog.h") == NULL ||
-                strstr(home_txt, "IG_CLI_COMMANDS(") == NULL) {
+        char *copy_txt = read_file_text(copy_path);
+        if (home_txt || copy_txt) {
+            bool home_ok = home_txt && strstr(home_txt, "igni_cli_catalog.h") != NULL &&
+                           strstr(home_txt, "IG_CLI_COMMANDS(") != NULL;
+            bool copy_ok = copy_txt && strstr(copy_txt, "igni_cli_catalog.h") != NULL &&
+                           strstr(copy_txt, "IG_CLI_COMMANDS(") != NULL &&
+                           home_txt && strstr(home_txt, "home_cli_cmd") != NULL;
+            if (!home_ok && !copy_ok) {
                 add_drift("examples/flagship_site/site_view_home.h", 0, "HOME_CLI_DRIFT",
                           "Home CLI showcase must include tools/igni_cli_catalog.h and expand IG_CLI_COMMANDS(...)");
             }
             free(home_txt);
+            free(copy_txt);
         }
     }
 

@@ -129,49 +129,47 @@ static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         "Music",
     };
 
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+    MOUNT(ctx, parent) {
+        BOX(
+            .dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
             .bg_tok = IG_TOK_SURFACE_BASE,
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Real App Examples Showcase",
-        }) {
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Real App Examples Showcase"
+        ) {
             /* Ultra-Slim App Switcher Bar directly below site navbar (live breakpoint labels, 0 mount-only checks!) */
-            IG_BOX(&(ig_box_t){
+            BOX(
                 .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                            .pad = ig_pad_xy_rem(0.75f, 0.28f),
-                            .w = ig_pct(100.0f), .no_shrink = true,
+                            .pad = pad_xy_rem(0.75f, 0.28f),
+                            .w = pct(100.0f), .no_shrink = true,
                 .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
                             .border_w = 1.0f,
-                .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Example application switcher",
-            }) {
-                IG_BOX(&(ig_box_t){ .show_from_bp = IG_FROM_BP(IG_BP_MD) }) {
-                    ig_node_t seg_wide = IG_SEGMENTED(&(ig_segmented_t){
+                .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Example application switcher"
+            ) {
+                COL(.show_from_bp = IG_FROM_BP(IG_BP_MD)) {
+                    ig_node_t seg_wide = SEGMENTED(
                         .labels     = k_app_labels_wide,
                         .count      = SITE_EX_COUNT,
                         .active     = app->ex_idx_sig,
                         .a11y_label = "Switch between Hardware Topology and Music Player desktop apps",
                         .on_change  = ex_on_switch_app,
-                        .ud         = app,
-                    });
+                        .ud         = app
+                    );
                     ex_wire_switcher_hrefs(ctx, seg_wide);
                 }
-                IG_BOX(&(ig_box_t){ .show_until_bp = IG_UNTIL_BP(IG_BP_SM) }) {
-                    ig_node_t seg_compact = IG_SEGMENTED(&(ig_segmented_t){
+                COL(.show_until_bp = IG_UNTIL_BP(IG_BP_SM)) {
+                    ig_node_t seg_compact = SEGMENTED(
                         .labels     = k_app_labels_compact,
                         .count      = SITE_EX_COUNT,
                         .active     = app->ex_idx_sig,
                         .a11y_label = "Switch example app compact",
                         .on_change  = ex_on_switch_app,
-                        .ud         = app,
-                    });
+                        .ud         = app
+                    );
                     ex_wire_switcher_hrefs(ctx, seg_compact);
                 }
             }
 
             /* Dedicated Full-Bleed App Viewport (entire remaining viewport height!) */
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-            }) {
+            COL(.fill = true, .w = pct(100.0f), .h = grow(1.0f)) {
                 IG_SWITCH(app->ex_idx_sig) {
                     IG_MATCH(0, ex_mount_multicast, app);
                     IG_MATCH(1, ex_mount_swampbox,  app);

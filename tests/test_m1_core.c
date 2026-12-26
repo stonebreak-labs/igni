@@ -6860,7 +6860,26 @@ static void test_m6_components_containers_and_decorators(void) {
     ig_ctx_destroy(ctx);
 }
 
+static void test_first_grid_node_on_fresh_process(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "FirstGrid", 400.0f, 200.0f, 1.0f);
+    ig_node_t c0 = IG_NODE_NULL, c1 = IG_NODE_NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_GRID(&(ig_grid_t){ .cols = "1fr 1fr", .gap_x = ig_px(10.0f) }) {
+            c0 = ig_build_box(ctx, &(const ig_box_t){ .h = ig_px(40.0f) });
+            c1 = ig_build_box(ctx, &(const ig_box_t){ .h = ig_px(40.0f) });
+        }
+    }
+    ig_layout_solve(ctx, win);
+    ig_rect_t r0 = ig_node_rect(ctx, c0);
+    ig_rect_t r1 = ig_node_rect(ctx, c1);
+    CHECK(r1.x > r0.x + 150.0f && fabsf(r1.y - r0.y) < 0.5f,
+          "lazy-grid: very first IG_GRID in fresh process registers grid tracks before storing layout");
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
+    test_first_grid_node_on_fresh_process();
     test_dod_packed_descriptors_and_const_macros();
     test_m6_components_containers_and_decorators();
     test_scene_generational_soa();

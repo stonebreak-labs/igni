@@ -27,7 +27,7 @@ static void studio_step_timer_cb(ig_ctx_t *ctx, void *ud);
 static void studio_on_start_demo_click(ig_ev_t *ev, void *ud);
 
 static void studio_hairline(ig_ctx_t *ctx) {
-    (void)ig_build_box(ctx, &(ig_box_t){
+    (void)ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
         .bg_tok = IG_TOK_BORDER_SUBTLE,
     });
@@ -159,27 +159,27 @@ static void studio_mount_default_guest(studio_wb_t *st) {
         s->readout     = ig_memo_str(ctx, studio_def_fmt_readout, s);
         s->badge_txt   = ig_memo_str(ctx, studio_def_fmt_badge, s);
         s->badge_tone  = ig_memo_i32(ctx, studio_def_calc_tone, s);
-        IG_MOUNT(ctx, stage) {
-            IG_CARD(&(ig_card_t){ .title = "GPU Telemetry Card", .elev = IG_ELEV_1, .gap = ig_rem(0.65f) }) {
-                IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .align_x = IG_SPACE_BETWEEN,
-                                    .align_y = IG_CENTER, .wrap = true, .gap = ig_rem(0.45f) }) {
-                    IG_BADGE(&(ig_badge_t){ .label_sig = s->badge_txt, .tone_sig = s->badge_tone });
+        MOUNT(ctx, stage) {
+            CARD(.title = "GPU Telemetry Card", .elev = IG_ELEV_1, .gap = rem(0.65f)) {
+                ROW( .w = pct(100.0f), .align_x = IG_SPACE_BETWEEN,
+                                    .align_y = IG_CENTER, .wrap = true, .gap = rem(0.45f) ) {
+                    BADGE(.label_sig = s->badge_txt, .tone_sig = s->badge_tone);
                 }
-                IG_TEXT_BIND(s->readout, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .wrap = true,
-                });
-                IG_SLIDER(&(ig_slider_t){ .label = "GPU Frame Load", .value = s->load.sig,
-                                          .min_val = 0.0f, .max_val = 1.0f, .step = 0.01f });
-                IG_PROGRESS_BAR(&(ig_progress_t){ .label = "Thermal Headroom", .value = s->load.sig, .tone = IG_TONE_ACCENT });
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.85f), .wrap = true, .align_y = IG_CENTER }) {
-                    IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = "Turbo Clocks", .checked = s->turbo.sig });
-                    IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = "Thermal Cap", .checked = s->thermal_cap.sig });
+                TEXT_BIND(s->readout,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true, .wrap = true
+                );
+                SLIDER( .label = "GPU Frame Load", .value = s->load.sig,
+                                          .min_val = 0.0f, .max_val = 1.0f, .step = 0.01f );
+                PROGRESS_BAR(.label = "Thermal Headroom", .value = s->load.sig, .tone = IG_TONE_ACCENT);
+                ROW(.gap = rem(0.85f), .wrap = true, .align_y = IG_CENTER) {
+                    TOGGLE_SWITCH(.label = "Turbo Clocks", .checked = s->turbo.sig);
+                    TOGGLE_SWITCH(.label = "Thermal Cap", .checked = s->thermal_cap.sig);
                 }
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){ .label = "Boost +10%", .icon = IG_ICON_ZAP,
-                                           .variant = IG_BTN_SOLID, .on_click = studio_def_on_boost, .ud = s });
-                    IG_BUTTON(&(ig_btn_t){ .label = "Reset Panel", .variant = IG_BTN_SURFACE,
-                                           .on_click = studio_def_on_reset, .ud = s });
+                ROW(.gap = rem(0.45f), .wrap = true) {
+                    BUTTON( .label = "Boost +10%", .icon = IG_ICON_ZAP,
+                                           .variant = IG_BTN_SOLID, .on_click = studio_def_on_boost, .ud = s );
+                    BUTTON( .label = "Reset Panel", .variant = IG_BTN_SURFACE,
+                                           .on_click = studio_def_on_reset, .ud = s );
                 }
             }
         }
@@ -249,22 +249,22 @@ static void studio_mount_mobile_tabs(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
     studio_wb_t *st = (studio_wb_t *)ud;
     if (!st) return;
     int32_t active = ig_sig_get_i32(ctx, st->mobile_tab_sig);
-    IG_MOUNT(ctx, parent) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f), .wrap = true, .align_y = IG_CENTER }) {
+    MOUNT(ctx, parent) {
+        ROW(.gap = rem(0.30f), .w = pct(100.0f), .wrap = true, .align_y = IG_CENTER) {
             studio_btn_ud_t *u0 = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*u0));
             studio_btn_ud_t *u1 = (studio_btn_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(*u1));
             if (u0) { u0->st = st; u0->idx = 0u; }
             if (u1) { u1->st = st; u1->idx = 1u; }
-            ig_node_t b0 = IG_BUTTON(&(ig_btn_t){
+            ig_node_t b0 = BUTTON(
                 .label = "Agent", .a11y_label = "Switch to Agent pane",
                 .variant = (active == 0) ? IG_BTN_SOLID : IG_BTN_SURFACE,
-                .on_click = studio_on_mobile_tab_click, .ud = u0,
-            });
-            ig_node_t b1 = IG_BUTTON(&(ig_btn_t){
+                .on_click = studio_on_mobile_tab_click, .ud = u0
+            );
+            ig_node_t b1 = BUTTON(
                 .label_sig = st->mobile_wb_label_sig, .a11y_label = "Switch to Workbench pane",
                 .variant = (active == 1) ? IG_BTN_SOLID : IG_BTN_SURFACE,
-                .on_click = studio_on_mobile_tab_click, .ud = u1,
-            });
+                .on_click = studio_on_mobile_tab_click, .ud = u1
+            );
             if (!ig_node_is_null(b0)) {
                 if (active != 0) site_btn_borderless(ctx, b0);
                 ig_layout_in_t li = *ig_node_get_layout(ctx, b0);
@@ -346,27 +346,27 @@ static void studio_init_signals(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent
 }
 
 static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t *st) {
-    IG_MOUNT(ctx, pane_a) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                        .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.50f),
+    MOUNT(ctx, pane_a) {
+        BOX(
+            .dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
+                        .pad = pad_xy_rem(0.70f, 0.55f), .gap = rem(0.50f),
                         .scroll_y = true, .auto_gutter = true, .clip_overflow = true,
             .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.75f,
                         .elev = IG_ELEV_1, .inner_rim = 0.145f,
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Guided Workbench Demo",
-        }) {
-            IG_BOX(&(ig_box_t){
-                .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .align_y = IG_CENTER,
-                            .gap = ig_rem(0.28f), .no_shrink = true,
-            }) {
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_rem(5.0f),
-                }) {
-                    ig_node_t sel = IG_SELECT(&(ig_select_t){
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Guided Workbench Demo"
+        ) {
+            BOX(
+                .dir = IG_DIR_ROW, .w = pct(100.0f), .align_y = IG_CENTER,
+                            .gap = rem(0.28f), .no_shrink = true
+            ) {
+                BOX(
+                    .dir = IG_DIR_COL, .w = grow(1.0f), .min_w = rem(5.0f)
+                ) {
+                    ig_node_t sel = SELECT(
                         .options = k_studio_thread_labels, .count = STUDIO_SESSION_COUNT,
-                        .selected = st->session_sig, .w = ig_pct(100.0f),
-                        .on_change = studio_on_thread_select_change, .ud = st,
-                    });
+                        .selected = st->session_sig, .w = pct(100.0f),
+                        .on_change = studio_on_thread_select_change, .ud = st
+                    );
                     if (!ig_node_is_null(sel)) {
                         ig_a11y_set_label(ctx, sel, "Demo selector");
                         ig_layout_in_t sli = *ig_node_get_layout(ctx, sel);
@@ -374,28 +374,28 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
                         ig_node_set_layout(ctx, sel, &sli);
                     }
                 }
-                IG_ICON_BUTTON(&(ig_icon_btn_t){
+                ICON_BUTTON(
                     .icon = IG_ICON_PLAY, .a11y_label = "Replay demo",
                     .tooltip = "Replay demo from clean start", .variant = IG_BTN_GHOST,
-                    .on_click = studio_on_replay_click, .ud = st,
-                });
+                    .on_click = studio_on_replay_click, .ud = st
+                );
             }
 
             studio_hairline(ctx);
 
             /* First-class pure-C11 IG_CHAT_THREAD (zero-flicker pin-to-bottom + IG_TOOL_STEP drawers) */
-            st->chat_scroll = IG_CHAT_THREAD(&(ig_chat_thread_t){
+            st->chat_scroll = CHAT_THREAD(
                 .agent           = st->agent,
                 .assistant_label = "Agent",
                 .assistant_icon  = IG_ICON_SPARKLES,
                 .mount_empty     = studio_mount_empty_state,
                 .ud              = st,
-                .w               = ig_pct(100.0f),
-                .h               = ig_grow(1.0f),
+                .w               = pct(100.0f),
+                .h               = grow(1.0f),
                 .fill            = true,
                 .code_lang       = IG_LANG_C11,
-                .a11y_label      = "Agent conversation transcript",
-            });
+                .a11y_label      = "Agent conversation transcript"
+            );
             if (!ig_node_is_null(st->chat_scroll)) {
                 ig_layout_in_t cli = *ig_node_get_layout(ctx, st->chat_scroll);
                 cli.pad   = ig_pad_xy_rem(0.10f, 0.20f);
@@ -409,8 +409,8 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
 }
 
 static void studio_mount_right_workbench(ig_ctx_t *ctx, site_app_t *app, ig_node_t pane_b, studio_wb_t *st) {
-    IG_MOUNT(ctx, pane_b) {
-        ig_node_t wb_host = ig_build_box(ctx, &(ig_box_t){
+    MOUNT(ctx, pane_b) {
+        ig_node_t wb_host = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
                         .clip_overflow = true,
             .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.75f,
@@ -475,20 +475,20 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     st->frame_sub = ig_on_frame(ctx, st->stream_active_sig, studio_stream_on_frame, st);
 
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                        .pad = ig_pad_xy_rem(0.65f, 0.45f), .gap = ig_rem(0.45f),
+    MOUNT(ctx, parent) {
+        BOX(
+            .dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
+                        .pad = pad_xy_rem(0.65f, 0.45f), .gap = rem(0.45f),
                         .clip_overflow = true,
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Agentic UI Studio",
-        }) {
+            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Agentic UI Studio"
+        ) {
             st->studio_root = ig_builder_parent(ctx);
 
-            st->mobile_bar = ig_build_box(ctx, &(ig_box_t){
+            st->mobile_bar = ig_build_box(ctx, &(const ig_box_t){
                 .dir = IG_DIR_COL, .w = ig_pct(100.0f), .no_shrink = true,
                 .role   = IG_A11Y_ROLE_TABLIST, .a11y_label = "Studio pane switcher",
             });
-            IG_INTO(st->mobile_bar) {
+            INTO(st->mobile_bar) {
                 ig_node_t mt_slot = IG_REACTIVE_SLOT(st->mobile_tab_sig, studio_mount_mobile_tabs, st);
                 if (!ig_node_is_null(mt_slot)) {
                     ig_layout_in_t mli = *ig_node_get_layout(ctx, mt_slot);
@@ -497,7 +497,7 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 }
             }
 
-            ig_split_nodes_t sp = ig_build_split_pane(ctx, &(ig_split_pane_t){
+            ig_split_nodes_t sp = ig_build_split_pane(ctx, &(const ig_split_pane_t){
                 .ratio = st->split_ratio_sig, .default_ratio = 0.34f,
                 .min_ratio = 0.28f, .max_ratio = 0.46f, .fill = true,
                 .a11y_label = "Agent chat and Workbench divider",

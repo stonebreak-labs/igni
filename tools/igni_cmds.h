@@ -29,6 +29,60 @@ int igni_cmd_doctor(int argc, char **argv);
 int igni_cmd_learn(int argc, char **argv);
 
 #include <stdbool.h>
+#include <stddef.h>
+
+static inline double ig_tool_strtod(const char *s, char **endptr) {
+    if (!s) { if (endptr) *endptr = NULL; return 0.0; }
+    const char *p = s;
+    while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r') p++;
+    bool neg = false;
+    if (*p == '-') { neg = true; p++; }
+    else if (*p == '+') { p++; }
+    double val = 0.0;
+    bool has_digit = false;
+    while (*p >= '0' && *p <= '9') {
+        val = val * 10.0 + (double)(*p - '0');
+        has_digit = true;
+        p++;
+    }
+    if (*p == '.') {
+        p++;
+        double frac = 0.1;
+        while (*p >= '0' && *p <= '9') {
+            val += (double)(*p - '0') * frac;
+            frac *= 0.1;
+            has_digit = true;
+            p++;
+        }
+    }
+    if (!has_digit) {
+        if (endptr) *endptr = (char *)s;
+        return 0.0;
+    }
+    if (*p == 'e' || *p == 'E') {
+        const char *ep = p + 1;
+        bool eneg = false;
+        if (*ep == '-') { eneg = true; ep++; }
+        else if (*ep == '+') { ep++; }
+        if (*ep >= '0' && *ep <= '9') {
+            int expv = 0;
+            while (*ep >= '0' && *ep <= '9') {
+                if (expv < 308) expv = expv * 10 + (*ep - '0');
+                ep++;
+            }
+            double mul = 1.0, b = eneg ? 0.1 : 10.0;
+            while (expv > 0) {
+                if (expv & 1) mul *= b;
+                b *= b;
+                expv >>= 1;
+            }
+            val *= mul;
+            p = ep;
+        }
+    }
+    if (endptr) *endptr = (char *)p;
+    return neg ? -val : val;
+}
 
 /* Shared inflated template/schema text blob (owned by tools/igni_init.c; caller frees). */
 char *igni_blob_inflate(const unsigned int **out_offs);

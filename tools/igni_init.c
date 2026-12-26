@@ -12,8 +12,6 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
-#include "ig_minipng.h"
-#include "igni_init_blob_z.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -91,20 +89,6 @@ static void init_emit_error(bool json, const char *msg) {
     }
 }
 
-char *igni_blob_inflate(const unsigned int **out_offs) {
-    char *buf = (char *)malloc(IGNI_INIT_BLOB_RAW_SIZE);
-    if (!buf) return NULL;
-    size_t out_len = 0u;
-    if (!ig_minipng_inflate_raw(k_igni_init_blob_z, IGNI_INIT_BLOB_Z_SIZE,
-                                (uint8_t *)buf, IGNI_INIT_BLOB_RAW_SIZE, &out_len) ||
-        out_len != IGNI_INIT_BLOB_RAW_SIZE) {
-        free(buf);
-        return NULL;
-    }
-    if (out_offs) *out_offs = k_igni_init_tmpl_off;
-    return buf;
-}
-
 static void write_expanded_str(FILE *fp, const char *p,
                                const char *app_name, const char *igni_dir) {
     while (*p) {
@@ -129,9 +113,9 @@ static void write_expanded_str(FILE *fp, const char *p,
     }
 }
 
-static void write_expanded_tmpl(FILE *fp, const char *blob, int idx,
+static void write_expanded_tmpl(FILE *fp, const char *blob, const unsigned int *offs, int idx,
                                 const char *app_name, const char *igni_dir) {
-    write_expanded_str(fp, blob + k_igni_init_tmpl_off[idx], app_name, igni_dir);
+    write_expanded_str(fp, blob + offs[idx], app_name, igni_dir);
 }
 
 static bool has_igni_headers(const char *prefix) {
@@ -243,8 +227,10 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
         return 1;
     }
 
-    char *tmpl_blob = igni_blob_inflate(NULL);
-    if (!tmpl_blob) {
+    const unsigned int *tmpl_offs = NULL;
+    char *tmpl_blob = igni_blob_inflate(&tmpl_offs);
+    if (!tmpl_blob || !tmpl_offs) {
+        free(tmpl_blob);
         free(bp_main); free(bp_extra_path); free(bp_extra_src);
         init_emit_error(json, "failed to inflate embedded project templates");
         return 1;
@@ -262,7 +248,7 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
         int main_idx = (strcmp(tmpl, "dashboard") == 0) ? 1
                      : (strcmp(tmpl, "editor") == 0)    ? 2
                      : (canonical ? 13 : 0);
-        write_expanded_tmpl(fm, tmpl_blob, main_idx, app_name, detected_igni);
+        write_expanded_tmpl(fm, tmpl_blob, tmpl_offs, main_idx, app_name, detected_igni);
     }
     bool fm_err = ferror(fm) != 0;
     if (fclose(fm) != 0 || fm_err) {
@@ -290,8 +276,8 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
         init_emit_error(json, "failed to open Makefile or index.html for writing");
         return 1;
     }
-    write_expanded_tmpl(fmk, tmpl_blob, 3, app_name, detected_igni);
-    write_expanded_tmpl(fhtml, tmpl_blob, 4, app_name, detected_igni);
+    write_expanded_tmpl(fmk, tmpl_blob, tmpl_offs, 3, app_name, detected_igni);
+    write_expanded_tmpl(fhtml, tmpl_blob, tmpl_offs, 4, app_name, detected_igni);
     bool fmk_err = ferror(fmk) != 0;
     bool fhtml_err = ferror(fhtml) != 0;
     bool mk_ok = (fclose(fmk) == 0) && !fmk_err;

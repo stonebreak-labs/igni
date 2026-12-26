@@ -1513,6 +1513,7 @@ export async function mountIgni(canvas, opts = {}) {
     schedule:     () => scheduleFn(),
     renderNow:    () => renderNowFn(),
     getRouteBase: () => routeBaseUrl,
+    loadChunk:    (name) => ensureChunkInstantiated(name).then((rec) => rec ? rec.instance.exports : null),
     setDebug:     (k, v) => { if (window.__igni) window.__igni[k] = v; else pendingDebug[k] = v; },
   };
   const ext = (typeof opts.extraImports === "function")

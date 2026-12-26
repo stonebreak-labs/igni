@@ -132,6 +132,7 @@ static void wasm_win_set_route(void *ud, ig_win_t win, const char *hash, const c
 static void wasm_router_sync_url(void *ud, ig_win_t win, const char *url_path,
                                  const char *title, uint8_t mode, bool replace) {
     (void)ud; (void)win;
+    if (!g_ig_router_hooks_registered) return;
     const char *u = (url_path && url_path[0]) ? url_path : ((mode == 0u) ? "#/" : "/");
     const char *t = title ? title : "";
     size_t ulen = strlen(u);
@@ -144,14 +145,14 @@ static void wasm_router_sync_url(void *ud, ig_win_t win, const char *url_path,
 
 static void wasm_chunk_prefetch(void *ud, const char *chunk, const char *entry) {
     (void)ud;
-    if (!chunk || !chunk[0]) return;
+    if (!g_ig_router_hooks_registered || !chunk || !chunk[0]) return;
     const char *e = entry ? entry : "";
     ig_wasm_js_chunk_prefetch(chunk, (uint32_t)strlen(chunk), e, (uint32_t)strlen(e));
 }
 
 static bool wasm_chunk_request(void *ud, const char *chunk, const char *entry, ig_mount_fn *out_fn) {
     (void)ud;
-    if (!chunk || !chunk[0]) return false;
+    if (!g_ig_router_hooks_registered || !chunk || !chunk[0]) return false;
     const char *e = entry ? entry : "";
     uint32_t fn_idx = ig_wasm_js_chunk_request(chunk, (uint32_t)strlen(chunk), e, (uint32_t)strlen(e));
     if (fn_idx != 0u) {

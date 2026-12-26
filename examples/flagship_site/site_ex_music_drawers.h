@@ -1,6 +1,8 @@
 #ifndef IGNI_FLAGSHIP_SITE_EX_MUSIC_DRAWERS_H
 #define IGNI_FLAGSHIP_SITE_EX_MUSIC_DRAWERS_H
 
+#include "site_data/site_copy_blob_z.h"
+
 /* ---- Split Paint-Only Reactive Sync Helpers (<= 90 lines each, 0 FUNCTION_TOO_LARGE) ---- */
 
 static void ex_swamp_sync_stage_and_art(ig_ctx_t *ctx, ex_swamp_rt_t *rt,
@@ -197,19 +199,19 @@ static void ex_swamp_eq_warm(ig_ev_t *ev, void *ud) { ex_swamp_eq_preset(ev->ctx
 static void ex_swamp_eq_club(ig_ev_t *ev, void *ud) { ex_swamp_eq_preset(ev->ctx, (site_app_t *)ud, 7.0f, -2.0f, 4.0f); }
 
 static void ex_swamp_mount_eq_drawer(ig_ctx_t *ctx, site_app_t *app) {
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_ROW(&(ig_row_t){ .gap = ig_rem(0.40f), .wrap = true }) {
-            IG_BUTTON(&(ig_btn_t){ .label = "Flat", .a11y_label = "Set EQ preset Flat",
-                                   .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_flat, .ud = app });
-            IG_BUTTON(&(ig_btn_t){ .label = "Warm", .a11y_label = "Set EQ preset Warm",
-                                   .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_warm, .ud = app });
-            IG_BUTTON(&(ig_btn_t){ .label = "Club", .a11y_label = "Set EQ preset Club",
-                                   .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_club, .ud = app });
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        ROW(.gap = rem(0.40f), .wrap = true) {
+            BUTTON( .label = "Flat", .a11y_label = "Set EQ preset Flat",
+                                   .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_flat, .ud = app );
+            BUTTON( .label = "Warm", .a11y_label = "Set EQ preset Warm",
+                                   .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_warm, .ud = app );
+            BUTTON( .label = "Club", .a11y_label = "Set EQ preset Club",
+                                   .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_club, .ud = app );
         }
-        IG_BOX(&(ig_box_t){
-            .w = ig_pct(100.0f), .h = ig_rem(4.2f), .pad = ig_pad_xy_rem(0.35f, 0.25f),
-            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
-        }) {
+        BOX(
+            .w = pct(100.0f), .h = rem(4.2f), .pad = pad_xy_rem(0.35f, 0.25f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f
+        ) {
             ex_swamp_eq_rt_t *ert = (ex_swamp_eq_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_eq_rt_t));
             if (ert) {
                 ert->app = app;
@@ -222,21 +224,21 @@ static void ex_swamp_mount_eq_drawer(ig_ctx_t *ctx, site_app_t *app) {
                 ig_effect_create(ctx, ex_swamp_eq_curve_sync, ert);
             }
         }
-        IG_SLIDER(&(ig_slider_t){
+        SLIDER(
             .label = "Bass (60 Hz)", .a11y_label = "EQ Bass 60 Hz gain",
             .variant = IG_SLIDER_SLIM, .show_value = true,
-            .value = app->ex_swamp_eq_bass, .min_val = -12.0f, .max_val = 12.0f, .step = 0.5f,
-        });
-        IG_SLIDER(&(ig_slider_t){
+            .value = app->ex_swamp_eq_bass, .min_val = -12.0f, .max_val = 12.0f, .step = 0.5f
+        );
+        SLIDER(
             .label = "Mid (1 kHz)", .a11y_label = "EQ Mid 1 kHz gain",
             .variant = IG_SLIDER_SLIM, .show_value = true,
-            .value = app->ex_swamp_eq_mid, .min_val = -12.0f, .max_val = 12.0f, .step = 0.5f,
-        });
-        IG_SLIDER(&(ig_slider_t){
+            .value = app->ex_swamp_eq_mid, .min_val = -12.0f, .max_val = 12.0f, .step = 0.5f
+        );
+        SLIDER(
             .label = "Treble (12 kHz)", .a11y_label = "EQ Treble 12 kHz gain",
             .variant = IG_SLIDER_SLIM, .show_value = true,
-            .value = app->ex_swamp_eq_treble, .min_val = -12.0f, .max_val = 12.0f, .step = 0.5f,
-        });
+            .value = app->ex_swamp_eq_treble, .min_val = -12.0f, .max_val = 12.0f, .step = 0.5f
+        );
     }
 }
 
@@ -319,24 +321,24 @@ static void ex_swamp_q_mount_trailing(ig_ctx_t *ctx, void *ud) {
     snprintf(lbl_p, sizeof(lbl_p), "Play %s now", k_swamp_tracks[ti].title);
     snprintf(lbl_f, sizeof(lbl_f), "Favorite %s", k_swamp_tracks[ti].title);
     snprintf(lbl_r, sizeof(lbl_r), "Start radio from %s", k_swamp_tracks[ti].title);
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_ICON_BUTTON(&(ig_icon_btn_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        ICON_BUTTON(
             .icon = IG_ICON_PLAY, .a11y_label = lbl_p, .tooltip = "Play Now",
             .variant = IG_BTN_GHOST, .shape = IG_BTN_CIRCLE, .size_rem = 1.65f, .icon_rem = 0.85f,
-            .on_click = ex_swamp_q_play_ev, .ud = su,
-        });
-        IG_ICON_BUTTON(&(ig_icon_btn_t){
+            .on_click = ex_swamp_q_play_ev, .ud = su
+        );
+        ICON_BUTTON(
             .icon_sig = su->rt->track_fav_icon_sigs[ti],
             .active_sig = su->rt->track_fav_active_sigs[ti],
             .a11y_label = lbl_f, .tooltip = "Toggle Favorite",
             .variant = IG_BTN_GHOST, .shape = IG_BTN_CIRCLE, .size_rem = 1.65f, .icon_rem = 0.85f,
-            .on_click = ex_swamp_q_fav_ev, .ud = su,
-        });
-        IG_ICON_BUTTON(&(ig_icon_btn_t){
+            .on_click = ex_swamp_q_fav_ev, .ud = su
+        );
+        ICON_BUTTON(
             .icon = IG_ICON_RADIO, .a11y_label = lbl_r, .tooltip = "Start Track Radio",
             .variant = IG_BTN_GHOST, .shape = IG_BTN_CIRCLE, .size_rem = 1.65f, .icon_rem = 0.85f,
-            .on_click = ex_swamp_q_radio_ev, .ud = su,
-        });
+            .on_click = ex_swamp_q_radio_ev, .ud = su
+        );
     }
 }
 
@@ -363,8 +365,8 @@ static void ex_swamp_q_mount_row(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig
         { .label = "Toggle Favorite",   .icon = IG_ICON_HEART, .on_select = ex_swamp_menu_fav,      .ud = su },
     };
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_LIST_ITEM(&(ig_list_item_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        LIST_ITEM(
             .mount_leading     = ex_swamp_q_mount_leading,
             .title             = k_swamp_tracks[ti].title,
             .subtitle          = k_swamp_tracks[ti].artist,
@@ -377,8 +379,8 @@ static void ex_swamp_q_mount_row(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig
             .menu_count        = 3u,
             .ud                = su,
             .compact           = true,
-            .a11y_label        = k_swamp_tracks[ti].title,
-        });
+            .a11y_label        = k_swamp_tracks[ti].title
+        );
     }
 }
 
@@ -391,21 +393,21 @@ static void ex_swamp_on_mix_rename(ig_ctx_t *ctx, const char *new_text, void *ud
 }
 
 static void ex_swamp_mount_queue_drawer(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.28f), .w = ig_pct(100.0f) }) {
-            IG_INLINE_EDIT(&(ig_inline_edit_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        COL(.gap = rem(0.28f), .w = pct(100.0f)) {
+            INLINE_EDIT(
                 .value_sig  = rt->mix_title_sig,
                 .placeholder = "Mix title",
                 .a11y_label = "Rename active queue mix title (double-click or F2)",
                 .role       = IG_TYPE_BODY,
                 .on_commit  = ex_swamp_on_mix_rename,
-                .ud         = rt,
-            });
-            IG_TEXT_BIND(rt->queue_meta_sig, &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
-            });
+                .ud         = rt
+            );
+            TEXT_BIND(rt->queue_meta_sig,
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true
+            );
         }
-        IG_DND_LIST(&(ig_dnd_list_t){
+        DND_LIST(
             .list_sig     = rt->queue_ver_sig,
             .count_fn     = ex_swamp_q_count,
             .key_fn       = ex_swamp_q_key,
@@ -413,10 +415,10 @@ static void ex_swamp_mount_queue_drawer(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
             .mount_row    = ex_swamp_q_mount_row,
             .on_move_item = ex_swamp_q_move,
             .handle_only  = true,
-            .gap          = ig_rem(0.28f),
+            .gap          = rem(0.28f),
             .a11y_label   = "Reorderable play queue (drag handle or Alt+Up/Down)",
-            .ud           = rt,
-        });
+            .ud           = rt
+        );
     }
 }
 
@@ -443,8 +445,8 @@ static void ex_swamp_on_lyric_click(ig_ev_t *ev, void *ud) {
 static void ex_swamp_mount_lyrics_drawer(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
     int32_t ti = ig_sig_get_i32(ctx, rt->app->ex_swamp_track);
     if (ti < 0 || (uint32_t)ti >= EX_SWAMP_TRACK_COUNT) ti = 0;
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        COL(.gap = rem(0.30f), .w = pct(100.0f)) {
             for (uint32_t li = 0u; li < 5u; li++) {
                 ex_swamp_lyric_ud_t *lu = (ex_swamp_lyric_ud_t *)ig_scope_alloc(ctx, sizeof(ex_swamp_lyric_ud_t));
                 if (!lu) continue;
@@ -452,21 +454,21 @@ static void ex_swamp_mount_lyrics_drawer(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
                 lu->seek_sec = k_swamp_tracks[ti].lyric_sec[li];
                 char la11y[96];
                 snprintf(la11y, sizeof(la11y), "Seek to lyric line %u", li + 1u);
-                IG_BOX(&(ig_box_t){
-                    .pad = ig_pad_xy_rem(0.65f, 0.42f), .w = ig_pct(100.0f),
-                                .min_h = ig_rem(2.15f), .align_y = IG_CENTER,
+                BOX(
+                    .pad = pad_xy_rem(0.65f, 0.42f), .w = pct(100.0f),
+                                .min_h = rem(2.15f), .align_y = IG_CENTER,
                     .bg_tok = (li == 2u) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD,
                                 .border_tok = (li == 2u) ? IG_TOK_ACCENT : IG_TOK_NONE,
                                 .border_w = (li == 2u) ? 1.5f : 0.0f, .radius_rem = 0.50f,
                                 .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = la11y,
-                    .interactive = true, .on_click = ex_swamp_on_lyric_click, .ud = lu,
-                }) {
-                    IG_TEXT(k_swamp_tracks[ti].lyrics[li], &(ig_text_t){
+                    .interactive = true, .on_click = ex_swamp_on_lyric_click, .ud = lu
+                ) {
+                    TEXT(SC_GET_ARR(swamp_lyrics)[ti][li],
                         .role = IG_TYPE_SMALL,
                         .fg_tok = (li == 2u) ? IG_TOK_FG_PRIMARY : IG_TOK_FG_SECONDARY,
-                        .wrap = true, .non_selectable = true,
-                    });
+                        .wrap = true, .non_selectable = true
+                    );
                 }
             }
         }
@@ -488,29 +490,26 @@ static void ex_swamp_mount_drawer_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
         "PipeWire  -  USB DAC 24-bit", "HDMI Audio", "Built-in Speakers"
     };
 
-    IG_MOUNT(ctx, parent) {
-        IG_BOX(&(ig_box_t){
-            .dir = IG_DIR_COL, .gap = ig_rem(0.65f), .w = ig_pct(100.0f),
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = k_titles[drw - 1],
-        }) {
-            IG_TEXT(k_titles[drw - 1], &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
+    MOUNT(ctx, parent) {
+        COL(.gap = rem(0.65f), .w = pct(100.0f), .role   = IG_A11Y_ROLE_REGION, .a11y_label = k_titles[drw - 1]) {
+            TEXT(k_titles[drw - 1], .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true);
             if (drw == 1) {
                 ex_swamp_mount_eq_drawer(ctx, app);
             } else if (drw == 2) {
-                IG_SEGMENTED(&(ig_segmented_t){
+                SEGMENTED(
                     .labels = k_sleep_opts, .count = 4u, .active = app->ex_swamp_sleep_idx,
-                    .a11y_label = "Sleep timer preset",
-                });
-                IG_TEXT_BIND(app->ex_swamp_sleep_txt, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
+                    .a11y_label = "Sleep timer preset"
+                );
+                TEXT_BIND(app->ex_swamp_sleep_txt,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+                );
             } else if (drw == 3) {
-                IG_RADIO_GROUP(&(ig_radio_group_t){
+                RADIO_GROUP(
                     .options = k_out_opts, .count = 3u, .selected = app->ex_swamp_output_idx,
-                    .a11y_label = "Audio output device",
-                });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = "Gapless Crossfade (4s)", .checked = app->ex_swamp_crossfade });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = "ReplayGain Loudness Normalization", .checked = app->ex_swamp_loudness });
+                    .a11y_label = "Audio output device"
+                );
+                TOGGLE_SWITCH(.label = "Gapless Crossfade (4s)", .checked = app->ex_swamp_crossfade);
+                TOGGLE_SWITCH(.label = "ReplayGain Loudness Normalization", .checked = app->ex_swamp_loudness);
             } else if (drw == 4) {
                 ex_swamp_mount_queue_drawer(ctx, rt);
             } else if (drw == 5) {

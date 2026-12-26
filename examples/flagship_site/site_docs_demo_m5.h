@@ -167,10 +167,10 @@ static void doc_m5_search_fetch(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {
 static void doc_m5_mount_search_ready(ig_ctx_t *ctx, void *data, void *ud) {
     (void)data;
     doc_m5_async_rt_t *rt = (doc_m5_async_rt_t *)ud;
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        COL(.gap = rem(0.30f), .w = pct(100.0f)) {
             for (uint32_t i = 0u; i < rt->match_n; i++) {
-                IG_KV_ROW(&(ig_kv_row_t){ .key = "Node", .value = rt->matches[i], .tone = IG_TONE_SUCCESS });
+                KV_ROW(.key = "Node", .value = rt->matches[i], .tone = IG_TONE_SUCCESS);
             }
         }
     }
@@ -195,7 +195,7 @@ static void doc_mount_demo_m5_async_suite(ig_ctx_t *ctx, site_app_t *app) {
     rt->chan_status = ig_tsig_str(ctx, "Connected to recorded NDJSON trace (ready)");
     rt->query_sig   = ig_tsig_str(ctx, "");
 
-    rt->star_act = IG_ACTION(ctx, &(ig_action_desc_t){
+    rt->star_act = ACTION(ctx,
         .policy      = IG_ACT_DROP_WHILE_PENDING,
         .optimistic  = doc_m5_star_opt,
         .run         = doc_m5_star_run,
@@ -205,10 +205,10 @@ static void doc_mount_demo_m5_async_suite(ig_ctx_t *ctx, site_app_t *app) {
         .toast_done  = "Release star synced",
         .toast_error = "Star mutation rolled back",
         .toast_tone  = IG_TONE_SUCCESS,
-        .ud          = rt,
-    });
+        .ud          = rt
+    );
 
-    rt->ch = ig_channel_create(ctx, &(ig_channel_desc_t){
+    rt->ch = ig_channel_create(ctx, &(const ig_channel_desc_t){
         .framing  = IG_CHAN_NDJSON,
         .on_event = doc_m5_on_chan_event,
         .ud       = rt,
@@ -216,80 +216,80 @@ static void doc_mount_demo_m5_async_suite(ig_ctx_t *ctx, site_app_t *app) {
     ig_channel_attach_replay_mem(rt->ch, k_doc_m5_trace, sizeof(k_doc_m5_trace) - 1u, NULL);
     ig_channel_connect(rt->ch);
 
-    rt->search_res = ig_resource_create(ctx, &(ig_resource_desc_t){
+    rt->search_res = ig_resource_create(ctx, &(const ig_resource_desc_t){
         .fetch    = doc_m5_search_fetch,
         .is_empty = doc_m5_search_is_empty,
         .ud       = rt,
     });
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_GRID(&(ig_grid_t){ .cols = "repeat(auto-fit, minmax(16rem, 1fr))", .gap = ig_rem(0.75f) }) {
-            IG_CARD(&(ig_card_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        GRID(.cols = "repeat(auto-fit, minmax(16rem, 1fr))", .gap = rem(0.75f)) {
+            CARD(
                 .title    = "Optimistic ACTION & Rollback",
                 .subtitle = "Single-flight drop policy with mutation lease and single-owner toast.",
                 .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.55f),
-            }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){
+                .gap      = rem(0.55f)
+            ) {
+                ROW(.gap = rem(0.50f), .align_y = IG_CENTER, .wrap = true) {
+                    BUTTON(
                         .label_sig  = rt->star_label.sig,
                         .a11y_label = "Toggle optimistic release star",
                         .icon       = IG_ICON_HEART,
                         .variant    = IG_BTN_SOLID,
-                        .action     = rt->star_act,
-                    });
-                    IG_TOGGLE_SWITCH(&(ig_switch_t){
+                        .action     = rt->star_act
+                    );
+                    TOGGLE_SWITCH(
                         .label   = "Simulate Failure",
-                        .checked = rt->force_fail.sig,
-                    });
+                        .checked = rt->force_fail.sig
+                    );
                 }
-                IG_TEXT_BIND(rt->act_status.sig, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
+                TEXT_BIND(rt->act_status.sig,
+                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true
+                );
             }
 
-            IG_CARD(&(ig_card_t){
+            CARD(
                 .title    = "Wire Channel Replay & Debounced ResourceView",
                 .subtitle = "One production ig_channel_t + debounced search feeding IG_RESOURCE_VIEW.",
                 .elev     = IG_ELEV_1,
-                .gap      = ig_rem(0.55f),
-            }) {
-                IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER, .wrap = true }) {
-                    IG_BUTTON(&(ig_btn_t){
+                .gap      = rem(0.55f)
+            ) {
+                ROW(.gap = rem(0.50f), .align_y = IG_CENTER, .wrap = true) {
+                    BUTTON(
                         .label      = "Ping RPC",
                         .a11y_label = "Send correlated NDJSON ping RPC",
                         .icon       = IG_ICON_ZAP,
                         .variant    = IG_BTN_TINTED,
                         .on_click   = doc_m5_on_ping_click,
-                        .ud         = rt,
-                    });
-                    IG_TOGGLE_SWITCH(&(ig_switch_t){
+                        .ud         = rt
+                    );
+                    TOGGLE_SWITCH(
                         .label     = "Network Chaos",
                         .checked   = rt->chaos_on.sig,
                         .on_change = doc_m5_on_chaos_toggle,
-                        .ud        = rt,
-                    });
+                        .ud        = rt
+                    );
                 }
-                IG_TEXT_BIND(rt->chan_status.sig, &(ig_text_t){
-                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
-                });
-                IG_TEXTFIELD(&(ig_textfield_t){
+                TEXT_BIND(rt->chan_status.sig,
+                    .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true
+                );
+                TEXTFIELD(
                     .value_sig   = rt->query_sig.sig,
                     .placeholder = "Filter nodes...",
                     .a11y_label  = "Filter recorded nodes with debounce",
-                    .w           = ig_pct(100.0f),
+                    .w           = pct(100.0f),
                     .debounce_ms = 200u,
                     .on_change   = doc_m5_on_query_change,
-                    .ud          = rt,
-                });
-                IG_RESOURCE_VIEW(&(ig_resource_view_t){
+                    .ud          = rt
+                );
+                RESOURCE_VIEW(
                     .resource    = rt->search_res,
                     .mount_ready = doc_m5_mount_search_ready,
                     .empty_icon  = IG_ICON_SEARCH,
                     .empty_title = "No matching nodes",
                     .empty_desc  = "Try 'edge', 'shader', or clear the filter.",
-                    .ud          = rt,
-                });
+                    .ud          = rt
+                );
             }
         }
     }
@@ -396,33 +396,33 @@ static void doc_mount_demo_m5_smooth_card(ig_ctx_t *ctx, site_app_t *app) {
     rt->watch_sig = ig_tsig_i32(ctx, 1);
     rt->readout   = ig_tsig_str(ctx, "30 Hz packets smoothed continuously to display rate (0% idle when paused).");
 
-    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_CARD(&(ig_card_t){
+    MOUNT(ctx, ig_builder_parent(ctx)) {
+        CARD(
             .title    = "Frame-Rate-Invariant Stream Smoother (ig_smooth.h)",
             .subtitle = "Muted bars show raw 30 Hz impulses; cyan bars show inter-packet slewed envelopes with amber O(dt) kinematic peak-hold.",
             .elev     = IG_ELEV_1,
-            .gap      = ig_rem(0.55f),
-        }) {
-            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_BUTTON(&(ig_btn_t){
+            .gap      = rem(0.55f)
+        ) {
+            ROW(.gap = rem(0.50f), .align_y = IG_CENTER, .wrap = true) {
+                BUTTON(
                     .label      = "Pulse 30 Hz Packet",
                     .a11y_label = "Inject one 30 Hz telemetry burst into ig_smooth_bank_t",
                     .icon       = IG_ICON_ZAP,
                     .variant    = IG_BTN_SOLID,
                     .on_click   = doc_m5_smooth_on_pulse,
-                    .ud         = rt,
-                });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
+                    .ud         = rt
+                );
+                TOGGLE_SWITCH(
                     .label   = "Live 30 Hz Stream",
-                    .checked = rt->running.sig,
-                });
+                    .checked = rt->running.sig
+                );
             }
-            IG_TEXT_BIND(rt->readout.sig, &(ig_text_t){
-                .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true, .fixed_box = true,
-            });
-            IG_CANVAS_2D(&(ig_canvas_2d_t){
-                .w           = ig_pct(100.0f),
-                .h           = ig_rem(8.5f),
+            TEXT_BIND(rt->readout.sig,
+                .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true, .fixed_box = true
+            );
+            CANVAS_2D(
+                .w           = pct(100.0f),
+                .h           = rem(8.5f),
                 .bg_tok      = IG_TOK_SURFACE_BASE,
                 .border_tok  = IG_TOK_BORDER_SUBTLE,
                 .radius_rem  = 0.55f,
@@ -430,8 +430,8 @@ static void doc_mount_demo_m5_smooth_card(ig_ctx_t *ctx, site_app_t *app) {
                 .animate_sig = rt->running.sig,
                 .on_paint    = doc_m5_smooth_paint,
                 .a11y_label  = "30 Hz to 360 Hz stream smoother comparison bars",
-                .ud          = rt,
-            });
+                .ud          = rt
+            );
         }
     }
     ig_on_frame(ctx, rt->running.sig, doc_m5_smooth_on_frame, rt);

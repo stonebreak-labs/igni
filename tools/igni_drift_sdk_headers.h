@@ -126,6 +126,25 @@ static void check_studio_sdk_drift_(const char *root, const char *tmp_dir) {
         if (!cur_b || !fresh_b || cur_len != fresh_len || memcmp(cur_b, fresh_b, cur_len) != 0) {
             add_drift("site/studio/sdk_headers.json", 0, "STUDIO_SDK_DRIFT",
                       "site/studio/sdk_headers.json is out of date with public headers (run `make studio-sdk`)");
+        } else {
+            /* Guard against xcc O(N^2) include-guard regression (~2.0s -> ~115ms) */
+            if (cur_len > 290000u) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "site/studio/sdk_headers.json (%zu B > 290000 B cap) grew past pre-flattened Studio budget",
+                         cur_len);
+                add_drift("site/studio/sdk_headers.json", 0, "STUDIO_SDK_BLOAT", msg);
+            }
+            char *as_txt = (char *)malloc(cur_len + 1u);
+            if (as_txt) {
+                memcpy(as_txt, cur_b, cur_len);
+                as_txt[cur_len] = '\0';
+                if (strstr(as_txt, "#include \\\"core/ig_") != NULL) {
+                    add_drift("site/studio/sdk_headers.json", 0, "STUDIO_SDK_UNFLATTENED",
+                              "usr/include/igni/igni.h in sdk_headers.json still contains unflattened #include \"core/ig_*.h\" directives");
+                }
+                free(as_txt);
+            }
         }
         free(cur_b);
         free(fresh_b);

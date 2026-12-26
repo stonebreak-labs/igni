@@ -32,14 +32,15 @@ void ig_wasm_on_hash_change(const char *ptr, uint32_t len) {
     }
     if (g_ctx && g_app_desc.on_hash_change) {
         g_app_desc.on_hash_change(g_ctx, g_current_hash, g_app_desc.ud);
-    } else if (g_ctx) {
+    } else if (g_ig_router_hooks_registered && g_ctx) {
         ig_ctx_router_dispatch_external(g_ctx, g_current_hash);
     }
 }
 
 __attribute__((export_name("ig_wasm_on_chunk_ready")))
 void ig_wasm_on_chunk_ready(const char *chunk_ptr, uint32_t chunk_len, uint32_t entry_fn_idx) {
-    if (!g_ctx || !chunk_ptr || chunk_len == 0u || entry_fn_idx == 0u) return;
+    if ((!g_ig_router_hooks_registered && !g_aux_chunk_registered) ||
+        !g_ctx || !chunk_ptr || chunk_len == 0u || entry_fn_idx == 0u) return;
     char name[96];
     uint32_t n = chunk_len < (uint32_t)(sizeof(name) - 1u)
                ? chunk_len : (uint32_t)(sizeof(name) - 1u);
@@ -49,12 +50,23 @@ void ig_wasm_on_chunk_ready(const char *chunk_ptr, uint32_t chunk_len, uint32_t 
     g_last_scroll_ms  = 0.0;
     g_a11y_force_sync = true;
     g_force_redraw    = true;
-    ig_ctx_router_dispatch_chunk_ready(g_ctx, name, (ig_mount_fn)(uintptr_t)entry_fn_idx);
+    if (g_aux_chunk_registered && g_aux_chunk_cb && strcmp(name, g_aux_chunk_name) == 0) {
+        ig_wasm_aux_chunk_fn cb = g_aux_chunk_cb;
+        void *ud = g_aux_chunk_ud;
+        g_aux_chunk_cb = NULL;
+        g_aux_chunk_ud = NULL;
+        g_aux_chunk_name[0] = '\0';
+        cb(g_ctx, (uintptr_t)entry_fn_idx, ud);
+        return;
+    }
+    if (g_ig_router_hooks_registered) {
+        ig_ctx_router_dispatch_chunk_ready(g_ctx, name, (ig_mount_fn)(uintptr_t)entry_fn_idx);
+    }
 }
 
 __attribute__((export_name("ig_wasm_router_chunk_at")))
 uint32_t ig_wasm_router_chunk_at(uint32_t idx, uint32_t out_ptr, uint32_t out_cap) {
-    if (!g_ctx) return 0u;
+    if (!g_ig_router_hooks_registered || !g_ctx) return 0u;
     const char *chunk = ig_ctx_router_chunk_at(g_ctx, idx);
     if (!chunk || !chunk[0]) return 0u;
     size_t len = strlen(chunk);
@@ -71,7 +83,7 @@ uint32_t ig_wasm_router_chunk_at(uint32_t idx, uint32_t out_ptr, uint32_t out_ca
 __attribute__((export_name("ig_wasm_on_chunk_error")))
 void ig_wasm_on_chunk_error(const char *chunk_ptr, uint32_t chunk_len,
                             const char *err_ptr, uint32_t err_len) {
-    if (!g_ctx || !chunk_ptr || chunk_len == 0u) return;
+    if (!g_ig_router_hooks_registered || !g_ctx || !chunk_ptr || chunk_len == 0u) return;
     char name[96];
     uint32_t n = chunk_len < (uint32_t)(sizeof(name) - 1u)
                ? chunk_len : (uint32_t)(sizeof(name) - 1u);
@@ -124,13 +136,13 @@ int ig_wasm_step_frame(double now_ms) {
         g_a11y_scroll_dirty = true;
         if (g_last_scroll_ms <= 0.0) g_last_scroll_ms = now_ms;
     }
-    if (ig_ctx_has_active_frame_cbs(g_ctx)) {
+    if (g_ig_frame_subs_registered && ig_ctx_has_active_frame_cbs(g_ctx)) {
         ig_ctx_tick_frames(g_ctx, now_ms);
     }
     bool tick_more = g_app_desc.on_tick ? g_app_desc.on_tick(g_ctx, dt, g_app_desc.ud) : false;
 
-    if (ig_ctx_has_images(g_ctx)) {
-        if (ig_image_drain_pending(g_ctx, wasm_sync_image_cb, NULL) > 0u) {
+    if (g_ig_image_hooks_registered && g_ig_image_drain_fn && ig_ctx_has_images(g_ctx)) {
+        if (g_ig_image_drain_fn(g_ctx, wasm_sync_image_cb, NULL) > 0u) {
             g_force_redraw = true;
         }
     }
@@ -221,15 +233,13 @@ int ig_wasm_step_frame(double now_ms) {
         memset(&bd, 0, sizeof(bd));
 
         /* Render primary window first, then secondary windows, then popups on top */
-        wasm_win_slot_t *prim = find_wasm_win(g_primary_win);
-        if (prim) wasm_flatten_win(prim, phys_w, phys_h, g_dpi, tok->is_dark, &bd);
-        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
-            if (g_wins[i].active && !ig_win_eq(g_wins[i].handle, g_primary_win) && !g_wins[i].is_popup) {
-                wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark, &bd);
-            }
-        }
-        for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
-            if (g_wins[i].active && g_wins[i].is_popup) {
+        for (int pass = 0; pass < 3; pass++) {
+            for (uint32_t i = 0u; i < WASM_MAX_WINS; i++) {
+                if (!g_wins[i].active) continue;
+                bool is_prim = ig_win_eq(g_wins[i].handle, g_primary_win);
+                if (pass == 0 && !is_prim) continue;
+                if (pass == 1 && (is_prim || g_wins[i].is_popup)) continue;
+                if (pass == 2 && (is_prim || !g_wins[i].is_popup)) continue;
                 wasm_flatten_win(&g_wins[i], phys_w, phys_h, g_dpi, tok->is_dark, &bd);
             }
         }
@@ -242,7 +252,7 @@ int ig_wasm_step_frame(double now_ms) {
     } else {
         g_frame_dirty   = false;
     }
-    return (anim || tick_more || ig_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+    return (anim || tick_more || (g_ig_frame_subs_registered && ig_ctx_has_active_frame_cbs(g_ctx))) ? 1 : 0;
 }
 
 __attribute__((export_name("ig_wasm_next_timer_ms")))
@@ -280,7 +290,7 @@ double ig_wasm_next_timer_ms(void) {
 
 __attribute__((export_name("ig_wasm_wants_frame")))
 int ig_wasm_wants_frame(void) {
-    return (g_ctx && ig_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
+    return (g_ig_frame_subs_registered && g_ctx && ig_ctx_has_active_frame_cbs(g_ctx)) ? 1 : 0;
 }
 
 __attribute__((export_name("ig_wasm_frame_dirty")))
@@ -290,24 +300,24 @@ int ig_wasm_frame_dirty(void) {
 
 __attribute__((export_name("ig_wasm_tick")))
 void ig_wasm_tick(double now_ms) {
-    if (g_ctx && ig_ctx_has_active_frame_cbs(g_ctx)) {
+    if (g_ig_frame_subs_registered && g_ctx && ig_ctx_has_active_frame_cbs(g_ctx)) {
         ig_ctx_tick_frames(g_ctx, now_ms);
     }
 }
 
 __attribute__((export_name("ig_wasm_report_frame_ms")))
 void ig_wasm_report_frame_ms(float frame_ms) {
-    if (g_ctx) ig_ctx_report_frame_ms(g_ctx, frame_ms);
+    if (g_ig_drs_registered && g_ctx) ig_ctx_report_frame_ms(g_ctx, frame_ms);
 }
 
 __attribute__((export_name("ig_wasm_shader_render_scale")))
 float ig_wasm_shader_render_scale(void) {
-    return g_ctx ? ig_shader_render_scale(g_ctx) : 1.0f;
+    return (g_ig_shader_hooks_registered && g_ctx) ? ig_shader_render_scale(g_ctx) : 1.0f;
 }
 
 __attribute__((export_name("ig_wasm_drs_can_step_down")))
 int ig_wasm_drs_can_step_down(void) {
-    return (g_ctx && ig_shader_dynamic_scale_can_step_down(g_ctx)) ? 1 : 0;
+    return (g_ig_drs_registered && g_ctx && ig_shader_dynamic_scale_can_step_down(g_ctx)) ? 1 : 0;
 }
 
 __attribute__((export_name("ig_wasm_shader_ubo_ptr")))
@@ -318,14 +328,14 @@ uint32_t ig_wasm_shader_ubo_count(void) { return g_shader_ubo_count; }
 
 __attribute__((export_name("ig_wasm_shader_ver")))
 uint32_t ig_wasm_shader_ver(uint32_t shader_id) {
-    if (!g_ctx || shader_id == 0u) return 0u;
+    if (!g_ig_shader_hooks_registered || !g_ctx || shader_id == 0u) return 0u;
     ig_shader_t sh = { shader_id };
     return ig_shader_get_version(g_ctx, sh);
 }
 
 __attribute__((export_name("ig_wasm_shader_wgsl_ptr")))
 const char *ig_wasm_shader_wgsl_ptr(uint32_t shader_id) {
-    if (!g_ctx || shader_id == 0u) return NULL;
+    if (!g_ig_shader_hooks_registered || !g_ctx || shader_id == 0u) return NULL;
     ig_shader_t sh = { shader_id };
     const ig_shader_desc_t *d = ig_shader_get_desc(g_ctx, sh);
     return (d && d->wgsl_src) ? d->wgsl_src : NULL;
@@ -339,7 +349,7 @@ uint32_t ig_wasm_shader_wgsl_len(uint32_t shader_id) {
 
 __attribute__((export_name("ig_wasm_shader_glsl_ptr")))
 const char *ig_wasm_shader_glsl_ptr(uint32_t shader_id) {
-    if (!g_ctx || shader_id == 0u) return NULL;
+    if (!g_ig_shader_hooks_registered || !g_ctx || shader_id == 0u) return NULL;
     ig_shader_t sh = { shader_id };
     const ig_shader_desc_t *d = ig_shader_get_desc(g_ctx, sh);
     return (d && d->glsl_es300_src) ? d->glsl_es300_src : NULL;

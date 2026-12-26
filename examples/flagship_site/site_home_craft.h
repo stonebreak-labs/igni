@@ -157,7 +157,7 @@ typedef struct {
     bool        is_compact;
 } home_bp_rt_t;
 
-static void home_set_pad_gap(ig_ctx_t *ctx, ig_node_t n, bool set_pad, ig_edges_t pad, float gap_rem) {
+static SITE_NOINLINE void home_set_pad_gap(ig_ctx_t *ctx, ig_node_t n, bool set_pad, ig_edges_t pad, float gap_rem) {
     if (!ig_node_is_alive(ctx, n)) return;
     ig_layout_in_t li = *ig_node_get_layout(ctx, n);
     if (set_pad) li.pad = pad;
@@ -243,72 +243,67 @@ static void home_on_go_manifesto_agents(ig_ev_t *ev, void *ud) {
 }
 static void home_on_go_docs_cli(ig_ev_t *ev, void *ud)   { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, (int32_t)site_find_doc_slug("igni-cli")); }
 
-static const char k_home_hero_h1[] = "Modern UI. Native speed. Zero deps.";
-static const char k_home_hero_body[] =
-    "Everything a modern UI stack needs in one pure-C11 library and static CLI: "
-    "reactive components, Flexbox & Grid, GPU shaders, live hot-reload, automated verification, "
-    "and WCAG 2.2 AA auditing \xE2\x80\x94 shipping native desktop and WebAssembly with zero runtime.";
+#include "site_data/site_copy_blob_z.h"
 
-static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool compact) {
-    IG_VIEW(ctx) {
-    IG_BOX(&(ig_box_t){
-        .dir = IG_DIR_COL, .gap = ig_rem(1.10f),
-                    .w = ig_pct(100.0f), .max_w = ig_rem(66.0f),
-    }) {
-        IG_COL(&(ig_col_t){ .gap = ig_rem(0.28f), .w = ig_pct(100.0f) }) {
-            IG_TEXT("CRAFT & ARCHITECTURE", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true,
-            });
-            ig_node_t h2 = IG_TEXT("Native Optical Craft, Down to the Pixel", &(ig_text_t){
+#define k_home_hero_h1   (SC_GET_ARR(home_copy)[0])
+#define k_home_hero_body (SC_GET_ARR(home_copy)[1])
+
+static SITE_NOINLINE void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool compact) {
+    VIEW(ctx) {
+    BOX(
+        .dir = IG_DIR_COL, .gap = rem(1.10f),
+                    .w = pct(100.0f), .max_w = rem(66.0f)
+    ) {
+        COL(.gap = rem(0.28f), .w = pct(100.0f)) {
+            TEXT("CRAFT & ARCHITECTURE",
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true
+            );
+            ig_node_t h2 = TEXT("Native Optical Craft, Down to the Pixel",
                 .role = compact ? IG_TYPE_H2 : IG_TYPE_H1,
-                .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
-            });
+                .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+            );
             if (bp_rt) bp_rt->section_h2[1] = h2;
             ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
             ig_a11y_set_heading_level(ctx, h2, 2u);
-            IG_TEXT(
-                "Every surface, glyph, and signal update is built from first principles for 144 Hz clarity on desktop and browser GPUs alike.",
-                &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+            TEXT(SC_GET_ARR(home_copy)[5], .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
         }
 
-        IG_GRID(&(ig_grid_t){
+        GRID(
             .cols = "repeat(auto-fit, minmax(18rem, 1fr))",
-            .gap  = ig_rem(1.10f),
-        }) {
+            .gap  = rem(1.10f)
+        ) {
             /* Craft Card 1: Layered Surfaces & Frosted Glass */
-            IG_CARD(&(ig_card_t){
+            CARD(
                 .title = "Layered Surfaces",
                 .elev  = IG_ELEV_1,
-                .gap   = ig_rem(0.70f),
-            }) {
+                .gap   = rem(0.70f)
+            ) {
                 ig_node_t stg = IG_NODE_NULL, gls = IG_NODE_NULL;
                 ig_node_t vgrid = IG_NODE_NULL, vacc = IG_NODE_NULL, vchr = IG_NODE_NULL;
-                IG_BOX(&(ig_box_t){
-                    .w = ig_pct(100.0f), .min_h = ig_rem(10.5f),
-                                .pad = ig_pad_xy_rem(1.05f, 1.40f),
+                BOX(
+                    .w = pct(100.0f), .min_h = rem(10.5f),
+                                .pad = pad_xy_rem(1.05f, 1.40f),
                                 .align_x = IG_CENTER, .align_y = IG_CENTER,
                                 .clip_overflow = true,
-                    .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f,
-                }) {
+                    .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f
+                ) {
                     stg   = ig_builder_parent(ctx);
                     vgrid = site_bh_add_vec_layer(ctx, stg);
                     vacc  = site_bh_add_vec_layer(ctx, stg);
                     vchr  = site_bh_add_vec_layer(ctx, stg);
 
-                    IG_BOX(&(ig_box_t){
-                        .dir = IG_DIR_COL, .w = ig_pct(86.0f),
-                                    .pad = ig_pad_xy_rem(0.95f, 0.72f),
-                                    .gap = ig_rem(0.22f),
+                    BOX(
+                        .dir = IG_DIR_COL, .w = pct(86.0f),
+                                    .pad = pad_xy_rem(0.95f, 0.72f),
+                                    .gap = rem(0.22f),
                         .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_2,
                                     .inner_rim = 0.16f,
-                                    .backdrop_blur = 20.0f,
-                    }) {
+                                    .backdrop_blur = 20.0f
+                    ) {
                         gls = ig_builder_parent(ctx);
-                        IG_TEXT("Frosted Glass",
-                                 &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-                        IG_TEXT("Single-pass shadows and live blur over vector geometry.",
-                                 &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                        TEXT("Frosted Glass", .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
+                        TEXT("Single-pass shadows and live blur over vector geometry.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
                     }
                 }
                 {
@@ -323,54 +318,48 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                         ig_effect_create(ctx, home_glass_demo_sync, grt);
                     }
                 }
-                IG_TEXT(
-                    "Stepped tonal tiers, curved top specular rims, analytical drop shadows, and frosted blur composite in linear light so overlays stay crisp over live scrolling content.",
-                    &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                TEXT(SC_GET_ARR(home_copy)[6], .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
 
             /* Craft Card 2: OLED 4-Phase Typography */
-            IG_CARD(&(ig_card_t){
+            CARD(
                 .title = "OLED 4-Phase Typography",
                 .elev  = IG_ELEV_1,
-                .gap   = ig_rem(0.70f),
-            }) {
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
-                                .gap = ig_rem(0.28f), .w = ig_pct(100.0f),
+                .gap   = rem(0.70f)
+            ) {
+                BOX(
+                    .dir = IG_DIR_COL, .pad = pad_xy_rem(0.90f, 0.75f),
+                                .gap = rem(0.28f), .w = pct(100.0f),
                     .bg_tok = IG_TOK_SURFACE_BASE,
                                 .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f,
-                }) {
-                    IG_TEXT("The quick brown fox jumps over 0123456789.",
-                             &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-                    IG_TEXT("ig_set(ctx, state->opacity, 0.85f);",
-                             &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true });
-                    IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .wrap = true, .align_y = IG_CENTER }) {
-                        IG_BADGE(&(ig_badge_t){ .text = "0 RGB fringing", .tone = IG_TONE_ACCENT });
-                        IG_BADGE(&(ig_badge_t){ .text = "1.0x / 1.25x / 1.5x", .tone = IG_TONE_MUTED });
+                                .border_w = 1.0f, .radius_rem = 0.50f
+                ) {
+                    TEXT("The quick brown fox jumps over 0123456789.", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
+                    TEXT("ig_set(ctx, state->opacity, 0.85f);", .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true);
+                    ROW(.gap = rem(0.35f), .wrap = true, .align_y = IG_CENTER) {
+                        BADGE(.text = "0 RGB fringing", .tone = IG_TONE_ACCENT);
+                        BADGE(.text = "1.0x / 1.25x / 1.5x", .tone = IG_TONE_MUTED);
                     }
                 }
-                IG_TEXT(
-                    "Spacing-locked four-phase glyphs automatically choose 3x linear-light RGB/BGR subpixel AA on standard-DPI LCDs and pure 0-LSB grayscale on OLED, HiDPI, and translucent surfaces with identical wrapping and stroke weight.",
-                    &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                TEXT(SC_GET_ARR(home_copy)[7], .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
 
             /* Craft Card 3: Fine-Grained Signals & Zero-Layout Updates */
-            IG_CARD(&(ig_card_t){
+            CARD(
                 .title = "Fine-Grained Signals",
                 .elev  = IG_ELEV_1,
-                .gap   = ig_rem(0.70f),
-            }) {
-                IG_BOX(&(ig_box_t){
-                    .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
-                                .gap = ig_rem(0.50f), .w = ig_pct(100.0f),
+                .gap   = rem(0.70f)
+            ) {
+                BOX(
+                    .dir = IG_DIR_COL, .pad = pad_xy_rem(0.90f, 0.75f),
+                                .gap = rem(0.50f), .w = pct(100.0f),
                     .bg_tok = IG_TOK_SURFACE_BASE,
                                 .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f,
-                }) {
-                    IG_ROW(&(ig_row_t){
-                        .gap = ig_rem(0.24f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f),
-                    }) {
+                                .border_w = 1.0f, .radius_rem = 0.50f
+                ) {
+                    ROW(
+                        .gap = rem(0.24f), .wrap = true, .align_y = IG_CENTER, .w = pct(100.0f)
+                    ) {
                         static const struct {
                             const char *txt; ig_color_tok_t bg; ig_color_tok_t fg;
                         } k_sig_steps[3] = {
@@ -380,37 +369,35 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                         };
                         for (uint32_t si = 0u; si < 3u; si++) {
                             if (si > 0u) {
-                                IG_ICON(IG_ICON_ARROW_RIGHT, &(ig_icon_spec_t){
-                                    .size_rem = 0.68f, .fg_tok = IG_TOK_FG_TERTIARY,
-                                });
+                                ICON(IG_ICON_ARROW_RIGHT,
+                                    .size_rem = 0.68f, .fg_tok = IG_TOK_FG_TERTIARY
+                                );
                             }
-                            IG_BOX(&(ig_box_t){
-                                .pad = ig_pad_xy_rem(0.38f, 0.22f),
+                            BOX(
+                                .pad = pad_xy_rem(0.38f, 0.22f),
                                 .bg_tok = k_sig_steps[si].bg, .radius_rem = 0.35f,
-                                            .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                            }) {
-                                IG_TEXT(k_sig_steps[si].txt, &(ig_text_t){
+                                            .elev = IG_ELEV_1, .inner_rim = 0.14f
+                            ) {
+                                TEXT(k_sig_steps[si].txt,
                                     .role = IG_TYPE_CODE_SM, .fg_tok = k_sig_steps[si].fg,
-                                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS,
-                                });
+                                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS
+                                );
                             }
                         }
                     }
-                    IG_ROW(&(ig_row_t){
-                        .gap = ig_rem(0.55f), .wrap = true, .align_x = IG_SPACE_BETWEEN,
-                        .align_y = IG_CENTER, .w = ig_pct(100.0f),
-                    }) {
-                        IG_TEXT(IG_BENCH_PAINT_NS_STR " / paint update", &(ig_text_t){
-                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true,
-                        });
-                        IG_TEXT("0 Virtual DOM diffs", &(ig_text_t){
-                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .wrap = true,
-                        });
+                    ROW(
+                        .gap = rem(0.55f), .wrap = true, .align_x = IG_SPACE_BETWEEN,
+                        .align_y = IG_CENTER, .w = pct(100.0f)
+                    ) {
+                        TEXT(IG_BENCH_PAINT_NS_STR " / paint update",
+                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .monospace = true, .wrap = true
+                        );
+                        TEXT("0 Virtual DOM diffs",
+                            .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .wrap = true
+                        );
                     }
                 }
-                IG_TEXT(
-                    "Views mount once into flat C arrays. Updating a color, slider, opacity, or theme touches only the bound leaf node and skips layout completely, while closing a view frees its entire scope in one sweep.",
-                    &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+                TEXT(SC_GET_ARR(home_copy)[8], .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
         }
     }
@@ -447,9 +434,7 @@ static void home_on_open_github(ig_ev_t *ev, void *ud) {
 static void home_on_inspect_live(ig_ev_t *ev, void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!ev || !ev->ctx || !app) return;
-    ig_inspector_t *insp = ig_win_inspector(ev->ctx, app->win);
-    if (!insp) return;
-    ig_inspector_toggle(insp);
+    site_devtools_trigger(ev->ctx, app, 1u);
 }
 
 static void home_on_inspect_key(ig_ev_t *ev, void *ud) {

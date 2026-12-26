@@ -472,7 +472,7 @@ static void vk_destroy_device_objects(ig_vk_t *v, bool destroy_image_table) {
             if (v->shaders[si].pipeline)    vkDestroyPipeline(v->device, v->shaders[si].pipeline, NULL);
             if (v->shaders[si].pipeline_1x) vkDestroyPipeline(v->device, v->shaders[si].pipeline_1x, NULL);
         }
-        if (v->shader_vs)            vkDestroyShaderModule(v->device, v->shader_vs, NULL);
+        if (v->shader_vs) vkDestroyShaderModule(v->device, v->shader_vs, NULL);
         if (v->sdf_pipe)             vkDestroyPipeline(v->device, v->sdf_pipe, NULL);
         if (v->vec_pipe)             vkDestroyPipeline(v->device, v->vec_pipe, NULL);
         if (v->blur_pipe)            vkDestroyPipeline(v->device, v->blur_pipe, NULL);

@@ -401,7 +401,7 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
     float line_h = ig_ta_line_height(ctx, IG_NODE_NULL, fpx);
     float pad_y  = ceilf(rem * 0.45f);
 
-    ig_node_t box = ig_build_box(ctx, &(ig_box_t){
+    ig_node_t box = ig_build_box(ctx, &(const ig_box_t){
                     .dir           = IG_DIR_COL,
             .pad           = ig_pad_xy_rem(0.65f, 0.45f),
             .w             = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
@@ -462,14 +462,14 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
 
     ig_builder_push(ctx, box);
 
-    rt->canvas_box = ig_build_box(ctx, &(ig_box_t){
+    rt->canvas_box = ig_build_box(ctx, &(const ig_box_t){
         .w = ig_pct(100.0f), .h = ig_px((float)min_rows * line_h), .no_shrink = true,
     });
     ig_node_set_pointer_events(ctx, rt->canvas_box, IG_PE_NONE);
 
     ig_builder_push(ctx, rt->canvas_box);
 
-    rt->ph_node = ig_build_text(ctx, rt->placeholder ? rt->placeholder : "", &(ig_text_t){
+    rt->ph_node = ig_build_text(ctx, rt->placeholder ? rt->placeholder : "", &(const ig_text_t){
         .role           = mono ? IG_TYPE_CODE : IG_TYPE_BODY,
         .fg_tok         = IG_TOK_FG_TERTIARY,
         .wrap           = true,
