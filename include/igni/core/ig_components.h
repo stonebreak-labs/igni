@@ -22,38 +22,38 @@ extern "C" {
 struct ig_action;
 
 typedef struct {
-    ig_icon_t        icon;
     const char       *a11y_label; /* REQUIRED for WCAG 2.2 AA+ */
     const char       *tooltip;
-    ig_btn_variant_t variant;
-    ig_tone_t        tone;
-    bool              disabled;
-    ig_ev_fn         on_click;
+    ig_ev_fn          on_click;
     void             *ud;
-    ig_bp_rule_t     show_from_bp;
-    ig_bp_rule_t     show_until_bp;
-    ig_sig_t         icon_sig;   /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
-    ig_sig_t         tone_sig;   /* optional reactive i32 (ig_tone_t) signal -> paint-only (0 layout!) */
-    ig_sig_t         disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
-    ig_sig_t         active_sig; /* optional reactive bool signal -> active highlight (0 layout!) */
-    bool             show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
-    ig_btn_shape_t   shape;      /* IG_BTN_RECT (0) or IG_BTN_CIRCLE (1, ig_radius_pill()) */
-    float            size_rem;   /* 0 = default; >0 sets square box ig_rem(size_rem) (WCAG >= 24px enforced) */
-    float            icon_rem;   /* 0 = optical default (~52% of button size or 1.125rem) */
-    ig_vec_paint_fn  on_paint_vec; /* optional custom 24x24 vector icon painter */
-    void            *vec_ud;     /* userdata for on_paint_vec (falls back to .ud if NULL) */
-    struct ig_action *action;    /* optional scope-owned async mutation action */
-    const void       *action_arg;/* optional argument passed to ig_action_trigger */
+    ig_vec_paint_fn   on_paint_vec; /* optional custom 24x24 vector icon painter */
+    void             *vec_ud;       /* userdata for on_paint_vec (falls back to .ud if NULL) */
+    struct ig_action *action;       /* optional scope-owned async mutation action */
+    const void       *action_arg;   /* optional argument passed to ig_action_trigger */
+    ig_sig_t          icon_sig;     /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
+    ig_sig_t          tone_sig;     /* optional reactive i32 (ig_tone_t) signal -> paint-only (0 layout!) */
+    ig_sig_t          disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
+    ig_sig_t          active_sig;   /* optional reactive bool signal -> active highlight (0 layout!) */
+    float             size_rem;     /* 0 = default; >0 sets square box ig_rem(size_rem) (WCAG >= 24px enforced) */
+    float             icon_rem;     /* 0 = optical default (~52% of button size or 1.125rem) */
+    ig_icon_t         icon;
+    ig_btn_variant_t  variant;
+    ig_tone_t         tone;
+    ig_btn_shape_t    shape;        /* IG_BTN_RECT (0) or IG_BTN_CIRCLE (1, ig_radius_pill()) */
+    ig_bp_rule_t      show_from_bp;
+    ig_bp_rule_t      show_until_bp;
+    bool              disabled;
+    bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
 } ig_icon_btn_t;
 
 typedef struct {
     const char   *text;
-    ig_sig_t     text_sig;  /* optional reactive str signal */
-    ig_sig_t     label_sig; /* optional reactive str signal (ergonomic alias for text_sig) */
-    ig_tone_t    tone;
-    ig_sig_t     tone_sig;  /* optional reactive i32 (ig_tone_t) signal -> paint-only (0 layout!) */
-    ig_bp_rule_t show_from_bp;
-    ig_bp_rule_t show_until_bp;
+    ig_sig_t      text_sig;  /* optional reactive str signal */
+    ig_sig_t      label_sig; /* optional reactive str signal (ergonomic alias for text_sig) */
+    ig_sig_t      tone_sig;  /* optional reactive i32 (ig_tone_t) signal -> paint-only (0 layout!) */
+    ig_tone_t     tone;
+    ig_bp_rule_t  show_from_bp;
+    ig_bp_rule_t  show_until_bp;
 } ig_badge_t;
 
 typedef struct {
@@ -229,17 +229,17 @@ typedef uint32_t (*ig_prose_link_resolve_fn)(const char *sym, uint32_t len, void
 
 typedef struct {
     const char               *text;           /* plain UTF-8 text; `code` tokens become rounded pills */
-    ig_type_role_t           role;           /* default IG_TYPE_BODY (0) */
-    ig_color_tok_t           fg_tok;         /* default IG_TOK_FG_SECONDARY when IG_TOK_NONE */
+    ig_prose_link_resolve_fn  resolve_link;   /* optional: returns non-zero link_id for clickable API chip */
+    ig_span_click_fn          on_link_click;  /* optional: invoked when a clickable chip is clicked */
+    void                     *ud;
+    const char               *a11y_label;
+    ig_type_role_t            role;           /* default IG_TYPE_BODY (0) */
+    ig_color_tok_t            fg_tok;         /* default IG_TOK_FG_SECONDARY when IG_TOK_NONE */
+    ig_text_align_t           align;
     bool                      wrap;           /* prose wraps by default; set no_wrap=true to disable */
     bool                      no_wrap;        /* true = single-line (default false => wraps) */
     bool                      selectable;     /* prose is selectable by default; set non_selectable=true to disable */
     bool                      non_selectable; /* true = disable drag selection */
-    ig_text_align_t          align;
-    ig_prose_link_resolve_fn resolve_link;   /* optional: returns non-zero link_id for clickable API chip */
-    ig_span_click_fn         on_link_click;  /* optional: invoked when a clickable chip is clicked */
-    void                     *ud;
-    const char               *a11y_label;
 } ig_prose_t;
 
 ig_node_t ig_build_prose(ig_ctx_t *ctx, const ig_prose_t *spec);
@@ -339,51 +339,51 @@ bool      ig_table_set_cell_sig(ig_ctx_t *ctx, ig_node_t table_node,
 
 typedef struct {
     const float *samples;
+    const char  *a11y_label;
     uint32_t     count;
-    ig_sig_t    version_sig; /* optional i32 signal to trigger redraw on in-place sample updates */
-    ig_tone_t   tone;
-    bool         area_fill;
-    bool         fixed_range; /* when true, clamp/scale samples against [range_min, range_max] */
+    ig_sig_t     version_sig; /* optional i32 signal to trigger redraw on in-place sample updates */
     float        range_min;
     float        range_max;
-    ig_len_t    w;
-    ig_len_t    h;
-    const char  *a11y_label;
+    ig_len_t     w;
+    ig_len_t     h;
+    ig_tone_t    tone;
+    bool         area_fill;
+    bool         fixed_range; /* when true, clamp/scale samples against [range_min, range_max] */
 } ig_sparkline_t;
 
 ig_node_t ig_build_sparkline(ig_ctx_t *ctx, const ig_sparkline_t *spec);
 
 /* Custom GPU Shader Canvas (Vulkan SPIR-V, WebGPU WGSL, WebGL2 GLSL ES 3.00) */
 typedef struct {
+    ig_frame_cb_t on_frame;            /* optional display-rate callback */
+    void         *on_frame_ud;
+    const float  *initial_params;
+    const char   *a11y_label;
+    ig_ev_fn      on_click;
+    void         *on_click_ud;
     ig_shader_t   shader;
     uint32_t      image;               /* optional ig_image_t texture bound as u_image (0 = none) */
+    uint32_t      image_b;             /* optional secondary ig_image_t bound as u_image_b (0 = none) */
+    ig_sig_t      image_sig;           /* optional i32 signal carrying ig_image_t for u_image */
+    ig_sig_t      image_b_sig;         /* optional i32 signal carrying ig_image_t for u_image_b */
+    ig_sig_t      animate_sig;         /* optional bool signal gating on_frame */
     ig_len_t      w;
     ig_len_t      h;
     ig_len_t      min_w;
     ig_len_t      min_h;
-    float          grow;
-    float          radius;              /* corner radius in px (0 = sharp) */
-    float          radius_rem;          /* optional corner radius in rem */
-    float          opacity;             /* 0..1 (<= 0 defaults to 1.0f) */
-    ig_pos_mode_t position;            /* IG_POS_RELATIVE (default) or IG_POS_ABSOLUTE */
     ig_len_t      inset_top;
     ig_len_t      inset_right;
     ig_len_t      inset_bottom;
     ig_len_t      inset_left;
-    int16_t        z_index;
-    ig_sig_t      animate_sig;         /* optional bool signal gating on_frame */
-    ig_frame_cb_t on_frame;            /* optional display-rate callback */
-    void          *on_frame_ud;
-    const float   *initial_params;
-    uint32_t       initial_param_count;
-    const char    *a11y_label;
-    bool           decorative;          /* true = hidden from a11y + IG_PE_NONE unless on_click */
-    ig_ev_fn      on_click;
-    void          *on_click_ud;
+    float         grow;
+    float         radius;              /* corner radius in px (0 = sharp) */
+    float         radius_rem;          /* optional corner radius in rem */
+    float         opacity;             /* 0..1 (<= 0 defaults to 1.0f) */
+    uint32_t      initial_param_count;
+    int16_t       z_index;
+    ig_pos_mode_t position;            /* IG_POS_RELATIVE (default) or IG_POS_ABSOLUTE */
     ig_cursor_t   cursor;
-    uint32_t      image_b;             /* optional secondary ig_image_t bound as u_image_b (0 = none) */
-    ig_sig_t      image_sig;           /* optional i32 signal carrying ig_image_t for u_image */
-    ig_sig_t      image_b_sig;         /* optional i32 signal carrying ig_image_t for u_image_b */
+    bool          decorative;          /* true = hidden from a11y + IG_PE_NONE unless on_click */
 } ig_shader_canvas_spec_t;
 
 ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,

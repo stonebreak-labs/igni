@@ -2217,7 +2217,7 @@ void ig_virtual_list_sync(ig_ctx_t *ctx, ig_virtual_list_t *vl) {
                 float new_y_rem = (float)row_idx * vl->row_height_rem;
                 ig_layout_hot_t *rli = &ctx->nodes.layout_hot[nidx];
                 ig_layout_ext_t *rlx = ig_node_layout_ext_ensure(ctx, nidx);
-                if (rlx && (rlx->inset_y.unit != IG_LEN_REM || fabsf(rlx->inset_y.val - new_y_rem) > 0.001f ||
+                if (rlx && (ig_len_unit(rlx->inset_y) != IG_LEN_REM || fabsf(ig_len_val(rlx->inset_y) - new_y_rem) > 0.001f ||
                     rli->height_u != (uint8_t)IG_LEN_REM  || fabsf(rli->height_val - vl->row_height_rem) > 0.001f)) {
                     rlx->inset_y = ig_rem(new_y_rem);
                     ig_lh_set_h(rli, ig_rem(vl->row_height_rem));

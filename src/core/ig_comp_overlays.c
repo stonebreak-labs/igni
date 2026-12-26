@@ -250,13 +250,13 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
 
 ig_node_t ig_build_modal(ig_ctx_t *ctx, const ig_modal_t *spec) {
     if (!spec) return IG_NODE_NULL;
-    ig_len_t mw = (spec->max_w.unit != IG_LEN_AUTO) ? spec->max_w : ig_rem(28.0f);
+    ig_len_t mw = (ig_len_unit(spec->max_w) != IG_LEN_AUTO) ? spec->max_w : ig_rem(28.0f);
     return build_modal_or_drawer(ctx, spec->title, spec->open, mw, false, false, true);
 }
 
 ig_node_t ig_build_drawer(ig_ctx_t *ctx, const ig_drawer_t *spec) {
     if (!spec) return IG_NODE_NULL;
-    ig_len_t w = (spec->width.unit != IG_LEN_AUTO) ? spec->width : ig_rem(20.0f);
+    ig_len_t w = (ig_len_unit(spec->width) != IG_LEN_AUTO) ? spec->width : ig_rem(20.0f);
     return build_modal_or_drawer(ctx, spec->title, spec->open, w, true, spec->from_left, true);
 }
 
@@ -480,7 +480,7 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
         li.dir              = IG_DIR_COL;
         li.pad              = ig_pad_rem(0.85f);
         li.gap_y            = ig_rem(0.5f);
-        li.max_w            = (spec->max_w.unit != IG_LEN_AUTO) ? spec->max_w : ig_rem(20.0f);
+        li.max_w            = (ig_len_unit(spec->max_w) != IG_LEN_AUTO) ? spec->max_w : ig_rem(20.0f);
         ig_node_set_layout(ctx, pop, &li);
         ig_style_t st = ig_style_default();
         st.bg_kind          = IG_BG_SOLID;

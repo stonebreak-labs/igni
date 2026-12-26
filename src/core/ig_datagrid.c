@@ -153,7 +153,7 @@ static void ig_dg_update_inner_min_w(ig_ctx_t *ctx, ig_data_grid_t *dg) {
     ig_layout_ext_t *lx = ig_node_layout_ext_ensure(ctx, iidx);
     if (lx) {
         float mw = ig_dg_total_min_w_rem(dg);
-        if (lx->min_w.unit != IG_LEN_REM || fabsf(lx->min_w.val - mw) > 0.01f) {
+        if (ig_len_unit(lx->min_w) != IG_LEN_REM || fabsf(ig_len_val(lx->min_w) - mw) > 0.01f) {
             lx->min_w = ig_rem(mw);
             ig_node_mark_dirty(ctx, dg->inner, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
         }
@@ -221,7 +221,7 @@ static void ig_dg_bind_slot(ig_ctx_t *ctx, ig_data_grid_t *dg, uint32_t sidx,
             rli->display = (uint8_t)IG_DISPLAY_FLEX;
             dirty_geo = true;
         }
-        if (rlx && (rlx->inset_y.unit != IG_LEN_REM || fabsf(rlx->inset_y.val - y_rem) > 0.001f)) {
+        if (rlx && (ig_len_unit(rlx->inset_y) != IG_LEN_REM || fabsf(ig_len_val(rlx->inset_y) - y_rem) > 0.001f)) {
             rlx->inset_y = ig_rem(y_rem);
             dirty_geo = true;
         }
@@ -848,8 +848,8 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
         .layout = {
             .dir  = IG_DIR_COL,
             .fill = spec->fill,
-            .w    = (spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h    = (spec->h.unit != IG_LEN_AUTO) ? spec->h
+            .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h    = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : (spec->fill ? ig_grow(1.0f) : ig_rem(18.0f)),
             .scroll_x      = true,
             .clip_overflow = true,

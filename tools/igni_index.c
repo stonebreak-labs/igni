@@ -155,8 +155,12 @@ static bool is_widget_macro(const char *s, size_t n) {
             if (!((c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_')) return false;
         }
         static const char k_non_w[] =
-            "|IG_BATCH|IG_UNTRACK|IG_MOUNT|IG_INTO|IG_FROM_BP|IG_BELOW_BP|IG_UNTIL_BP|"
-            "IG_CONTEXT_KEY|IG_GROW_CONST|IG_PP_CAT|IG_VER_STR|IG_STATIC_ASSERT|";
+            "|IG_BATCH|IG_UNTRACK|IG_MOUNT|IG_INTO|IG_VIEW|IG_COMPONENT|IG_CALL_COMPONENT|"
+            "IG_CONTAINER|IG_CALL_CONTAINER|IG_FROM_BP|IG_BELOW_BP|IG_UNTIL_BP|"
+            "IG_CONTEXT_KEY|IG_AUTO_CONST|IG_FIT_CONST|IG_PX_CONST|IG_REM_CONST|"
+            "IG_PCT_CONST|IG_FR_CONST|IG_GROW_CONST|IG_PAD_REM_CONST|"
+            "IG_PAD_XY_REM_CONST|IG_PAD_TRBL_REM_CONST|IG_PAD_PX_CONST|"
+            "IG_PP_CAT|IG_VER_STR|IG_STATIC_ASSERT|";
         return !word_in_pipe_list(k_non_w, s, n);
     }
     static const char k_short[] =

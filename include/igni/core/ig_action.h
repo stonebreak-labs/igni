@@ -22,10 +22,11 @@ extern "C" {
  * - Dead-code strips to 0 B when unused.
  */
 
-typedef enum {
+enum {
     IG_ACT_DROP_WHILE_PENDING = 0,
     IG_ACT_SUPERSEDE_LATEST   = 1
-} ig_act_policy_t;
+};
+typedef uint8_t ig_act_policy_t;
 
 typedef struct ig_action ig_action_t;
 

@@ -547,8 +547,8 @@ ig_node_t ig_build_chat_thread(ig_ctx_t *ctx, const ig_chat_thread_t *spec) {
     if (spec->empty_title) snprintf(rt->empty_title, sizeof(rt->empty_title), "%s", spec->empty_title);
     if (spec->empty_desc)  snprintf(rt->empty_desc, sizeof(rt->empty_desc), "%s", spec->empty_desc);
 
-    ig_len_t w = (spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
-    ig_len_t h = (spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_grow(1.0f);
+    ig_len_t w = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
+    ig_len_t h = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_grow(1.0f);
 
     ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
         .layout = {

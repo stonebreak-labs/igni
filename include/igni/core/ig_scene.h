@@ -18,7 +18,7 @@ extern "C" {
 
 /* ==================== Node Kinds & Enums ==================== */
 
-typedef enum {
+enum {
     IG_NODE_BOX = 0,
     IG_NODE_TEXT,
     IG_NODE_ICON,
@@ -26,23 +26,26 @@ typedef enum {
     IG_NODE_VECTOR,
     IG_NODE_CUSTOM,
     IG_NODE_SHADER
-} ig_node_kind_t;
+};
+typedef uint8_t ig_node_kind_t;
 
-typedef enum {
+enum {
     IG_DISPLAY_FLEX = 0,
     IG_DISPLAY_GRID,
     IG_DISPLAY_NONE
-} ig_display_t;
+};
+typedef uint8_t ig_display_t;
 
-typedef enum {
+enum {
     IG_DIR_AUTO = 0,
     IG_DIR_ROW,
     IG_DIR_COL,
     IG_DIR_ROW_REV,
     IG_DIR_COL_REV
-} ig_flex_dir_t;
+};
+typedef uint8_t ig_flex_dir_t;
 
-typedef enum {
+enum {
     IG_ALIGN_AUTO = 0,
     IG_START,
     IG_CENTER,
@@ -52,76 +55,86 @@ typedef enum {
     IG_SPACE_AROUND,
     IG_SPACE_EVENLY,
     IG_ALIGN_BASELINE
-} ig_align_t;
+};
+typedef uint8_t ig_align_t;
 
 #define IG_BASELINE IG_ALIGN_BASELINE
 
-typedef enum {
+enum {
     IG_WEIGHT_AUTO     = 0, /* keep role's default weight (e.g. H1=Bold, Body=Regular) */
     IG_WEIGHT_REGULAR  = 1, /* 400 */
     IG_WEIGHT_MEDIUM   = 2, /* 500 */
     IG_WEIGHT_SEMIBOLD = 3, /* 600 */
     IG_WEIGHT_BOLD     = 4  /* 700 */
-} ig_font_weight_t;
+};
+typedef uint8_t ig_font_weight_t;
 
 #define IG_WEIGHT_DEFAULT IG_WEIGHT_AUTO
 
-typedef enum {
+enum {
     IG_POS_RELATIVE = 0,
     IG_POS_ABSOLUTE,
     IG_POS_ANCHORED,
     IG_POS_STICKY
-} ig_pos_mode_t;
+};
+typedef uint8_t ig_pos_mode_t;
 
-typedef enum {
+enum {
     IG_SIDE_BOTTOM = 0,
     IG_SIDE_TOP,
     IG_SIDE_LEFT,
     IG_SIDE_RIGHT
-} ig_side_t;
+};
+typedef uint8_t ig_side_t;
 
-typedef enum {
+enum {
     IG_BG_NONE = 0,
     IG_BG_SOLID,
     IG_BG_LINEAR_GRAD,
     IG_BG_RADIAL_GRAD
-} ig_bg_kind_t;
+};
+typedef uint8_t ig_bg_kind_t;
 
-typedef enum {
+enum {
     IG_PE_AUTO = 0,
     IG_PE_NONE,
     IG_PE_BOX_ONLY
-} ig_pointer_events_t;
+};
+typedef uint8_t ig_pointer_events_t;
 
-typedef enum {
+enum {
     IG_FIT_CONTAIN = 0,
     IG_FIT_COVER,
     IG_FIT_FILL
-} ig_image_fit_t;
+};
+typedef uint8_t ig_image_fit_t;
 
-typedef enum {
+enum {
     IG_TEXT_OVERFLOW_DEFAULT = 0,
     IG_TEXT_ELLIPSIS
-} ig_text_overflow_t;
+};
+typedef uint8_t ig_text_overflow_t;
 
-typedef enum {
+enum {
     IG_TEXT_LEFT = 0,
     IG_TEXT_CENTER,
     IG_TEXT_RIGHT
-} ig_text_align_t;
+};
+typedef uint8_t ig_text_align_t;
 
 /* ==================== Grid Track & Layout Input ==================== */
 
 #define IG_GRID_MAX_TRACKS 16u
 
-typedef enum {
+enum {
     IG_TRACK_PX = 0,
     IG_TRACK_REM,
     IG_TRACK_PCT,
     IG_TRACK_FR,
     IG_TRACK_AUTO,
     IG_TRACK_MINMAX
-} ig_track_kind_t;
+};
+typedef uint8_t ig_track_kind_t;
 
 typedef struct {
     ig_track_kind_t kind;
@@ -334,13 +347,14 @@ static inline ig_span_pill_insets_t ig_span_pill_insets(const ig_text_span_t *sp
 
 typedef void (*ig_span_click_fn)(ig_ctx_t *ctx, ig_node_t node, uint32_t link_id, void *ud);
 
-typedef enum {
+enum {
     IG_PATH_MOVE_TO = 0,
     IG_PATH_LINE_TO,
     IG_PATH_QUAD_TO,
     IG_PATH_CUBIC_TO,
     IG_PATH_CLOSE
-} ig_path_op_t;
+};
+typedef uint8_t ig_path_op_t;
 
 typedef struct {
     ig_path_op_t op;

@@ -29,18 +29,20 @@ extern "C" {
 
 typedef struct ig_agent ig_agent_t;
 
-typedef enum {
+enum {
     IG_AGENT_USER = 0,
     IG_AGENT_ASSISTANT,
     IG_AGENT_SYSTEM
-} ig_agent_turn_role_t;
+};
+typedef uint8_t ig_agent_turn_role_t;
 
-typedef enum {
+enum {
     IG_AGENT_STEP_ACTIVE = 0,
     IG_AGENT_STEP_DONE,
     IG_AGENT_STEP_WARN,
     IG_AGENT_STEP_ERROR
-} ig_agent_step_state_t;
+};
+typedef uint8_t ig_agent_step_state_t;
 
 /* -------------------- Tool & Transport Callback Signatures -------------------- */
 
@@ -192,20 +194,20 @@ bool        ig_agent_step_info(const ig_agent_t *agent, uint32_t turn_idx, uint3
 
 /* 1. IG_TOOL_STEP — Stepped tonal tool execution row with optional collapsible code drawer */
 typedef struct {
-    ig_agent_step_state_t state;         /* static initial state when state_sig is NULL */
-    ig_sig_t              state_sig;     /* optional reactive i32 (ig_agent_step_state_t) */
     const char           *label;         /* static label when label_sig is NULL */
-    ig_sig_t              label_sig;     /* optional reactive str label */
     const char           *metric;        /* static right-aligned metric when metric_sig is NULL */
-    ig_sig_t              metric_sig;    /* optional reactive str metric */
     const char           *code_title;    /* optional code drawer header title */
     const char           *code;          /* optional static code payload */
+    const char           *a11y_label;    /* optional accessible label override */
+    ig_sig_t              state_sig;     /* optional reactive i32 (ig_agent_step_state_t) */
+    ig_sig_t              label_sig;     /* optional reactive str label */
+    ig_sig_t              metric_sig;    /* optional reactive str metric */
     ig_sig_t              code_sig;      /* optional reactive str code payload (live streaming!) */
     ig_sig_t              expanded_sig;  /* optional bidirectional bool signal for drawer state */
     ig_sig_t              streaming_sig; /* optional bool signal: live stream view vs IG_CODE_BLOCK */
-    bool                  expanded;      /* initial expanded state when expanded_sig is NULL */
+    ig_agent_step_state_t state;         /* static initial state when state_sig is NULL */
     ig_lang_t             lang;          /* syntax highlight language (default IG_LANG_C11) */
-    const char           *a11y_label;    /* optional accessible label override */
+    bool                  expanded;      /* initial expanded state when expanded_sig is NULL */
 } ig_tool_step_t;
 
 ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec);
@@ -214,20 +216,20 @@ ig_node_t ig_build_tool_step(ig_ctx_t *ctx, const ig_tool_step_t *spec);
 typedef struct {
     ig_agent_t        *agent;            /* required: live agent & turn/step store */
     const char        *assistant_label;  /* header label for assistant turns (default "Agent") */
-    ig_icon_t          assistant_icon;   /* header icon (default IG_ICON_SPARKLES) */
     const char        *empty_title;      /* optional empty-state heading when turn_count == 0 */
     const char        *empty_desc;       /* optional empty-state description */
     const char *const *chips;            /* optional quick-prompt chip labels shown in empty state */
-    uint32_t           chip_count;
     void             (*on_chip_click)(ig_ctx_t *ctx, uint32_t chip_idx, const char *label, void *ud);
     ig_mount_fn        mount_empty;      /* optional custom empty-state mount callback */
     void              *ud;               /* user data passed to on_chip_click / mount_empty */
+    const char        *a11y_label;       /* default "Chat conversation" */
+    uint32_t           chip_count;
     ig_len_t           w;                /* default 100% */
     ig_len_t           h;                /* default ig_grow(1.0f) */
+    ig_icon_t          assistant_icon;   /* header icon (default IG_ICON_SPARKLES) */
+    ig_lang_t          code_lang;        /* syntax language for tool code drawers (default IG_LANG_C11) */
     bool               fill;             /* true = grow to fill parent height */
     bool               no_pin_bottom;    /* false (default) = zero-flicker post-layout pin-to-bottom */
-    ig_lang_t          code_lang;        /* syntax language for tool code drawers (default IG_LANG_C11) */
-    const char        *a11y_label;       /* default "Chat conversation" */
 } ig_chat_thread_t;
 
 ig_node_t ig_build_chat_thread(ig_ctx_t *ctx, const ig_chat_thread_t *spec);

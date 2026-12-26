@@ -538,11 +538,17 @@ static bool comp_data_has_macro(const char *comp_txt, const char *macro) {
 
 static bool is_non_widget_ig_macro(const char *macro) {
     static const char *const k_skip[] = {
-        "IG_MOUNT", "IG_INTO", "IG_SHOW", "IG_REACTIVE_SLOT",
+        "IG_MOUNT", "IG_INTO", "IG_VIEW",
+        "IG_COMPONENT", "IG_CALL_COMPONENT",
+        "IG_CONTAINER", "IG_CALL_CONTAINER",
+        "IG_SHOW", "IG_REACTIVE_SLOT",
         "IG_SWITCH", "IG_MATCH", "IG_MATCH_DEFAULT",
         "IG_FOR", "IG_FOR_SLICE", "IG_SLICE_AT",
         "IG_CONTEXT_KEY", "IG_PP_CAT", "IG_BATCH", "IG_UNTRACK",
-        "IG_GROW_CONST", "IG_FROM_BP", "IG_UNTIL_BP", "IG_BELOW_BP",
+        "IG_AUTO_CONST", "IG_FIT_CONST", "IG_PX_CONST", "IG_REM_CONST",
+        "IG_PCT_CONST", "IG_FR_CONST", "IG_GROW_CONST",
+        "IG_PAD_REM_CONST", "IG_PAD_XY_REM_CONST", "IG_PAD_TRBL_REM_CONST",
+        "IG_PAD_PX_CONST", "IG_FROM_BP", "IG_UNTIL_BP", "IG_BELOW_BP",
         "IG_VER_STR"
     };
     for (size_t i = 0u; i < sizeof(k_skip) / sizeof(k_skip[0]); i++) {
@@ -554,7 +560,8 @@ static bool is_non_widget_ig_macro(const char *macro) {
 static bool is_base_builder_ig_macro(const char *macro) {
     static const char *const k_base[] = {
         "IG_BOX", "IG_ROW", "IG_COL", "IG_GRID", "IG_CARD",
-        "IG_TEXT", "IG_TEXT_BIND", "IG_TEXT_SIG", "IG_ICON", "IG_SPACER"
+        "IG_TEXT", "IG_TEXT_BIND", "IG_TEXT_SIG", "IG_ICON",
+        "IG_SPACER", "IG_DIVIDER"
     };
     for (size_t i = 0u; i < sizeof(k_base) / sizeof(k_base[0]); i++) {
         if (strcmp(macro, k_base[i]) == 0) return true;
@@ -622,10 +629,11 @@ static void check_component_registry_drift(const char *root, const char *live_sc
                 }
 
                 if (is_base_builder_ig_macro(macro)) {
-                    /* Leaf helpers IG_TEXT_SIG, IG_ICON, IG_SPACER are short.h aliases; container/text builders must be in schema + skill */
+                    /* Leaf helpers IG_TEXT_SIG, IG_ICON, IG_SPACER, IG_DIVIDER are short.h aliases; container/text builders must be in schema + skill */
                     if (strcmp(macro, "IG_TEXT_SIG") != 0 &&
                         strcmp(macro, "IG_ICON") != 0 &&
-                        strcmp(macro, "IG_SPACER") != 0) {
+                        strcmp(macro, "IG_SPACER") != 0 &&
+                        strcmp(macro, "IG_DIVIDER") != 0) {
                         if (schema_txt && !line_has_symbol(schema_txt, macro)) {
                             char msg[512];
                             snprintf(msg, sizeof(msg), "Core builder '%s' from %s:%d missing from tools/igni_init_templates.h (igni schema)",

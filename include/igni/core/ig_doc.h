@@ -17,12 +17,13 @@ extern "C" {
  * and built-in pure-C11 syntax highlighting with WCAG 2.2 AA+ token contrast.
  */
 
-typedef enum {
+enum {
     IG_LANG_NONE = 0,
     IG_LANG_C11,
     IG_LANG_JSON,
     IG_LANG_SH
-} ig_lang_t;
+};
+typedef uint8_t ig_lang_t;
 
 typedef struct {
     uint32_t line;      /* 0-based line index */

@@ -84,10 +84,10 @@ static uint32_t vg_hash_u64(uint64_t x) {
 }
 
 static float vg_len_px(ig_len_t l, float rem_px, float ref_px) {
-    switch (l.unit) {
-        case IG_LEN_PX:  return l.val;
-        case IG_LEN_REM: return l.val * rem_px;
-        case IG_LEN_PCT: return l.val * 0.01f * ref_px;
+    switch (ig_len_unit(l)) {
+        case IG_LEN_PX:  return ig_len_val(l);
+        case IG_LEN_REM: return ig_len_val(l) * rem_px;
+        case IG_LEN_PCT: return ig_len_val(l) * 0.01f * ref_px;
         default:         return 0.0f;
     }
 }
@@ -540,8 +540,8 @@ ig_vgrid_nodes_t ig_build_vgrid(ig_ctx_t *ctx, const ig_vgrid_t *spec) {
     out.scroll_box = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .fill = spec->fill,
-            .w    = (spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h    = (spec->h.unit != IG_LEN_AUTO) ? spec->h
+            .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h    = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : (spec->fill ? ig_grow(1.0f) : ig_rem(22.0f)),
             .pad  = ig_pad_rem(0.5f),
         },

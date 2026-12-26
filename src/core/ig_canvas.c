@@ -729,8 +729,8 @@ ig_node_t ig_build_canvas_2d(ig_ctx_t *ctx, const ig_canvas_2d_t *spec) {
     if (!ig_node_resolve(ctx, node, &nidx)) return IG_NODE_NULL;
 
     ig_layout_in_t li = ig_layout_in_default();
-    li.width         = (spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_grow(1.0f);
-    li.height        = (spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_rem(14.0f);
+    li.width         = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_grow(1.0f);
+    li.height        = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_rem(14.0f);
     li.min_w         = spec->min_w;
     li.min_h         = spec->min_h;
     li.clip_overflow = !spec->no_clip;

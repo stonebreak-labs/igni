@@ -422,11 +422,11 @@ static void docs_qd_sync_card_layout(ig_ctx_t *ctx, docs_rt_t *drt) {
     float y_rem = g.pos_y / g.rem_px;
 
     ig_layout_in_t li = *ig_node_get_layout(ctx, drt->qd_card_node);
-    if (fabsf(li.width.val - w_rem) > 1e-3f ||
-        fabsf(li.max_w.val - w_rem) > 1e-3f ||
-        fabsf(li.max_h.val - h_rem) > 1e-3f ||
-        fabsf(li.inset_x.val - x_rem) > 1e-3f ||
-        fabsf(li.inset_y.val - y_rem) > 1e-3f) {
+    if (fabsf(ig_len_val(li.width) - w_rem) > 1e-3f ||
+        fabsf(ig_len_val(li.max_w) - w_rem) > 1e-3f ||
+        fabsf(ig_len_val(li.max_h) - h_rem) > 1e-3f ||
+        fabsf(ig_len_val(li.inset_x) - x_rem) > 1e-3f ||
+        fabsf(ig_len_val(li.inset_y) - y_rem) > 1e-3f) {
         li.width   = ig_rem(w_rem);
         li.max_w   = ig_rem(w_rem);
         li.max_h   = ig_rem(h_rem);

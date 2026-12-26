@@ -1741,7 +1741,7 @@ static void test_m12_hot_cold_reserve_and_recycling(void) {
         if (wave == 0) {
             const ig_layout_in_t *gl = ig_node_get_layout(ctx, holder);
             const ig_style_t     *gs = ig_node_get_style(ctx, holder);
-            CHECK(gl && gl->grid_col_count == 2u && fabsf(gl->min_w.val - 200.0f) < 0.1f,
+            CHECK(gl && gl->grid_col_count == 2u && fabsf(ig_len_val(gl->min_w) - 200.0f) < 0.1f,
                   "m12: cold layout_ext & grid_pool roundtrip via ig_node_get_layout");
             CHECK(gs && gs->bg_kind == IG_BG_LINEAR_GRAD && fabsf(gs->radius.bl - 16.0f) < 0.1f &&
                   fabsf(gs->border_color.r - 1.0f) < 0.01f && fabsf(gs->backdrop_blur_px - 6.0f) < 0.1f,
@@ -4521,41 +4521,73 @@ static void test_declarative_router_and_wasm_chunks(void) {
 }
 
 static void test_dod_packed_descriptors_and_const_macros(void) {
-    _Static_assert(sizeof(ig_len_t) == 8u, "ig_len_t must be 8 bytes");
-    _Static_assert(sizeof(ig_edges_t) == 32u, "ig_edges_t must be 32 bytes");
+    _Static_assert(sizeof(ig_len_t) == 4u, "ig_len_t must be 4 bytes");
+    _Static_assert(sizeof(ig_edges_t) == 16u, "ig_edges_t must be 16 bytes");
     static const ig_box_t k_cfg = {
         .layout = {
             .dir = IG_DIR_COL,
-            .gap = ig_rem(0.5f),
-            .pad = ig_pad_rem(1.0f),
-            .margin = ig_pad_xy_rem(0.75f, 0.25f),
-            .w = ig_pct(100.0f),
+            .gap = IG_REM_CONST(0.5f),
+            .pad = IG_PAD_REM_CONST(1.0f),
+            .margin = IG_PAD_XY_REM_CONST(0.75f, 0.25f),
+            .w = IG_PCT_CONST(100.0f),
             .h = IG_GROW_CONST(0.0f),
-            .min_w = ig_px(2.0f),
-            .max_w = ig_fit(),
-            .min_h = ig_auto(),
-            .max_h = ig_fr(2.0f),
+            .min_w = IG_PX_CONST(2.0f),
+            .max_w = IG_FIT_CONST,
+            .min_h = IG_AUTO_CONST,
+            .max_h = IG_FR_CONST(2.0f),
         },
         .style = { .bg_tok = IG_TOK_SURFACE_CARD },
     };
-    static const ig_edges_t k_trbl = ig_pad_trbl_rem(0.1f, 0.2f, 0.3f, 0.4f);
-    static const ig_edges_t k_ppx  = ig_pad_px(2.0f);
+    static const ig_edges_t k_trbl = IG_PAD_TRBL_REM_CONST(0.1f, 0.2f, 0.3f, 0.4f);
+    static const ig_edges_t k_ppx  = IG_PAD_PX_CONST(2.0f);
+    static const ig_len_t k_neg    = IG_PX_CONST(-12.25f);
+    static const ig_len_t k_hi     = IG_PX_CONST(1e6f);
+    static const ig_len_t k_lo     = IG_REM_CONST(-1e6f);
 
-    CHECK(sizeof(ig_len_t) == 8u && sizeof(ig_edges_t) == 32u,
-          "dod: ig_len_t is 8 B and ig_edges_t is 32 B");
-    CHECK(k_cfg.layout.gap.unit == IG_LEN_REM && fabsf(k_cfg.layout.gap.val - 0.5f) < 1e-5f,
-          "dod: static const ig_box_t ig_rem() compiles cleanly");
-    CHECK(k_cfg.layout.pad.top.unit == IG_LEN_REM && fabsf(k_cfg.layout.pad.left.val - 1.0f) < 1e-5f &&
-          fabsf(k_cfg.layout.margin.top.val - 0.25f) < 1e-5f && fabsf(k_cfg.layout.margin.right.val - 0.75f) < 1e-5f,
-          "dod: static const ig_pad_rem() and ig_pad_xy_rem() populate edges accurately");
-    CHECK(k_cfg.layout.h.unit == IG_LEN_GROW && fabsf(k_cfg.layout.h.val - 1.0f) < 1e-5f &&
-          k_cfg.layout.max_w.unit == IG_LEN_FIT && k_cfg.layout.min_h.unit == IG_LEN_AUTO &&
-          k_cfg.layout.max_h.unit == IG_LEN_FR && fabsf(k_cfg.layout.max_h.val - 2.0f) < 1e-5f,
-          "dod: static const ig_grow/ig_fit/ig_auto/ig_fr evaluate accurately");
-    CHECK(fabsf(k_trbl.top.val - 0.1f) < 1e-5f && fabsf(k_trbl.right.val - 0.2f) < 1e-5f &&
-          fabsf(k_trbl.bottom.val - 0.3f) < 1e-5f && fabsf(k_trbl.left.val - 0.4f) < 1e-5f &&
-          k_ppx.top.unit == IG_LEN_PX && fabsf(k_ppx.left.val - 2.0f) < 1e-5f,
-          "dod: static const ig_pad_trbl_rem() and ig_pad_px() evaluate accurately");
+    CHECK(sizeof(ig_len_t) == 4u && sizeof(ig_edges_t) == 16u,
+          "dod: ig_len_t is 4 B and ig_edges_t is 16 B (zero bitfields)");
+    CHECK(ig_len_unit(k_cfg.layout.gap) == IG_LEN_REM && fabsf(ig_len_val(k_cfg.layout.gap) - 0.5f) < 1e-5f,
+          "dod: static const ig_box_t IG_REM_CONST() compiles cleanly");
+    CHECK(ig_len_unit(k_cfg.layout.pad.top) == IG_LEN_REM && fabsf(ig_len_val(k_cfg.layout.pad.left) - 1.0f) < 1e-5f &&
+          fabsf(ig_len_val(k_cfg.layout.margin.top) - 0.25f) < 1e-5f && fabsf(ig_len_val(k_cfg.layout.margin.right) - 0.75f) < 1e-5f,
+          "dod: static const IG_PAD_REM_CONST() and IG_PAD_XY_REM_CONST() populate edges accurately");
+    CHECK(ig_len_unit(k_cfg.layout.h) == IG_LEN_GROW && fabsf(ig_len_val(k_cfg.layout.h) - 1.0f) < 1e-5f &&
+          ig_len_unit(k_cfg.layout.max_w) == IG_LEN_FIT && ig_len_unit(k_cfg.layout.min_h) == IG_LEN_AUTO &&
+          ig_len_unit(k_cfg.layout.max_h) == IG_LEN_FR && fabsf(ig_len_val(k_cfg.layout.max_h) - 2.0f) < 1e-5f,
+          "dod: static const IG_GROW_CONST/IG_FIT_CONST/IG_AUTO_CONST/IG_FR_CONST evaluate accurately");
+    CHECK(fabsf(ig_len_val(k_trbl.top) - 0.1f) < 6e-4f && fabsf(ig_len_val(k_trbl.right) - 0.2f) < 6e-4f &&
+          fabsf(ig_len_val(k_trbl.bottom) - 0.3f) < 6e-4f && fabsf(ig_len_val(k_trbl.left) - 0.4f) < 6e-4f &&
+          ig_len_unit(k_ppx.top) == IG_LEN_PX && fabsf(ig_len_val(k_ppx.left) - 2.0f) < 1e-5f,
+          "dod: static const IG_PAD_TRBL_REM_CONST() and IG_PAD_PX_CONST() evaluate accurately within Q10 tolerance");
+    CHECK(ig_len_unit(k_neg) == IG_LEN_PX && fabsf(ig_len_val(k_neg) - (-12.25f)) < 1e-5f &&
+          ig_len_unit(k_hi) == IG_LEN_PX && fabsf(ig_len_val(k_hi) - 131071.0f) < 1.0f &&
+          ig_len_unit(k_lo) == IG_LEN_REM && fabsf(ig_len_val(k_lo) - (-131071.0f)) < 1.0f,
+          "dod: 4B Q10 ig_len_t handles negative values and UBSan-safe +/-1e6f clamping cleanly");
+    {
+        float arr[4] = { 12.5f, 0.75f, 0.5f, 0.25f };
+        int calls = 0, calls_x = 0, calls_y = 0;
+        ig_len_t   se_px  = ig_px(arr[calls++]);
+        ig_edges_t se_pad = ig_pad_rem(arr[calls++]);
+        ig_edges_t se_xy  = ig_pad_xy_rem(arr[2 + calls_x++], arr[3 + calls_y++]);
+        CHECK(calls == 2 && calls_x == 1 && calls_y == 1 &&
+              ig_len_unit(se_px) == IG_LEN_PX && fabsf(ig_len_val(se_px) - 12.5f) < 1e-5f &&
+              ig_len_unit(se_pad.top) == IG_LEN_REM && fabsf(ig_len_val(se_pad.left) - 0.75f) < 1e-5f &&
+              fabsf(ig_len_val(se_xy.right) - 0.5f) < 1e-5f && fabsf(ig_len_val(se_xy.top) - 0.25f) < 1e-5f,
+              "dod: static inline ig_px/ig_pad_rem/ig_pad_xy_rem evaluate each argument strictly once");
+    }
+    {
+        ig_len_t rt_neg = ig_len_make(IG_LEN_REM, -42.75f);
+        ig_len_t rt_hi  = ig_len_make(IG_LEN_PX, 1e9f);
+        ig_len_t rt_lo  = ig_len_make(IG_LEN_PX, -1e9f);
+        ig_len_t rt_nan = ig_len_make(IG_LEN_PX, NAN);
+        ig_len_t z      = { 0 };
+        CHECK(ig_len_unit(z) == IG_LEN_AUTO && ig_len_val(z) == 0.0f &&
+              ig_len_unit(rt_neg) == IG_LEN_REM && fabsf(ig_len_val(rt_neg) - (-42.75f)) < 1e-5f &&
+              ig_len_unit(rt_hi) == IG_LEN_PX && fabsf(ig_len_val(rt_hi) - 131071.0f) < 1.0f &&
+              ig_len_unit(rt_lo) == IG_LEN_PX && fabsf(ig_len_val(rt_lo) - (-131071.0f)) < 1.0f &&
+              ig_len_unit(rt_nan) == IG_LEN_PX && ig_len_val(rt_nan) == 0.0f,
+              "dod: runtime ig_len_make() roundtrips negative, +/-1e9f clamped, NaN, and {0} auto");
+    }
 }
 
 static void test_shader_transpile_glsl_in_memory(void) {
@@ -5122,9 +5154,9 @@ static void test_round1_core_security_and_memory_safety(void) {
         ig_ctx_destroy(ctx3);
     }
 
-    /* P2-A3: ig_minmax distinct PX/REM variants + negative clamp + sizeof == 8 + single-eval ig_grow */
+    /* P2-A3: ig_minmax distinct PX/REM variants + negative clamp + sizeof == 4 + single-eval ig_grow */
     {
-        _Static_assert(sizeof(ig_len_t) == 8u, "ig_len_t must stay 8 bytes");
+        _Static_assert(sizeof(ig_len_t) == 4u, "ig_len_t must stay 4 bytes");
         ig_len_t m_neg_px  = ig_minmax(ig_px(-5.0f), ig_fr(1.0f));
         ig_len_t m_pos_px  = ig_minmax(ig_px(180.0f), ig_fr(1.0f));
         ig_len_t m_pos_rem = ig_minmax(ig_rem(14.0f), ig_fr(1.0f));
@@ -5133,14 +5165,14 @@ static void test_round1_core_security_and_memory_safety(void) {
         ig_len_t g_once = ig_grow(r1_grow_side_effect_val(&eval_cnt));
         ig_len_t g_zero = ig_grow(0.0f);
 
-        CHECK(sizeof(ig_len_t) == 8u &&
-              m_neg_px.unit == IG_LEN_MINMAX_PX && fabsf(m_neg_px.val) < 1e-6f &&
-              m_pos_px.unit == IG_LEN_MINMAX_PX && fabsf(m_pos_px.val - 180.0f) < 1e-5f &&
-              m_pos_rem.unit == IG_LEN_MINMAX_REM && fabsf(m_pos_rem.val - 14.0f) < 1e-5f &&
-              m_neg_rem.unit == IG_LEN_MINMAX_REM && fabsf(m_neg_rem.val) < 1e-6f,
-              "P2-A3: ig_minmax uses distinct IG_LEN_MINMAX_PX/REM with non-negative clamp and 8B size");
-        CHECK(eval_cnt == 1 && g_once.unit == IG_LEN_GROW && fabsf(g_once.val - 2.5f) < 1e-5f &&
-              g_zero.unit == IG_LEN_GROW && fabsf(g_zero.val - 1.0f) < 1e-5f,
+        CHECK(sizeof(ig_len_t) == 4u &&
+              ig_len_unit(m_neg_px) == IG_LEN_MINMAX_PX && fabsf(ig_len_val(m_neg_px)) < 1e-6f &&
+              ig_len_unit(m_pos_px) == IG_LEN_MINMAX_PX && fabsf(ig_len_val(m_pos_px) - 180.0f) < 1e-5f &&
+              ig_len_unit(m_pos_rem) == IG_LEN_MINMAX_REM && fabsf(ig_len_val(m_pos_rem) - 14.0f) < 1e-5f &&
+              ig_len_unit(m_neg_rem) == IG_LEN_MINMAX_REM && fabsf(ig_len_val(m_neg_rem)) < 1e-6f,
+              "P2-A3: ig_minmax uses distinct IG_LEN_MINMAX_PX/REM with non-negative clamp and 4B size");
+        CHECK(eval_cnt == 1 && ig_len_unit(g_once) == IG_LEN_GROW && fabsf(ig_len_val(g_once) - 2.5f) < 1e-5f &&
+              ig_len_unit(g_zero) == IG_LEN_GROW && fabsf(ig_len_val(g_zero) - 1.0f) < 1e-5f,
               "P2-A3: ig_grow() evaluates argument exactly once and defaults <=0 to 1.0");
     }
 
@@ -6723,8 +6755,116 @@ static void test_v04_core_hardening_touch_latch_and_router_chunks(void) {
     }
 }
 
+typedef struct {
+    const char *label;
+    bool        skip;
+} m6_badge_spec_t;
+
+IG_COMPONENT(m6_badge_comp, m6_badge_spec_t, ctx, s) {
+    if (s->skip) return;
+    IG_ROW(&(const ig_row_t){ .gap = ig_rem(0.35f) }) {
+        ig_build_text_str(ctx, s->label ? s->label : "DefaultBadge");
+    }
+}
+#define M6_BADGE(...) IG_CALL_COMPONENT(m6_badge_comp, m6_badge_spec_t, __VA_ARGS__)
+
+typedef struct {
+    const char *title;
+    bool        return_null;
+} m6_sec_spec_t;
+
+IG_CONTAINER(m6_sec_cont, m6_sec_spec_t, ctx, s) {
+    if (s->return_null) return IG_NODE_NULL;
+    ig_node_t slot = IG_NODE_NULL;
+    IG_CARD(&(const ig_card_t){ .title = s->title }) {
+        slot = ig_build_col(ctx, NULL);
+    }
+    return slot;
+}
+#define M6_SEC(...) IG_CALL_CONTAINER(m6_sec_cont, m6_sec_spec_t, __VA_ARGS__)
+
+static void m6_click_cb(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    int *cnt = (int *)ud;
+    if (cnt) (*cnt)++;
+}
+
+static void m6_view_helper(ig_ctx_t *ctx) {
+    IG_VIEW(ctx) {
+        IG_DIVIDER();
+        ig_build_text_str(_ig_ctx, "HelperText");
+    }
+}
+
+static void test_m6_components_containers_and_decorators(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "M6", 640.0f, 480.0f, 1.0f);
+    ig_node_t root = ig_win_root(ctx, win);
+
+    int clicks = 0;
+    int dblclicks = 0;
+    ig_node_t n_null = IG_NODE_NULL;
+    ig_node_t n_empty = IG_NODE_NULL;
+    ig_node_t n_named = IG_NODE_NULL;
+    ig_node_t n_skipped = IG_NODE_NULL;
+    ig_node_t n_slot_child = IG_NODE_NULL;
+    int skipped_body_ran = 0;
+
+    IG_MOUNT(ctx, root) {
+        IG_COL(NULL) {
+            n_null    = m6_badge_comp(ctx, NULL);
+            n_empty   = M6_BADGE();
+            n_named   = M6_BADGE(.label = "Active");
+            n_skipped = M6_BADGE(.skip = true);
+            ig_node_set_tooltip(ctx, n_named, "Status badge tip");
+            ig_node_on_click(ctx, n_named, m6_click_cb, &clicks);
+            ig_node_on_double_click(ctx, n_named, m6_click_cb, &dblclicks);
+            M6_SEC(.title = "Slotted") {
+                n_slot_child = ig_build_text_str(ctx, "InsideSlot");
+                m6_view_helper(ctx);
+            }
+            M6_SEC(.return_null = true) {
+                skipped_body_ran++;
+            }
+        }
+    }
+
+    ig_layout_solve(ctx, win);
+    CHECK(!ig_node_is_null(n_null) && !ig_node_is_null(n_empty) && !ig_node_is_null(n_named) &&
+          ig_node_is_null(n_skipped),
+          "m6: IG_COMPONENT returns root ig_node_t for NULL/empty/named specs and IG_NODE_NULL when empty");
+    CHECK(strcmp(ig_node_get_text(ctx, ig_node_first_child(ctx, n_null)), "DefaultBadge") == 0 &&
+          strcmp(ig_node_get_text(ctx, ig_node_first_child(ctx, n_empty)), "DefaultBadge") == 0 &&
+          strcmp(ig_node_get_text(ctx, ig_node_first_child(ctx, n_named)), "Active") == 0,
+          "m6: IG_COMPONENT guarantees non-NULL zero-initialized default spec inside body");
+    CHECK(!ig_node_is_null(n_slot_child) && skipped_body_ran == 0 &&
+          strcmp(ig_node_get_text(ctx, n_slot_child), "InsideSlot") == 0,
+          "m6: IG_CONTAINER mounts children into returned slot and skips body cleanly on IG_NODE_NULL");
+
+    ig_a11y_info_t ai;
+    memset(&ai, 0, sizeof(ai));
+    CHECK(ig_a11y_get_info(ctx, n_named, &ai) && ai.description &&
+          strcmp(ai.description, "Status badge tip") == 0 &&
+          (ai.states & IG_A11Y_STATE_FOCUSABLE) != 0u,
+          "m6: ig_node_set_tooltip + ig_node_on_click decorate custom component root cleanly");
+
+    ig_rect_t nr = ig_node_rect(ctx, n_named);
+    float cx = nr.x + nr.w * 0.5f;
+    float cy = nr.y + nr.h * 0.5f;
+    ig_input_pointer_move(ctx, win, cx, cy, 100u);
+    ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_LEFT, 110u);
+    ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_LEFT, 120u);
+    ig_input_pointer_down(ctx, win, cx, cy, IG_MOUSE_LEFT, 180u);
+    ig_input_pointer_up(ctx, win, cx, cy, IG_MOUSE_LEFT, 190u);
+    CHECK(clicks >= 1 && dblclicks == 1,
+          "m6: ig_node_on_click & ig_node_on_double_click fire on decorated component root");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_dod_packed_descriptors_and_const_macros();
+    test_m6_components_containers_and_decorators();
     test_scene_generational_soa();
     test_signals_memos_scopes_context();
     test_control_flow_and_virtual_list();

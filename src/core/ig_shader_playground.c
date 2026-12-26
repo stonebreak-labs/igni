@@ -561,8 +561,8 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
         return NULL;
     }
 
-    bool     has_explicit_h = (spec && spec->h.unit != IG_LEN_AUTO);
-    ig_len_t root_w         = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
+    bool     has_explicit_h = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO);
+    ig_len_t root_w         = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
     ig_len_t root_h         = has_explicit_h ? spec->h : ig_fit();
     float    rad_rem        = (spec && spec->radius_rem > 0.0f) ? spec->radius_rem : 0.75f;
     bool     frameless      = spec ? spec->frameless : false;

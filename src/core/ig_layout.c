@@ -568,10 +568,10 @@ bool ig_text_node_is_truncated(const ig_ctx_t *ctx, uint32_t idx) {
 /* ==================== Length & Edge Resolution ==================== */
 
 float ig_len_resolve(ig_len_t len, float avail_px, float rem_px, float fallback_px) {
-    switch (len.unit) {
-        case IG_LEN_PX:         return len.val;
-        case IG_LEN_REM:        return len.val * rem_px;
-        case IG_LEN_PCT:        return avail_px * (len.val * 0.01f);
+    switch (ig_len_unit(len)) {
+        case IG_LEN_PX:         return ig_len_val(len);
+        case IG_LEN_REM:        return ig_len_val(len) * rem_px;
+        case IG_LEN_PCT:        return avail_px * (ig_len_val(len) * 0.01f);
         case IG_LEN_GROW:       return avail_px;
         case IG_LEN_AUTO:
         case IG_LEN_FIT:
@@ -597,7 +597,8 @@ static inline float ig_val_resolve(float val, uint8_t unit, float avail_px, floa
 }
 
 static bool ig_len_is_definite(ig_len_t l) {
-    return l.unit == IG_LEN_PX || l.unit == IG_LEN_REM || l.unit == IG_LEN_PCT;
+    ig_len_unit_t u = ig_len_unit(l);
+    return u == IG_LEN_PX || u == IG_LEN_REM || u == IG_LEN_PCT;
 }
 
 static inline void ig_resolve_pad(const ig_layout_hot_t *li, float avail_w, float avail_h, float rem_px,
@@ -1737,8 +1738,8 @@ static void ig_layout_node(ig_solve_env_t *env, uint32_t idx, float x, float y,
 static void ig_abs_axis_measure(ig_len_t a, ig_len_t b, uint8_t u, float parent_sz, float rem_px,
                                 float *out_a, float *out_b, bool *out_has_a, bool *out_has_b,
                                 bool *out_stretch, float *out_avail) {
-    bool ha = (a.unit != IG_LEN_AUTO);
-    bool hb = (b.unit != IG_LEN_AUTO);
+    bool ha = (ig_len_unit(a) != IG_LEN_AUTO);
+    bool hb = (ig_len_unit(b) != IG_LEN_AUTO);
     float ap = ha ? ig_len_resolve(a, parent_sz, rem_px, 0.0f) : 0.0f;
     float bp = hb ? ig_len_resolve(b, parent_sz, rem_px, 0.0f) : 0.0f;
     bool st = (ha && hb && !ig_unit_is_definite(u));
@@ -2431,15 +2432,15 @@ static void ig_node_sticky_single_(const ig_ctx_t *ctx, uint32_t idx, float *out
             float pt, pr, pb, pl;
             ig_resolve_pad(&n->layout_hot[pidx], plo->rect.w, plo->rect.h, rem_px, &pt, &pr, &pb, &pl);
             if ((sli->flags & IG_LH_SCROLL_Y) &&
-                (!lx || lx->inset.top.unit != IG_LEN_AUTO || lx->inset_y.unit != IG_LEN_AUTO ||
-                 (lx->inset.bottom.unit == IG_LEN_AUTO && lx->inset.left.unit == IG_LEN_AUTO &&
-                  lx->inset.right.unit == IG_LEN_AUTO))) {
-                ig_len_t ty_len = (lx && lx->inset.top.unit != IG_LEN_AUTO) ? lx->inset.top
-                                : ((lx && lx->inset_y.unit != IG_LEN_AUTO) ? lx->inset_y : ig_px(0.0f));
+                (!lx || ig_len_unit(lx->inset.top) != IG_LEN_AUTO || ig_len_unit(lx->inset_y) != IG_LEN_AUTO ||
+                 (ig_len_unit(lx->inset.bottom) == IG_LEN_AUTO && ig_len_unit(lx->inset.left) == IG_LEN_AUTO &&
+                  ig_len_unit(lx->inset.right) == IG_LEN_AUTO))) {
+                ig_len_t ty_len = (lx && ig_len_unit(lx->inset.top) != IG_LEN_AUTO) ? lx->inset.top
+                                : ((lx && ig_len_unit(lx->inset_y) != IG_LEN_AUTO) ? lx->inset_y : ig_px(0.0f));
                 dy = ig_sticky_clamp_axis(ctx, idx, pidx, sidx,
                                           ig_len_resolve(ty_len, slo->rect.h, rem_px, 0.0f), pb, false);
             }
-            if ((sli->flags & IG_LH_SCROLL_X) && lx && lx->inset.left.unit != IG_LEN_AUTO) {
+            if ((sli->flags & IG_LH_SCROLL_X) && lx && ig_len_unit(lx->inset.left) != IG_LEN_AUTO) {
                 dx = ig_sticky_clamp_axis(ctx, idx, pidx, sidx,
                                           ig_len_resolve(lx->inset.left, slo->rect.w, rem_px, 0.0f), pr, true);
             }

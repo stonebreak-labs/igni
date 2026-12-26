@@ -733,7 +733,7 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
         .layout = {
             .dir   = IG_DIR_ROW,
             .align_y = IG_CENTER,
-            .w     = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w     = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .min_w = ig_px(0.0f),
         },
     });

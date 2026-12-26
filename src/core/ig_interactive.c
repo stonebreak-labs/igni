@@ -587,3 +587,81 @@ void ig_hover_reveal_attach(ig_ctx_t *ctx, ig_node_t node) {
     ig_node_on_passive(ctx, host, IG_EV_FOCUS,         true,  ig_reveal_on_focus_cap, rt);
     ig_node_on_passive(ctx, host, IG_EV_BLUR,          true,  ig_reveal_on_blur_cap,  rt);
 }
+
+/* ==================== Explicit Plain-C Node Decorators ==================== */
+
+void ig_node_set_tooltip(ig_ctx_t *ctx, ig_node_t node, const char *tooltip) {
+    ig_build_attach_tooltip_(ctx, node, tooltip);
+}
+
+void ig_node_set_menu(ig_ctx_t *ctx, ig_node_t node,
+                      const struct ig_menu_item *items, uint32_t count) {
+    ig_build_attach_menu_(ctx, node, items, count);
+}
+
+typedef struct {
+    ig_ev_fn fn;
+    void    *ud;
+} ig_node_rclick_rt_t;
+
+static void ig_node_rclick_trampoline_(ig_ev_t *ev, void *ud) {
+    ig_node_rclick_rt_t *rc = (ig_node_rclick_rt_t *)ud;
+    if (!rc || !rc->fn) return;
+    rc->fn(ev, rc->ud);
+    ev->prevent_default = true;
+}
+
+void ig_node_on_click(ig_ctx_t *ctx, ig_node_t node, ig_ev_fn fn, void *ud) {
+    uint32_t idx = 0u;
+    if (!ctx || !fn || !ig_node_resolve(ctx, node, &idx)) return;
+    bool already_inter = (ctx->nodes.style_hot[idx].flags & IG_SH_INTERACTIVE) != 0u;
+    bool already_focus = (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_FOCUSABLE) != 0u;
+    if (!already_inter && !already_focus) {
+        ig_interactive_cfg_t ic = {
+            .interactive = true,
+            .on_click    = fn,
+            .ud          = ud,
+        };
+        ig_interactive_attach(ctx, node, &ic);
+    } else {
+        ig_node_on(ctx, node, IG_EV_CLICK, false, fn, ud);
+    }
+}
+
+void ig_node_on_double_click(ig_ctx_t *ctx, ig_node_t node, ig_ev_fn fn, void *ud) {
+    uint32_t idx = 0u;
+    if (!ctx || !fn || !ig_node_resolve(ctx, node, &idx)) return;
+    bool already_inter = (ctx->nodes.style_hot[idx].flags & IG_SH_INTERACTIVE) != 0u;
+    bool already_focus = (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_FOCUSABLE) != 0u;
+    if (!already_inter && !already_focus) {
+        ig_interactive_cfg_t ic = {
+            .interactive     = true,
+            .on_double_click = fn,
+            .ud              = ud,
+        };
+        ig_interactive_attach(ctx, node, &ic);
+    } else {
+        ig_node_on(ctx, node, IG_EV_DBLCLICK, false, fn, ud);
+    }
+}
+
+void ig_node_on_right_click(ig_ctx_t *ctx, ig_node_t node, ig_ev_fn fn, void *ud) {
+    uint32_t idx = 0u;
+    if (!ctx || !fn || !ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_rclick_rt_t *rc = (ig_node_rclick_rt_t *)ig_scope_alloc(ctx, sizeof(ig_node_rclick_rt_t));
+    if (!rc) return;
+    rc->fn = fn;
+    rc->ud = ud;
+    ig_node_on(ctx, node, IG_EV_CONTEXT_MENU, false, ig_node_rclick_trampoline_, rc);
+}
+
+void ig_node_set_hover_reveal(ig_ctx_t *ctx, ig_node_t node, bool enabled) {
+    uint32_t idx = 0u;
+    if (!ctx || !ig_node_resolve(ctx, node, &idx)) return;
+    if (enabled) {
+        ig_hover_reveal_attach(ctx, node);
+    } else {
+        ctx->nodes.style_hot[idx].flags &= (uint8_t)~IG_SH_HOVER_REVEAL;
+        ig_node_set_opacity(ctx, node, 1.0f);
+    }
+}

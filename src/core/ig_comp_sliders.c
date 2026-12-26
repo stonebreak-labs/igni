@@ -390,15 +390,15 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     float rail_rad_rem  = slim ? 0.125f : 0.25f;
     float thumb_d_rem   = ig_slider_thumb_rem(slim ? IG_SLIDER_SLIM : IG_SLIDER_DEFAULT);
 
-    ig_len_t root_w = (spec && spec->w.unit != IG_LEN_AUTO)
+    ig_len_t root_w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO)
                     ? spec->w
                     : (vertical ? ig_rem(track_hit_rem) : ig_pct(100.0f));
-    ig_len_t root_h = (spec && spec->h.unit != IG_LEN_AUTO)
+    ig_len_t root_h = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO)
                     ? spec->h
                     : (vertical ? ig_rem(8.0f) : ig_rem(track_hit_rem));
 
     bool v_fill_h = (vertical && has_header &&
-                     (root_h.unit == IG_LEN_GROW || root_h.unit == IG_LEN_PCT));
+                     (ig_len_unit(root_h) == IG_LEN_GROW || ig_len_unit(root_h) == IG_LEN_PCT));
     ig_node_t wrap    = IG_NODE_NULL;
     ig_node_t val_txt = IG_NODE_NULL;
     if (has_header) {
@@ -599,7 +599,7 @@ static void ig_pb_sync(ig_ctx_t *ctx, void *ud) {
 ig_node_t ig_build_progress_bar(ig_ctx_t *ctx, const ig_progress_t *spec) {
     ig_node_t col = ig_build_col(ctx, &(ig_col_t){
         .gap = ig_rem(0.3f),
-        .w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+        .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
     if (ig_node_is_null(col)) return col;
     ig_builder_push(ctx, col);
@@ -805,8 +805,8 @@ static void ig_spark_sync(ig_ctx_t *ctx, void *ud) {
 ig_node_t ig_build_sparkline(ig_ctx_t *ctx, const ig_sparkline_t *spec) {
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
         .layout = {
-            .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_rem(4.0f),
+            .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_rem(4.0f),
         },
         .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.50f, .elev = IG_ELEV_1,

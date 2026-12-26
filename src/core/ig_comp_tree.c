@@ -327,8 +327,8 @@ ig_node_t ig_build_tree(ig_ctx_t *ctx, const ig_tree_t *spec) {
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .fill = spec ? spec->fill : false,
-            .w    = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h    = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h
+            .w    = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h    = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : ((spec && spec->fill) ? ig_grow(1.0f) : ig_rem(14.0f)),
         },
         .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,

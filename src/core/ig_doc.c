@@ -2185,7 +2185,7 @@ ig_node_t ig_build_textfield(ig_ctx_t *ctx, const ig_textfield_t *spec) {
         .layout = {
             .dir = IG_DIR_ROW, .align_y = IG_CENTER,
             .pad = ig_pad_xy_rem(0.65f, 0.35f),
-            .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .min_h = ig_rem(2.35f),
         },
         .style = {
@@ -2770,10 +2770,10 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
     const ig_layout_ext_t *splx_ro = ig_node_layout_ext_ro(ctx, spidx);
     if (spli->height_u != (uint8_t)IG_LEN_PX ||
         fabsf(spli->height_val - tot_h) > 0.01f ||
-        spli->width_u != (uint8_t)want_w.unit ||
-        fabsf(spli->width_val - want_w.val) > 0.5f ||
-        !splx_ro || splx_ro->min_w.unit != IG_LEN_PCT ||
-        fabsf(splx_ro->min_w.val - 100.0f) > 0.5f) {
+        spli->width_u != (uint8_t)ig_len_unit(want_w) ||
+        fabsf(spli->width_val - ig_len_val(want_w)) > 0.5f ||
+        !splx_ro || ig_len_unit(splx_ro->min_w) != IG_LEN_PCT ||
+        fabsf(ig_len_val(splx_ro->min_w) - 100.0f) > 0.5f) {
         ig_lh_set_h(spli, ig_px(tot_h));
         ig_lh_set_w(spli, want_w);
         ig_layout_ext_t *splx = ig_node_layout_ext_ensure(ctx, spidx);
@@ -2834,8 +2834,8 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
         bool lchg = (ali->display != want_disp) ||
                     (focused && ((ali->width_u != (uint8_t)IG_LEN_PCT) || fabsf(ali->width_val - 100.0f) > 0.5f ||
                                  (ali->height_u != (uint8_t)IG_LEN_PX) || fabsf(ali->height_val - want_ah) > 0.01f ||
-                                 (alx && (alx->inset_x.unit != IG_LEN_PX || fabsf(alx->inset_x.val) > 0.5f ||
-                                          alx->inset_y.unit != IG_LEN_PX || fabsf(alx->inset_y.val - want_iy) > 0.01f))));
+                                 (alx && (ig_len_unit(alx->inset_x) != IG_LEN_PX || fabsf(ig_len_val(alx->inset_x)) > 0.5f ||
+                                          ig_len_unit(alx->inset_y) != IG_LEN_PX || fabsf(ig_len_val(alx->inset_y) - want_iy) > 0.01f))));
         if (lchg) {
             ali->display = want_disp;
             if (focused) {
@@ -2921,9 +2921,9 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
             bool rchg = (rli->display != (uint8_t)IG_DISPLAY_FLEX) ||
                         (rli->width_u != (uint8_t)IG_LEN_AUTO) ||
                         (rli->height_u != (uint8_t)IG_LEN_PX) || fabsf(rli->height_val - line_h) > 0.01f ||
-                        (rlx && (rlx->inset_x.unit != IG_LEN_PX || fabsf(rlx->inset_x.val) > 0.5f ||
-                                 rlx->inset_y.unit != IG_LEN_PX || fabsf(rlx->inset_y.val - want_ry) > 0.01f ||
-                                 rlx->min_w.unit != IG_LEN_PCT || fabsf(rlx->min_w.val - 100.0f) > 0.5f));
+                        (rlx && (ig_len_unit(rlx->inset_x) != IG_LEN_PX || fabsf(ig_len_val(rlx->inset_x)) > 0.5f ||
+                                 ig_len_unit(rlx->inset_y) != IG_LEN_PX || fabsf(ig_len_val(rlx->inset_y) - want_ry) > 0.01f ||
+                                 ig_len_unit(rlx->min_w) != IG_LEN_PCT || fabsf(ig_len_val(rlx->min_w) - 100.0f) > 0.5f));
             if (rchg) {
                 rli->display = (uint8_t)IG_DISPLAY_FLEX;
                 if (rlx) {
@@ -3057,8 +3057,8 @@ static void ig_ed_sync(ig_ctx_t *ctx, ig_ed_rt_t *rt, bool scroll_to_caret) {
             bool cchg = (cli->display != (uint8_t)IG_DISPLAY_FLEX) ||
                         (cli->width_u != (uint8_t)IG_LEN_PX) || fabsf(cli->width_val - 1.6f) > 0.2f ||
                         (cli->height_u != (uint8_t)IG_LEN_PX) || fabsf(cli->height_val - want_ch) > 0.01f ||
-                        (clx && (clx->inset_x.unit != IG_LEN_PX || fabsf(clx->inset_x.val - bx) > 0.5f ||
-                                 clx->inset_y.unit != IG_LEN_PX || fabsf(clx->inset_y.val - want_cy) > 0.01f));
+                        (clx && (ig_len_unit(clx->inset_x) != IG_LEN_PX || fabsf(ig_len_val(clx->inset_x) - bx) > 0.5f ||
+                                 ig_len_unit(clx->inset_y) != IG_LEN_PX || fabsf(ig_len_val(clx->inset_y) - want_cy) > 0.01f));
             if (cchg) {
                 cli->display = (uint8_t)IG_DISPLAY_FLEX;
                 if (clx) {
@@ -3361,8 +3361,8 @@ ig_node_t ig_build_code_editor(ig_ctx_t *ctx, const ig_editor_t *spec) {
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .fill  = spec ? spec->fill : false,
-            .w     = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h     = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h
+            .w     = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h     = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                    : ((spec && spec->fill) ? ig_grow(1.0f) : ig_rem(14.0f)),
             .min_h = ig_rem(6.0f),
         },

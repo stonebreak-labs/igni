@@ -271,7 +271,7 @@ static ig_node_t w4_form_field_mount(ig_ctx_t *ctx, const ig_form_field_t *spec,
         .layout = {
             .dir = IG_DIR_COL,
             .gap = ig_rem(0.30f),
-            .w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
         },
         .role       = IG_A11Y_ROLE_GROUP,
         .a11y_label = albl,
@@ -806,7 +806,7 @@ static void w4_cb_outside_down(ig_ev_t *ev, void *ud) {
 ig_node_t ig_build_combobox(ig_ctx_t *ctx, const ig_combobox_t *spec) {
     ig_node_t col = ig_build_col(ctx, &(ig_col_t){
         .gap = ig_rem(0.30f),
-        .w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+        .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
     if (!spec || ig_node_is_null(col)) return col;
 
@@ -1357,7 +1357,7 @@ static void w4_num_click(ig_ev_t *ev, void *ud) {
 ig_node_t ig_build_number_input(ig_ctx_t *ctx, const ig_number_input_t *spec) {
     ig_node_t col = ig_build_col(ctx, &(ig_col_t){
         .gap = ig_rem(0.30f),
-        .w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+        .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
     if (!spec || ig_node_is_null(col)) return col;
 
@@ -1649,7 +1649,7 @@ static void w4_dp_sync(ig_ctx_t *ctx, void *ud) {
         uint32_t nidx = 0u;
         if (ig_node_resolve(ctx, rt->nav_btns[ni], &nidx)) {
             ig_layout_ext_t *nlx = ig_node_layout_ext_ensure(ctx, nidx);
-            if (nlx && (nlx->min_w.unit != IG_LEN_REM || fabsf(nlx->min_w.val - target_rem) > 0.01f)) {
+            if (nlx && (ig_len_unit(nlx->min_w) != IG_LEN_REM || fabsf(ig_len_val(nlx->min_w) - target_rem) > 0.01f)) {
                 nlx->min_w = ig_rem(target_rem);
                 nlx->min_h = ig_rem(target_rem);
                 ig_node_mark_dirty(ctx, rt->nav_btns[ni], IG_DIRTY_LAYOUT);
@@ -1660,7 +1660,7 @@ static void w4_dp_sync(ig_ctx_t *ctx, void *ud) {
         uint32_t cidx = 0u;
         if (ig_node_resolve(ctx, rt->cells[ci], &cidx)) {
             ig_layout_ext_t *clx = ig_node_layout_ext_ensure(ctx, cidx);
-            if (clx && (clx->min_w.unit != IG_LEN_REM || fabsf(clx->min_w.val - target_rem) > 0.01f)) {
+            if (clx && (ig_len_unit(clx->min_w) != IG_LEN_REM || fabsf(ig_len_val(clx->min_w) - target_rem) > 0.01f)) {
                 clx->min_w = ig_rem(target_rem);
                 clx->min_h = ig_rem(target_rem);
                 ig_node_mark_dirty(ctx, rt->cells[ci], IG_DIRTY_LAYOUT);
@@ -2083,7 +2083,7 @@ static void w4_dp_outside_down(ig_ev_t *ev, void *ud) {
 ig_node_t ig_build_date_picker(ig_ctx_t *ctx, const ig_date_picker_t *spec) {
     ig_node_t col = ig_build_col(ctx, &(ig_col_t){
         .gap = ig_rem(0.30f),
-        .w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+        .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
     if (!spec || ig_node_is_null(col)) return col;
 
@@ -2721,7 +2721,7 @@ ig_node_t ig_build_menu_bar(ig_ctx_t *ctx, const ig_menubar_t *spec) {
         .layout = {
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .wrap = true,
             .gap = ig_rem(0.15f), .pad = ig_pad_xy_rem(0.35f, 0.20f),
-            .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
         },
         .style = {
             .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.40f,
@@ -3384,7 +3384,7 @@ ig_node_t ig_build_color_picker(ig_ctx_t *ctx, const ig_color_picker_t *spec) {
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .dir = IG_DIR_COL, .gap = ig_rem(0.55f), .pad = ig_pad_rem(0.85f),
-            .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
         },
         .style = {
             .bg_tok = IG_TOK_SURFACE_CARD, .border_w = 0.0f,
@@ -4458,7 +4458,7 @@ ig_node_t ig_build_chart(ig_ctx_t *ctx, const ig_chart_t *spec) {
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_rem(0.85f),
-            .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
         },
         .style = {
             .bg_tok = IG_TOK_SURFACE_CARD, .border_w = 0.0f,
@@ -4579,7 +4579,7 @@ ig_node_t ig_build_chart(ig_ctx_t *ctx, const ig_chart_t *spec) {
     }
 
     /* Plot Area Row: Y-axis ticks + Vector Plot Canvas */
-    ig_len_t plot_h = (spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_rem(11.0f);
+    ig_len_t plot_h = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_rem(11.0f);
     ig_node_t body = ig_build_row(ctx, &(ig_row_t){
         .gap = ig_rem(0.40f), .align_y = IG_STRETCH, .w = ig_pct(100.0f), .h = plot_h,
     });

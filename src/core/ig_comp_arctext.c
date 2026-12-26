@@ -443,9 +443,9 @@ static void arc_geom_effect(ig_ctx_t *ctx, void *ud) {
     rl.dir         = IG_DIR_ROW;
     rl.justify     = IG_CENTER;
     rl.align_items = IG_CENTER;
-    rl.width       = (rt->explicit_w.unit != IG_LEN_AUTO) ? rt->explicit_w : ig_px(aabb_w);
+    rl.width       = (ig_len_unit(rt->explicit_w) != IG_LEN_AUTO) ? rt->explicit_w : ig_px(aabb_w);
     rl.height      = ig_px(aabb_h);
-    rl.flex_shrink = (rt->explicit_w.unit != IG_LEN_AUTO) ? 1.0f : 0.0f;
+    rl.flex_shrink = (ig_len_unit(rt->explicit_w) != IG_LEN_AUTO) ? 1.0f : 0.0f;
     ig_node_set_layout(ctx, rt->root, &rl);
 
     /* Sync contrast audit probe (1-space when non-empty, empty when "") & accessible label */

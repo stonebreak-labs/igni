@@ -166,9 +166,9 @@ static void ig_rv_sync(ig_ctx_t *ctx, void *ud) {
 
 ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec) {
     if (!ctx) return IG_NODE_NULL;
-    ig_len_t w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
-    ig_len_t h   = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_auto();
-    ig_len_t gap = (spec && spec->gap.unit != IG_LEN_AUTO) ? spec->gap : ig_rem(0.50f);
+    ig_len_t w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
+    ig_len_t h   = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_auto();
+    ig_len_t gap = (spec && ig_len_unit(spec->gap) != IG_LEN_AUTO) ? spec->gap : ig_rem(0.50f);
 
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
         .layout = { .dir = IG_DIR_COL, .w = w, .h = h, .gap = gap },

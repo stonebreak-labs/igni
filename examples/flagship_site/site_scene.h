@@ -408,7 +408,7 @@ static void site_topbar_wide_labels_effect(ig_ctx_t *ctx, void *ud) {
     ig_layout_in_t tli = *ig_node_get_layout(ctx, rt->topbar);
     float want_px = (w_rem + 1e-3f >= 48.0f) ? 1.10f : 0.42f;
     float want_gx = (w_rem + 1e-3f >= 48.0f) ? 0.40f : 0.22f;
-    if (fabsf(tli.pad.left.val - want_px) > 1e-3f || fabsf(tli.gap_x.val - want_gx) > 1e-3f) {
+    if (fabsf(ig_len_val(tli.pad.left) - want_px) > 1e-3f || fabsf(ig_len_val(tli.gap_x) - want_gx) > 1e-3f) {
         tli.pad   = ig_pad_xy_rem(want_px, 0.36f);
         tli.gap_x = ig_rem(want_gx);
         ig_node_set_layout(ctx, rt->topbar, &tli);

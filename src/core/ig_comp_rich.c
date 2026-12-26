@@ -393,10 +393,10 @@ ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,
     if (spec->position == IG_POS_ABSOLUTE) {
         li.inset_x = spec->inset_left;
         li.inset_y = spec->inset_top;
-        if (li.width.unit == IG_LEN_AUTO) {
+        if (ig_len_unit(li.width) == IG_LEN_AUTO) {
             li.width = ig_pct(100.0f);
         }
-        if (li.height.unit == IG_LEN_AUTO) {
+        if (ig_len_unit(li.height) == IG_LEN_AUTO) {
             li.height = ig_pct(100.0f);
         }
     }

@@ -163,46 +163,49 @@ ig_node_t ig_build_color_picker(ig_ctx_t *ctx, const ig_color_picker_t *spec);
 
 /* -------------------- 7. Avatar (GPU Image + WCAG Initials/Icon + Status Dot) -------------------- */
 
-typedef enum {
+enum {
     IG_AVATAR_SM = 0, /* 2.0rem */
     IG_AVATAR_MD = 1, /* 2.75rem (default) */
     IG_AVATAR_LG = 2  /* 3.75rem */
-} ig_avatar_size_t;
+};
+typedef uint8_t ig_avatar_size_t;
 
-typedef enum {
+enum {
     IG_AVATAR_STATUS_NONE = 0,
     IG_AVATAR_STATUS_ONLINE,
     IG_AVATAR_STATUS_BUSY,
     IG_AVATAR_STATUS_AWAY,
     IG_AVATAR_STATUS_OFFLINE
-} ig_avatar_status_t;
+};
+typedef uint8_t ig_avatar_status_t;
 
 typedef struct {
-    ig_image_t         image;         /* optional GPU image handle (IG_IMAGE_NULL -> fallback) */
-    ig_sig_t           image_sig;     /* optional reactive i32 signal holding an ig_image_t handle */
     const char        *name;          /* full name -> auto-extracts 1-2 uppercase initials */
     const char        *initials;      /* optional explicit initials override */
+    const char        *alt;           /* accessible alt text (takes precedence over a11y_label/name) */
+    const char        *a11y_label;    /* defaults to alt, name, or "Avatar" */
+    ig_image_t         image;         /* optional GPU image handle (IG_IMAGE_NULL -> fallback) */
+    ig_sig_t           image_sig;     /* optional reactive i32 signal holding an ig_image_t handle */
+    float              size_rem;      /* optional custom diameter in rem */
+    ig_sig_t           status_sig;    /* optional reactive i32 signal (ig_avatar_status_t) */
     ig_icon_t          fallback_icon; /* optional vector icon fallback when no image & no name */
     ig_avatar_size_t   size;          /* SM / MD / LG (default MD unless size_rem > 0) */
-    float              size_rem;      /* optional custom diameter in rem */
-    bool               rounded_rect;  /* false = circle (default), true = rounded square */
     ig_tone_t          tone;          /* fallback badge tone (default IG_TONE_ACCENT) */
     ig_avatar_status_t status;        /* optional online/busy/away/offline status dot */
-    ig_sig_t           status_sig;    /* optional reactive i32 signal (ig_avatar_status_t) */
-    const char        *alt;           /* accessible alt text (takes precedence over a11y_label/name) */
+    bool               rounded_rect;  /* false = circle (default), true = rounded square */
     bool               decorative;    /* true = purely decorative (aria-hidden, exempt from WCAG 1.1.1) */
-    const char        *a11y_label;    /* defaults to alt, name, or "Avatar" */
 } ig_avatar_t;
 
 ig_node_t ig_build_avatar(ig_ctx_t *ctx, const ig_avatar_t *spec);
 
 /* -------------------- 8. Chart (Multi-Series 4x MSAA Vector Chart) -------------------- */
 
-typedef enum {
+enum {
     IG_CHART_LINE = 0,
     IG_CHART_AREA,
     IG_CHART_BAR
-} ig_chart_mode_t;
+};
+typedef uint8_t ig_chart_mode_t;
 
 typedef struct {
     const char  *label;     /* legend & tooltip series name */
@@ -216,21 +219,21 @@ typedef struct {
 typedef struct {
     const char               *title;         /* optional chart title */
     const ig_chart_series_t  *series;        /* array of 1..8 series */
-    uint32_t                  series_count;
     const char *const        *x_labels;      /* optional X-axis labels */
-    uint32_t                  x_label_count;
-    ig_chart_mode_t           mode;          /* LINE / AREA / BAR */
-    ig_sig_t                  version_sig;   /* optional i32 signal bumped on in-place sample updates */
     const char               *y_unit;        /* optional unit suffix for Y ticks & tooltip */
-    bool                      fixed_range;   /* scale Y-axis to [y_min, y_max] */
+    const char               *a11y_label;    /* defaults to title or "Chart" */
+    uint32_t                  series_count;
+    uint32_t                  x_label_count;
+    ig_sig_t                  version_sig;   /* optional i32 signal bumped on in-place sample updates */
     float                     y_min;
     float                     y_max;
     uint32_t                  y_ticks;       /* desired Y ticks (default 4, clamped 2..6) */
-    bool                      hide_legend;
-    bool                      hide_grid;
     ig_len_t                  w;             /* default 100% */
     ig_len_t                  h;             /* default 14rem */
-    const char               *a11y_label;    /* defaults to title or "Chart" */
+    ig_chart_mode_t           mode;          /* LINE / AREA / BAR */
+    bool                      fixed_range;   /* scale Y-axis to [y_min, y_max] */
+    bool                      hide_legend;
+    bool                      hide_grid;
 } ig_chart_t;
 
 ig_node_t ig_build_chart(ig_ctx_t *ctx, const ig_chart_t *spec);

@@ -365,8 +365,8 @@ void ig_ta_sync_view(ig_ctx_t *ctx, ig_ta_rt_t *rt) {
     if (ig_node_resolve(ctx, rt->box, &bidx)) {
         ig_layout_ext_t *blx = ig_node_layout_ext_ensure(ctx, bidx);
         if (blx) {
-            if (fabsf(blx->min_h.val - min_box_h) > 0.5f || blx->min_h.unit != IG_LEN_PX ||
-                fabsf(blx->max_h.val - max_box_h) > 0.5f || blx->max_h.unit != IG_LEN_PX) {
+            if (fabsf(ig_len_val(blx->min_h) - min_box_h) > 0.5f || ig_len_unit(blx->min_h) != IG_LEN_PX ||
+                fabsf(ig_len_val(blx->max_h) - max_box_h) > 0.5f || ig_len_unit(blx->max_h) != IG_LEN_PX) {
                 blx->min_h = ig_px(min_box_h);
                 blx->max_h = ig_px(max_box_h);
                 ig_node_mark_dirty(ctx, rt->box, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);

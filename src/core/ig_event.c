@@ -3021,11 +3021,11 @@ bool ig_win_focused_ime_rect(const ig_ctx_t *ctx, ig_win_t win, ig_rect_t *out_r
             uint32_t pidx = ctx->nodes.parent[cidx];
             const ig_layout_ext_t *clx = ig_node_layout_ext_ro(ctx, cidx);
             const ig_layout_hot_t *cli = &ctx->nodes.layout_hot[cidx];
-            if (pidx != IG_INVALID_IDX && clx && clx->inset_x.unit == IG_LEN_PX && clx->inset_y.unit == IG_LEN_PX) {
+            if (pidx != IG_INVALID_IDX && clx && ig_len_unit(clx->inset_x) == IG_LEN_PX && ig_len_unit(clx->inset_y) == IG_LEN_PX) {
                 const ig_layout_out_t *plo = &ctx->nodes.layout_out[pidx];
                 base = (ig_rect_t){
-                    plo->rect.x - plo->scroll_x + clx->inset_x.val,
-                    plo->rect.y - plo->scroll_y + clx->inset_y.val,
+                    plo->rect.x - plo->scroll_x + ig_len_val(clx->inset_x),
+                    plo->rect.y - plo->scroll_y + ig_len_val(clx->inset_y),
                     (cli->width_u == (uint8_t)IG_LEN_PX && cli->width_val > 0.5f) ? cli->width_val : 2.0f,
                     (cli->height_u == (uint8_t)IG_LEN_PX && cli->height_val > 1.0f) ? cli->height_val : fmaxf(14.0f, base.h),
                 };

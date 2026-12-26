@@ -435,8 +435,8 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
         uint32_t lines = (spec && spec->lines > 0u) ? spec->lines : 3u;
         if (lines > 16u) lines = 16u;
         float rad = (spec && spec->radius_rem > 0.0f) ? spec->radius_rem : 0.30f;
-        ig_len_t w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
-        ig_len_t lh = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_rem(0.90f);
+        ig_len_t w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
+        ig_len_t lh = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_rem(0.90f);
 
         root = ig_build_box(ctx, &(ig_box_t){
             .layout     = { .dir = IG_DIR_COL, .w = w, .gap = ig_rem(0.50f) },
@@ -459,7 +459,7 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
         }
         ig_builder_pop(ctx);
     } else if (kind == IG_SKELETON_CIRCLE) {
-        ig_len_t sz = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_rem(2.50f);
+        ig_len_t sz = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_rem(2.50f);
         float rad = (spec && spec->radius_rem > 0.0f) ? spec->radius_rem : 99.0f;
         root = ig_build_box(ctx, &(ig_box_t){
             .layout     = { .w = sz, .h = sz, .no_shrink = true },
@@ -474,8 +474,8 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
             rt->nodes[rt->count++] = root;
         }
     } else {
-        ig_len_t w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
-        ig_len_t h = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h : ig_rem(3.50f);
+        ig_len_t w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f);
+        ig_len_t h = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h : ig_rem(3.50f);
         float rad  = (spec && spec->radius_rem > 0.0f) ? spec->radius_rem : 0.45f;
         root = ig_build_box(ctx, &(ig_box_t){
             .layout     = { .w = w, .h = h },

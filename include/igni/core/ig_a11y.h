@@ -8,7 +8,7 @@
 extern "C" {
 #endif
 
-typedef enum {
+enum {
     IG_A11Y_ROLE_NONE = 0,
     IG_A11Y_ROLE_WINDOW,
     IG_A11Y_ROLE_GROUP,
@@ -48,7 +48,8 @@ typedef enum {
     IG_A11Y_ROLE_CONTENTINFO,
     IG_A11Y_ROLE_SEARCH,
     IG_A11Y_ROLE_STATUS
-} ig_a11y_role_t;
+};
+typedef uint8_t ig_a11y_role_t;
 
 /* Semantic state flags */
 #define IG_A11Y_STATE_NONE        0u
@@ -79,21 +80,23 @@ typedef struct {
     uint8_t         heading_level;
 } ig_a11y_info_t;
 
-typedef enum {
+enum {
     IG_A11Y_ACTION_ACTIVATE = 0,
     IG_A11Y_ACTION_FOCUS,
     IG_A11Y_ACTION_SCROLL_INTO_VIEW
-} ig_a11y_action_t;
+};
+typedef uint8_t ig_a11y_action_t;
 
 /* Incremental OS accessibility tree change log (AT-SPI2 / ARIA ready) */
-typedef enum {
+enum {
     IG_A11Y_CHG_CREATED = 0,
     IG_A11Y_CHG_UPDATED,
     IG_A11Y_CHG_REMOVED,
     IG_A11Y_CHG_FOCUS,
     IG_A11Y_CHG_VALUE,
     IG_A11Y_CHG_BOUNDS
-} ig_a11y_change_kind_t;
+};
+typedef uint8_t ig_a11y_change_kind_t;
 
 typedef struct {
     ig_a11y_change_kind_t kind;

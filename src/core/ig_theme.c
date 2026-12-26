@@ -629,8 +629,7 @@ ig_gpu_tier_t ig_ctx_gpu_tier(const ig_ctx_t *ctx) {
 
 void ig_ctx_set_gpu_tier(ig_ctx_t *ctx, ig_gpu_tier_t tier) {
     if (!ctx) return;
-    if ((int)tier < (int)IG_GPU_TIER_SOFTWARE)  tier = IG_GPU_TIER_SOFTWARE;
-    if ((int)tier > (int)IG_GPU_TIER_FULL)      tier = IG_GPU_TIER_FULL;
+    if (tier > IG_GPU_TIER_FULL) tier = IG_GPU_TIER_FULL;
     if (ctx->gpu_tier == tier) return;
     ctx->gpu_tier = tier;
     /* Paint-only invalidation across all windows (0 layout passes!) */

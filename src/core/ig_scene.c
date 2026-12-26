@@ -1669,32 +1669,32 @@ uint64_t ig_node_user_id(const ig_ctx_t *ctx, ig_node_t node) {
 }
 
 static inline bool ig_edges_has_any(ig_edges_t e) {
-    return e.top.unit != IG_LEN_AUTO || e.right.unit != IG_LEN_AUTO ||
-           e.bottom.unit != IG_LEN_AUTO || e.left.unit != IG_LEN_AUTO;
+    return ig_len_unit(e.top) != IG_LEN_AUTO || ig_len_unit(e.right) != IG_LEN_AUTO ||
+           ig_len_unit(e.bottom) != IG_LEN_AUTO || ig_len_unit(e.left) != IG_LEN_AUTO;
 }
 
 void ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_t *in) {
     uint32_t idx = 0u;
     if (!in || !ig_node_resolve(ctx, node, &idx)) return;
     ig_layout_hot_t *lh = &ctx->nodes.layout_hot[idx];
-    lh->width_val      = in->width.val;
-    lh->height_val     = in->height.val;
+    lh->width_val      = ig_len_val(in->width);
+    lh->height_val     = ig_len_val(in->height);
     lh->flex_grow      = in->flex_grow;
     lh->flex_shrink    = in->flex_shrink;
-    lh->gap_x_val      = in->gap_x.val;
-    lh->gap_y_val      = in->gap_y.val;
-    lh->pad_t          = in->pad.top.val;
-    lh->pad_r          = in->pad.right.val;
-    lh->pad_b          = in->pad.bottom.val;
-    lh->pad_l          = in->pad.left.val;
-    lh->width_u        = (uint8_t)in->width.unit;
-    lh->height_u       = (uint8_t)in->height.unit;
-    lh->gap_x_u        = (uint8_t)in->gap_x.unit;
-    lh->gap_y_u        = (uint8_t)in->gap_y.unit;
-    lh->pad_t_u        = (uint8_t)in->pad.top.unit;
-    lh->pad_r_u        = (uint8_t)in->pad.right.unit;
-    lh->pad_b_u        = (uint8_t)in->pad.bottom.unit;
-    lh->pad_l_u        = (uint8_t)in->pad.left.unit;
+    lh->gap_x_val      = ig_len_val(in->gap_x);
+    lh->gap_y_val      = ig_len_val(in->gap_y);
+    lh->pad_t          = ig_len_val(in->pad.top);
+    lh->pad_r          = ig_len_val(in->pad.right);
+    lh->pad_b          = ig_len_val(in->pad.bottom);
+    lh->pad_l          = ig_len_val(in->pad.left);
+    lh->width_u        = (uint8_t)ig_len_unit(in->width);
+    lh->height_u       = (uint8_t)ig_len_unit(in->height);
+    lh->gap_x_u        = (uint8_t)ig_len_unit(in->gap_x);
+    lh->gap_y_u        = (uint8_t)ig_len_unit(in->gap_y);
+    lh->pad_t_u        = (uint8_t)ig_len_unit(in->pad.top);
+    lh->pad_r_u        = (uint8_t)ig_len_unit(in->pad.right);
+    lh->pad_b_u        = (uint8_t)ig_len_unit(in->pad.bottom);
+    lh->pad_l_u        = (uint8_t)ig_len_unit(in->pad.left);
     lh->display        = (uint8_t)in->display;
     lh->dir            = (uint8_t)in->dir;
     lh->justify        = (uint8_t)in->justify;
@@ -1722,10 +1722,10 @@ void ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_
     bool need_grid = (in->display == IG_DISPLAY_GRID || in->grid_col_count > 0u ||
                       in->grid_row_count > 0u || in->grid_auto_fit);
     bool need_ext  = need_grid || ((keep_flags & IG_LH_BP_SCOPE) != 0u) ||
-                     in->flex_basis.unit != IG_LEN_AUTO ||
-                     in->min_w.unit != IG_LEN_AUTO || in->max_w.unit != IG_LEN_AUTO ||
-                     in->min_h.unit != IG_LEN_AUTO || in->max_h.unit != IG_LEN_AUTO ||
-                     in->inset_x.unit != IG_LEN_AUTO || in->inset_y.unit != IG_LEN_AUTO ||
+                     ig_len_unit(in->flex_basis) != IG_LEN_AUTO ||
+                     ig_len_unit(in->min_w) != IG_LEN_AUTO || ig_len_unit(in->max_w) != IG_LEN_AUTO ||
+                     ig_len_unit(in->min_h) != IG_LEN_AUTO || ig_len_unit(in->max_h) != IG_LEN_AUTO ||
+                     ig_len_unit(in->inset_x) != IG_LEN_AUTO || ig_len_unit(in->inset_y) != IG_LEN_AUTO ||
                      ig_edges_has_any(in->inset) || ar > 0.0f ||
                      !ig_node_is_null(in->anchor) || in->anchor_offset_px != 0.0f ||
                      in->anchor_side != IG_SIDE_BOTTOM || in->anchor_align != IG_ALIGN_AUTO ||

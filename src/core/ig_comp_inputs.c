@@ -615,7 +615,7 @@ static void ig_select_outside_down(ig_ev_t *ev, void *ud) {
 ig_node_t ig_build_select(ig_ctx_t *ctx, const ig_select_t *spec) {
     ig_node_t col = ig_build_col(ctx, &(ig_col_t){
         .gap = ig_rem(0.3f),
-        .w   = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+        .w   = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
     });
     if (!spec || ig_node_is_null(col)) return col;
 

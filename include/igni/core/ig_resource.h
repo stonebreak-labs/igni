@@ -24,13 +24,14 @@ extern "C" {
  * - Dead-code strips to 0 B when unused.
  */
 
-typedef enum {
+enum {
     IG_RES_IDLE = 0,
     IG_RES_LOADING,
     IG_RES_READY,
     IG_RES_REFRESHING, /* stale-while-revalidate: previous data remains readable while refetching */
     IG_RES_ERROR
-} ig_res_state_t;
+};
+typedef uint8_t ig_res_state_t;
 
 typedef struct ig_resource ig_resource_t;
 
@@ -94,71 +95,73 @@ uint64_t       ig_resource_active_token(const ig_resource_t *res);
 /* ==================== Loading & Status Components (WCAG 2.2 AA+, rem, Reduced Motion) ==================== */
 
 /* 1. Skeleton Placeholder (text / rect / circle; freezes calmly under prefers-reduced-motion) */
-typedef enum {
+enum {
     IG_SKELETON_RECT = 0,
     IG_SKELETON_TEXT,
     IG_SKELETON_CIRCLE
-} ig_skeleton_kind_t;
+};
+typedef uint8_t ig_skeleton_kind_t;
 
 typedef struct {
-    ig_skeleton_kind_t kind;       /* IG_SKELETON_RECT (default), TEXT, CIRCLE */
+    const char        *a11y_label; /* optional status label (when unset or decorative=true, aria-hidden) */
     ig_len_t           w;          /* default: 100% for RECT/TEXT, 2.5rem for CIRCLE */
     ig_len_t           h;          /* default: 3.5rem for RECT, 0.9rem/line for TEXT, w for CIRCLE */
     uint32_t           lines;      /* for IG_SKELETON_TEXT: line count (default 3; last line 72% width) */
     float              radius_rem; /* optional override radius in rem */
     ig_sig_t           active_sig; /* optional bool signal gating shimmer animation */
+    ig_skeleton_kind_t kind;       /* IG_SKELETON_RECT (default), TEXT, CIRCLE */
     bool               decorative; /* true = hide from a11y tree (also default when a11y_label unset) */
-    const char        *a11y_label; /* optional status label (when unset or decorative=true, aria-hidden) */
 } ig_skeleton_t;
 
 ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec);
 
 /* 2. Vector Arc Spinner (4x MSAA via ig_on_frame, reduced-motion safe, accessible status role) */
 typedef struct {
-    float       size_rem;   /* default 1.75rem */
-    float       stroke_px;  /* default 2.5px */
-    ig_tone_t   tone;       /* default IG_TONE_ACCENT */
     const char *label;      /* optional visible text label beside spinner */
     const char *a11y_label; /* default "Loading" */
+    float       size_rem;   /* default 1.75rem */
+    float       stroke_px;  /* default 2.5px */
     ig_sig_t    active_sig; /* optional bool signal gating spin animation */
+    ig_tone_t   tone;       /* default IG_TONE_ACCENT */
 } ig_spinner_t;
 
 ig_node_t ig_build_spinner(ig_ctx_t *ctx, const ig_spinner_t *spec);
 
 /* 3. Accessible Live-Region Alert Banner (info / success / warning / error, optional dismiss) */
-typedef enum {
+enum {
     IG_ALERT_INFO = 0,
     IG_ALERT_SUCCESS,
     IG_ALERT_WARNING,
     IG_ALERT_ERROR
-} ig_alert_tone_t;
+};
+typedef uint8_t ig_alert_tone_t;
 
 typedef struct {
-    ig_alert_tone_t tone;        /* INFO (default), SUCCESS, WARNING, ERROR */
     const char     *title;
     const char     *description;
+    const char     *a11y_label;
+    ig_ev_fn        on_dismiss;
+    void           *ud;
     ig_sig_t        title_sig;   /* optional reactive str title */
     ig_sig_t        desc_sig;    /* optional reactive str description */
     ig_sig_t        visible_sig; /* optional reactive bool visibility signal */
+    ig_alert_tone_t tone;        /* INFO (default), SUCCESS, WARNING, ERROR */
     bool            dismissible; /* show WCAG >=24x24px close button */
     bool            assertive;   /* true = assertive live region (default true for ERROR, polite otherwise) */
-    ig_ev_fn        on_dismiss;
-    void           *ud;
-    const char     *a11y_label;
 } ig_alert_t;
 
 ig_node_t ig_build_alert(ig_ctx_t *ctx, const ig_alert_t *spec);
 
 /* 4. Centered Empty State (icon medallion, heading, description, optional primary action/retry) */
 typedef struct {
-    ig_icon_t   icon;         /* default IG_ICON_SEARCH */
     const char *title;        /* default "Nothing here yet" */
     const char *description;
     const char *action_label; /* optional primary button label (e.g. "Retry") */
-    ig_icon_t   action_icon;  /* optional icon on action button */
+    const char *a11y_label;
     ig_ev_fn    on_action;
     void       *ud;
-    const char *a11y_label;
+    ig_icon_t   icon;         /* default IG_ICON_SEARCH */
+    ig_icon_t   action_icon;  /* optional icon on action button */
 } ig_empty_state_t;
 
 ig_node_t ig_build_empty_state(ig_ctx_t *ctx, const ig_empty_state_t *spec);
@@ -172,14 +175,14 @@ typedef struct {
     ig_res_mount_ready_fn   mount_ready;
     ig_res_mount_loading_fn mount_loading;  /* optional; defaults to skeleton_lines (default 3) IG_SKELETON rows */
     void                   *ud;
-    uint32_t                skeleton_lines; /* default 3 */
-    ig_icon_t               empty_icon;     /* default IG_ICON_SEARCH */
     const char             *empty_title;    /* default "Nothing here yet" */
     const char             *empty_desc;
     const char             *error_title;    /* default "Could not load data" */
+    uint32_t                skeleton_lines; /* default 3 */
     ig_len_t                w;              /* default 100% */
     ig_len_t                h;
     ig_len_t                gap;            /* default 0.5rem */
+    ig_icon_t               empty_icon;     /* default IG_ICON_SEARCH */
 } ig_resource_view_t;
 
 ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec);

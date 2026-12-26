@@ -18,7 +18,7 @@ static inline bool ig_fit_unit_is_fixed(uint8_t u) {
 }
 
 static inline bool ig_fit_len_is_fixed(ig_len_t len) {
-    return ig_fit_unit_is_fixed((uint8_t)len.unit);
+    return ig_fit_unit_is_fixed((uint8_t)ig_len_unit(len));
 }
 
 static float ig_fit_scope_w(const ig_fit_env_t *env, uint32_t idx) {

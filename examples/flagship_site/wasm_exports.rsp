@@ -66,15 +66,36 @@
 
 # Layout & Retained Components
 --export-if-defined=ig_build_box
+--export-if-defined=ig_build_box_plain_
+--export-if-defined=ig_build_box_push_
 --export-if-defined=ig_build_row
+--export-if-defined=ig_build_row_plain_
+--export-if-defined=ig_build_row_push_
 --export-if-defined=ig_build_col
+--export-if-defined=ig_build_col_plain_
+--export-if-defined=ig_build_col_push_
 --export-if-defined=ig_build_grid
+--export-if-defined=ig_build_grid_push_
 --export-if-defined=ig_build_scroll
+--export-if-defined=ig_build_scroll_push_
 --export-if-defined=ig_build_card
+--export-if-defined=ig_build_card_plain_
+--export-if-defined=ig_build_card_push_
 --export-if-defined=ig_build_spacer
+--export-if-defined=ig_build_divider
 --export-if-defined=ig_build_text
+--export-if-defined=ig_build_text_str
 --export-if-defined=ig_build_text_plain_
 --export-if-defined=ig_build_text_bind
+--export-if-defined=ig_comp_begin_
+--export-if-defined=ig_comp_end_
+--export-if-defined=ig_node_set_tooltip
+--export-if-defined=ig_node_set_menu
+--export-if-defined=ig_node_on_click
+--export-if-defined=ig_node_on_double_click
+--export-if-defined=ig_node_on_right_click
+--export-if-defined=ig_node_set_hover_reveal
+--export-if-defined=ig_node_set_accent
 --export-if-defined=ig_build_prose
 --export-if-defined=ig_build_icon
 --export-if-defined=ig_build_badge

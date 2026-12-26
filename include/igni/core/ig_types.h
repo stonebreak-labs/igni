@@ -179,7 +179,7 @@ static inline ig_rect_t ig_rect_intersect(ig_rect_t a, ig_rect_t b) {
 
 /* ==================== First-Class CSS Lengths & Units ==================== */
 
-typedef enum {
+enum {
     IG_LEN_AUTO = 0,
     IG_LEN_PX,
     IG_LEN_REM,
@@ -189,16 +189,17 @@ typedef enum {
     IG_LEN_FIT,
     IG_LEN_MINMAX_PX,
     IG_LEN_MINMAX_REM
-} ig_len_unit_t;
+};
+typedef uint8_t ig_len_unit_t;
 
+/* Deterministic 4-byte zero-bitfield CSS length:
+ * - Low 4 bits: ig_len_unit_t (0 = IG_LEN_AUTO, so { 0 } zero-init is always auto 0.0f)
+ * - Upper 28 bits: signed Q10 fixed-point value (1/1024 resolution, [-131071..+131071])
+ * Plain int32_t storage guarantees bit-exact ABI parity across gcc, clang, musl, and cc.wasm.
+ */
 typedef struct {
-    ig_len_unit_t unit;
-    float          val;
+    int32_t raw;
 } ig_len_t;
-
-#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__cplusplus)
-_Static_assert(sizeof(ig_len_t) == 8u, "ig_len_t must remain 8 bytes");
-#endif
 
 typedef struct {
     ig_len_t top;
@@ -207,49 +208,160 @@ typedef struct {
     ig_len_t left;
 } ig_edges_t;
 
-/* Pure ISO C11 compile-time constant length & padding builders */
-#define IG_LEN_INIT_(u, v)          { .unit = (u), .val = (float)(v) }
-#define ig_auto()                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_AUTO, 0.0f))
-#define ig_px(v)                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_PX,   v))
-#define ig_rem(v)                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_REM,  v))
-#define ig_pct(v)                   ((ig_len_t)IG_LEN_INIT_(IG_LEN_PCT,  v))
-#define ig_fr(v)                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_FR,   v))
-#define IG_GROW_CONST(w)            ((ig_len_t)IG_LEN_INIT_(IG_LEN_GROW, ((float)(w) > 0.0f ? (float)(w) : 1.0f)))
-#define ig_fit()                    ((ig_len_t)IG_LEN_INIT_(IG_LEN_FIT,  0.0f))
+#if defined(__STDC_VERSION__) && __STDC_VERSION__ >= 201112L && !defined(__cplusplus)
+_Static_assert(sizeof(ig_len_t) == 4u, "ig_len_t must remain 4 bytes");
+_Static_assert(sizeof(ig_edges_t) == 16u, "ig_edges_t must remain 16 bytes");
+#endif
 
-static inline ig_len_t ig_grow(float w) {
-    ig_len_t l = { IG_LEN_GROW, w > 0.0f ? w : 1.0f };
+#ifndef IG_ALWAYS_INLINE_
+#if defined(__GNUC__) || defined(__clang__)
+#define IG_ALWAYS_INLINE_ static inline __attribute__((always_inline))
+#else
+#define IG_ALWAYS_INLINE_ static inline
+#endif
+#endif
+
+IG_ALWAYS_INLINE_ ig_len_unit_t ig_len_unit(ig_len_t l) {
+    return (ig_len_unit_t)((uint32_t)l.raw & 0xFu);
+}
+
+IG_ALWAYS_INLINE_ float ig_len_val(ig_len_t l) {
+    uint32_t u = (uint32_t)l.raw;
+    int32_t  q = (int32_t)((u >> 4) | ((u & 0x80000000u) ? 0xF0000000u : 0u));
+    return (float)q * (1.0f / 1024.0f);
+}
+
+static inline ig_len_t ig_len_make_rt_(ig_len_unit_t u, float v) {
+    float c;
+    if (v >= -131071.0f) {
+        c = (v <= 131071.0f) ? v : 131071.0f;
+    } else {
+        c = (v < -131071.0f) ? -131071.0f : 0.0f; /* NaN -> 0 */
+    }
+    int32_t q = (int32_t)(c >= 0.0f ? (c * 1024.0f + 0.5f) : (c * 1024.0f - 0.5f));
+    ig_len_t l = { (int32_t)(((uint32_t)q << 4) | ((uint32_t)u & 0xFu)) };
     return l;
 }
 
-static inline ig_len_t ig_minmax(ig_len_t mn, ig_len_t mx) {
+/* Pure ISO C11 §6.7.9 brace-initializer constant macros for file-scope / static const tables
+ * (zero compound-literal casts, -std=c11 -Wpedantic clean across gcc, clang, musl, and cc.wasm).
+ * Pass compile-time numeric constants only; for runtime expressions use static inline ig_px/ig_rem/ig_pad_*. */
+#define IG_LEN_Q10_CONST_(v) \
+    ((int32_t)(((float)(v) >= -131071.0f) \
+        ? (((float)(v) <= 131071.0f) \
+            ? ((float)(v) * 1024.0f + ((float)(v) >= 0.0f ? 0.5f : -0.5f)) \
+            : 134216704.0f) \
+        : (((float)(v) < -131071.0f) ? -134216704.0f : 0.0f)))
+#define IG_LEN_RAW_CONST_(u, v) \
+    ((int32_t)(((uint32_t)IG_LEN_Q10_CONST_(v) << 4) | ((uint32_t)(u) & 0xFu)))
+#define IG_LEN_CONST_(u, v)         { .raw = IG_LEN_RAW_CONST_(u, v) }
+
+#define IG_AUTO_CONST               { .raw = 0 }
+#define IG_FIT_CONST                IG_LEN_CONST_(IG_LEN_FIT,  0.0f)
+#define IG_PX_CONST(v)              IG_LEN_CONST_(IG_LEN_PX,   v)
+#define IG_REM_CONST(v)             IG_LEN_CONST_(IG_LEN_REM,  v)
+#define IG_PCT_CONST(v)             IG_LEN_CONST_(IG_LEN_PCT,  v)
+#define IG_FR_CONST(v)              IG_LEN_CONST_(IG_LEN_FR,   v)
+#define IG_GROW_CONST(w)            IG_LEN_CONST_(IG_LEN_GROW, ((float)(w) > 0.0f ? (float)(w) : 1.0f))
+
+#define IG_PAD_REM_CONST(all) \
+    { .top = IG_REM_CONST(all), .right = IG_REM_CONST(all), \
+      .bottom = IG_REM_CONST(all), .left = IG_REM_CONST(all) }
+#define IG_PAD_XY_REM_CONST(x, y) \
+    { .top = IG_REM_CONST(y), .right = IG_REM_CONST(x), \
+      .bottom = IG_REM_CONST(y), .left = IG_REM_CONST(x) }
+#define IG_PAD_TRBL_REM_CONST(t, r, b, l) \
+    { .top = IG_REM_CONST(t), .right = IG_REM_CONST(r), \
+      .bottom = IG_REM_CONST(b), .left = IG_REM_CONST(l) }
+#define IG_PAD_PX_CONST(all) \
+    { .top = IG_PX_CONST(all), .right = IG_PX_CONST(all), \
+      .bottom = IG_PX_CONST(all), .left = IG_PX_CONST(all) }
+
+IG_ALWAYS_INLINE_ ig_len_t ig_len_make(ig_len_unit_t u, float v) {
+#if defined(__GNUC__) || defined(__clang__)
+    if (__builtin_constant_p(u) && __builtin_constant_p(v)) {
+        ig_len_t l = IG_LEN_CONST_(u, v);
+        return l;
+    }
+#endif
+    return ig_len_make_rt_(u, v);
+}
+
+/* Single-evaluation static inline runtime length & edge builders (constant-fold to i32 at -Oz) */
+IG_ALWAYS_INLINE_ ig_len_t ig_auto(void) {
+    ig_len_t l = { 0 };
+    return l;
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_fit(void) {
+    return ig_len_make(IG_LEN_FIT, 0.0f);
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_px(float v) {
+    return ig_len_make(IG_LEN_PX, v);
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_rem(float v) {
+    return ig_len_make(IG_LEN_REM, v);
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_pct(float v) {
+    return ig_len_make(IG_LEN_PCT, v);
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_fr(float v) {
+    return ig_len_make(IG_LEN_FR, v);
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_grow(float w) {
+    return ig_len_make(IG_LEN_GROW, w > 0.0f ? w : 1.0f);
+}
+
+IG_ALWAYS_INLINE_ ig_len_t ig_minmax(ig_len_t mn, ig_len_t mx) {
     (void)mx;
-    float v = mn.val > 0.0f ? mn.val : 0.0f;
-    ig_len_t l = { mn.unit == IG_LEN_REM ? IG_LEN_MINMAX_REM : IG_LEN_MINMAX_PX, v };
-    return l;
+    float mv = ig_len_val(mn);
+    float v = mv > 0.0f ? mv : 0.0f;
+    return ig_len_make(ig_len_unit(mn) == IG_LEN_REM ? IG_LEN_MINMAX_REM : IG_LEN_MINMAX_PX, v);
 }
 
-#define ig_pad_rem(all) \
-    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_REM, all), .right = IG_LEN_INIT_(IG_LEN_REM, all), \
-                   .bottom = IG_LEN_INIT_(IG_LEN_REM, all), .left = IG_LEN_INIT_(IG_LEN_REM, all) })
-#define ig_pad_xy_rem(x, y) \
-    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_REM, y), .right = IG_LEN_INIT_(IG_LEN_REM, x), \
-                   .bottom = IG_LEN_INIT_(IG_LEN_REM, y), .left = IG_LEN_INIT_(IG_LEN_REM, x) })
-#define ig_pad_trbl_rem(t, r, b, l) \
-    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_REM, t), .right = IG_LEN_INIT_(IG_LEN_REM, r), \
-                   .bottom = IG_LEN_INIT_(IG_LEN_REM, b), .left = IG_LEN_INIT_(IG_LEN_REM, l) })
-#define ig_pad_px(all) \
-    ((ig_edges_t){ .top = IG_LEN_INIT_(IG_LEN_PX, all), .right = IG_LEN_INIT_(IG_LEN_PX, all), \
-                   .bottom = IG_LEN_INIT_(IG_LEN_PX, all), .left = IG_LEN_INIT_(IG_LEN_PX, all) })
+IG_ALWAYS_INLINE_ ig_edges_t ig_pad_rem(float all) {
+    ig_len_t v = ig_len_make(IG_LEN_REM, all);
+    ig_edges_t e = { v, v, v, v };
+    return e;
+}
+
+IG_ALWAYS_INLINE_ ig_edges_t ig_pad_xy_rem(float x, float y) {
+    ig_len_t vx = ig_len_make(IG_LEN_REM, x);
+    ig_len_t vy = ig_len_make(IG_LEN_REM, y);
+    ig_edges_t e = { vy, vx, vy, vx };
+    return e;
+}
+
+IG_ALWAYS_INLINE_ ig_edges_t ig_pad_trbl_rem(float t, float r, float b, float l) {
+    ig_edges_t e = {
+        ig_len_make(IG_LEN_REM, t),
+        ig_len_make(IG_LEN_REM, r),
+        ig_len_make(IG_LEN_REM, b),
+        ig_len_make(IG_LEN_REM, l)
+    };
+    return e;
+}
+
+IG_ALWAYS_INLINE_ ig_edges_t ig_pad_px(float all) {
+    ig_len_t v = ig_len_make(IG_LEN_PX, all);
+    ig_edges_t e = { v, v, v, v };
+    return e;
+}
 
 /* 5-regime responsive viewport breakpoints (strictly in rem) */
-typedef enum {
+enum {
     IG_BP_XS = 0,  /* < 24rem (narrow / compact tile) */
     IG_BP_SM,      /* < 34rem (snug popout / floating) */
     IG_BP_MD,      /* < 48rem (half-screen / tall tile) */
     IG_BP_LG,      /* < 64rem (standard desktop) */
     IG_BP_XL       /* >= 64rem (wide / maximized tile) */
-} ig_bp_t;
+};
+typedef uint8_t ig_bp_t;
 
 /* Declarative breakpoint rule encoding (0 = unset/any; 1..5 = 1 + IG_BP_XS..IG_BP_XL).
  * Zero-initialized designated initializers always mean "always visible, never stack". */
@@ -262,17 +374,18 @@ typedef uint8_t ig_bp_rule_t;
 
 /* ==================== Semantic Design-System Enums ==================== */
 
-typedef enum {
+enum {
     IG_TONE_DEFAULT = 0,
     IG_TONE_ACCENT,
     IG_TONE_SUCCESS,
     IG_TONE_WARNING,
     IG_TONE_DANGER,
     IG_TONE_MUTED
-} ig_tone_t;
+};
+typedef uint8_t ig_tone_t;
 
 /* 8-step typographic scale */
-typedef enum {
+enum {
     IG_TYPE_BODY = 0,
     IG_TYPE_DISPLAY,
     IG_TYPE_H1,
@@ -281,13 +394,14 @@ typedef enum {
     IG_TYPE_SMALL,
     IG_TYPE_CODE,
     IG_TYPE_CODE_SM
-} ig_type_role_t;
+};
+typedef uint8_t ig_type_role_t;
 
 static inline bool ig_type_role_is_mono(ig_type_role_t r) {
     return r == IG_TYPE_CODE || r == IG_TYPE_CODE_SM;
 }
 
-typedef enum {
+enum {
     IG_TOK_NONE = 0,
     IG_TOK_SURFACE_BASE,
     IG_TOK_SURFACE_CARD,
@@ -314,23 +428,26 @@ typedef enum {
     IG_TOK_DANGER_BG,
     IG_TOK_DANGER_ON,
     IG_TOK_FOCUS_RING
-} ig_color_tok_t;
+};
+typedef uint8_t ig_color_tok_t;
 
-typedef enum {
+enum {
     IG_ELEV_0 = 0,
     IG_ELEV_1,
     IG_ELEV_2,
     IG_ELEV_3
-} ig_elev_t;
+};
+typedef uint8_t ig_elev_t;
 
 /* Runtime GPU capability tier (auto-detected by backend or overridden via CLI/query) */
-typedef enum {
+enum {
     IG_GPU_TIER_SOFTWARE  = 0, /* CPU software renderer (SwiftShader, llvmpipe, Lavapipe, fallback) */
     IG_GPU_TIER_LOW_POWER = 1, /* Low-power / struggling iGPU or sustained slow frame times */
     IG_GPU_TIER_FULL      = 2  /* Hardware GPU meeting frame budget (default) */
-} ig_gpu_tier_t;
+};
+typedef uint8_t ig_gpu_tier_t;
 
-typedef enum {
+enum {
     IG_CURSOR_INHERIT = 0,
     IG_CURSOR_DEFAULT,
     IG_CURSOR_POINTER,
@@ -342,11 +459,12 @@ typedef enum {
     IG_CURSOR_GRABBING,
     IG_CURSOR_NOT_ALLOWED,
     IG_CURSOR_CROSSHAIR
-} ig_cursor_t;
+};
+typedef uint8_t ig_cursor_t;
 
 const char *ig_cursor_name(ig_cursor_t cursor);
 
-typedef enum {
+enum {
     IG_ICON_NONE = 0,
     IG_ICON_PLUS,
     IG_ICON_MINUS,
@@ -418,7 +536,8 @@ typedef enum {
     IG_ICON_CPU,
     IG_ICON_USER_BASE = 1000,
     IG_ICON_COUNT = IG_ICON_CPU + 1
-} ig_icon_t;
+};
+typedef uint16_t ig_icon_t;
 
 typedef ig_icon_t ig_icon_id_t;
 

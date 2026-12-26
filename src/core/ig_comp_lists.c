@@ -700,8 +700,8 @@ ig_vlist_nodes_t ig_build_vlist(ig_ctx_t *ctx, const ig_vlist_t *spec) {
     out.scroll_box = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .fill = spec->fill,
-            .w    = (spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h    = (spec->h.unit != IG_LEN_AUTO) ? spec->h
+            .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h    = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : (spec->fill ? ig_grow(1.0f) : ig_rem(14.0f)),
         },
         .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,

@@ -405,7 +405,7 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
         .layout = {
             .dir           = IG_DIR_COL,
             .pad           = ig_pad_xy_rem(0.65f, 0.45f),
-            .w             = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .w             = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .min_h         = ig_px((float)min_rows * line_h + pad_y * 2.0f),
             .max_h         = ig_px((float)max_rows * line_h + pad_y * 2.0f),
             .scroll_y      = true,

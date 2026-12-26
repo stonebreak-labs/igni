@@ -1151,23 +1151,22 @@ static inline bool ig_node_has_transform(const ig_ctx_t *ctx, uint32_t idx) {
 }
 
 static inline ig_len_t ig_lh_len(float val, uint8_t unit) {
-    ig_len_t l = { (ig_len_unit_t)unit, val };
-    return l;
+    return ig_len_make((ig_len_unit_t)unit, val);
 }
 
 static inline void ig_lh_set_w(ig_layout_hot_t *lh, ig_len_t l) {
-    lh->width_val = l.val; lh->width_u = (uint8_t)l.unit;
+    lh->width_val = ig_len_val(l); lh->width_u = (uint8_t)ig_len_unit(l);
 }
 
 static inline void ig_lh_set_h(ig_layout_hot_t *lh, ig_len_t l) {
-    lh->height_val = l.val; lh->height_u = (uint8_t)l.unit;
+    lh->height_val = ig_len_val(l); lh->height_u = (uint8_t)ig_len_unit(l);
 }
 
 static inline void ig_lh_set_pad(ig_layout_hot_t *lh, ig_edges_t e) {
-    lh->pad_t = e.top.val;    lh->pad_t_u = (uint8_t)e.top.unit;
-    lh->pad_r = e.right.val;  lh->pad_r_u = (uint8_t)e.right.unit;
-    lh->pad_b = e.bottom.val; lh->pad_b_u = (uint8_t)e.bottom.unit;
-    lh->pad_l = e.left.val;   lh->pad_l_u = (uint8_t)e.left.unit;
+    lh->pad_t = ig_len_val(e.top);    lh->pad_t_u = (uint8_t)ig_len_unit(e.top);
+    lh->pad_r = ig_len_val(e.right);  lh->pad_r_u = (uint8_t)ig_len_unit(e.right);
+    lh->pad_b = ig_len_val(e.bottom); lh->pad_b_u = (uint8_t)ig_len_unit(e.bottom);
+    lh->pad_l = ig_len_val(e.left);   lh->pad_l_u = (uint8_t)ig_len_unit(e.left);
 }
 
 static inline ig_edges_t ig_lh_pad(const ig_layout_hot_t *lh) {

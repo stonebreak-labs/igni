@@ -27,51 +27,37 @@
 #endif
 
 /* ==================== Pure ISO C11 Optional-Spec Dispatch ==================== */
-#define IG_SH_EXPAND_(x) x
+#define IG_SH_EXPAND_(x)                IG_PP_EXPAND_(x)
+#define IG_SH_HAS_COMMA_(...)           IG_PP_HAS_COMMA_(__VA_ARGS__)
+#define IG_SH_IS_EMPTY_(...)            IG_PP_IS_EMPTY_(__VA_ARGS__)
 
-#define IG_SH_ARG64_( \
-    _1,_2,_3,_4,_5,_6,_7,_8,_9,_10,_11,_12,_13,_14,_15,_16, \
-    _17,_18,_19,_20,_21,_22,_23,_24,_25,_26,_27,_28,_29,_30,_31,_32, \
-    _33,_34,_35,_36,_37,_38,_39,_40,_41,_42,_43,_44,_45,_46,_47,_48, \
-    _49,_50,_51,_52,_53,_54,_55,_56,_57,_58,_59,_60,_61,_62,_63,_64, N, ...) N
+#define IG_SH_SPEC_0(T, ...)            (&(T){ __VA_ARGS__ })
+#define IG_SH_SPEC_1(T, ...)            ((const T *)NULL)
+#define IG_SH_SPEC_E2_(T, e, ...)       IG_PP_EXPAND_(IG_SH_SPEC_ ## e(T, __VA_ARGS__))
+#define IG_SH_SPEC_E_(T, e, ...)        IG_SH_SPEC_E2_(T, e, __VA_ARGS__)
+#define IG_SH_SPEC(T, ...)              IG_SH_SPEC_E_(T, IG_PP_IS_EMPTY_(__VA_ARGS__), __VA_ARGS__)
 
-#define IG_SH_HAS_COMMA_(...) IG_SH_EXPAND_(IG_SH_ARG64_( \
-    __VA_ARGS__, \
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, \
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, \
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, \
-    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 0, 0))
-
-#define IG_SH_TRIGGER_PAREN_(...) ,
-#define IG_SH_PASTE5_(_0, _1, _2, _3, _4) _0 ## _1 ## _2 ## _3 ## _4
-#define IG_SH_IS_EMPTY_CASE_0001 ,
-#define IG_SH_IS_EMPTY_2_(_0, _1, _2, _3) \
-    IG_SH_HAS_COMMA_(IG_SH_PASTE5_(IG_SH_IS_EMPTY_CASE_, _0, _1, _2, _3))
-#define IG_SH_IS_EMPTY_(...) \
-    IG_SH_IS_EMPTY_2_( \
-        IG_SH_HAS_COMMA_(__VA_ARGS__), \
-        IG_SH_HAS_COMMA_(IG_SH_TRIGGER_PAREN_ __VA_ARGS__), \
-        IG_SH_HAS_COMMA_(__VA_ARGS__ ()), \
-        IG_SH_HAS_COMMA_(IG_SH_TRIGGER_PAREN_ __VA_ARGS__ ()) \
-    )
-
-#define IG_SH_SPEC_0(T, ...)       (&(T){ __VA_ARGS__ })
-#define IG_SH_SPEC_1(T, ...)       (&(T){ 0 })
-#define IG_SH_SPEC_E2_(T, e, ...)  IG_SH_EXPAND_(IG_SH_SPEC_ ## e(T, __VA_ARGS__))
-#define IG_SH_SPEC_E_(T, e, ...)   IG_SH_SPEC_E2_(T, e, __VA_ARGS__)
-#define IG_SH_SPEC(T, ...)         IG_SH_SPEC_E_(T, IG_SH_IS_EMPTY_(__VA_ARGS__), __VA_ARGS__)
-
-#define IG_SH_2ARG_0(fn, T, first)      fn((first), &(T){ 0 })
+#define IG_SH_2ARG_0(fn, T, first)      fn((first), ((const T *)NULL))
 #define IG_SH_2ARG_1(fn, T, first, ...) fn((first), IG_SH_SPEC(T, __VA_ARGS__))
-#define IG_SH_2ARG_E2_(fn, T, h, ...)   IG_SH_EXPAND_(IG_SH_2ARG_ ## h(fn, T, __VA_ARGS__))
+#define IG_SH_2ARG_E2_(fn, T, h, ...)   IG_PP_EXPAND_(IG_SH_2ARG_ ## h(fn, T, __VA_ARGS__))
 #define IG_SH_2ARG_E_(fn, T, h, ...)    IG_SH_2ARG_E2_(fn, T, h, __VA_ARGS__)
-#define IG_SH_2ARG(fn, T, ...)          IG_SH_2ARG_E_(fn, T, IG_SH_HAS_COMMA_(__VA_ARGS__), __VA_ARGS__)
+#define IG_SH_2ARG(fn, T, ...)          IG_SH_2ARG_E_(fn, T, IG_PP_HAS_COMMA_(__VA_ARGS__), __VA_ARGS__)
 
-/* ==================== Ergonomic App, State & Mount Helpers ==================== */
-#define STATE(ctx, T)       ((T *)ig_scope_calloc((ctx), 1u, sizeof(T)))
-#define MOUNT(ctx, root)    IG_MOUNT((ctx), (root))
-#define MOUNT_WIN(ctx, win) IG_MOUNT((ctx), ig_win_root((ctx), (win)))
-#define INTO(node)          IG_INTO((node))
+#define IG_SH_TEXT_0_(str)              ig_build_text_str(_ig_ctx, (str))
+#define IG_SH_TEXT_1_(str, ...)         IG_TEXT((str), IG_SH_SPEC(ig_text_t, __VA_ARGS__))
+#define IG_SH_TEXT_E2_(h, ...)          IG_PP_EXPAND_(IG_SH_TEXT_ ## h ## _(__VA_ARGS__))
+#define IG_SH_TEXT_E_(h, ...)           IG_SH_TEXT_E2_(h, __VA_ARGS__)
+
+/* ==================== Ergonomic App, State, View & Component Helpers ==================== */
+#define STATE(ctx, T)                       ((T *)ig_scope_calloc((ctx), 1u, sizeof(T)))
+#define MOUNT(ctx, root)                    IG_MOUNT((ctx), (root))
+#define MOUNT_WIN(ctx, win)                 IG_MOUNT((ctx), ig_win_root((ctx), (win)))
+#define VIEW(ctx)                           IG_VIEW((ctx))
+#define INTO(node)                          IG_INTO((node))
+#define COMPONENT(fn, T, ctx, spec)         IG_COMPONENT(fn, T, ctx, spec)
+#define CALL_COMPONENT(fn, ...)             IG_CALL_COMPONENT(fn, __VA_ARGS__)
+#define CONTAINER(fn, T, ctx, spec)         IG_CONTAINER(fn, T, ctx, spec)
+#define CALL_CONTAINER(fn, ...)             IG_CALL_CONTAINER(fn, __VA_ARGS__)
 #define APP_MAIN(...) \
     int main(int argc, char **argv) { \
         ig_app_desc_t _ig_app_d = { __VA_ARGS__ }; \
@@ -92,16 +78,13 @@
 #define FORM_FIELD(...)     IG_FORM_FIELD(IG_SH_SPEC(ig_form_field_t, __VA_ARGS__))
 
 /* ==================== Core Leaf & Component Builders ==================== */
-#define TEXT(...)           IG_SH_2ARG(IG_TEXT, ig_text_t, __VA_ARGS__)
+#define TEXT(...)           IG_SH_TEXT_E_(IG_PP_HAS_COMMA_(__VA_ARGS__), __VA_ARGS__)
 #define TEXT_BIND(...)      IG_SH_2ARG(IG_TEXT_BIND, ig_text_t, __VA_ARGS__)
 #define TEXT_SIG(...)       IG_SH_2ARG(IG_TEXT_SIG, ig_text_t, __VA_ARGS__)
 #define ICON(...)           IG_SH_2ARG(IG_ICON, ig_icon_spec_t, __VA_ARGS__)
 #define IMAGE(...)          IG_SH_2ARG(IG_IMAGE, ig_image_spec_t, __VA_ARGS__)
 #define SPACER()            IG_SPACER()
-#define DIVIDER()           ig_build_box(_ig_ctx, &(ig_box_t){ \
-                                .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) }, \
-                                .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.70f }, \
-                            })
+#define DIVIDER()           IG_DIVIDER()
 
 #define PROSE(...)          IG_PROSE(IG_SH_SPEC(ig_prose_t, __VA_ARGS__))
 #define ARC_TEXT(...)       IG_ARC_TEXT(IG_SH_SPEC(ig_arc_text_t, __VA_ARGS__))

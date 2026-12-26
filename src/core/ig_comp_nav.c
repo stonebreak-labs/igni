@@ -552,8 +552,8 @@ ig_split_nodes_t ig_build_split_pane(ig_ctx_t *ctx, const ig_split_pane_t *spec)
         .layout = {
             .dir  = vert ? IG_DIR_COL : IG_DIR_ROW,
             .fill = spec ? spec->fill : false,
-            .w    = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
-            .h    = (spec && spec->h.unit != IG_LEN_AUTO) ? spec->h
+            .w    = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
+            .h    = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : ((spec && spec->fill) ? ig_grow(1.0f) : ig_rem(14.0f)),
         },
     });

@@ -1834,9 +1834,9 @@ static void ig_audit_check_unbounded_overlays(const ig_ctx_t *ctx, uint32_t idx,
         bool def_w = (li->width_u == (uint8_t)IG_LEN_PX ||
                       li->width_u == (uint8_t)IG_LEN_REM ||
                       li->width_u == (uint8_t)IG_LEN_PCT);
-        bool def_mw = (lx != NULL && (lx->max_w.unit == IG_LEN_PX ||
-                                      lx->max_w.unit == IG_LEN_REM ||
-                                      lx->max_w.unit == IG_LEN_PCT));
+        bool def_mw = (lx != NULL && (ig_len_unit(lx->max_w) == IG_LEN_PX ||
+                                      ig_len_unit(lx->max_w) == IG_LEN_REM ||
+                                      ig_len_unit(lx->max_w) == IG_LEN_PCT));
         if (!def_w && !def_mw) {
             char tag[32], msg[128];
             ig_audit_node_tag(ctx, idx, tag, sizeof(tag));

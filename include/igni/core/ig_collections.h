@@ -17,10 +17,11 @@ extern "C" {
  * VGRID, and DATA_GRID. Isolated in src/core/ig_collections.c (0 B when unused).
  */
 
-typedef enum {
+enum {
     IG_SEL_SINGLE = 0,
     IG_SEL_MULTI  = 1
-} ig_selection_mode_t;
+};
+typedef uint8_t ig_selection_mode_t;
 
 typedef struct ig_selection ig_selection_t;
 typedef uint64_t (*ig_sel_key_fn)(uint32_t idx, void *ud);

@@ -31,13 +31,16 @@ typedef struct {
     ig_len_t      min_h;
     ig_len_t      max_h;
     ig_len_t      gap;
-    ig_pos_mode_t pos;              /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
     float         aspect_ratio;     /* optional width/height ratio (0 = off) */
+    float         flex_shrink;      /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
+    ig_pos_mode_t pos;              /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
     ig_align_t    align_x;
     ig_align_t    align_y;
     ig_flex_dir_t dir;
-    float         flex_shrink;      /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
     ig_cursor_t   cursor;
+    ig_bp_rule_t  show_from_bp;     /* IG_FROM_BP(bp): visible when cur_bp >= bp */
+    ig_bp_rule_t  show_until_bp;    /* IG_UNTIL_BP(bp): visible when cur_bp <= bp */
+    ig_bp_rule_t  stack_below_bp;   /* IG_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
     bool          fill;
     bool          wrap;
     bool          scroll_x;
@@ -47,16 +50,11 @@ typedef struct {
     bool          portal_root;      /* if true, marks node as overlay portal containment boundary */
     bool          no_shrink;        /* if true, flex_shrink = 0.0f */
     bool          flex_shrink_set;  /* if true, honors flex_shrink even when 0.0f */
-    ig_bp_rule_t  show_from_bp;     /* IG_FROM_BP(bp): visible when cur_bp >= bp */
-    ig_bp_rule_t  show_until_bp;    /* IG_UNTIL_BP(bp): visible when cur_bp <= bp */
-    ig_bp_rule_t  stack_below_bp;   /* IG_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
 } ig_box_layout_spec_t;
 
 typedef struct {
     ig_rgba_t           bg_color;
-    ig_color_tok_t      bg_tok;
-    ig_color_tok_t      border_tok;
-    ig_elev_t           elev;
+    ig_rgba_t           accent_color;    /* optional subtree accent override when has_accent == true */
     float               border_w;
     float               radius_rem;
     float               inner_rim;       /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
@@ -66,9 +64,11 @@ typedef struct {
     ig_sig_t            bg_sig;          /* optional reactive rgba signal -> paint-only (0 layout!) */
     ig_sig_t            opacity_sig;     /* optional reactive f32 signal  -> paint-only (0 layout!) */
     ig_sig_t            visible_sig;     /* optional reactive bool signal -> toggles DISPLAY_NONE */
-    ig_rgba_t           accent_color;    /* optional subtree accent override when has_accent == true */
     ig_sig_t            accent_sig;      /* optional reactive rgba signal -> subtree accent (0 layout!) */
     int16_t             z_index;
+    ig_color_tok_t      bg_tok;
+    ig_color_tok_t      border_tok;
+    ig_elev_t           elev;
     ig_pointer_events_t pointer_events;  /* IG_PE_AUTO (0) default, IG_PE_NONE, IG_PE_BOX_ONLY */
     bool                tactile_sheen;   /* subtle vertical studio-light bevel sheen */
     bool                glass_crystal;
@@ -79,79 +79,79 @@ typedef struct {
 typedef struct {
     const char                *a11y_label;
     uint64_t                   user_id;
-    ig_box_layout_spec_t       layout;
-    ig_box_style_spec_t        style;
-    ig_a11y_role_t             role;
-    uint8_t                    heading_level; /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
-    bool                       interactive;   /* auto-implied when on_click/on_double_click/menu_items set */
     ig_ev_fn                   on_click;
     ig_ev_fn                   on_double_click;
     ig_ev_fn                   on_right_click;
     void                      *ud;
     const char                *tooltip;
     const struct ig_menu_item *menu_items;
+    ig_box_layout_spec_t       layout;
+    ig_box_style_spec_t        style;
     uint32_t                   menu_count;
     ig_sig_t                   active_sig;    /* optional bool signal marking selected/active state */
+    ig_a11y_role_t             role;
+    uint8_t                    heading_level; /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
     ig_color_tok_t             hover_bg_tok;  /* IG_TOK_NONE -> IG_TOK_SURFACE_HOVER when interactive */
     ig_color_tok_t             press_bg_tok;  /* IG_TOK_NONE -> IG_TOK_SURFACE_HIGHEST when interactive */
+    bool                       interactive;   /* auto-implied when on_click/on_double_click/menu_items set */
 } ig_box_t;
 
 typedef struct {
+    const char                *a11y_label;
+    ig_ev_fn                   on_click;
+    ig_ev_fn                   on_double_click;
+    ig_ev_fn                   on_right_click;
+    void                      *ud;
+    const char                *tooltip;
+    const struct ig_menu_item *menu_items;
     ig_edges_t                 pad;
     ig_edges_t                 inset;
     ig_len_t                   gap;
     ig_len_t                   w;
     ig_len_t                   h;
+    uint32_t                   menu_count;
+    ig_sig_t                   active_sig;
     ig_pos_mode_t              pos;
     ig_align_t                 align_x;
     ig_align_t                 align_y;
-    bool                       wrap;
-    bool                       fill;
+    ig_a11y_role_t             role;
+    ig_color_tok_t             hover_bg_tok;
+    ig_color_tok_t             press_bg_tok;
     ig_bp_rule_t               show_from_bp;
     ig_bp_rule_t               show_until_bp;
     ig_bp_rule_t               stack_below_bp;
-    const char                *a11y_label;
-    ig_a11y_role_t             role;
+    bool                       wrap;
+    bool                       fill;
     bool                       show_on_parent_hover;
     bool                       interactive;
+} ig_row_t;
+
+typedef struct {
+    const char                *a11y_label;
     ig_ev_fn                   on_click;
     ig_ev_fn                   on_double_click;
     ig_ev_fn                   on_right_click;
     void                      *ud;
     const char                *tooltip;
     const struct ig_menu_item *menu_items;
-    uint32_t                   menu_count;
-    ig_sig_t                   active_sig;
-    ig_color_tok_t             hover_bg_tok;
-    ig_color_tok_t             press_bg_tok;
-} ig_row_t;
-
-typedef struct {
     ig_edges_t                 pad;
     ig_edges_t                 inset;
     ig_len_t                   gap;
     ig_len_t                   w;
     ig_len_t                   h;
+    uint32_t                   menu_count;
+    ig_sig_t                   active_sig;
     ig_pos_mode_t              pos;
     ig_align_t                 align_x;
     ig_align_t                 align_y;
-    bool                       fill;
-    ig_bp_rule_t               show_from_bp;
-    ig_bp_rule_t               show_until_bp;
-    const char                *a11y_label;
     ig_a11y_role_t             role;
-    bool                       show_on_parent_hover;
-    bool                       interactive;
-    ig_ev_fn                   on_click;
-    ig_ev_fn                   on_double_click;
-    ig_ev_fn                   on_right_click;
-    void                      *ud;
-    const char                *tooltip;
-    const struct ig_menu_item *menu_items;
-    uint32_t                   menu_count;
-    ig_sig_t                   active_sig;
     ig_color_tok_t             hover_bg_tok;
     ig_color_tok_t             press_bg_tok;
+    ig_bp_rule_t               show_from_bp;
+    ig_bp_rule_t               show_until_bp;
+    bool                       fill;
+    bool                       show_on_parent_hover;
+    bool                       interactive;
 } ig_col_t;
 
 typedef struct {
@@ -179,62 +179,64 @@ typedef struct {
     const char                *subtitle;
     const char                *badge;
     const char                *a11y_label;
-    ig_len_t                   max_w;
-    ig_len_t                   gap;
-    ig_tone_t                  tone;
-    ig_elev_t                  elev;
-    float                      inner_rim;       /* 0 = default (0.075f); <0 = explicitly disabled */
-    float                      backdrop_blur;
-    float                      glass_bevel_px;
-    bool                       glass_crystal;
-    bool                       interactive;
     ig_ev_fn                   on_click;
     ig_ev_fn                   on_double_click;
     ig_ev_fn                   on_right_click;
     void                      *ud;
     const char                *tooltip;
     const struct ig_menu_item *menu_items;
+    ig_len_t                   max_w;
+    ig_len_t                   gap;
+    float                      inner_rim;       /* 0 = default (0.075f); <0 = explicitly disabled */
+    float                      backdrop_blur;
+    float                      glass_bevel_px;
     uint32_t                   menu_count;
     ig_sig_t                   active_sig;
+    ig_tone_t                  tone;
+    ig_elev_t                  elev;
     ig_color_tok_t             hover_bg_tok;
     ig_color_tok_t             press_bg_tok;
+    bool                       glass_crystal;
+    bool                       interactive;
 } ig_card_t;
 
 typedef struct {
     ig_rgba_t          fg_color;
+    float              letter_spacing_em; /* extra tracking per glyph cluster in em, clamped [-0.25..1.0] */
+    ig_sig_t           fg_sig;            /* optional reactive rgba signal -> paint-only (0 layout!) */
+    uint16_t           max_lines;         /* 0 = unlimited; with .wrap=true clamps & ellipsizes final line + auto-tooltip */
     ig_type_role_t     role;
     ig_color_tok_t     fg_tok;
     ig_text_overflow_t overflow;
     ig_text_align_t    align;
     ig_font_weight_t   weight;            /* IG_WEIGHT_AUTO (0) = role default; 1..4 = explicit 400..700 */
-    float              letter_spacing_em; /* extra tracking per glyph cluster in em, clamped [-0.25..1.0] */
-    ig_sig_t           fg_sig; /* optional reactive rgba signal -> paint-only (0 layout!) */
-    uint16_t           max_lines; /* 0 = unlimited; with .wrap=true clamps & ellipsizes final line + auto-tooltip */
-    uint8_t            heading_level; /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
+    uint8_t            heading_level;     /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
+    ig_bp_rule_t       show_from_bp;
+    ig_bp_rule_t       show_until_bp;
     bool               wrap;
     bool               monospace;
     bool               tabular_nums;      /* OpenType tnum / tabular-nums fixed-width proportional digits */
     bool               selectable;
     bool               non_selectable;
     bool               no_shrink;
-    bool               fixed_box;  /* paint-only text updates when new text fits existing box (0 layout!) */
-    ig_bp_rule_t       show_from_bp;
-    ig_bp_rule_t       show_until_bp;
+    bool               fixed_box;         /* paint-only text updates when new text fits existing box (0 layout!) */
 } ig_text_t;
 
-typedef enum {
+enum {
     IG_BTN_SURFACE = 0,
     IG_BTN_SOLID,
     IG_BTN_TINTED,
     IG_BTN_GHOST,
     IG_BTN_OUTLINE,
     IG_BTN_DANGER
-} ig_btn_variant_t;
+};
+typedef uint8_t ig_btn_variant_t;
 
-typedef enum {
+enum {
     IG_BTN_RECT   = 0,
     IG_BTN_CIRCLE = 1
-} ig_btn_shape_t;
+};
+typedef uint8_t ig_btn_shape_t;
 
 typedef struct {
     const char       *label;
@@ -242,35 +244,39 @@ typedef struct {
     const char       *href;         /* optional URL / route href stored in cold a11y_pool (0 B hot slab) */
     ig_ev_fn          on_click;
     void             *ud;
-    ig_icon_t         icon;
-    ig_btn_variant_t  variant;
-    ig_tone_t         tone;
-    ig_sig_t          disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
-    ig_sig_t          label_sig;    /* optional reactive str signal */
-    ig_sig_t          tone_sig;     /* optional reactive i32 (ig_tone_t) signal -> paint-only! */
-    bool              disabled;
-    ig_bp_rule_t      show_from_bp;
-    ig_bp_rule_t      show_until_bp;
-    ig_sig_t          icon_sig;     /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
-    bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
-    ig_btn_shape_t    shape;        /* IG_BTN_RECT (0) or IG_BTN_CIRCLE (1, pill SDF radius) */
-    float             size_rem;     /* 0 = default; >0 sets min/box size in rem (WCAG >= 24px enforced) */
-    float             icon_rem;     /* 0 = optical default (~52% of size_rem or 1.05rem) */
-    ig_sig_t          active_sig;   /* optional reactive bool signal -> active highlight (0 layout!) */
     ig_vec_paint_fn   on_paint_vec; /* optional custom 24x24 vector leading icon callback */
     void             *vec_ud;       /* userdata for on_paint_vec (falls back to .ud if NULL) */
     struct ig_action *action;       /* optional scope-owned async mutation action */
     const void       *action_arg;   /* optional argument passed to ig_action_trigger */
+    ig_sig_t          disabled_sig; /* optional reactive bool signal -> paint-only (0 layout!) */
+    ig_sig_t          label_sig;    /* optional reactive str signal */
+    ig_sig_t          tone_sig;     /* optional reactive i32 (ig_tone_t) signal -> paint-only! */
+    ig_sig_t          icon_sig;     /* optional reactive i32 (ig_icon_t) signal -> paint-only (0 layout!) */
+    ig_sig_t          active_sig;   /* optional reactive bool signal -> active highlight (0 layout!) */
+    float             size_rem;     /* 0 = default; >0 sets min/box size in rem (WCAG >= 24px enforced) */
+    float             icon_rem;     /* 0 = optical default (~52% of size_rem or 1.05rem) */
+    ig_icon_t         icon;
+    ig_btn_variant_t  variant;
+    ig_tone_t         tone;
+    ig_btn_shape_t    shape;        /* IG_BTN_RECT (0) or IG_BTN_CIRCLE (1, pill SDF radius) */
+    ig_bp_rule_t      show_from_bp;
+    ig_bp_rule_t      show_until_bp;
+    bool              disabled;
+    bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
 } ig_btn_t;
 
-typedef enum {
+enum {
     IG_SLIDER_DEFAULT = 0,
     IG_SLIDER_SLIM    = 1
-} ig_slider_variant_t;
+};
+typedef uint8_t ig_slider_variant_t;
 
 typedef struct {
     const char         *label;
     const char         *a11y_label;   /* accessible name; decoupled from visible label */
+    void              (*on_input)(ig_ctx_t *ctx, float value, void *ud);
+    void              (*on_commit)(ig_ctx_t *ctx, float value, void *ud);
+    void               *ud;
     ig_sig_t            value;        /* f32 reactive signal in [min..max] */
     ig_sig_t            buffered_sig; /* optional f32 reactive signal in [min..max] */
     float               min_val;      /* default 0.0f */
@@ -280,38 +286,35 @@ typedef struct {
     ig_len_t            h;            /* default 8rem for IG_SLIDER_V */
     ig_slider_variant_t variant;      /* IG_SLIDER_DEFAULT (0) or IG_SLIDER_SLIM (1) */
     bool                show_value;   /* show numeric value readout even without .label */
-    void              (*on_input)(ig_ctx_t *ctx, float value, void *ud);
-    void              (*on_commit)(ig_ctx_t *ctx, float value, void *ud);
-    void               *ud;
 } ig_slider_t;
 
 typedef struct {
-    float           size_rem;
-    ig_color_tok_t fg_tok;
     ig_rgba_t      fg_color;
+    float          size_rem;
+    ig_color_tok_t fg_tok;
     ig_bp_rule_t   show_from_bp;
     ig_bp_rule_t   show_until_bp;
 } ig_icon_spec_t;
 
 typedef struct {
-    const char     *a11y_label;
-    const char     *alt;            /* accessible alt text (takes precedence over a11y_label when set) */
-    bool            decorative;     /* true = purely decorative (aria-hidden, exempt from WCAG 1.1.1 alt) */
-    ig_sig_t        image_sig;      /* optional reactive i32 signal storing an ig_image_t handle */
-    ig_rgba_t       tint;
+    const char         *a11y_label;
+    const char         *alt;            /* accessible alt text (takes precedence over a11y_label when set) */
+    ig_rgba_t           tint;
+    ig_edges_t          inset;          /* optional top/right/bottom/left insets */
     ig_len_t            w;
     ig_len_t            h;
-    ig_pos_mode_t       pos;            /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
-    ig_edges_t          inset;          /* optional top/right/bottom/left insets */
-    ig_pointer_events_t pointer_events; /* IG_PE_AUTO (0), IG_PE_NONE, IG_PE_BOX_ONLY */
-    int16_t             z_index;
+    ig_sig_t            image_sig;      /* optional reactive i32 signal storing an ig_image_t handle */
     float               aspect_ratio;   /* optional width/height ratio (e.g. 16.0f/9.0f) when one dim is AUTO */
-    float           radius_rem;
-    ig_image_fit_t  fit;
-    bool            dimmed;
-    float           blur_px;        /* 0 = sharp; >0 = GPU blurred image backdrop radius in logical px */
-    float           saturation;     /* 0 = neutral (1.0) unless has_saturation == true */
-    bool            has_saturation; /* set true to apply saturation == 0.0 (grayscale) */
+    float               radius_rem;
+    float               blur_px;        /* 0 = sharp; >0 = GPU blurred image backdrop radius in logical px */
+    float               saturation;     /* 0 = neutral (1.0) unless has_saturation == true */
+    int16_t             z_index;
+    ig_pos_mode_t       pos;            /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
+    ig_pointer_events_t pointer_events; /* IG_PE_AUTO (0), IG_PE_NONE, IG_PE_BOX_ONLY */
+    ig_image_fit_t      fit;
+    bool                decorative;     /* true = purely decorative (aria-hidden, exempt from WCAG 1.1.1 alt) */
+    bool                dimmed;
+    bool                has_saturation; /* set true to apply saturation == 0.0 (grayscale) */
 } ig_image_spec_t;
 
 /* Builder stack state (instance-owned inside ig_ctx_t — zero static globals!) */
@@ -325,14 +328,20 @@ ig_node_t ig_builder_last(const ig_ctx_t *ctx);
 /* Element creation helpers bound to current builder parent */
 ig_node_t ig_build_box(ig_ctx_t *ctx, const ig_box_t *spec);
 ig_node_t ig_build_box_plain_(ig_ctx_t *ctx, const ig_box_t *spec);
+ig_node_t ig_build_box_push_(ig_ctx_t *ctx, const ig_box_t *spec);
 ig_node_t ig_build_row(ig_ctx_t *ctx, const ig_row_t *spec);
 ig_node_t ig_build_row_plain_(ig_ctx_t *ctx, const ig_row_t *spec);
+ig_node_t ig_build_row_push_(ig_ctx_t *ctx, const ig_row_t *spec);
 ig_node_t ig_build_col(ig_ctx_t *ctx, const ig_col_t *spec);
 ig_node_t ig_build_col_plain_(ig_ctx_t *ctx, const ig_col_t *spec);
+ig_node_t ig_build_col_push_(ig_ctx_t *ctx, const ig_col_t *spec);
 ig_node_t ig_build_grid(ig_ctx_t *ctx, const ig_grid_t *spec);
+ig_node_t ig_build_grid_push_(ig_ctx_t *ctx, const ig_grid_t *spec);
 ig_node_t ig_build_scroll(ig_ctx_t *ctx, const ig_scroll_t *spec);
+ig_node_t ig_build_scroll_push_(ig_ctx_t *ctx, const ig_scroll_t *spec);
 ig_node_t ig_build_card(ig_ctx_t *ctx, const ig_card_t *spec);
 ig_node_t ig_build_card_plain_(ig_ctx_t *ctx, const ig_card_t *spec);
+ig_node_t ig_build_card_push_(ig_ctx_t *ctx, const ig_card_t *spec);
 void      ig_build_attach_tooltip_(ig_ctx_t *ctx, ig_node_t node, const char *tooltip);
 void      ig_build_attach_menu_(ig_ctx_t *ctx, ig_node_t node,
                                 const struct ig_menu_item *items, uint32_t count);
@@ -344,18 +353,40 @@ void      ig_build_attach_row_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_row
 void      ig_build_attach_col_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_col_t *spec);
 void      ig_build_attach_card_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_card_t *spec);
 ig_node_t ig_build_text(ig_ctx_t *ctx, const char *str, const ig_text_t *spec);
+ig_node_t ig_build_text_str(ig_ctx_t *ctx, const char *str);
 ig_node_t ig_build_text_plain_(ig_ctx_t *ctx, const char *str, const ig_text_t *spec);
 ig_node_t ig_build_text_bind(ig_ctx_t *ctx, ig_sig_t str_sig, const ig_text_t *spec);
 ig_node_t ig_build_button(ig_ctx_t *ctx, const ig_btn_t *spec);
 ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec);
+ig_node_t ig_build_divider(ig_ctx_t *ctx);
 
+/* Component root capture helpers (used by IG_COMPONENT / COMPONENT) */
+ig_node_t ig_comp_begin_(ig_ctx_t *ctx);
+ig_node_t ig_comp_end_(ig_ctx_t *ctx, ig_node_t prev_last_child);
+
+/* Explicit Plain-C Node Decorators (compose cleanly on any built-in or custom ig_node_t) */
+void      ig_node_set_tooltip(ig_ctx_t *ctx, ig_node_t node, const char *tooltip);
+void      ig_node_set_menu(ig_ctx_t *ctx, ig_node_t node,
+                           const struct ig_menu_item *items, uint32_t count);
+void      ig_node_on_click(ig_ctx_t *ctx, ig_node_t node, ig_ev_fn fn, void *ud);
+void      ig_node_on_double_click(ig_ctx_t *ctx, ig_node_t node, ig_ev_fn fn, void *ud);
+void      ig_node_on_right_click(ig_ctx_t *ctx, ig_node_t node, ig_ev_fn fn, void *ud);
+void      ig_node_set_hover_reveal(ig_ctx_t *ctx, ig_node_t node, bool enabled);
+
+#ifndef IG_ALWAYS_INLINE_
 #if defined(__GNUC__) || defined(__clang__)
 #define IG_ALWAYS_INLINE_ static inline __attribute__((always_inline))
 #else
 #define IG_ALWAYS_INLINE_ static inline
 #endif
+#endif
+#if defined(__GNUC__) || defined(__clang__)
+#define IG_MAYBE_UNUSED_  __attribute__((unused))
+#else
+#define IG_MAYBE_UNUSED_
+#endif
 
-IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t *spec) {
+IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_ex_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
     bool has_bg_sig  = spec && !ig_sig_is_null(spec->style.bg_sig);
     bool has_op_sig  = spec && !ig_sig_is_null(spec->style.opacity_sig);
     bool has_vis_sig = spec && !ig_sig_is_null(spec->style.visible_sig);
@@ -378,7 +409,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
     ig_sig_t vis_s   = has_vis_sig ? spec->style.visible_sig : IG_SIG_NULL;
     ig_sig_t acc_s   = has_acc_sig ? spec->style.accent_sig  : IG_SIG_NULL;
     ig_rgba_t acc_c  = has_acc_col ? spec->style.accent_color : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
-    ig_node_t node   = ig_build_box_plain_(ctx, spec);
+    ig_node_t node   = push ? ig_build_box_push_(ctx, spec) : ig_build_box_plain_(ctx, spec);
     if (hl >= 1u && hl <= 6u) {
         ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);
         ig_a11y_set_heading_level(ctx, node, hl);
@@ -395,6 +426,14 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);
     if (has_rev)       ig_build_attach_hover_reveal_(ctx, node);
     return node;
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t *spec) {
+    return ig_build_box_dispatch_ex_(ctx, spec, false);
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_box_push_dispatch_(ig_ctx_t *ctx, const ig_box_t *spec) {
+    return ig_build_box_dispatch_ex_(ctx, spec, true);
 }
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_text_dispatch_(ig_ctx_t *ctx, const char *str, const ig_text_t *spec) {
@@ -429,7 +468,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_text_bind_dispatch_(ig_ctx_t *ctx, ig_sig_t
     return node;
 }
 
-IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_(ig_ctx_t *ctx, const ig_row_t *spec) {
+IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_ex_(ig_ctx_t *ctx, const ig_row_t *spec, bool push) {
     bool has_inter   = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
                                 spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
                                 spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
@@ -440,7 +479,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_(ig_ctx_t *ctx, const ig_row_t
     bool has_rev     = spec && spec->show_on_parent_hover;
     bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
     bool is_baseline = spec && (spec->align_x == IG_ALIGN_BASELINE || spec->align_y == IG_ALIGN_BASELINE);
-    ig_node_t node   = ig_build_row_plain_(ctx, spec);
+    ig_node_t node   = push ? ig_build_row_push_(ctx, spec) : ig_build_row_plain_(ctx, spec);
     if (is_sticky)     ig_sticky_register_(ctx);
     if (is_baseline)   ig_baseline_register_(ctx);
     if (has_inter)     ig_build_attach_row_inter_(ctx, node, spec);
@@ -450,7 +489,15 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_(ig_ctx_t *ctx, const ig_row_t
     return node;
 }
 
-IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_(ig_ctx_t *ctx, const ig_col_t *spec) {
+IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_(ig_ctx_t *ctx, const ig_row_t *spec) {
+    return ig_build_row_dispatch_ex_(ctx, spec, false);
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_row_push_dispatch_(ig_ctx_t *ctx, const ig_row_t *spec) {
+    return ig_build_row_dispatch_ex_(ctx, spec, true);
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_ex_(ig_ctx_t *ctx, const ig_col_t *spec, bool push) {
     bool has_inter   = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
                                 spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
                                 spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
@@ -461,7 +508,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_(ig_ctx_t *ctx, const ig_col_t
     bool has_rev     = spec && spec->show_on_parent_hover;
     bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
     bool is_baseline = spec && (spec->align_x == IG_ALIGN_BASELINE || spec->align_y == IG_ALIGN_BASELINE);
-    ig_node_t node   = ig_build_col_plain_(ctx, spec);
+    ig_node_t node   = push ? ig_build_col_push_(ctx, spec) : ig_build_col_plain_(ctx, spec);
     if (is_sticky)     ig_sticky_register_(ctx);
     if (is_baseline)   ig_baseline_register_(ctx);
     if (has_inter)     ig_build_attach_col_inter_(ctx, node, spec);
@@ -471,7 +518,15 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_(ig_ctx_t *ctx, const ig_col_t
     return node;
 }
 
-IG_ALWAYS_INLINE_ ig_node_t ig_build_card_dispatch_(ig_ctx_t *ctx, const ig_card_t *spec) {
+IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_(ig_ctx_t *ctx, const ig_col_t *spec) {
+    return ig_build_col_dispatch_ex_(ctx, spec, false);
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_col_push_dispatch_(ig_ctx_t *ctx, const ig_col_t *spec) {
+    return ig_build_col_dispatch_ex_(ctx, spec, true);
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_card_dispatch_ex_(ig_ctx_t *ctx, const ig_card_t *spec, bool push) {
     bool has_inter   = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
                                 spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
                                 spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
@@ -479,11 +534,19 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_card_dispatch_(ig_ctx_t *ctx, const ig_card
     const char *tip  = spec ? spec->tooltip : NULL;
     const struct ig_menu_item *mi = spec ? spec->menu_items : NULL;
     uint32_t mc      = spec ? spec->menu_count : 0u;
-    ig_node_t node   = ig_build_card_plain_(ctx, spec);
+    ig_node_t node   = push ? ig_build_card_push_(ctx, spec) : ig_build_card_plain_(ctx, spec);
     if (has_inter)     ig_build_attach_card_inter_(ctx, node, spec);
     if (tip)           ig_build_attach_tooltip_(ctx, node, tip);
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);
     return node;
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_card_dispatch_(ig_ctx_t *ctx, const ig_card_t *spec) {
+    return ig_build_card_dispatch_ex_(ctx, spec, false);
+}
+
+IG_ALWAYS_INLINE_ ig_node_t ig_build_card_push_dispatch_(ig_ctx_t *ctx, const ig_card_t *spec) {
+    return ig_build_card_dispatch_ex_(ctx, spec, true);
 }
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_btn_t *spec) {
@@ -526,8 +589,49 @@ void       ig_builder_switch_match(ig_ctx_t *ctx, int32_t val, ig_mount_fn fn, v
 void       ig_builder_switch_default(ig_ctx_t *ctx, ig_mount_fn fn, void *ud);
 void       ig_builder_switch_end(ig_ctx_t *ctx);
 
+/* ==================== Pure ISO C11 Optional-Spec Dispatch ==================== */
+#define IG_PP_EXPAND_(x) x
+
+#define IG_PP_ARG64_( \
+    _1,_2,_3,_4,_5,_6,_7,_8,_9,_10,_11,_12,_13,_14,_15,_16, \
+    _17,_18,_19,_20,_21,_22,_23,_24,_25,_26,_27,_28,_29,_30,_31,_32, \
+    _33,_34,_35,_36,_37,_38,_39,_40,_41,_42,_43,_44,_45,_46,_47,_48, \
+    _49,_50,_51,_52,_53,_54,_55,_56,_57,_58,_59,_60,_61,_62,_63,_64, N, ...) N
+
+#define IG_PP_HAS_COMMA_(...) IG_PP_EXPAND_(IG_PP_ARG64_( \
+    __VA_ARGS__, \
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, \
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, \
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, \
+    1,1,1,1,1,1,1,1,1,1,1,1,1,1,1, 0, 0))
+
+#define IG_PP_TRIGGER_PAREN_(...) ,
+#define IG_PP_PASTE5_(_0, _1, _2, _3, _4) _0 ## _1 ## _2 ## _3 ## _4
+#define IG_PP_IS_EMPTY_CASE_0001 ,
+#define IG_PP_IS_EMPTY_2_(_0, _1, _2, _3) \
+    IG_PP_HAS_COMMA_(IG_PP_PASTE5_(IG_PP_IS_EMPTY_CASE_, _0, _1, _2, _3))
+#define IG_PP_IS_EMPTY_(...) \
+    IG_PP_IS_EMPTY_2_( \
+        IG_PP_HAS_COMMA_(__VA_ARGS__), \
+        IG_PP_HAS_COMMA_(IG_PP_TRIGGER_PAREN_ __VA_ARGS__), \
+        IG_PP_HAS_COMMA_(__VA_ARGS__ ()), \
+        IG_PP_HAS_COMMA_(IG_PP_TRIGGER_PAREN_ __VA_ARGS__ ()) \
+    )
+
+#define IG_SPEC_OPT_0_(T, ...)      (&(T){ __VA_ARGS__ })
+#define IG_SPEC_OPT_1_(T, ...)      ((const T *)NULL)
+#define IG_SPEC_OPT_E2_(T, e, ...)  IG_PP_EXPAND_(IG_SPEC_OPT_ ## e ## _(T, __VA_ARGS__))
+#define IG_SPEC_OPT_E_(T, e, ...)   IG_SPEC_OPT_E2_(T, e, __VA_ARGS__)
+#define IG_SPEC_OPT_(T, ...)        IG_SPEC_OPT_E_(T, IG_PP_IS_EMPTY_(__VA_ARGS__), __VA_ARGS__)
+
+#define IG_COMP_SPEC_0_(T)          ((const T *)NULL)
+#define IG_COMP_SPEC_1_(T, ...)     IG_SPEC_OPT_(T, __VA_ARGS__)
+#define IG_COMP_SPEC_E2_(c, ...)    IG_PP_EXPAND_(IG_COMP_SPEC_ ## c ## _(__VA_ARGS__))
+#define IG_COMP_SPEC_E_(c, ...)     IG_COMP_SPEC_E2_(c, __VA_ARGS__)
+#define IG_COMP_SPEC_(...)          IG_COMP_SPEC_E_(IG_PP_HAS_COMMA_(__VA_ARGS__), __VA_ARGS__)
+
 /* ==================== Declarative Pure-C11 Macros ====================
- * Inside IG_MOUNT(ctx, root), `_ig_ctx` is bound cleanly to the local context.
+ * Inside IG_MOUNT(ctx, root) or IG_VIEW(ctx), `_ig_ctx` is bound cleanly to the local context.
  * All internal loop flags are line-unique to guarantee zero -Wshadow warnings.
  */
 #define IG_MOUNT(ctx, root) \
@@ -535,23 +639,63 @@ void       ig_builder_switch_end(ig_ctx_t *ctx);
          _ig_ctx != NULL; \
          ig_builder_mount_end(_ig_ctx), _ig_ctx = NULL)
 
+/* Bind `_ig_ctx` inside plain C helper functions without touching the builder parent stack */
+#define IG_VIEW(ctx) \
+    for (ig_ctx_t *_ig_ctx = (ctx); _ig_ctx != NULL; _ig_ctx = NULL)
+
 /* Mount children into an existing node inside an active IG_MOUNT scope (zero -Wshadow) */
 #define IG_INTO(node) \
     for (int IG_PP_CAT(_ig_i_, __LINE__) = (ig_builder_push(_ig_ctx, (node)), 0); \
          IG_PP_CAT(_ig_i_, __LINE__) == 0; \
          ig_builder_pop(_ig_ctx), IG_PP_CAT(_ig_i_, __LINE__) = 1)
 
+/* First-class custom leaf/composite component & slotted container builders */
+#define IG_COMPONENT(fn_name, spec_t, ctx_var, spec_var) \
+    static inline void IG_PP_CAT(_ig_comp_body_, fn_name)(ig_ctx_t *, ig_ctx_t *, const spec_t *); \
+    static inline ig_node_t fn_name(ig_ctx_t *_ig_c_ctx, const spec_t *_ig_c_spec) { \
+        static const spec_t _ig_def; \
+        ig_node_t _ig_prev = ig_comp_begin_(_ig_c_ctx); \
+        IG_PP_CAT(_ig_comp_body_, fn_name)(_ig_c_ctx, _ig_c_ctx, _ig_c_spec ? _ig_c_spec : &_ig_def); \
+        return ig_comp_end_(_ig_c_ctx, _ig_prev); \
+    } \
+    static inline void IG_PP_CAT(_ig_comp_body_, fn_name)( \
+        ig_ctx_t *_ig_ctx IG_MAYBE_UNUSED_, ig_ctx_t *ctx_var IG_MAYBE_UNUSED_, \
+        const spec_t *spec_var IG_MAYBE_UNUSED_)
+
+#define IG_CALL_COMPONENT(fn_name, ...) \
+    (fn_name)(_ig_ctx, IG_COMP_SPEC_(__VA_ARGS__))
+
+#define IG_CONTAINER(fn_name, spec_t, ctx_var, spec_var) \
+    static inline ig_node_t IG_PP_CAT(_ig_cont_body_, fn_name)(ig_ctx_t *, ig_ctx_t *, const spec_t *); \
+    static inline ig_node_t fn_name(ig_ctx_t *_ig_c_ctx, const spec_t *_ig_c_spec) { \
+        static const spec_t _ig_def; \
+        return IG_PP_CAT(_ig_cont_body_, fn_name)(_ig_c_ctx, _ig_c_ctx, _ig_c_spec ? _ig_c_spec : &_ig_def); \
+    } \
+    static inline ig_node_t IG_PP_CAT(_ig_cont_body_, fn_name)( \
+        ig_ctx_t *_ig_ctx IG_MAYBE_UNUSED_, ig_ctx_t *ctx_var IG_MAYBE_UNUSED_, \
+        const spec_t *spec_var IG_MAYBE_UNUSED_)
+
+#define IG_CALL_CONTAINER(fn_name, ...) \
+    for (ig_node_t IG_PP_CAT(_ig_cs_, __LINE__) = (fn_name)(_ig_ctx, IG_COMP_SPEC_(__VA_ARGS__)); \
+         !ig_node_is_null(IG_PP_CAT(_ig_cs_, __LINE__)) && (ig_builder_push(_ig_ctx, IG_PP_CAT(_ig_cs_, __LINE__)), 1); \
+         ig_builder_pop(_ig_ctx), IG_PP_CAT(_ig_cs_, __LINE__) = IG_NODE_NULL)
+
 #define IG_CONTAINER_SCOPE_(fn, ...) \
     for (int IG_PP_CAT(_ig_c_, __LINE__) = (ig_builder_push(_ig_ctx, (fn)(_ig_ctx, (__VA_ARGS__))), 0); \
          IG_PP_CAT(_ig_c_, __LINE__) == 0; \
          ig_builder_pop(_ig_ctx), IG_PP_CAT(_ig_c_, __LINE__) = 1)
 
-#define IG_BOX(...)    IG_CONTAINER_SCOPE_(ig_build_box_dispatch_, __VA_ARGS__)
-#define IG_ROW(...)    IG_CONTAINER_SCOPE_(ig_build_row_dispatch_, __VA_ARGS__)
-#define IG_COL(...)    IG_CONTAINER_SCOPE_(ig_build_col_dispatch_, __VA_ARGS__)
-#define IG_GRID(...)   IG_CONTAINER_SCOPE_(ig_build_grid, __VA_ARGS__)
-#define IG_SCROLL(...) IG_CONTAINER_SCOPE_(ig_build_scroll, __VA_ARGS__)
-#define IG_CARD(...)   IG_CONTAINER_SCOPE_(ig_build_card_dispatch_, __VA_ARGS__)
+#define IG_CONTAINER_SCOPE_PUSH_(fn, ...) \
+    for (int IG_PP_CAT(_ig_c_, __LINE__) = ((void)(fn)(_ig_ctx, (__VA_ARGS__)), 0); \
+         IG_PP_CAT(_ig_c_, __LINE__) == 0; \
+         ig_builder_pop(_ig_ctx), IG_PP_CAT(_ig_c_, __LINE__) = 1)
+
+#define IG_BOX(...)    IG_CONTAINER_SCOPE_PUSH_(ig_build_box_push_dispatch_, __VA_ARGS__)
+#define IG_ROW(...)    IG_CONTAINER_SCOPE_PUSH_(ig_build_row_push_dispatch_, __VA_ARGS__)
+#define IG_COL(...)    IG_CONTAINER_SCOPE_PUSH_(ig_build_col_push_dispatch_, __VA_ARGS__)
+#define IG_GRID(...)   IG_CONTAINER_SCOPE_PUSH_(ig_build_grid_push_, __VA_ARGS__)
+#define IG_SCROLL(...) IG_CONTAINER_SCOPE_PUSH_(ig_build_scroll_push_, __VA_ARGS__)
+#define IG_CARD(...)   IG_CONTAINER_SCOPE_PUSH_(ig_build_card_push_dispatch_, __VA_ARGS__)
 
 #define IG_TEXT(str, ...)          ig_build_text_dispatch_(_ig_ctx, (str), (__VA_ARGS__))
 #define IG_TEXT_BIND(str_sig, ...) ig_build_text_bind_dispatch_(_ig_ctx, (str_sig), (__VA_ARGS__))
@@ -561,6 +705,7 @@ void       ig_builder_switch_end(ig_ctx_t *ctx);
 #define IG_ICON(ic, ...)           ig_build_icon(_ig_ctx, (ic), (__VA_ARGS__))
 #define IG_IMAGE(id, ...)          ig_build_image_dispatch_(_ig_ctx, (id), (__VA_ARGS__))
 #define IG_SPACER()                ig_build_spacer(_ig_ctx)
+#define IG_DIVIDER()               ig_build_divider(_ig_ctx)
 
 #define IG_SHOW(cond_sig, mount_then, mount_else, ud) \
     ig_show(_ig_ctx, ig_builder_parent(_ig_ctx), (cond_sig), (mount_then), (mount_else), (ud))

@@ -1409,7 +1409,7 @@ release-pgo: shaders $(PROTO_HDRS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS)
 # ── Pure-C11 Auto-Generated API Reference (`make update-api-docs`) ───────────
 GEN_API_DOCS_BIN := $(BIN_DIR)/gen_api_docs
 
-$(GEN_API_DOCS_BIN): tools/gen_api_docs.c | $(BIN_DIR)
+$(GEN_API_DOCS_BIN): tools/gen_api_docs.c tools/gen_api_docs_catalog.h tools/gen_api_docs_params.h tools/gen_api_docs_parse.h | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 $< -o $@
 
 update-api-docs: $(GEN_API_DOCS_BIN)

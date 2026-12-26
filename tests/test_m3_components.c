@@ -4060,9 +4060,9 @@ static void test_short_names_opt_in_header(void) {
           fabsf(grow - 1.0f) < 0.001f && fabsf(fit) < 0.001f,
           "short.h: local variables named rem/px/pct/fr/grow/fit do not collide with macros");
     ig_len_t l_chk[6] = { rem(rem), px(px), pct(pct), fr(fr), grow(grow), fit() };
-    CHECK(l_chk[0].unit == IG_LEN_REM && l_chk[1].unit == IG_LEN_PX &&
-          l_chk[2].unit == IG_LEN_PCT && l_chk[3].unit == IG_LEN_FR &&
-          l_chk[4].unit == IG_LEN_GROW && l_chk[5].unit == IG_LEN_FIT,
+    CHECK(ig_len_unit(l_chk[0]) == IG_LEN_REM && ig_len_unit(l_chk[1]) == IG_LEN_PX &&
+          ig_len_unit(l_chk[2]) == IG_LEN_PCT && ig_len_unit(l_chk[3]) == IG_LEN_FR &&
+          ig_len_unit(l_chk[4]) == IG_LEN_GROW && ig_len_unit(l_chk[5]) == IG_LEN_FIT,
           "short.h: length macros expand cleanly alongside identically named locals");
 
     short_test_state_t *s = STATE(ctx, short_test_state_t);

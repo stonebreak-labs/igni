@@ -107,7 +107,7 @@ static void dnd_on_portal_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, 
     if (ig_node_resolve(ctx, rt->ghost, &gidx)) {
         ctx->nodes.layout_hot[gidx].width_val = cap_w; ctx->nodes.layout_hot[gidx].width_u = (uint8_t)IG_LEN_PX;
         ig_layout_ext_t *lx = ig_node_layout_ext_ensure(ctx, gidx);
-        if (lx) { lx->max_w.val = cap_w; lx->max_w.unit = IG_LEN_PX; }
+        if (lx) lx->max_w = ig_px(cap_w);
         ig_node_mark_dirty(ctx, rt->ghost, IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
     }
 }
@@ -626,9 +626,9 @@ static void dnd_mount_legacy_rows(ig_ctx_t *ctx, ig_dnd_rt_t *rt, const ig_dnd_l
 }
 
 ig_node_t ig_build_dnd_list(ig_ctx_t *ctx, const ig_dnd_list_t *spec) {
-    ig_len_t gap = (spec && spec->gap.unit != IG_LEN_AUTO) ? spec->gap : ig_rem(0.4f);
+    ig_len_t gap = (spec && ig_len_unit(spec->gap) != IG_LEN_AUTO) ? spec->gap : ig_rem(0.4f);
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .gap = gap, .w = (spec && spec->w.unit != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f) },
+        .layout = { .dir = IG_DIR_COL, .gap = gap, .w = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f) },
         .role   = IG_A11Y_ROLE_LIST, .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Reorderable list",
     });
     bool custom = (spec && spec->mount_row != NULL);
