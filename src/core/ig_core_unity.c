@@ -59,3 +59,4 @@
 #include "ig_canvas_viewport.c"
 #include "ig_comp_arctext.c"
 #include "ig_smooth.c"
+#include "ig_channel.c"

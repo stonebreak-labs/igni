@@ -57,5 +57,6 @@
 #include "../../core/ig_comp_arctext.c"
 #include "../../core/ig_gesture.c"
 #include "../../core/ig_smooth.c"
+#include "../../core/ig_channel.c"
 #endif
 #include "../../core/ig_trace.c"

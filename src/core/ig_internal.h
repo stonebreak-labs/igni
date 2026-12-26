@@ -1019,6 +1019,9 @@ struct ig_ctx {
     uint64_t             consumed_toast_keys[64];
     uint8_t              consumed_toast_head;
 
+    /* Context-wide deterministic network chaos config (ig_channel.c, 0 B hot_slab growth) */
+    ig_chaos_cfg_t      chaos_cfg;
+
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;
 };
