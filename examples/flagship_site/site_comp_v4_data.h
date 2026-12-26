@@ -16,6 +16,13 @@ typedef struct {
     ig_sig_t        alert_vis_sig;
     ig_sig_t        empty_status_sig;
     int32_t         reload_count;
+    ig_resource_t  *rv_res;
+    ig_action_t    *save_act;
+    ig_act_req_t    save_req;
+    ig_sig_bool_t   rv_fail;
+    ig_sig_str_t    rv_query;
+    ig_sig_str_t    rv_save_status;
+    uint32_t        rv_rev;
 } cw_v4_data_rt_t;
 
 static const char *const k_cw_dg_services[8] = {
@@ -185,6 +192,123 @@ static void cw_empty_on_reload(ig_ev_t *ev, void *ud) {
     }
 }
 
+static bool cw_rv_is_empty(const void *data, void *ud) {
+    (void)data;
+    const cw_v4_data_rt_t *rt = (const cw_v4_data_rt_t *)ud;
+    if (!rt || !rt->app || !rt->app->ctx) return false;
+    const char *q = ig_get(rt->app->ctx, rt->rv_query);
+    return q && q[0] && !site_str_icontains("cluster-ready", q);
+}
+
+static void cw_rv_fetch(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {
+    cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
+    if (ig_get(ctx, rt->rv_fail)) {
+        ig_resource_reject(req, "Upstream node unavailable (click Retry)");
+        return;
+    }
+    rt->rv_rev++;
+    ig_resource_resolve(req, rt, NULL, NULL);
+}
+
+static void cw_rv_mount_ready(ig_ctx_t *ctx, void *data, void *ud) {
+    (void)data;
+    cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
+    char rev_s[32];
+    snprintf(rev_s, sizeof(rev_s), "Snapshot #%u", (unsigned)rt->rv_rev);
+    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
+        IG_KV_ROW(&(ig_kv_row_t){ .key = "cluster-ready", .value = rev_s, .tone = IG_TONE_SUCCESS });
+    }
+}
+
+static void cw_rv_on_query(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
+    (void)doc;
+    cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
+    ig_resource_refetch(ctx, rt->rv_res);
+}
+
+static void cw_rv_on_fail_toggle(ig_ctx_t *ctx, bool on, void *ud) {
+    (void)on;
+    cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
+    ig_resource_refetch(ctx, rt->rv_res);
+}
+
+static void cw_save_timer(ig_ctx_t *ctx, void *ud) {
+    cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
+    ig_action_resolve(rt->save_req);
+    ig_set(ctx, rt->rv_save_status, "Committed single-flight ACTION mutation.");
+}
+
+static void cw_save_run(ig_ctx_t *ctx, ig_act_req_t req, const void *arg, void *ud) {
+    (void)arg;
+    cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ud;
+    rt->save_req = req;
+    ig_set(ctx, rt->rv_save_status, "In flight (duplicate clicks dropped)...");
+    ig_timer_after(ctx, 200u, cw_save_timer, rt);
+}
+
+static void cw_mount_resource_action_card(ig_ctx_t *ctx, cw_v4_data_rt_t *rt) {
+    rt->rv_fail        = ig_tsig_bool(ctx, false);
+    rt->rv_query       = ig_tsig_str(ctx, "");
+    rt->rv_save_status = ig_tsig_str(ctx, "Single-flight ACTION prevents duplicate clicks and duplicate toasts.");
+    rt->rv_res         = ig_resource_create(ctx, &(ig_resource_desc_t){
+        .fetch = cw_rv_fetch, .is_empty = cw_rv_is_empty, .ud = rt,
+    });
+    rt->save_act = IG_ACTION(ctx, &(ig_action_desc_t){
+        .policy     = IG_ACT_DROP_WHILE_PENDING,
+        .run        = cw_save_run,
+        .win        = rt->app ? rt->app->win : IG_WIN_NULL,
+        .toast_done = "Snapshot saved",
+        .toast_tone = IG_TONE_SUCCESS,
+        .ud         = rt,
+    });
+
+    IG_MOUNT(ctx, ig_builder_parent(ctx)) {
+        IG_CARD(&(ig_card_t){
+            .title    = "ResourceView & Optimistic Action",
+            .subtitle = "One-macro IG_RESOURCE_VIEW paired with debounced search and single-flight IG_ACTION.",
+            .elev     = IG_ELEV_1,
+            .gap      = ig_rem(0.60f),
+        }) {
+            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER, .wrap = true }) {
+                IG_TEXTFIELD(&(ig_textfield_t){
+                    .value_sig   = rt->rv_query.sig,
+                    .placeholder = "Type 'none' for EmptyState (180 ms debounce)...",
+                    .a11y_label  = "Filter ResourceView demo",
+                    .w           = ig_rem(16.0f),
+                    .debounce_ms = 180u,
+                    .on_change   = cw_rv_on_query,
+                    .ud          = rt,
+                });
+                IG_TOGGLE_SWITCH(&(ig_switch_t){
+                    .label     = "Error State",
+                    .checked   = rt->rv_fail.sig,
+                    .on_change = cw_rv_on_fail_toggle,
+                    .ud        = rt,
+                });
+                IG_BUTTON(&(ig_btn_t){
+                    .label      = "Save Snapshot",
+                    .a11y_label = "Trigger single-flight save action",
+                    .icon       = IG_ICON_CHECK,
+                    .variant    = IG_BTN_SOLID,
+                    .action     = rt->save_act,
+                });
+            }
+            IG_TEXT_BIND(rt->rv_save_status.sig, &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+            });
+            IG_RESOURCE_VIEW(&(ig_resource_view_t){
+                .resource    = rt->rv_res,
+                .mount_ready = cw_rv_mount_ready,
+                .empty_icon  = IG_ICON_SEARCH,
+                .empty_title = "No matching snapshot",
+                .empty_desc  = "Clear the debounced filter to restore cluster-ready.",
+                .error_title = "ResourceView Error Banner",
+                .ud          = rt,
+            });
+        }
+    }
+}
+
 static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     cw_v4_data_rt_t *rt = (cw_v4_data_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v4_data_rt_t));
     if (!rt) return;
@@ -332,6 +456,8 @@ static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool 
                 });
             }
         }
+
+        cw_mount_resource_action_card(ctx, rt);
     }
 }
 

@@ -639,38 +639,34 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     {
         .slug         = "async-data",
         .section      = "Application Patterns",
-        .title        = "Async Data & Networking",
-        .subtitle     = "Transport-agnostic ig_resource_t with stale-while-revalidate state, cancellation, and status widgets.",
+        .title        = "Async Data, Mutations & Wire Channels",
+        .subtitle     = "Scope-owned ig_action_t mutations, one-macro IG_RESOURCE_VIEW with input debouncing, and ig_channel_t duplex framing with recorded-trace chaos replay.",
         .badge        = "Ch. 15",
-        .lead         = "`libigni_core` keeps zero HTTP or socket headers. `ig_resource_create()` wraps `ig_async_post()` so any worker thread or browser `fetch()` drives reactive UI cleanly.",
-        .body_a       = "Every resource tracks `IDLE -> LOADING -> READY -> REFRESHING -> ERROR`, discards stale generation tokens automatically, and cancels mid-flight work when its `ig_scope_t` closes.",
-        .heading_b    = "Pluggable Fetcher + Reactive Status UI",
-        .body_b       = "Write your view once against `ig_resource_state_sig()` using `IG_SWITCH`, `IG_SKELETON`, `IG_SPINNER`, `IG_ALERT`, and `IG_EMPTY_STATE`, then wire native threads or WebAssembly `fetch()` behind the same `ig_res_fetch_fn` callback.",
-        .code_title   = "async/resource_pattern.c",
+        .lead         = "`libigni_core` keeps zero HTTP or socket headers. Pair `ig_resource_create()` + `RESOURCE_VIEW` for declarative loading states, `ACTION` (`ig_action_t`) for single-flight optimistic mutations with rollback leases, and `ig_channel_t` for correlated NDJSON/SSE RPCs over one production wire boundary.",
+        .body_a       = "Every resource discards stale out-of-order completions automatically, debounces rapid search typing via `.debounce_ms`, and resets cleanly on key switches. Never split apps with `if (demo_mode)` branches: attach a live POSIX socket or a recorded trace with deterministic latency/jitter chaos through `ig_channel_attach_replay_mem()` so development, Workbench, and headless tests exercise identical wire code.",
+        .heading_b    = "Declarative Async View, Optimistic Action & Single Wire Boundary",
+        .body_b       = "Bind `ACTION` directly to buttons or menu items via `.action` (enforcing single-flight idempotency and non-replaying single-owner toasts), render async payloads through `RESOURCE_VIEW`, and deduplicate daemon notifications across transient window remounts with `ig_toast_push_keyed()`.",
+        .code_title   = "async/resource_action_channel.c",
         .code_snippet =
-            "/* Value-type ig_res_req_t is safe to copy onto a background thread or JS callback */\n"
-            "static void fetch_metrics(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {\n"
-            "    /* Native: spawn/queue worker -> ig_resource_resolve(req, payload, free_fn, NULL)\n"
-            "     * WASM:   call JS fetch()    -> ig_resource_resolve(req, payload, free_fn, NULL) */\n"
-            "    start_transport_request(req, (app_t *)ud);\n"
-            "}\n"
-            "\n"
-            "ig_resource_t *res = ig_resource_create(ctx, &(ig_resource_desc_t){\n"
-            "    .source_sig = cluster_id.sig, /* auto-refetches whenever cluster_id changes */\n"
-            "    .fetch      = fetch_metrics,\n"
-            "    .free_data  = free_payload,\n"
-            "    .ud         = app,\n"
+            "/* 1. Single production wire channel (live Unix socket or recorded chaos replay) */\n"
+            "ig_channel_t *ch = ig_channel_create(ctx, &(ig_channel_desc_t){\n"
+            "    .framing = IG_CHAN_NDJSON, .on_event = on_daemon_event, .ud = app,\n"
             "});\n"
+            "ig_channel_attach_replay_mem(ch, k_trace, sizeof(k_trace) - 1u, &chaos);\n"
+            "ig_channel_connect(ch);\n"
             "\n"
-            "SWITCH(ig_resource_state_sig(res)) {\n"
-            "    MATCH(IG_RES_IDLE,       mount_empty_state, res);\n"
-            "    MATCH(IG_RES_LOADING,    mount_skeletons,   res);\n"
-            "    MATCH(IG_RES_READY,      mount_data_view,   res);\n"
-            "    MATCH(IG_RES_REFRESHING, mount_data_view,   res); /* stale-while-revalidate! */\n"
-            "    MATCH(IG_RES_ERROR,      mount_error_alert, res);\n"
-            "}",
-        .demo_title   = "Try It Live: Simulated Async Resource & Cancellation",
-        .demo_caption = "Trigger fetches, stale-while-revalidate refreshes, errors, or a 3-request race to watch stale tokens get discarded automatically.",
+            "/* 2. Single-flight optimistic mutation bound via .action */\n"
+            "ig_action_t *save = ACTION(ctx, .policy = IG_ACT_DROP_WHILE_PENDING,\n"
+            "                           .optimistic = on_opt, .run = send_rpc, .rollback = on_rb,\n"
+            "                           .toast_done = \"Saved\", .ud = app);\n"
+            "BUTTON(.label = \"Save\", .variant = IG_BTN_SOLID, .action = save);\n"
+            "\n"
+            "/* 3. Debounced search input + 1-macro RESOURCE_VIEW */\n"
+            "TEXTFIELD(.value_sig = query.sig, .debounce_ms = 200u, .on_change = on_query, .ud = app);\n"
+            "RESOURCE_VIEW(.resource = res, .mount_ready = mount_results,\n"
+            "              .empty_title = \"No matching items\", .ud = app);",
+        .demo_title   = "Try It Live: Async Resource, Optimistic Action & Wire Channel Chaos",
+        .demo_caption = "Test stale-request cancellation, single-flight optimistic rollback, debounced ResourceView filtering, and recorded-trace channel chaos.",
     },
 
     /* 15: platform-apis */
@@ -1655,8 +1651,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "15. Async Data & Net",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Four Rules for Glitch-Free Async UI",
-        .step_count    = 4u,
+        .steps_heading = "Five Rules for Glitch-Free Async UI",
+        .step_count    = 5u,
         .steps = {
             {
                 .num        = "01",
@@ -1699,12 +1695,17 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "04",
-                .title     = "Scope-Owned Mid-Flight Teardown",
-                .body      = "`ig_resource_create()` attaches to the active `ig_scope_t`. When the user leaves the route before a slow fetch returns, the scope closes, invalidates the resource's generational handle, and guarantees zero UAF and zero leaked payloads.",
+                .title     = "Scope-Owned Mid-Flight Teardown & Keyed Toasts",
+                .body      = "`ig_resource_create()`, `ig_action_create()`, and `ig_channel_create()` attach to the active `ig_scope_t`. Leaving a route mid-flight cancels in-flight completions cleanly with zero leaks, while `ig_toast_push_keyed()` deduplicates daemon alerts across transient popout remounts.",
+            },
+            {
+                .num       = "05",
+                .title     = "Single Production Codepath via `ig_channel_t` Chaos Replay",
+                .body      = "Avoid `if (demo_mode)` branches that bypass real framing and latency. Connect native daemons with `ig_channel_posix_connect_or_replay()` or attach recorded traces with `ig_channel_attach_replay_mem()` and `ig_chaos_cfg_t` so real 30 Hz streams and 180-480 ms RPC delays run through one wire boundary.",
             },
         },
-        .gotcha_title = "Always supply a free_data destructor for heap payloads",
-        .gotcha_body  = "If a request is cancelled mid-flight or overtaken by a newer fetch, `ig_resource_resolve()` immediately invokes your `free_fn` (or the resource's default `free_data`) to release the discarded buffer cleanly under ASan+LSan.",
+        .gotcha_title = "Always supply a free_data destructor and debounce search inputs",
+        .gotcha_body  = "Supply `free_data` so superseded or cancelled resource payloads free cleanly under ASan+LSan, and set `.debounce_ms` on search `TEXTFIELD` or `ig_resource_desc_t` so rapid keystrokes coalesce instead of flooding your backend.",
     },
 
     /* 15: platform-apis */
@@ -1771,8 +1772,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .sidebar_label = "17. Canvas & Motion",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "2D Canvas, Optical Vectors & Zero-Layout Motion",
-        .step_count    = 4u,
+        .steps_heading = "2D Canvas, Optical Vectors, Stream Smoothing & Motion",
+        .step_count    = 5u,
         .steps = {
             {
                 .num        = "01",
@@ -1844,6 +1845,23 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
                     "\n"
                     "/* 2. Paint-only 144 Hz spring (snaps in 0 ms under prefers-reduced-motion) */\n"
                     "ig_spring_node(ctx, card_node, IG_ANIM_PROP_TY, 0.0f, ig_spring_snappy());",
+            },
+            {
+                .num        = "05",
+                .title      = "Frame-Rate-Invariant Stream & Audio Smoothing (`ig_smooth.h`)",
+                .body       = "Low-rate 10-60 Hz telemetry or audio spectrum packets look staircase-jittery on 144-360 Hz displays unless filtered in continuous time. Use `ig_smooth_bank_t` for asymmetric attack/release envelopes with inter-packet slewing, `ig_peak_hold_t` for exact O(dt) kinematic peak decay, and `ig_phase_accum_t` to integrate wrapped shader phase monotonically on the CPU so waveforms never jump backward when speed drops.",
+                .code_title = "canvas/stream_smoother.c",
+                .code       =
+                    "ig_smooth_cfg_t cfg = ig_smooth_cfg_default();\n"
+                    "cfg.packet_interval_sec = 1.0f / 30.0f;\n"
+                    "ig_smooth_bank_init(&s->bank, 24u, &cfg);\n"
+                    "ig_phase_accum_init(&s->phase, 0.8f, 1.8f, IG_SMOOTH_TWO_PI);\n"
+                    "\n"
+                    "/* On each 30 Hz packet: ig_smooth_bank_feed(&s->bank, raw_bands, 24u); */\n"
+                    "/* On each vblank frame: */\n"
+                    "ig_smooth_bank_step(&s->bank, dt_sec, s->bars);\n"
+                    "ig_peak_hold_bank_step(s->peaks, s->bars, 24u, dt_sec, NULL, s->held);\n"
+                    "float ph = ig_phase_accum_step(&s->phase, dt_sec, s->bars[0]);",
             },
         },
         .gotcha_title = "Keep on_paint pure, zero-allocation, and layout-free",

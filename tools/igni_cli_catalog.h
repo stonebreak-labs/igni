@@ -31,9 +31,9 @@
       "Sub-15ms pure-C11 codebase map, outline, route, shader & UI-label lookup", \
       "Map files, outlines, routes, shaders & UI labels in <15ms") \
     X(init, \
-      "init <hello|dashboard|editor> <dir>", \
-      "Scaffold a pure-C11 Igni project (hello, dashboard, or editor)", \
-      "Scaffold a hello, dashboard, or editor project") \
+      "init <dir> [--template hello|dashboard|editor] [--blueprint <name>] [--canonical]", \
+      "Scaffold a pure-C11 Igni project (<igni/short.h> default, 3 templates & 5 blueprints)", \
+      "Scaffold a starter app or 1 of 5 production blueprints") \
     X(build, \
       "build [path] [--release|--mod|--wasm] [--out <path>] [--sdk <dir>] [--verbose] [--json]", \
       "Sub-second -O0 native, --release, --mod .so, or --wasm builder (auto shaders/*.frag & chunks/*.c)", \
@@ -47,13 +47,13 @@
       "Zero-config sub-second .so & live GLSL 450 hot-reload studio with Inspector, pins & A/B review", \
       "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
     X(check, \
-      "check <app-dir-or-bin> [--routes <list>] [--size <WxH>] [--app-arg <arg>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--json]", \
-      "One-command gate: build + lint + verify (--stress-text) + audit --explore + Contact-Sheet PNG", \
-      "Build, lint, stress-verify, explore & stitch 1 contact sheet") \
+      "check <app-dir-or-bin> [--routes <list>] [--size <WxH>] [--app-arg <arg>] [--ref <png-or-dir>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--json]", \
+      "One-command gate: build + lint + verify + chaos/menu/reopen/jitter + explore + Contact-Sheet PNG", \
+      "Build, lint, stress-verify, chaos-check & stitch 1 contact sheet") \
     X(lint, \
       "lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files...>", \
-      "Token-aware static design-system, hygiene & core-isolation C11 linter", \
-      "Catch raw pixels, hardcoded colors, oversize views & OS leaks") \
+      "Token-aware static design-system, call-graph anti-slop, hygiene & core-isolation C11 linter", \
+      "Catch raw pixels, demo bypasses, oversize views & OS leaks") \
     X(verify, \
       "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--stress-text] [--wasm <site_dir> [--routes r1,r2]]", \
       "Parallel warm-worker WCAG/overflow/--stress-text matrix & multi-route Native-vs-Browser WASM parity", \

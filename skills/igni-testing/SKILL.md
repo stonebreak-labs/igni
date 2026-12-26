@@ -2,13 +2,14 @@
 name: igni-testing
 description: >-
   Complete zero-browser, zero-Python pure-C11 developer & agent testing playbook for
-  Igni v0.5.0. Leads with one-command igni check (--stress-text, --strict-hygiene &
-  anti-off-road lint, 1152 ms dynamic live-tick remount/click-cancelled gate, --ref
-  3-column visual diff, rendered-pixel shader/vector contrast audit, automatic
-  opened-overlay capture, semantic defect paths & single Contact-Sheet PNG), backed by
-  igni index, sub-second -O0 igni build, zero-config igni workbench <app> --live/--detach,
-  igni lint --strict-hygiene, multi-DPI igni verify (--dpi, --stress-text, --wasm),
-  igni audit --explore, Playwright-grade igni ctl, igni learn, and igni doctor --wasm.
+  Igni v0.5.0. Enforces the single-production ig_channel_t trace/chaos replay law (zero
+  demo_mode branches), mandatory --ref visual diffing when refs/ exists, deep call-graph
+  anti-slop igni lint & SH011 checks, and one-command igni check (--stress-text, 1152 ms
+  live-tick click gate, async chaos / menu-toggle / double-click idempotency / reopen
+  toast-replay / 30 Hz shader temporal-jitter gates, rendered-pixel contrast audit,
+  automatic opened-overlay capture & single Contact-Sheet PNG), backed by igni index,
+  sub-second -O0 igni build, igni workbench --live/--detach, igni verify, igni audit,
+  Playwright-grade igni ctl, igni learn, and igni doctor --wasm.
 ---
 
 # Igni Testing Playbook
@@ -18,6 +19,10 @@ Every indexing, build, hot-reload, shader, and verification tool in Igni ships i
 > **Hard Boundary (`igni` vs. `make`):** `make` is strictly for building the Igni SDK (`libigni`, `bin/igni`, `bin/musl/igni`) and core unit tests (`make check`). **Every app build, `.so` hot-reload, WASM bundle, lint, and verification pass goes through `igni` (`igni index` -> `igni build` / `igni workbench <app> --live` -> `igni check`).**
 >
 > **Native-First / Zero Throwaway Browser Scripts:** Never write ad-hoc `.mjs` / Node / Playwright / Puppeteer / Python headless browser-automation scripts. Keep all interactive, state, and visual verification native-first (`igni check`, `igni workbench --live`, `igni ctl`, and pure-C11 sanitizer tests) and use `igni verify --wasm` for browser parity. If a feature can only be tested by driving a browser from JS, move the logic into pure C11 behind a pluggable transport rather than spawning a throwaway browser script.
+>
+> **Single Production Codepath (Zero `if (demo_mode)` Branches):** Never write in-app `if (demo_mode)` branches that mutate state in `0 ms`, synthesize 360 Hz sine waves, or skip real wire framing. Connect Workbench to the live backend when reachable (`ig_channel_posix_connect_or_replay`), and feed headless tests over the **exact same `ig_channel_t` boundary** using recorded real-world traces (`ig_channel_attach_replay_mem`) with realistic async latency (`150–600 ms` via `ig_chaos_cfg_t`) and real `30 Hz` stream cadence.
+>
+> **Mandatory `--ref` Parity When `refs/` Exists:** Whenever porting or refining a view that has incumbent Dark & Light captures under `refs/<target>/`, pass `--ref refs/<target>` to `igni check` and inspect the 3-column `[Reference | Current | Diff Heatmap]` contact sheet plus 1:1 close-up crops.
 
 ---
 
@@ -40,11 +45,11 @@ Never write ad-hoc bash/`ctl` screenshot scripts or inspect 15 separate PNGs. Ru
 
 What `igni check` automates in one call:
 1. **Incremental `-O0` Build (`igni build`):** Compiles changed sources (`.d` depfiles, auto `shaders/*.frag`, `< 1 s`) unless you pass an already-built binary. Pass `--release` only for final sign-off.
-2. **Strict Hygiene & Anti-Off-Road Lint (`igni lint --strict-hygiene`):** Enforces token/rem discipline, core isolation, anti-off-road rules (`RAW_BOX_SLIDER`, `VECTOR_RAW_PX_STROKE`, `MANUAL_HOVER_BOILERPLATE`, `COARSE_REACTIVE_SLOT`), file size (`<= 1,000` lines), function size (`<= 220` lines), and bounded dynamic text (`DYNAMIC_TEXT_UNBOUNDED`).
-3. **Hostile Dynamic-Text & Overlay Stress (`igni verify --stress-text`):** Injects hostile unbroken strings (long paths, hashes, CJK/wide glyphs, multi-sentence labels) across viewports/fonts/themes to verify core `overflow-wrap: break-word`, `.max_lines` clamping, and uncapped floating overlay containment (`OVERFLOW_X`, `CHILD_OVERFLOW_X`, `TEXT_OVERFLOW`, `SIBLING_OVERLAP`).
-4. **Dynamic Live-Tick Remount & Dropped-Click Gate (`1152 ms`):** Pumps `on_tick`, active timers, `on_frame`, and viewport resizes across live frames while holding simulated hover and an in-flight `POINTER_DOWN -> POINTER_UP` click — hard-failing `IG_AUDIT_TICK_REMOUNT`, `IG_AUDIT_CLICK_CANCELLED`, or layout-pass thrash.
-5. **Stateful Exploration, Rendered-Pixel Shader/Vector Audit & Opened Overlays (`igni audit --explore`):** Crawls every route, clicks every interactive control and overlay trigger (modals, drawers, popovers, selects, menus), samples rendered framebuffer pixels over live `IG_SHADER_CANVAS`/`IG_IMAGE` backdrops and `IG_NODE_VECTOR` nodes across Dark & Light presets, asserts `0.0000%` Dark↔Light roundtrip and `0` steady-cursor flicker, captures screenshots of **all opened overlays**, and reports semantic defect **`"path"`** diagnostics.
-6. **Single Labeled Contact Sheet & Optional `--ref` 3-Column Visual Diff (`contact_sheet.png`):** Composites all route + overlay captures (or `[Reference | Current | Diff Heatmap]` with perceptual diff metrics when `--ref <png-or-dir>` is passed) into one labeled PNG so an AI agent or reviewer inspects everything in **1 image read**.
+2. **Strict Hygiene, Call-Graph Anti-Off-Road & Anti-Demo-Bypass Lint (`igni lint --strict-hygiene`):** Enforces token/rem discipline, core isolation, 2+ call-hop helper analysis for reactive-slot widget remounts, anti-off-road primitives (first-party sliders, scaled vector strokes, declarative hover states), anti-demo-bypass and un-debounced `on_change` RPC checks, shader `SH011` anti-phase-jump checks, file size (`<= 1,000` lines), function size (`<= 220` lines), and bounded dynamic text.
+3. **Hostile Dynamic-Text & Overlay Stress (`igni verify --stress-text`):** Injects hostile unbroken strings (long paths, hashes, CJK/wide glyphs, multi-sentence labels) across viewports/fonts/themes to verify core `overflow-wrap: break-word`, `.max_lines` clamping, and uncapped floating overlay containment.
+4. **Dynamic Live-Tick, Async Chaos, Menu-Toggle, Reopen & Shader-Jitter Gates:** Pumps `on_tick`, active timers, `on_frame`, and viewport resizes across `1152 ms` while holding hover and in-flight clicks (hard-failing tick remounts, cancelled clicks, or layout thrash); exercises context menu trigger re-click toggling and anchor survival under `350 ms` latency + `30 Hz` stream updates; verifies rapid double-click idempotency with single-toast assertions; tests root unmount/remount toast-replay suppression; and checks 8-frame `30 Hz` step shader temporal-jitter bounds.
+5. **Stateful Exploration, Rendered-Pixel Shader/Vector Audit & Opened Overlays (`igni audit --explore`):** Crawls every route, clicks every interactive control and overlay trigger (modals, drawers, popovers, selects, menus), samples rendered framebuffer pixels over live `IG_SHADER_CANVAS`/`IG_IMAGE` backdrops and vector nodes across Dark & Light presets, asserts `0.0000%` Dark↔Light roundtrip and `0` steady-cursor flicker, captures screenshots of **all opened overlays**, and reports semantic defect **`"path"`** diagnostics.
+6. **Single Labeled Contact Sheet & `--ref` 3-Column Visual Diff (`contact_sheet.png`):** Composites all route + overlay captures (or `[Reference | Current | Diff Heatmap]` with perceptual diff metrics when `--ref <png-or-dir>` is passed — mandatory whenever `refs/` holds baseline captures) into one labeled PNG so an AI agent or reviewer inspects everything in **1 image read**.
 
 ---
 
@@ -102,7 +107,8 @@ Token-aware multi-line C11 lexer checking `CORE_ISOLATION`, `NO_LEGACY_CLAY`, `R
 
 - Ignores comments and string literals automatically (zero false positives) and auto-detects `<igni/short.h>` across modular `<app>_<section>.h` sub-headers.
 - Flags `RAW_BOX_SLIDER` (raw `IG_BOX`/`IG_ROW`/`IG_COL` pointer-drag scrubbers or manual `(ev->x - rect.x) / rect.w` / `paint_w_frac` math; exempts legitimate `IG_CANVAS_2D` `.on_hit`/`.on_pointer`/`.on_paint` handlers), `VECTOR_RAW_PX_STROKE` (`IG_STROKE_RAW_PX` / `IG_STROKE_LOCAL_PX` or `> 2.5f` stroke width in `<= 24×24` viewBox without `IG_STROKE_VIEWBOX`), and `MANUAL_HOVER_BOILERPLATE` (3+ imperative `ig_node_on()` pointer-state listeners instead of declarative `.interactive`).
-- Flags `COARSE_REACTIVE_SLOT` (warning by default, error under `--strict-hygiene`) when an `IG_REACTIVE_SLOT` / `REACTIVE_SLOT` callback exceeds `60` lines, mounts `>= 8` interactive widgets, or remounts heavy entire-view widgets (`IG_SCROLL`, `IG_ROUTER`, `IG_DATA_GRID`, `IG_VLIST`, `IG_VGRID`, `IG_CANVAS_2D`, `IG_SHADER_CANVAS`).
+- Flags `COARSE_REACTIVE_SLOT` (warning by default, error under `--strict-hygiene`) across 2+ helper call hops when a reactive-slot callback or its callees exceed `60` lines, mount widget loops or `>= 8` interactive controls, or remount heavy scroll, router, virtualized list/grid, 2D canvas, or custom shader views.
+- Flags dual-codepath `if (demo_mode)` branches bypassing `ig_channel_t` and un-debounced `on_change` RPC calls on `IG_TEXTFIELD` (missing `.debounce_ms`), alongside `igni shader check` rule `SH011` catching raw `u_time_dpi.x * <uniform>` phase jumps.
 - Flags `DYNAMIC_TEXT_UNBOUNDED` when reactive text (`IG_TEXT_BIND` / `.text_sig` / `.label_sig`) lacks `.wrap = true` (with optional `.max_lines`) or `.overflow = IG_TEXT_ELLIPSIS`.
 - Flags `FILE_TOO_LARGE` (`> 1,000` lines) and `FUNCTION_TOO_LARGE` (`> 220` lines) with **feature-preserving modular split guidance**: NEVER delete features or controls to shrink line count — split logical sections into `#include`d `<app>_<section>.h` sub-headers, `chunks/<route>.c` route modules, or `static void mount_<section>(...)` helpers inside the fast single-TU unity build.
 - Documented optical escape hatch (hardware/optical constants only): `/* ig-lint-ok: <reason> */`.

@@ -4,10 +4,11 @@ description: >-
   Focused engineering playbook for authoring single-source cross-backend Igni GPU
   fragment shaders (IG_SHADER_CANVAS) with igni shader init/check/compile. Enforces
   the portable GLSL 450 fragment subset (512-byte IgShaderUbo, premultiplied linear
-  out_color, uniform-only derivatives, SH001..SH010), linear-light optical craft
-  (Porter-Duff compositing, blue-noise dithering, early-outs), 0% idle CPU &
-  prefers-reduced-motion gating, Dynamic Resolution Scaling (DRS), GPU capability
-  tiering, and live Workbench + Vulkan/WebGPU/WebGL2 cross-backend verification.
+  out_color, uniform-only derivatives, SH001..SH011 including anti-phase-jump checks),
+  ig_smooth.h frame-rate-invariant smoothing & monotonic CPU phase integration,
+  linear-light optical craft (Porter-Duff compositing, blue-noise dithering, early-outs),
+  0% idle CPU & prefers-reduced-motion gating, Dynamic Resolution Scaling (DRS), GPU
+  capability tiering, and live Workbench + Vulkan/WebGPU/WebGL2 cross-backend verification.
 ---
 
 # Igni Custom GPU Shaders Skill
@@ -99,7 +100,7 @@ All Igni custom shaders share one locked **512-byte (`std140`) uniform block** a
   - `layout(location = 1) in vec2 v_local_px;` — **physical pixel** coordinates relative to canvas top-left (`0..u_rect_px.zw`)
   - `layout(location = 2) in vec2 v_screen_px;` — window **physical pixel** coordinates (matches `u_clip_rect.xy..zw`)
   - `layout(location = 0) out vec4 out_color;` — **premultiplied linear-light RGBA** (`vec4(rgb * a, a)`)
-- **Portability & Diagnostic Codes (`SH001..SH010`):**
+- **Portability & Diagnostic Codes (`SH001..SH011`):**
   - `SH001`: Missing `#version 450` header or invalid shader version directive.
   - `SH002`: Disallowed non-portable construct (arbitrary sampler bindings outside `set = 0, binding = 1` `u_image` / `binding = 2` `u_image_b`, SSBOs, `double`, `#define` macros, recursion, `discard` inside incompatible scopes, `inout` aliasing).
   - `SH003`: Invalid or mismatched `IgShaderUbo`, input (`v_uv`/`v_local_px`/`v_screen_px`), or `out_color` ABI declaration.
@@ -110,6 +111,7 @@ All Igni custom shaders share one locked **512-byte (`std140`) uniform block** a
   - `SH008`: Built-in intrinsic arity or argument-type mismatch (`sin`, `cos`, `atan`, `exp`, `pow`, `mix`, `clamp`, `smoothstep`, `mod`, `dot`, `length`, `cross`, `reflect`, `refract`, `transpose`, `determinant`, etc.).
   - `SH009`: Out-of-bounds vector swizzle or constant array index (`u_params[0..23]`).
   - `SH010`: Missing or malformed `void main()` entry point.
+  - `SH011` *(Anti-Phase-Jump Law)*: Raw `u_time_dpi.x * <uniform>` (multiplying wall-clock time by a changing audio/speed uniform causes violent waveform reversals and phase jumps whenever energy drops). Always integrate wrapped phase monotonically on the CPU via `ig_phase_accum_t` / `ig_phase_step()` (`ig_smooth.h`) and pass the wrapped radian phase via `u_params`.
 
 ---
 
@@ -126,7 +128,7 @@ Igni composites into linear-light **`RGBA16F`** with **4× MSAA** across Vulkan,
 
 ## 4. Performance, `0%` Idle CPU & Adaptive GPU Scaling
 
-1. **Zero Idle CPU, Vblank Pacing & `prefers-reduced-motion`:** Always gate `.on_frame` with `.animate_sig`. On native Wayland, `on_frame` (`u_time_dpi.x`) and `ig_anim_tick()` step strictly once per compositor `wl_surface.frame` vblank timestamp (coalescing external `watch_fd` bursts with zero shader phase jitter). When `.animate_sig` is `false` or `ig_theme_reduced_motion(ctx)` is active (`u_flags.y > 0.5`), `ig_on_frame()` stops firing and the event loop sleeps at **`0%` idle CPU**. Initialize a crisp deterministic rest pose on mount so static frames and `0.0000%` theme roundtrips stay identical.
+1. **Zero Idle CPU, Vblank Pacing, `ig_smooth.h` Stream Smoothing & `prefers-reduced-motion`:** Always gate `.on_frame` with `.animate_sig`. On native Wayland, `on_frame` (`u_time_dpi.x`) and `ig_anim_tick()` step strictly once per compositor `wl_surface.frame` vblank timestamp (coalescing external `watch_fd` bursts with zero shader phase jitter). When feeding `10–60 Hz` audio FFT bands or live daemon telemetry into a `144–360 Hz` shader, smooth targets on the CPU with `ig_smooth.h` (`ig_smooth_bank_t` with `packet_interval_sec` inter-packet slewing, exact `O(dt)` `ig_peak_hold_t` gravity, optional `ig_smooth_spatial_3tap`, and wrap-safe monotonic `ig_phase_accum_t` / `ig_phase_step`) — never pass raw integer bursts or write `u_time_dpi.x * speed` (`SH011`). When `.animate_sig` is `false` or `ig_theme_reduced_motion(ctx)` is active (`u_flags.y > 0.5`), `ig_on_frame()` stops firing and the event loop sleeps at **`0%` idle CPU**. Initialize a crisp deterministic rest pose on mount so static frames and `0.0000%` theme roundtrips stay identical.
 2. **Bounding Early-Outs, Cheap ALU & Eager Ternary Warning:** Reject pixels outside an effect's influence radius before running trig/exponential loops, keep loop bounds small and compile-time constant, and hoist per-frame invariants to CPU `u_params` instead of recomputing per fragment. Note that GLSL ternary `cond ? a : b` lowers to WGSL `select(b, a, cond)`, which evaluates **both** branches eagerly — use an `if / else` statement whenever guarding expensive math (noise loops, `pow`/`exp`) or avoiding division by zero.
 3. **Dynamic Resolution Scaling (DRS):** For expensive full-viewport fragment shaders, enable `ig_shader_set_dynamic_scale(ctx, true, target_fps, min_scale)` or set an explicit multiplier via `ig_shader_set_render_scale(ctx, scale)` (`[0.25..1.0]`). Custom shader passes step down smoothly on integrated/mobile GPUs while UI text and vector chrome remain razor-sharp at native physical DPI.
 4. **Runtime GPU Capability Tiering (`ig_gpu_tier_t`):** Read `ig_ctx_gpu_tier(ctx)` on the CPU (`0 = SOFTWARE`, `1 = LOW_POWER`, `2 = FULL`) and pass tier flags via `u_params` or gate `.animate_sig` to reduce sample counts or pause ambient motion gracefully on software/low-power GPUs.
@@ -141,5 +143,5 @@ Igni composites into linear-light **`RGBA16F`** with **4× MSAA** across Vulkan,
    ```
    Edit GLSL live inside the studio (press `Ctrl+Enter` to compile & run on the spot) or save externally to hot-reload automatically, toggling Dark/Light themes, breakpoints, `100%/125%/150%` zoom, Element Inspector (`Ctrl+Shift+I`), and `--ctl-sock` automation live.
 2. **In-app playground or zero-config `.so` hot-reload:** Embed `SHADER_PLAYGROUND` (`IG_SHADER_PLAYGROUND`) for live in-app GLSL 450 editing & compilation across native Vulkan (SPIR-V) and freestanding WASM (WebGPU WGSL + WebGL2 via `ig_shader_transpile_glsl()`), or run `./bin/igni workbench <app> --live` (auto-compiles `shaders/*.frag` and reloads `.so` in `< 2 ms`, preserving route & state).
-3. **One-shot portability & rendered-pixel contrast gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across `SH001..SH010`) and `./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json` (verifying rendered-pixel foreground contrast over live `IG_SHADER_CANVAS` backdrops in Dark & Light, `0.0000%` roundtrip, `0` steady-cursor flicker, and inspecting the single `/tmp/chk/contact_sheet.png`).
+3. **One-shot portability, temporal-jitter & rendered-pixel contrast gate (zero browser):** Run `./bin/igni shader check --json shaders/*.frag` (0 errors across `SH001..SH011`) and `./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json` (verifying 8-frame `30 Hz` step shader temporal-jitter bounds, rendered-pixel foreground contrast over live `IG_SHADER_CANVAS` backdrops in Dark & Light, `0.0000%` roundtrip, `0` steady-cursor flicker, and inspecting the single `/tmp/chk/contact_sheet.png`).
 4. **Cross-backend Vulkan / WebGPU / WebGL2 parity (pre-release sign-off):** Build `--wasm --release` via `./bin/igni build <app> --wasm --release` and verify real browser GPU engines with `./bin/igni verify --bin ./bin/<app> --wasm ./site --browser all --require-webgpu` (zero WGSL/GLSL compile warnings, zero console errors, visual parity across Chromium WebGPU, Chromium WebGL2, and Zen Browser).

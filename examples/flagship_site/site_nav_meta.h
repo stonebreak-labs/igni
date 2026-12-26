@@ -11,7 +11,7 @@
 
 #define SITE_NAV_COUNT         7u
 #define SITE_COMP_COUNT        18u
-#define SITE_COMP_CATALOG_MAX  64u
+#define SITE_COMP_CATALOG_MAX  65u
 #define SITE_EX_COUNT          2u
 #define SITE_DOC_COUNT         18u
 #define SITE_STUDIO_FILE_COUNT 5u

@@ -7,9 +7,9 @@
 #undef SITE_COMP_COUNT
 #define SITE_COMP_COUNT        18u
 #undef SITE_COMP_CATALOG_MAX
-#define SITE_COMP_CATALOG_MAX  64u
+#define SITE_COMP_CATALOG_MAX  65u
 
-/* ==================== Searchable 64-Component Retained Catalog ==================== */
+/* ==================== Searchable 65-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls & Forms (Pages 1, 2, 3, 13) */
@@ -67,6 +67,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Spinner",            "Lists, Tables & Grids",  12u, "4x MSAA",     "Analytical 2D vector arc spinner with accessible status role and zero-CPU pause gating.", IG_ICON_SPARKLES },
     { "Alert",              "Lists, Tables & Grids",  12u, "Live Region", "Tone-coded Info/Success/Warning/Error banner with assertive/polite live regions and dismiss button.", IG_ICON_WARNING },
     { "EmptyState",         "Lists, Tables & Grids",  12u, "Action CTA",  "Centered icon medallion, heading, explanation, and optional primary action/retry button.", IG_ICON_SEARCH },
+    { "ResourceView",       "Lists, Tables & Grids",  12u, "Async View",  "Declarative IG_RESOURCE_VIEW wiring Skeletons, EmptyState, retryable Error Alert & Ready content.", IG_ICON_ZAP },
     /* Forms & Pickers (Page 13: forms-pickers) */
     { "FormField",          "Controls & Forms",       13u, "Validation",  "Accessible input wrapper pairing bound label, required mark, helper copy & reactive inline error.", IG_ICON_CHECK },
     { "Combobox",           "Controls & Forms",       13u, "Multi+Filter","Searchable single- and multi-select dropdown with live substring filtering & removable chips.", IG_ICON_SEARCH },
@@ -237,6 +238,8 @@ static const site_comp_prop_t g_props_data_async[] = {
     { "active_sig",          "ig_sig_t (bool)",      "IG_SIG_NULL",     "Gates Skeleton shimmer and Spinner rotation (false pauses at 0% idle CPU)." },
     { "tone / dismissible",  "ig_alert_tone_t",      "INFO / false",    "Alert severity (INFO, SUCCESS, WARNING, ERROR) and optional WCAG close button." },
     { "action_label",        "const char *",         "NULL",            "Optional primary CTA/Retry button mounted inside EmptyState." },
+    { "resource / mount_ready","ig_resource_t* / fn","required",        "Resource handle and ready-state mount callback for IG_RESOURCE_VIEW." },
+    { "action (buttons/menu)","ig_action_t *",       "NULL",            "Scope-owned async mutation binding single-flight busy state, optimistic rollback & toasts." },
 };
 
 static const site_comp_prop_t g_props_forms_pickers[] = {
@@ -656,28 +659,29 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "Lists, Tables & Grids",
         .title        = "DataGrid & Loading States",
         .short_label  = "DataGrid & Loading States",
-        .subtitle     = "100k-row virtualized DataGrid with sortable & drag-resizable columns alongside Skeleton, Spinner, Alert, and EmptyState.",
+        .subtitle     = "100k-row virtualized DataGrid paired with declarative ResourceView, optimistic Action mutations, Skeleton, Spinner, Alert, and EmptyState.",
         .badge        = "100k Grid",
-        .overview     = "DATA_GRID reuses a fixed pool of visible rows so scrolling across 100,000+ records and sorting or resizing columns causes zero node churn. Pair it with transport-agnostic ig_resource_t and SKELETON, SPINNER, ALERT, and EMPTY_STATE for complete loading, error, and empty flows.",
+        .overview     = "DATA_GRID reuses a fixed pool of visible rows so scrolling across 100,000+ records and sorting or resizing columns causes zero node churn. Wrap transport-agnostic ig_resource_t data in one RESOURCE_VIEW call to automate skeletons, empty states, and retryable error banners, and attach scope-owned ACTION handles directly onto buttons and menu items for single-flight optimistic mutations.",
         .code_title   = "components/data_async_example.c",
         .code_snippet =
-            "static const ig_data_grid_col_t k_cols[4] = {\n"
-            "    { \"ID\",      6.5f, 0.0f, 5.0f, 12.0f, IG_TEXT_RIGHT, true, true },\n"
-            "    { \"Service\", 0.0f, 1.5f, 9.0f, 24.0f, IG_TEXT_LEFT,  true, true },\n"
-            "    { \"Latency\", 7.5f, 0.0f, 6.0f, 14.0f, IG_TEXT_RIGHT, true, true },\n"
-            "    { \"Region\",  8.0f, 0.0f, 6.0f, 16.0f, IG_TEXT_LEFT,  true, true },\n"
-            "};\n"
+            "/* 1. Declarative async view + debounced input + single-flight optimistic ACTION */\n"
+            "TEXTFIELD(.value_sig = query.sig, .debounce_ms = 200u, .on_change = on_search, .ud = app);\n"
+            "ig_action_t *save = ACTION(ctx, .policy = IG_ACT_DROP_WHILE_PENDING,\n"
+            "                           .optimistic = on_opt, .run = on_save, .rollback = on_rb,\n"
+            "                           .toast_done = \"Saved\", .ud = app);\n"
+            "BUTTON(.label = \"Save\", .variant = IG_BTN_SOLID, .action = save);\n"
             "\n"
+            "RESOURCE_VIEW(.resource = fleet_res, .mount_ready = mount_grid,\n"
+            "              .empty_title = \"No matching services\", .ud = app);\n"
+            "\n"
+            "/* 2. 100k-row DataGrid + standalone loading/status primitives */\n"
             "DATA_GRID(.cols = k_cols, .col_count = 4u, .row_count = 100000u,\n"
             "          .resizable_cols = true, .h = rem(15.0f),\n"
             "          .get_cell_text = fmt_row_cell, .ud = app);\n"
-            "\n"
             "SKELETON(.kind = IG_SKELETON_TEXT, .lines = 3u, .active_sig = loading.sig);\n"
             "SPINNER(.label = \"Syncing cluster...\", .active_sig = loading.sig);\n"
             "ALERT(.tone = IG_ALERT_WARNING, .title = \"High p99 latency\",\n"
-            "      .description = \"eu-central exceeded 45 ms target.\", .dismissible = true);\n"
-            "EMPTY_STATE(.icon = IG_ICON_SEARCH, .title = \"No matching traces\",\n"
-            "            .action_label = \"Reload\", .on_action = on_reload, .ud = app);",
+            "      .description = \"eu-central exceeded 45 ms target.\", .dismissible = true);",
         .kb_contract  = "DataGrid supports Up/Down, PageUp/PageDown, Home/End row navigation, Enter/Space row activation, and Enter/Space on sortable column headers. Dismissible Alert close buttons and EmptyState actions are fully Tab-reachable.",
         .wcag_contract= "DataGrid exposes grid, row, and column header semantics, Skeleton and Spinner freeze calmly under prefers-reduced-motion, Alert publishes assertive/polite live regions with >= 4.5:1 text contrast, and dismiss buttons enforce >= 24x24 px hit targets.",
         .props        = g_props_data_async,

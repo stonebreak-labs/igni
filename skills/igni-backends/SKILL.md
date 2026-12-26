@@ -3,9 +3,11 @@ name: igni-backends
 description: >-
   Systems engineering guide for Igni platform & GPU backends: Thin-Host / Core-First
   Law, ig_backend_vtable_t, ig_render_plan_t, linear RGBA16F compositing, 4x MSAA,
-  Physical-Pixel Text Parity & spacing-locked 4-phase CIE L* LCD/OLED subpixel shaders, custom IG_CMD_SHADER
-  pipelines, runtime GPU tiering, native route history, Wayland+Vulkan, Freestanding WASM
-  (WebGPU/WebGL2 + Mobile Web Shell contract), and porting to macOS (Metal) or Windows (D3D12/Vulkan).
+  Physical-Pixel Text Parity & spacing-locked 4-phase CIE L* LCD/OLED subpixel shaders,
+  custom IG_CMD_SHADER pipelines, runtime GPU tiering, live mid-session Wayland
+  dmabuf main_device VkDevice hot-swapping, opt-in POSIX ig_channel_posix.h, native
+  route history, Wayland+Vulkan, Freestanding WASM (WebGPU/WebGL2 + Mobile Web Shell
+  contract), and porting to macOS (Metal) or Windows (D3D12/Vulkan).
 ---
 
 # Igni Backend Authoring Skill
@@ -57,8 +59,10 @@ description: >-
 
 ## 3. Reference Backends, Mobile Web Shell & Porting Checklist
 
-- **Native Linux (`src/backends/wayland/` + `src/backends/vulkan/` + `include/igni/backends/ig_asset_load.h`):**
+- **Native Linux (`src/backends/wayland/` + `src/backends/vulkan/` + `include/igni/backends/ig_{asset_load,channel_posix}.h`):**
   - Wayland (`xdg_toplevel`, escaping `xdg_popup` + `xdg_positioner`, `wlr-layer-shell-unstable-v1` & `ext-session-lock-v1`, `fit_content_h`/`fit_content_w` auto-sizing via `ig_layout_measure_win_content()`, vblank-locked `wl_surface.frame` pacing coalescing external `watch_fd` bursts, `wl_pointer.axis_value120` via `ig_input_wheel_v120()`, `wp_viewporter`, `wp_fractional_scale_v1`, `wp_cursor_shape_v1`, `zwp_text_input_v3` IME anchored live to `ig_win_focused_ime_rect()` with `ig_input_ime_delete_surrounding()`, `wl_data_device` clipboard & file drop, `xkbcommon` `IG_KEY_CHAR` + `ig_input_key_ex()`, `ig_input_pointer_cancel()`, `Alt+Left`/`Alt+Right` + `BTN_SIDE`/`BTN_EXTRA` route history via `ig_ctx_history_*`, `timerfd`/`eventfd` poll loop).
+  - **Live Mid-Session Wayland `main_device` GPU Hot-Swapping:** Keeps `zwp_linux_dmabuf_feedback_v1` open across the session; when the compositor broadcasts a new `main_device` DRM node (e.g., docking/undocking hybrid iGPU↔dGPU), the backend safely drains in-flight frames, recreates `VkDevice`, descriptor pools, pipelines, glyph atlases, re-uploads live `ig_image_t` handles from a compact CPU RGBA8 shadow table, and rebuilds all active swapchains (`ig_wl_backend_migrate_to_drm_dev()` / `ig_vk_migrate_to_drm_dev()`, rolling back cleanly on failure) with zero lost UI state.
+  - **Opt-In Native Non-Blocking POSIX Wire Adapter (`include/igni/backends/ig_channel_posix.h`):** Zero bytes in `libigni_core.a` or WASM; connects `ig_channel_t` to non-blocking `AF_UNIX` sockets or FDs (`ig_channel_posix_attach_unix`/`attach_fd`, `ig_channel_posix_pump` wired to `ig_wl_backend_add_fd`), loads trace files (`ig_channel_replay_load_file`), and provides `ig_channel_posix_connect_or_replay()` so live desktop apps and offline replays share one identical codepath.
   - Vulkan (`shaders/ui_sdf.{vert,frag}`, `ui_vector.{vert,frag}`, `ui_blur.{vert,frag}`, `ui_shader.vert` + FreeType2/HarfBuzz/Fontconfig `ig_text_atlas.c` with multi-font script fallback & dedicated RGBA8 Color Emoji atlas + opt-in theme-aware SVG & Fontconfig PUA loader in `include/igni/backends/ig_asset_load.h`, `0 B` in `libigni_core`).
   - Standard agent CLI flags (`--size`, `--font-size`, `--theme`, `--dpi`, `--route`, `--headless`, `--audit-json`, `--dump-tree`, `--trace-json`, `--render-png`, `--ctl-sock`).
 - **Freestanding WASM (`src/backends/wasm/` + `site/igni_host.js` + `site/index.html`):**

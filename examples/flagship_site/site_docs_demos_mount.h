@@ -382,6 +382,7 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
 
             case 14u: /* Ch. 15: async-data */
                 doc_mount_demo_async_data(ctx, app);
+                doc_mount_demo_m5_async_suite(ctx, app);
                 break;
 
             case 15u: /* Ch. 16: platform-apis */
@@ -390,6 +391,7 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
 
             case 16u: /* Ch. 17: canvas-motion */
                 doc_mount_demo_canvas_motion(ctx, app, compact);
+                doc_mount_demo_m5_smooth_card(ctx, app);
                 break;
 
             case 13u: /* Ch. 14: igni-cli */

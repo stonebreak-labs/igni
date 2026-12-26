@@ -322,6 +322,7 @@ static const curated_meta_t k_curated[] = {
     { "ig_win_hints",     "Components", "routing",    "Lazily fetches the window's built-in Ctrl+J Vimium-style keyboard jump hints overlay." },
     { "ig_win_inspector", "Components", "igni-cli",   "Lazily fetches the window's built-in Ctrl+Shift+I live Element Inspector." },
     { "ig_toast_push",    "Components", "components", "Pushes a transient notification toast with semantic tone and auto-dismiss duration." },
+    { "ig_toast_push_keyed","Components","components","Pushes a deduplicated notification toast keyed by monotonic event_key so transient window remounts never replay old toasts." },
     { "ig_tooltip_attach","Components", "components", "Attaches a hover/focus tooltip to a target node (use only to add genuinely new info)." },
     { "ig_palette_add_cmd","Components","routing",    "Registers a searchable command or route entry in the window's Ctrl+K Command Palette." },
     { "ig_builder_parent","Components", "components", "Returns the currently active container node at the top of the IG_MOUNT builder stack." },
@@ -897,7 +898,102 @@ static const curated_meta_t k_curated[] = {
     { "ig_pinch_gesture_touch_down",  "App & Events", "components",   "Registers a touch contact in a pinch recognizer; enters IG_GESTURE_ACTIVE when two fingers are down." },
     { "ig_pinch_gesture_touch_move",  "App & Events", "components",   "Updates two-finger centroid pan (pan_dx, pan_dy), scale_factor, and total_scale on touch move." },
     { "ig_pinch_gesture_touch_up",    "App & Events", "components",   "Releases a touch contact from a pinch recognizer, reporting IG_GESTURE_ENDED when the gesture completes." },
-    { "ig_pinch_gesture_cancel",      "App & Events", "components",   "Cancels an active pinch-zoom gesture cleanly." }
+    { "ig_pinch_gesture_cancel",      "App & Events", "components",   "Cancels an active pinch-zoom gesture cleanly." },
+
+    /* ---- v0.5.0 M5: Async Actions, ResourceView, Wire Channels & Stream Smoothing ---- */
+    { "ig_act_policy_t",              "Signals",      "async-data",   "Single-flight policy enum for ig_action_t: IG_ACT_DROP_WHILE_PENDING or IG_ACT_SUPERSEDE_LATEST." },
+    { "IG_ACT_DROP_WHILE_PENDING",    "Signals",      "async-data",   "Default single-flight policy ignoring repeated triggers while an async action is already pending." },
+    { "IG_ACT_SUPERSEDE_LATEST",      "Signals",      "async-data",   "Single-flight policy cancelling the prior token and letting the newest trigger win." },
+    { "ig_action_t",                  "Signals",      "async-data",   "Opaque scope-owned async mutation primitive enforcing single-flight idempotency, optimistic rollback leases, and per-token toasts." },
+    { "ig_act_req_t",                 "Signals",      "async-data",   "Value-type completion handle passed to async mutation runners and resolved safely from worker threads or timers." },
+    { "ig_act_run_fn",                "Signals",      "async-data",   "Async mutation runner callback invoking ig_action_resolve() or ig_action_reject() on completion." },
+    { "ig_act_opt_fn",                "Signals",      "async-data",   "Synchronous optimistic state update callback executed immediately when an action triggers." },
+    { "ig_act_rollback_fn",           "Signals",      "async-data",   "Rollback callback invoked automatically if an optimistic ig_action_t rejects." },
+    { "ig_act_done_fn",               "Signals",      "async-data",   "Optional completion hook invoked on the UI thread when an ig_action_t resolves." },
+    { "ig_action_desc_t",             "Signals",      "async-data",   "Configuration descriptor for ig_action_create() specifying policy, runner, optimistic/rollback hooks, lease settle window, and single-owner toasts." },
+    { "ig_action_create",             "Signals",      "async-data",   "Creates a scope-owned ig_action_t mutation controller that discards late completions cleanly on unmount." },
+    { "ig_action_trigger",            "Signals",      "async-data",   "Triggers an async action under its single-flight policy, applying optimistic updates and arming the mutation lease." },
+    { "ig_action_cancel",             "Signals",      "async-data",   "Cancels any active flight on an ig_action_t so late completions are ignored cleanly." },
+    { "ig_action_resolve",            "Signals",      "async-data",   "Marks an in-flight ig_act_req_t succeeded (thread-safe via ig_async_post), firing on_done and toast_done at most once." },
+    { "ig_action_reject",             "Signals",      "async-data",   "Marks an in-flight ig_act_req_t failed (thread-safe via ig_async_post), running rollback and toast_error at most once." },
+    { "ig_action_pending_sig",        "Signals",      "async-data",   "Returns the reactive bool signal that is true while an ig_action_t mutation is in flight." },
+    { "ig_action_error_sig",          "Signals",      "async-data",   "Returns the reactive UTF-8 string signal holding the action's latest error message (empty on success)." },
+    { "ig_action_done_count_sig",     "Signals",      "async-data",   "Returns the reactive int32 signal incremented each time an ig_action_t resolves." },
+    { "ig_action_pending",            "Signals",      "async-data",   "Returns true when the action currently has an active in-flight request (subscribes active observers)." },
+    { "ig_action_error",              "Signals",      "async-data",   "Returns the latest error string from an ig_action_t (subscribes active observers)." },
+    { "ig_action_is_leased",          "Signals",      "async-data",   "Returns true while an action is pending or inside its settle lease window, guarding optimistic state from stale broadcasts." },
+    { "ig_action_active_token",       "Signals",      "async-data",   "Returns the monotonic uint64 token of the action's active execution flight." },
+    { "IG_ACTION",                    "Signals",      "async-data",   "Declarative macro creating a scope-owned ig_action_t mutation primitive bindable via .action on buttons and menu items." },
+    { "ACTION",                       "Signals",      "short-syntax", "Struct-free IG_ACTION async mutation helper wrapping ig_action_desc_t in <igni/short.h>." },
+
+    { "ig_res_is_empty_fn",           "Signals",      "async-data",   "Optional predicate returning true when a resolved ig_resource_t payload contains zero items." },
+    { "ig_resource_is_empty",         "Signals",      "async-data",   "Evaluates the resource's emptiness predicate (or NULL-data check) reactively for IG_RESOURCE_VIEW." },
+    { "ig_res_mount_ready_fn",        "Components",   "async-data",   "Callback mounting the ready view inside IG_RESOURCE_VIEW when a resource resolves with non-empty data." },
+    { "ig_res_mount_loading_fn",      "Components",   "async-data",   "Optional custom loading-state mount callback for IG_RESOURCE_VIEW (defaults to Stonebreak skeletons)." },
+    { "ig_resource_view_t",           "Components",   "async-data",   "Configuration struct for IG_RESOURCE_VIEW wiring loading skeletons, empty state, retryable error alert, and ready view." },
+    { "ig_build_resource_view",       "Components",   "async-data",   "Builds a declarative IG_RESOURCE_VIEW mapping ig_resource_t states to Skeleton, EmptyState, Alert+Retry, and Ready content." },
+    { "IG_RESOURCE_VIEW",             "Components",   "async-data",   "One-macro async data view wiring ig_resource_t states cleanly to Skeletons, EmptyState, retryable Error Alert, and Ready content." },
+    { "RESOURCE_VIEW",                "Components",   "short-syntax", "Struct-free IG_RESOURCE_VIEW async data container wrapping ig_resource_view_t in <igni/short.h>." },
+
+    { "ig_channel_t",                 "App & Events", "async-data",   "Opaque scope-owned transport-agnostic duplex RPC and stream framing channel (NDJSON, SSE, raw chunks) with chaos replay." },
+    { "ig_chan_framing_t",            "App & Events", "async-data",   "Wire framing mode enum for ig_channel_t: IG_CHAN_NDJSON, IG_CHAN_SSE, or IG_CHAN_RAW_CHUNKS." },
+    { "IG_CHAN_NDJSON",               "App & Events", "async-data",   "Newline-delimited JSON wire framing mode for ig_channel_t (handles fragmented reads and optional CR)." },
+    { "IG_CHAN_SSE",                  "App & Events", "async-data",   "Server-Sent Events blank-line delimited data-frame framing mode for ig_channel_t." },
+    { "IG_CHAN_RAW_CHUNKS",           "App & Events", "async-data",   "Pass-through raw byte chunk framing mode for ig_channel_t." },
+    { "ig_chan_state_t",              "App & Events", "async-data",   "Connection lifecycle state enum: DISCONNECTED, CONNECTING, CONNECTED, RECONNECTING, or CLOSED." },
+    { "ig_channel_transport_t",       "App & Events", "async-data",   "Pluggable transport vtable (connect, send_raw, close, destroy) decoupling core ig_channel_t from POSIX sockets and browser APIs." },
+    { "ig_channel_desc_t",            "App & Events", "async-data",   "Configuration descriptor for ig_channel_create() setting framing, timeouts, reconnect backoff, and event/state callbacks." },
+    { "ig_chaos_cfg_t",               "App & Events", "async-data",   "Deterministic network-chaos configuration injecting latency, jitter, stream cadence, periodic failures, and pair reordering." },
+    { "ig_ctx_set_chaos",             "App & Events", "async-data",   "Installs context-wide deterministic network chaos inherited by replay and chaos-wrapped channels." },
+    { "ig_ctx_get_chaos",             "App & Events", "async-data",   "Returns the active context-wide ig_chaos_cfg_t pointer, or NULL when disabled." },
+    { "ig_channel_create",            "App & Events", "async-data",   "Creates a scope-owned ig_channel_t that auto-closes and cancels pending RPCs cleanly when its scope disposes." },
+    { "ig_channel_destroy",           "App & Events", "async-data",   "Closes and destroys an ig_channel_t explicitly (safe even if scope-owned or called re-entrantly)." },
+    { "ig_channel_set_transport",     "App & Events", "async-data",   "Attaches or replaces the active transport vtable on an ig_channel_t, cleanly releasing any previous transport." },
+    { "ig_channel_connect",           "App & Events", "async-data",   "Initiates connection on the attached transport, transitioning the channel to IG_CHAN_CONNECTING." },
+    { "ig_channel_close",             "App & Events", "async-data",   "Permanently closes an ig_channel_t, cancels pending RPCs and timers, and suppresses automatic reconnects." },
+    { "ig_channel_enable_chaos",      "App & Events", "async-data",   "Applies per-channel deterministic network chaos settings overriding context-wide chaos." },
+    { "ig_channel_feed_rx",           "App & Events", "async-data",   "Feeds raw inbound bytes from a transport into the channel's framer (safe across 1-byte or coalesced chunks)." },
+    { "ig_channel_notify_open",       "App & Events", "async-data",   "Notifies ig_channel_t that its underlying transport is open and ready for correlated RPCs and streams." },
+    { "ig_channel_notify_disconnect", "App & Events", "async-data",   "Notifies ig_channel_t of transport disconnect, failing in-flight RPCs and scheduling exponential reconnect backoff." },
+    { "ig_channel_send",              "App & Events", "async-data",   "Sends an outbound framed message over an ig_channel_t (auto-appends newline in NDJSON mode)." },
+    { "ig_channel_next_req_id",       "App & Events", "async-data",   "Mints a monotonic non-zero request ID for custom wire payloads paired with ig_channel_request_raw()." },
+    { "ig_channel_request",           "App & Events", "async-data",   "Formats and sends a correlated JSON RPC with per-request timeout, reply callback, and error callback." },
+    { "ig_channel_request_raw",       "App & Events", "async-data",   "Sends a pre-formatted JSON request line with explicit request ID correlation and timeout tracking." },
+    { "ig_channel_cancel_request",    "App & Events", "async-data",   "Cancels an in-flight correlated RPC, suppressing late reply/error callbacks and disarming its timeout timer." },
+    { "ig_channel_state_sig",         "Signals",      "async-data",   "Returns the reactive int32 signal holding the channel's active ig_chan_state_t." },
+    { "ig_channel_connected_sig",     "Signals",      "async-data",   "Returns the reactive bool signal that is true when the channel is in IG_CHAN_CONNECTED." },
+    { "ig_channel_state",             "App & Events", "async-data",   "Returns the channel's current ig_chan_state_t connection state." },
+    { "ig_channel_is_connected",      "App & Events", "async-data",   "Returns true when the channel is currently connected." },
+    { "ig_channel_inflight_count",    "App & Events", "async-data",   "Returns the number of pending correlated RPC requests awaiting replies." },
+    { "ig_channel_reconnect_attempts","App & Events", "async-data",   "Returns the consecutive reconnect attempt counter since the last successful open." },
+    { "ig_channel_attach_replay_mem", "App & Events", "async-data",   "Attaches a pure-C11 in-memory recorded NDJSON trace replay transport with optional deterministic chaos and 30 Hz streams." },
+    { "ig_channel_attach_replay",     "App & Events", "async-data",   "Convenience wrapper attaching a NUL-terminated recorded NDJSON trace replay transport onto an ig_channel_t." },
+
+    { "ig_smooth_cfg_t",              "Rendering",    "canvas-motion","Continuous-time asymmetric attack/release envelope configuration (tau in seconds, deadband, optional inter-packet slew period)." },
+    { "ig_smooth_val_t",              "Rendering",    "canvas-motion","Single frame-rate-invariant smoothed scalar with inter-packet target slewing (eliminates 30 Hz staircase steps at 360 Hz)." },
+    { "ig_smooth_bank_t",             "Rendering",    "canvas-motion","Fixed-capacity bank of up to 64 frame-rate-invariant smoothed channels (zero heap allocations) for audio bands and telemetry." },
+    { "ig_smooth_cfg_default",        "Rendering",    "canvas-motion","Returns default continuous-time smoothing constants (65 ms attack, 180 ms release, 0.002 deadband)." },
+    { "ig_smooth_val_init",           "Rendering",    "canvas-motion","Initializes a smoothed scalar value and its inter-packet targets to initial_value." },
+    { "ig_smooth_val_reset",          "Rendering",    "canvas-motion","Resets a smoothed scalar immediately to value, clearing any pending slew." },
+    { "ig_smooth_feed_packet",        "Rendering",    "canvas-motion","Records a newly arrived low-rate packet target so ig_smooth_step_packet() slews smoothly across packet_interval_sec." },
+    { "ig_smooth_step",               "Rendering",    "canvas-motion","Advances an asymmetric continuous-time envelope by dt_sec toward target using exact 1 - expf(-dt / tau)." },
+    { "ig_smooth_step_packet",        "Rendering",    "canvas-motion","Advances an inter-packet slewed scalar by dt_sec without staircase jumps between low-rate packet arrivals." },
+    { "ig_smooth_bank_init",          "Rendering",    "canvas-motion","Initializes an ig_smooth_bank_t with count channels (clamped to 64) and optional smoothing configuration." },
+    { "ig_smooth_bank_reset",         "Rendering",    "canvas-motion","Resets all active channels in an ig_smooth_bank_t to initial_value." },
+    { "ig_smooth_bank_feed",          "Rendering",    "canvas-motion","Feeds a new low-rate array of target samples (e.g. 30 Hz audio FFT bands) into an ig_smooth_bank_t." },
+    { "ig_smooth_bank_step",          "Rendering",    "canvas-motion","Advances every channel in an ig_smooth_bank_t by dt_sec and writes smoothed outputs into out_vals." },
+    { "ig_smooth_bank_step_targets",  "Rendering",    "canvas-motion","Steps an ig_smooth_bank_t directly toward per-frame targets by dt_sec and writes smoothed outputs into out_vals." },
+    { "ig_smooth_spatial_3tap",       "Rendering",    "canvas-motion","Applies an in-place-safe 3-tap spatial neighbor filter across adjacent spectrum bars or meter channels." },
+    { "ig_peak_hold_cfg_t",           "Rendering",    "canvas-motion","Kinematic peak-hold meter parameters: hang duration (s), downward gravity (units/s^2), and settle deadband." },
+    { "ig_peak_hold_t",               "Rendering",    "canvas-motion","Exact O(dt) kinematic peak-hold meter state tracking held peak, downward velocity, and remaining hang time." },
+    { "ig_peak_hold_cfg_default",     "Rendering",    "canvas-motion","Returns default kinematic peak-hold constants (80 ms hang, 1.8 units/s^2 gravity, 0.003 deadband)." },
+    { "ig_peak_hold_init",            "Rendering",    "canvas-motion","Initializes a kinematic peak-hold meter to initial_peak with zero downward velocity." },
+    { "ig_peak_hold_step",            "Rendering",    "canvas-motion","Advances a peak-hold meter by dt_sec using exact O(dt) hang and gravity kinematics (frame-rate-invariant across 30-360 Hz)." },
+    { "ig_peak_hold_bank_step",       "Rendering",    "canvas-motion","Advances an array of kinematic peak-hold meters by dt_sec and writes held peaks to out_peaks." },
+    { "ig_phase_accum_t",             "Rendering",    "canvas-motion","Wrap-safe monotonic phase integrator advancing shader phase smoothly on the CPU without frequency-jump reversals." },
+    { "ig_phase_accum_init",          "Rendering",    "canvas-motion","Initializes a monotonic phase integrator with base speed, modulation gain, and wrap period (defaults to 2*pi)." },
+    { "ig_phase_accum_step",          "Rendering",    "canvas-motion","Advances an ig_phase_accum_t forward by dt_sec modulated by mod_val and wraps cleanly modulo wrap_period_rad." },
+    { "ig_phase_step",                "Rendering",    "canvas-motion","Stateless monotonic phase integrator advancing *phase_io forward modulo wrap_period_rad so modulated shaders never jump backward." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));
@@ -926,8 +1022,12 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
     if (strcmp(hdr_file, "ig_types.h") == 0 || strcmp(hdr_file, "ig_scene.h") == 0 ||
         strcmp(hdr_file, "ig_temporal.h") == 0) {
         *out_cat = "Core & Scene"; *out_chap = "architecture";
-    } else if (strcmp(hdr_file, "ig_signal.h") == 0 || strcmp(hdr_file, "ig_resource.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_signal.h") == 0) {
         *out_cat = "Signals"; *out_chap = "signals";
+    } else if (strcmp(hdr_file, "ig_resource.h") == 0 || strcmp(hdr_file, "ig_action.h") == 0) {
+        *out_cat = "Signals"; *out_chap = "async-data";
+    } else if (strcmp(hdr_file, "ig_channel.h") == 0) {
+        *out_cat = "App & Events"; *out_chap = "async-data";
     } else if (strcmp(hdr_file, "ig_collections.h") == 0) {
         *out_cat = "Signals"; *out_chap = "control-flow";
     } else if (strcmp(hdr_file, "ig_layout.h") == 0) {
@@ -938,7 +1038,8 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
         *out_cat = "Components"; *out_chap = "components";
     } else if (strcmp(hdr_file, "ig_doc.h") == 0 || strcmp(hdr_file, "ig_arctext.h") == 0) {
         *out_cat = "Text"; *out_chap = "text-engine";
-    } else if (strcmp(hdr_file, "ig_canvas.h") == 0 || strcmp(hdr_file, "ig_anim.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_canvas.h") == 0 || strcmp(hdr_file, "ig_anim.h") == 0 ||
+               strcmp(hdr_file, "ig_smooth.h") == 0) {
         *out_cat = "Rendering"; *out_chap = "canvas-motion";
     } else if (strcmp(hdr_file, "ig_theme.h") == 0 || strcmp(hdr_file, "ig_vector.h") == 0 ||
                strcmp(hdr_file, "ig_shader.h") == 0 || strcmp(hdr_file, "ig_shader_transpile.h") == 0 ||
@@ -1022,6 +1123,22 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
     if (strcmp(pname, "row_height_rem") == 0)  return "Fixed height of each virtualized row in rem.";
     if (strcmp(pname, "overscan") == 0)     return "Extra rows kept mounted above and below the viewport.";
     if (strcmp(pname, "doc") == 0)          return "Target gap-buffer document handle.";
+    if (strcmp(pname, "act") == 0)          return "Target scope-owned ig_action_t mutation handle.";
+    if (strcmp(pname, "req") == 0)          return "Value-type async request completion handle.";
+    if (strcmp(pname, "arg") == 0)          return "Optional payload argument passed to the action runner and rollback hooks.";
+    if (strcmp(pname, "res") == 0)          return "Target scope-owned ig_resource_t async data handle.";
+    if (strcmp(pname, "ch") == 0)           return "Target scope-owned ig_channel_t duplex wire channel.";
+    if (strcmp(pname, "tp") == 0)           return "Transport vtable implementing connect, send_raw, close, and destroy.";
+    if (strcmp(pname, "req_id") == 0)       return "Monotonic non-zero RPC correlation identifier.";
+    if (strcmp(pname, "trace_ndjson") == 0) return "Recorded NDJSON trace text driving replay connect, match, and stream frames.";
+    if (strcmp(pname, "trace_len") == 0)    return "Byte length of trace_ndjson.";
+    if (strcmp(pname, "chaos_cfg") == 0)    return "Optional deterministic network chaos settings (NULL inherits context chaos).";
+    if (strcmp(pname, "event_key") == 0)    return "Monotonic event identifier used to deduplicate toasts across window remounts.";
+    if (strcmp(pname, "bank") == 0)         return "Fixed-capacity multi-channel stream smoother bank (up to 64 channels).";
+    if (strcmp(pname, "dt_sec") == 0)       return "Elapsed frame delta time in seconds (clamped safely internally).";
+    if (strcmp(pname, "acc") == 0)          return "Wrap-safe monotonic phase integrator state.";
+    if (strcmp(pname, "phase_io") == 0)     return "In/out pointer to the current wrapped shader phase in radians.";
+    if (strcmp(pname, "mod_val") == 0)      return "Non-negative audio or telemetry modulation value scaling phase speed.";
     if (strcmp(pname, "agent") == 0)        return "Target scope-owned ig_agent_t controller.";
     if (strcmp(pname, "req_token") == 0)    return "Monotonic uint64 request generation token matching ig_agent_active_token().";
     if (strcmp(pname, "endpoint") == 0)     return "OpenAI-compatible completions endpoint URL.";

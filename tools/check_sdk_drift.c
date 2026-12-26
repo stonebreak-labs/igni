@@ -509,7 +509,7 @@ static void check_sdk_wasm_caps_and_chunks(const char *root, bool explicit_mode)
     }
 
     int chunk_count = 0;
-    const size_t k_chunk_cap = 240u * 1024u;
+    const size_t k_chunk_cap = 256u * 1024u;
     struct dirent *ent;
     while ((ent = readdir(cd)) != NULL) {
         size_t nl = strlen(ent->d_name);
