@@ -1864,11 +1864,30 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w
     bool hidden = ((states & IG_A11Y_STATE_HIDDEN) != 0u) || (eff_op < 0.10f);
     bool disabled = parent_dis || ((states & IG_A11Y_STATE_DISABLED) != 0u);
     bool bg_opaque = false;
-    if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
-        ig_rgba_t bgc = (st->bg_tok != (uint8_t)IG_TOK_NONE)
-                      ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok) : st->bg_color;
-        if (bgc.a * eff_op >= 0.92f) bg_opaque = true;
+    bool bg_occludes = false;
+    {
+        float bg_a = 0.0f;
+        const ig_style_ext_t *sx = ig_node_style_ext_ro(ctx, idx);
+        if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
+            ig_rgba_t bgc = (st->bg_tok != (uint8_t)IG_TOK_NONE)
+                          ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok) : st->bg_color;
+            bg_a = bgc.a * eff_op;
+        } else if ((st->bg_kind == (uint8_t)IG_BG_LINEAR_GRAD ||
+                    st->bg_kind == (uint8_t)IG_BG_RADIAL_GRAD) && sx) {
+            for (uint8_t k = 0u; k < sx->grad_stop_count && k < 4u; k++) {
+                float sa = sx->grad_stops[k].color.a * eff_op;
+                if (sa > bg_a) bg_a = sa;
+            }
+        }
+        bool has_blur = (sx != NULL && sx->backdrop_blur_px > 0.5f && eff_op > 0.15f);
+        bool is_media_occ = (n->kind[idx] == IG_NODE_IMAGE ||
+                             n->kind[idx] == IG_NODE_SHADER ||
+                             n->kind[idx] == IG_NODE_CUSTOM) && eff_op > 0.15f;
+        if (bg_a >= 0.92f) bg_opaque = true;
+        else if (bg_a > 0.15f || has_blur || is_media_occ) bg_occludes = true;
     }
+    int paint_z = (int)st->z_index * 2 +
+                  (n->layout_hot[idx].pos == (uint8_t)IG_POS_STICKY ? 1 : 0);
     const char *lbl = ig_node_a11y_label_ro(ctx, idx);
     const char *txt = ig_node_text_ro(ctx, idx);
     const char *label = lbl ? lbl : (txt ? txt : "");
@@ -1888,9 +1907,15 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w
                  (double)vis.x, (double)vis.y, (double)vis.w, (double)vis.h);
         ig_str_buf_append_cstr(out, vbuf);
     }
-    if (hidden)    ig_str_buf_append_cstr(out, ",\"hidden\":true");
-    if (disabled)  ig_str_buf_append_cstr(out, ",\"disabled\":true");
-    if (bg_opaque) ig_str_buf_append_cstr(out, ",\"opaque\":true");
+    if (paint_z != 0) {
+        char zbuf[24];
+        snprintf(zbuf, sizeof(zbuf), ",\"z\":%d", paint_z);
+        ig_str_buf_append_cstr(out, zbuf);
+    }
+    if (hidden)      ig_str_buf_append_cstr(out, ",\"hidden\":true");
+    if (disabled)    ig_str_buf_append_cstr(out, ",\"disabled\":true");
+    if (bg_opaque)   ig_str_buf_append_cstr(out, ",\"opaque\":true");
+    if (bg_occludes) ig_str_buf_append_cstr(out, ",\"occludes\":true");
     if (n->kind[idx] == IG_NODE_TEXT) {
         const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
         if (cn) {

@@ -35,6 +35,7 @@
 
 #define CHK_MAX_FINDINGS 24
 #define CHK_MAX_ROUTES   32
+#define CHK_MAX_APP_ARGS 16
 
 typedef struct {
     char step[16];
@@ -254,9 +255,24 @@ static const char *cj_find_key(const char *start, const char *end, const char *k
     return ig_tool_json_find_key(start, end, key);
 }
 
+static const char *cj_json_root(const char *js) {
+    if (!js) return NULL;
+    const char *best = NULL;
+    for (const char *p = js; *p; ) {
+        while (*p == ' ' || *p == '\t' || *p == '\r' || *p == '\n') p++;
+        if (*p == '{') {
+            if (strstr(p, "\"ok\":") != NULL) best = p;
+            else if (!best) best = p;
+        }
+        const char *nl = strchr(p, '\n');
+        if (!nl) break;
+        p = nl + 1;
+    }
+    return best ? best : strchr(js, '{');
+}
+
 static bool cj_get_bool(const char *js, const char *key, bool fallback) {
-    if (!js) return fallback;
-    const char *s = strchr(js, '{');
+    const char *s = cj_json_root(js);
     if (!s) return fallback;
     const char *v = cj_find_key(s + 1, js + strlen(js), key);
     if (!v) return fallback;
@@ -266,8 +282,7 @@ static bool cj_get_bool(const char *js, const char *key, bool fallback) {
 }
 
 static int cj_get_int(const char *js, const char *key, int fallback) {
-    if (!js) return fallback;
-    const char *s = strchr(js, '{');
+    const char *s = cj_json_root(js);
     if (!s) return fallback;
     const char *v = cj_find_key(s + 1, js + strlen(js), key);
     return v ? atoi(v) : fallback;
@@ -275,8 +290,7 @@ static int cj_get_int(const char *js, const char *key, int fallback) {
 
 static bool cj_get_str(const char *js, const char *key, char *out, size_t cap) {
     if (out && cap > 0u) out[0] = '\0';
-    if (!js) return false;
-    const char *s = strchr(js, '{');
+    const char *s = cj_json_root(js);
     if (!s) return false;
     const char *v = cj_find_key(s + 1, js + strlen(js), key);
     if (!v || *v != '"') return false;
@@ -284,8 +298,7 @@ static bool cj_get_str(const char *js, const char *key, char *out, size_t cap) {
 }
 
 static int cj_count_array_objs(const char *js, const char *key) {
-    if (!js) return 0;
-    const char *s = strchr(js, '{');
+    const char *s = cj_json_root(js);
     if (!s) return 0;
     const char *end = js + strlen(js);
     const char *arr = cj_find_key(s + 1, end, key);
@@ -330,8 +343,7 @@ static void cj_push_finding(chk_finding_t *list, int *count, const char *step,
 static void cj_extract_array_findings(const char *js, const char *arr_key,
                                       const char *step, int max_take,
                                       chk_finding_t *list, int *count) {
-    if (!js) return;
-    const char *s = strchr(js, '{');
+    const char *s = cj_json_root(js);
     if (!s) return;
     const char *end = js + strlen(js);
     const char *arr = cj_find_key(s + 1, end, arr_key);
@@ -409,6 +421,8 @@ static void chk_usage(void) {
            "Chains build + lint + verify + audit --explore --dynamic-gate (+ --ref / --wasm) in ONE command.\n\n"
            "Options:\n"
            "  --routes <list>           Comma-separated routes to verify & explore\n"
+           "  --size <WxH>              Viewport size for audit & live-tick gate (default 1280x760)\n"
+           "  --app-arg <ARG>           Extra arg forwarded to target app (repeatable, up to 16)\n"
            "  --wasm <site-dir>         Also run native-vs-browser WASM parity gate\n"
            "  --stress-text             Forward --stress-text to igni verify\n"
            "  --no-dynamic-gate         Skip live-tick remount, click-cancel & resize gate\n"
@@ -439,6 +453,9 @@ static void chk_cleanup_temp_dir(const char *dir) {
 
 typedef struct {
     const char *target, *routes_csv, *wasm_dir, *screenshots_dir, *contact_sheet, *ref_sheet, *sdk_dir, *ref_path;
+    const char *size_str;
+    const char *app_args[CHK_MAX_APP_ARGS];
+    int         app_argc;
     double      max_diff_mae;
     bool        stress_text, dynamic_gate, release_mode, json_mode;
     bool        is_dir, is_csrc, is_bin;
@@ -549,13 +566,14 @@ static void chk_step_verify(chk_state_t *st) {
         snprintf(view_specs[nviews++], 192u, "default:");
     }
 
-    char *vav[CHK_MAX_ROUTES * 2 + 24];
+    char *vav[CHK_MAX_ROUTES * 2 + CHK_MAX_APP_ARGS * 2 + 28];
     int va = 0;
     vav[va++] = st->self_exe;
     vav[va++] = "verify";
     vav[va++] = "--json";
     vav[va++] = "--bin";
     vav[va++] = st->bin_path;
+    for (int i = 0; i < st->app_argc; i++) { vav[va++] = "--app-arg"; vav[va++] = (char *)st->app_args[i]; }
     for (int i = 0; i < nviews; i++) { vav[va++] = "--view"; vav[va++] = view_specs[i]; }
     vav[va++] = "--viewports"; vav[va++] = "310x620,760x620,1280x760";
     vav[va++] = "--dpi";       vav[va++] = "1.0,1.25";
@@ -582,6 +600,98 @@ static void chk_step_verify(chk_state_t *st) {
     free(vx.out);
 }
 
+static void chk_parse_audit_routes(const char *js, chk_state_t *st, bool emit_failures) {
+    const char *s = cj_json_root(js);
+    if (!s) return;
+    const char *end = js + strlen(js);
+    const char *arr = cj_find_key(s + 1, end, "routes");
+    if (!arr || *arr != '[') return;
+    int r_count = 0, sum_ctrl = 0, sum_ov = 0, sum_def = 0;
+    const char *p = arr + 1;
+    while (p < end) {
+        while (p < end && (isspace((unsigned char)*p) || *p == ',')) p++;
+        if (p >= end || *p == ']') break;
+        if (*p != '{') break;
+        const char *os = p + 1;
+        const char *q = os;
+        int d = 1;
+        while (q < end && d > 0) {
+            if (*q == '"') { q = cj_skip_str(q); continue; }
+            if (*q == '{') d++;
+            else if (*q == '}') d--;
+            q++;
+        }
+        const char *oe = (d == 0) ? (q - 1) : q;
+        r_count++;
+        const char *v;
+        if ((v = cj_find_key(os, oe, "controls_tested")) != NULL) sum_ctrl += atoi(v);
+        if ((v = cj_find_key(os, oe, "overlays_tested")) != NULL) sum_ov   += atoi(v);
+        int r_def = 0;
+        if ((v = cj_find_key(os, oe, "defect_count")) != NULL) { r_def = atoi(v); sum_def += r_def; }
+
+        bool r_ok = true;
+        if ((v = cj_find_key(os, oe, "ok")) != NULL && strncmp(v, "false", 5) == 0) r_ok = false;
+        if (emit_failures && !r_ok) {
+            char route[128] = "/";
+            if ((v = cj_find_key(os, oe, "route")) && *v == '"') cj_parse_str(v, route, sizeof(route));
+            char rerr[256] = "";
+            if ((v = cj_find_key(os, oe, "error")) && *v == '"') cj_parse_str(v, rerr, sizeof(rerr));
+            if (rerr[0]) {
+                cj_push_finding(st->findings, &st->finding_count, "audit", "AUDIT_ROUTE_ERROR",
+                                route, rerr, "");
+            }
+            bool rt_ok = true;
+            if ((v = cj_find_key(os, oe, "roundtrip_ok")) != NULL && strncmp(v, "false", 5) == 0) rt_ok = false;
+            if (!rt_ok) {
+                double dl_pct = 0.0, rt_pct = 0.0;
+                int diff_px = 0, max_ch = 0;
+                if ((v = cj_find_key(os, oe, "dark_light_pct")) != NULL) dl_pct = atof(v);
+                if ((v = cj_find_key(os, oe, "roundtrip_pct")) != NULL) rt_pct = atof(v);
+                if ((v = cj_find_key(os, oe, "diff_pixels")) != NULL) diff_px = atoi(v);
+                if ((v = cj_find_key(os, oe, "max_channel_delta")) != NULL) max_ch = atoi(v);
+                if (dl_pct < 5.0) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Dark vs Light renders differed by %.2f%% (< 5.00%% required; check theme tokens/shader u_theme_bg)",
+                             dl_pct);
+                    cj_push_finding(st->findings, &st->finding_count, "audit", "THEME_NO_DIFF", route, msg, "");
+                }
+                if (rt_pct > 0.0 || diff_px > 0 || max_ch > 0) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Dark -> Light -> Dark roundtrip drifted %.4f%% (%d diff px, max_channel_delta=%d; expected 0)",
+                             rt_pct, diff_px, max_ch);
+                    cj_push_finding(st->findings, &st->finding_count, "audit", "THEME_ROUNDTRIP_DRIFT", route, msg, "");
+                }
+            }
+            bool flk_ok = true;
+            int flk_n = 0;
+            if ((v = cj_find_key(os, oe, "flicker_ok")) != NULL && strncmp(v, "false", 5) == 0) flk_ok = false;
+            if ((v = cj_find_key(os, oe, "flicker_frames")) != NULL) flk_n = atoi(v);
+            if (!flk_ok || flk_n > 0) {
+                char msg[256];
+                snprintf(msg, sizeof(msg),
+                         "Steady-cursor frame hash changed on %d consecutive frames (expected 0)", flk_n);
+                cj_push_finding(st->findings, &st->finding_count, "audit", "STEADY_CURSOR_FLICKER", route, msg, "");
+            }
+            bool aud_ok = true;
+            int issues = 0;
+            if ((v = cj_find_key(os, oe, "audit_ok")) != NULL && strncmp(v, "false", 5) == 0) aud_ok = false;
+            if ((v = cj_find_key(os, oe, "issues")) != NULL) issues = atoi(v);
+            if (!aud_ok && r_def == 0) {
+                char msg[256];
+                snprintf(msg, sizeof(msg), "Static baseline audit failed (%d issue%s)", issues, issues == 1 ? "" : "s");
+                cj_push_finding(st->findings, &st->finding_count, "audit", "BASELINE_AUDIT_FAILED", route, msg, "");
+            }
+        }
+        p = q;
+    }
+    if (r_count > st->audit_routes)    st->audit_routes   = r_count;
+    if (sum_ctrl > st->audit_controls) st->audit_controls = sum_ctrl;
+    if (sum_ov > st->audit_overlays)   st->audit_overlays = sum_ov;
+    if (sum_def > st->audit_defects)   st->audit_defects  = sum_def;
+}
+
 static void chk_step_audit_ref_wasm(chk_state_t *st) {
     char ref_temp_dir[256] = "";
     const char *audit_sdir = st->screenshots_dir;
@@ -595,14 +705,15 @@ static void chk_step_audit_ref_wasm(chk_state_t *st) {
         st->audit_skip = true;
         st->audit_ok   = false;
     } else {
-        char *aav[28];
+        char *aav[CHK_MAX_APP_ARGS * 2 + 28];
         int aa = 0;
         aav[aa++] = st->self_exe; aav[aa++] = "audit";
         aav[aa++] = "--bin";      aav[aa++] = st->bin_path;
-        aav[aa++] = "--size";     aav[aa++] = "1280x760";
+        aav[aa++] = "--size";     aav[aa++] = (st->size_str && st->size_str[0]) ? (char *)st->size_str : "1280x760";
         aav[aa++] = "--explore";
         if (st->dynamic_gate) aav[aa++] = "--dynamic-gate";
         aav[aa++] = "--json";
+        for (int i = 0; i < st->app_argc; i++) { aav[aa++] = "--app-arg"; aav[aa++] = (char *)st->app_args[i]; }
         if (st->routes_csv && st->routes_csv[0]) { aav[aa++] = "--routes"; aav[aa++] = (char *)st->routes_csv; }
         if (audit_sdir && audit_sdir[0]) { aav[aa++] = "--screenshots-dir"; aav[aa++] = (char *)audit_sdir; }
         if (st->eff_sheet[0]) { aav[aa++] = "--contact-sheet"; aav[aa++] = st->eff_sheet; }
@@ -618,13 +729,14 @@ static void chk_step_audit_ref_wasm(chk_state_t *st) {
         st->audit_defects  = cj_get_int(ax.out, "defect_count", 0);
         (void)cj_get_str(ax.out, "contact_sheet", st->reported_sheet, sizeof(st->reported_sheet));
         st->audit_ok       = (ax.rc == 0) && cj_get_bool(ax.out, "ok", false);
+        int before = st->finding_count;
         if (!st->audit_ok) {
-            int before = st->finding_count;
             cj_extract_array_findings(ax.out, "defects", "audit", 5, st->findings, &st->finding_count);
-            if (st->finding_count == before) {
-                cj_push_finding(st->findings, &st->finding_count, "audit", "AUDIT_FAILED", st->bin_path,
-                                ax.err[0] ? ax.err : "igni audit --explore failed", "");
-            }
+        }
+        chk_parse_audit_routes(ax.out, st, !st->audit_ok);
+        if (!st->audit_ok && st->finding_count == before) {
+            cj_push_finding(st->findings, &st->finding_count, "audit", "AUDIT_FAILED", st->bin_path,
+                            ax.err[0] ? ax.err : "igni audit --explore failed", "");
         }
         free(ax.out);
     }
@@ -809,7 +921,14 @@ int igni_cmd_check(int argc, char **argv) {
             chk_usage();
             return 0;
         } else if (strcmp(argv[i], "--routes") == 0 && i + 1 < argc)          st.routes_csv = argv[++i];
-        else if (strcmp(argv[i], "--wasm") == 0 && i + 1 < argc)              st.wasm_dir = argv[++i];
+        else if (strcmp(argv[i], "--size") == 0 && i + 1 < argc)              st.size_str = argv[++i];
+        else if (strcmp(argv[i], "--app-arg") == 0 && i + 1 < argc) {
+            if (st.app_argc >= CHK_MAX_APP_ARGS) {
+                fprintf(stderr, "igni check: too many --app-arg options (max %d)\n", CHK_MAX_APP_ARGS);
+                return 2;
+            }
+            st.app_args[st.app_argc++] = argv[++i];
+        } else if (strcmp(argv[i], "--wasm") == 0 && i + 1 < argc)            st.wasm_dir = argv[++i];
         else if (strcmp(argv[i], "--screenshots-dir") == 0 && i + 1 < argc)   st.screenshots_dir = argv[++i];
         else if (strcmp(argv[i], "--contact-sheet") == 0 && i + 1 < argc)     st.contact_sheet = argv[++i];
         else if (strcmp(argv[i], "--ref-sheet") == 0 && i + 1 < argc)         st.ref_sheet = argv[++i];

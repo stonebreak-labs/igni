@@ -30,9 +30,10 @@ Never write ad-hoc bash/`ctl` screenshot scripts or inspect 15 separate PNGs. Ru
 ./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
 # -> Inspect ONE image: read_file("/tmp/chk/contact_sheet.png")
 
-# Optional: restrict routes, stitch 3-column [Reference | Current | Diff Heatmap], or check WASM parity
+# Optional: restrict routes, pass multi-mode binary args & popout size, stitch --ref diff, or check WASM parity
 ./bin/igni check examples/flagship_site --routes "/,#/components,#/docs" \
   --stress-text --screenshots-dir /tmp/chk --json
+./bin/igni check ./bin/my-app --app-arg --library --size 420x560 --screenshots-dir /tmp/pop --json
 ./bin/igni check examples/my-app --ref ./refs/baseline.png --screenshots-dir /tmp/diff --json
 ./bin/igni check examples/my-app --wasm ./site --stress-text --screenshots-dir /tmp/chk --json
 ```

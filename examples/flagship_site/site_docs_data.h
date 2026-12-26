@@ -616,7 +616,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "All " IG_BENCH_TOOL_COUNT_STR " pure-C11 indexing, build, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static binary.",
         .badge        = "Ch. 14",
         .lead         = "Igni packs all " IG_BENCH_TOOL_COUNT_STR " indexing, build, live studio, shader, and verification commands into one zero-dependency C11 executable (`igni`, " IG_BENCH_IGNI_MUSL_STR " static `musl` binary). Instead of stitching together separate code indexers, JS bundlers, Storybook servers, linters, and headless browser harnesses, humans and AI coding agents run the same sub-second native loop from an empty directory to Linux and freestanding WebAssembly.",
-        .body_a       = "Everyday work follows a three-command loop: orient in under 15 ms with `igni index` and offline `igni doc`; build and iterate live in under 2 ms with `igni build` and `igni workbench` (`--live` or non-blocking `--detach`); and verify layout, hostile text wrapping, live-tick click stability, shader contrast, opened overlays, and visual reference diffs (`--ref`) in one pass with `igni check`.",
+        .body_a       = "Everyday work follows a three-command loop: orient in under 15 ms with `igni index` and offline `igni doc`; build and iterate live in under 2 ms with `igni build` and `igni workbench` (`--live` or non-blocking `--detach`); and verify layout, hostile text wrapping, live-tick click stability, shader contrast, opened overlays, multi-mode binary flags (`--app-arg`, `--size`), and visual reference diffs (`--ref`) in one pass with `igni check`.",
         .heading_b    = "The Everyday Three-Command Loop",
         .body_b       = "Scaffold from a production blueprint, jump straight to exact line spans, edit with instant hot reloads, and let a single verification pass catch regressions before you ship.",
         .code_title   = "tools/everyday_loop.sh",
@@ -629,7 +629,8 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "igni workbench my-studio --detach --json\n"
             "\n"
             "# 3. Verify build, strict lint, hostile text, live ticks, overlays, and contact sheet\n"
-            "igni check my-studio --stress-text --screenshots-dir /tmp/chk --json",
+            "igni check my-studio --stress-text --screenshots-dir /tmp/chk --json\n"
+            "#    Multi-mode binary or popout size: add repeatable --app-arg <ARG> and --size <WxH>",
         .demo_title   = "Try It Live: igni Workflow Explorer",
         .demo_caption = "Pick a workflow stage below to inspect ready-to-copy commands and live timings.",
     },

@@ -36,6 +36,7 @@ typedef struct {
     bool     hidden;
     bool     disabled;
     bool     opaque;
+    bool     occludes;
     bool     has_fg;
     bool     bold;
     uint8_t  fg_r, fg_g, fg_b;
@@ -43,6 +44,8 @@ typedef struct {
     float    font_px;
     float    rx, ry, rw, rh;
     float    vx, vy, vw, vh;
+    int      z;
+    int      depth;
     int      parent_idx;
     char     label[64];
 } px_node_t;
@@ -163,6 +166,9 @@ static const char *px_parse_tree_rec(const char *p, const char *end, int parent_
     nd.hidden   = extract_span_bool(obj_s, obj_e, "hidden", false);
     nd.disabled = extract_span_bool(obj_s, obj_e, "disabled", false);
     nd.opaque   = extract_span_bool(obj_s, obj_e, "opaque", false);
+    nd.occludes = nd.opaque || extract_span_bool(obj_s, obj_e, "occludes", false);
+    nd.z        = extract_span_int(obj_s, obj_e, "z", 0);
+    nd.depth    = (parent_idx >= 0 && parent_idx < out->count) ? (out->items[parent_idx].depth + 1) : 0;
     (void)extract_span_rect4(obj_s, obj_e, "rect", &nd.rx, &nd.ry, &nd.rw, &nd.rh);
     if (!extract_span_rect4(obj_s, obj_e, "vis", &nd.vx, &nd.vy, &nd.vw, &nd.vh)) {
         nd.vx = nd.rx; nd.vy = nd.ry; nd.vw = nd.rw; nd.vh = nd.rh;
@@ -216,14 +222,47 @@ static bool px_rect_overlap(const px_node_t *a, const px_node_t *b, float min_fr
     return area_a > 1.0f && (iw * ih) >= area_a * min_frac_a;
 }
 
+/* Exact paint-order comparator matching ig_render_plan.c (z_index*2 + sticky, DOM tie-break).
+ * Returns true iff node o_idx paints strictly AFTER (above) node n_idx and is not an ancestor of n_idx. */
+static bool px_paints_after(const px_tree_t *t, int o_idx, int n_idx) {
+    if (o_idx == n_idx || o_idx < 0 || n_idx < 0) return false;
+    int a = o_idx;
+    int b = n_idx;
+    int da = t->items[a].depth;
+    int db = t->items[b].depth;
+    while (da > db && a >= 0) { a = t->items[a].parent_idx; da--; }
+    while (db > da && b >= 0) { b = t->items[b].parent_idx; db--; }
+    if (a == b) {
+        return t->items[o_idx].depth > t->items[n_idx].depth;
+    }
+    while (a >= 0 && b >= 0 && t->items[a].parent_idx != t->items[b].parent_idx) {
+        a = t->items[a].parent_idx;
+        b = t->items[b].parent_idx;
+    }
+    if (a < 0 || b < 0) return false;
+    if (t->items[a].z != t->items[b].z) {
+        return t->items[a].z > t->items[b].z;
+    }
+    return a > b;
+}
+
 static bool px_is_covered_after(const px_tree_t *t, int idx) {
     const px_node_t *nd = &t->items[idx];
-    for (int j = idx + 1; j < t->count; j++) {
+    float cx = nd->vx + nd->vw * 0.5f;
+    float cy = nd->vy + nd->vh * 0.5f;
+    for (int j = 0; j < t->count; j++) {
+        if (j == idx) continue;
         const px_node_t *o = &t->items[j];
-        if (!o->in_vp || o->hidden || !o->opaque) continue;
-        if (o->vx <= nd->vx + 1.0f && o->vy <= nd->vy + 1.0f &&
-            (o->vx + o->vw) >= (nd->vx + nd->vw) - 1.0f &&
-            (o->vy + o->vh) >= (nd->vy + nd->vh) - 1.0f) {
+        if (!o->in_vp || !o->occludes) continue;
+        /* Cheap AABB rejection before tree-ancestor paint-order walk */
+        if (o->vx + o->vw <= nd->vx || o->vx >= nd->vx + nd->vw ||
+            o->vy + o->vh <= nd->vy || o->vy >= nd->vy + nd->vh) {
+            continue;
+        }
+        bool center_hit = (cx >= o->vx && cx <= o->vx + o->vw &&
+                           cy >= o->vy && cy <= o->vy + o->vh);
+        if (!center_hit && !px_rect_overlap(nd, o, 0.20f)) continue;
+        if (px_paints_after(t, j, idx)) {
             return true;
         }
     }
@@ -233,16 +272,21 @@ static bool px_is_covered_after(const px_tree_t *t, int idx) {
 static bool px_overlaps_live_backdrop(const px_tree_t *t, int tidx, int *out_bidx) {
     const px_node_t *tn = &t->items[tidx];
     int last_b = -1;
-    for (int i = 0; i < tidx; i++) {
+    for (int i = 0; i < t->count; i++) {
+        if (i == tidx) continue;
         const px_node_t *b = &t->items[i];
         if (!b->in_vp) continue;
         if (b->kind != PX_KIND_SHADER && b->kind != PX_KIND_IMAGE) continue;
-        if (px_rect_overlap(tn, b, 0.25f)) last_b = i;
+        if (!px_rect_overlap(tn, b, 0.25f)) continue;
+        if (!px_paints_after(t, tidx, i)) continue;
+        if (last_b < 0 || px_paints_after(t, i, last_b)) last_b = i;
     }
     if (last_b < 0) return false;
     /* If an opaque ancestor painted AFTER the backdrop covers this text, static audit covers it */
-    for (int a = tn->parent_idx; a > last_b && a >= 0; a = t->items[a].parent_idx) {
-        if (t->items[a].opaque && !t->items[a].hidden && px_rect_overlap(tn, &t->items[a], 0.85f)) {
+    for (int a = tn->parent_idx; a >= 0; a = t->items[a].parent_idx) {
+        if (t->items[a].opaque && !t->items[a].hidden &&
+            px_paints_after(t, a, last_b) &&
+            px_rect_overlap(tn, &t->items[a], 0.85f)) {
             return false;
         }
     }

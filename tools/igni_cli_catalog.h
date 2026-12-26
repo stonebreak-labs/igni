@@ -47,7 +47,7 @@
       "Zero-config sub-second .so & live GLSL 450 hot-reload studio with Inspector, pins & A/B review", \
       "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
     X(check, \
-      "check <app-dir-or-bin> [--routes <list>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--json]", \
+      "check <app-dir-or-bin> [--routes <list>] [--size <WxH>] [--app-arg <arg>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--json]", \
       "One-command gate: build + lint + verify (--stress-text) + audit --explore + Contact-Sheet PNG", \
       "Build, lint, stress-verify, explore & stitch 1 contact sheet") \
     X(lint, \

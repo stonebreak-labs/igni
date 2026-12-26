@@ -119,12 +119,14 @@ static void dyn_check_remounts(const char *sock, const char *sdir, const char *s
 static void dyn_run_resize_recovery(const char *sock, const char *sdir, const char *slug,
                                     const char *size_str, route_result_t *res) {
     int orig_w = 1280, orig_h = 760;
-    if (size_str && size_str[0]) (void)sscanf(size_str, "%dx%d", &orig_w, &orig_h);
-    if (orig_w < 200) orig_w = 1280;
-    if (orig_h < 200) orig_h = 760;
+    if (!size_str || !size_str[0] || sscanf(size_str, "%dx%d", &orig_w, &orig_h) != 2 ||
+        orig_w < 32 || orig_h < 24) {
+        orig_w = 1280;
+        orig_h = 760;
+    }
 
-    int mid_w = (orig_w > 520) ? 450 : 1040;
-    int mid_h = (orig_w > 520) ? 540 : 700;
+    int mid_w = (orig_w > 520) ? 450 : ((orig_w < 960) ? 1040 : orig_w);
+    int mid_h = (orig_h < 200) ? orig_h : ((orig_w > 520) ? 540 : 700);
 
     char cmd_mid[64], cmd_back[64];
     snprintf(cmd_mid, sizeof(cmd_mid), "resize %d %d", mid_w, mid_h);

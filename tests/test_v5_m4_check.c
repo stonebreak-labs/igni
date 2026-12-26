@@ -773,8 +773,9 @@ static void test_real_apps_and_musl_parity(void) {
         char *mo1 = NULL;
         int mrc1 = run_capture(m1, &mo1);
         CHECK(mrc1 == 0 && mo1 && strstr(mo1, "--ref") != NULL &&
-              strstr(mo1, "--max-diff-mae") != NULL && strstr(mo1, "--no-dynamic-gate") != NULL,
-              "static bin/musl/igni check --help exposes all M4 flags");
+              strstr(mo1, "--max-diff-mae") != NULL && strstr(mo1, "--no-dynamic-gate") != NULL &&
+              strstr(mo1, "--app-arg") != NULL && strstr(mo1, "--size") != NULL,
+              "static bin/musl/igni check --help exposes all M4 + dogfooding flags");
         free(mo1);
 
         char *m2[] = {
@@ -790,6 +791,338 @@ static void test_real_apps_and_musl_parity(void) {
     }
 }
 
+/* ==================== Test 6: High-Z Overlay Occlusion Guard for SHADER_BACKDROP_CONTRAST ==================== */
+
+static void test_shader_contrast_overlay_occlusion(void) {
+    printf("  [6/8] Open high-z dialog/drawer over IG_SHADER_CANVAS triggers 0 false SHADER_BACKDROP_CONTRAST\n");
+    const char *dir = "/tmp/test_m4_shader_occl";
+    char sdir[256], frag[256], src[256], bin[256];
+    snprintf(sdir, sizeof(sdir), "%s/shaders", dir);
+    snprintf(frag, sizeof(frag), "%.220s/dark_bg.frag", sdir);
+    snprintf(src, sizeof(src), "%s/main.c", dir);
+    snprintf(bin, sizeof(bin), "%s/occl_shader_app", dir);
+    (void)mkdir(dir, 0755);
+    (void)mkdir(sdir, 0755);
+
+    const char *shader_src =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px;\n"
+        "    vec4 u_clip_rect;\n"
+        "    vec4 u_clip_radii;\n"
+        "    vec4 u_radii;\n"
+        "    vec4 u_time_dpi;\n"
+        "    vec4 u_flags;\n"
+        "    vec4 u_theme_bg;\n"
+        "    vec4 u_theme_accent;\n"
+        "    vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    vec3 base = mix(vec3(0.04, 0.05, 0.08), vec3(0.94, 0.95, 0.97), step(0.5, u_theme_bg.r));\n"
+        "    out_color = vec4(base, 1.0);\n"
+        "}\n";
+
+    /* Background text over IG_SHADER_CANVAS (z_index = 10) is occluded by a higher-z
+     * open drawer/dialog (z_index = 600) containing a solid bright white button directly
+     * over the hidden cyan text — must produce 0 SHADER_BACKDROP_CONTRAST false positives!
+     * Also pass --unoccluded-bad to prove unoccluded low-contrast text over the same shader
+     * STILL fails SHADER_BACKDROP_CONTRAST 100% of the time. */
+    const char *app_src =
+        "#include <igni/igni.h>\n"
+        "#include <string.h>\n"
+        "#include \"shaders/dark_bg.h\"\n"
+        "static bool g_bad_unoccluded = false;\n"
+        "static void on_noop(ig_ev_t *ev, void *ud) { (void)ev; (void)ud; }\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+        "    (void)ud;\n"
+        "    ig_shader_desc_t sd = ig_shader_desc_dark_bg(\"test.dark_bg\");\n"
+        "    ig_shader_t sh = ig_shader_register(ctx, &sd);\n"
+        "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+        "        IG_BOX(&(ig_box_t){\n"
+        "            .layout = { .dir = IG_DIR_COL, .fill = true },\n"
+        "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
+        "            .role   = IG_A11Y_ROLE_REGION, .a11y_label = \"OcclApp\",\n"
+        "        }) {\n"
+        "            /* High-z open side drawer mounted BEFORE hero in DOM to prove z_index paint order too */\n"
+        "            if (!g_bad_unoccluded) {\n"
+        "                IG_BOX(&(ig_box_t){\n"
+        "                    .layout = { .pos = IG_POS_ABSOLUTE, .inset = ig_pad_px(0.0f),\n"
+        "                                .w = ig_rem(24.0f), .h = ig_pct(100.0f),\n"
+        "                                .dir = IG_DIR_COL, .pad = ig_pad_rem(1.5f), .gap = ig_rem(0.75f) },\n"
+        "                    .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER,\n"
+        "                                .backdrop_blur = 18.0f, .elev = IG_ELEV_3, .z_index = 600 },\n"
+        "                    .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = \"Overlay Drawer\",\n"
+        "                }) {\n"
+        "                    IG_BOX(&(ig_box_t){\n"
+        "                        .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f) },\n"
+        "                        .style  = { .bg_color = ig_rgba(1.0f, 1.0f, 1.0f, 1.0f), .radius_rem = 0.5f },\n"
+        "                    });\n"
+        "                    IG_BUTTON(&(ig_btn_t){ .label = \"Drawer Primary CTA\", .variant = IG_BTN_SOLID, .on_click = on_noop });\n"
+        "                }\n"
+        "            }\n"
+        "            IG_BOX(&(ig_box_t){\n"
+        "                .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.5f), .gap = ig_rem(0.75f) },\n"
+        "                .style  = { .bg_tok = IG_TOK_NONE, .z_index = 10 },\n"
+        "                .role   = IG_A11Y_ROLE_REGION, .a11y_label = \"ShaderHero\",\n"
+        "            }) {\n"
+        "                IG_BOX(&(ig_box_t){\n"
+        "                    .layout = { .pos = IG_POS_ABSOLUTE, .inset = ig_pad_px(0.0f) },\n"
+        "                }) {\n"
+        "                    IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){\n"
+        "                        .shader = sh, .w = ig_pct(100.0f), .h = ig_pct(100.0f),\n"
+        "                        .decorative = true,\n"
+        "                    });\n"
+        "                }\n"
+        "                IG_TEXT(\"Built with Igni v0.5.0\", &(ig_text_t){\n"
+        "                    .role = IG_TYPE_H2,\n"
+        "                    .fg_tok = g_bad_unoccluded ? IG_TOK_NONE : IG_TOK_FG_PRIMARY,\n"
+        "                    .fg_color = ig_rgba(0.08f, 0.09f, 0.12f, 1.0f),\n"
+        "                    .wrap = true,\n"
+        "                });\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "int main(int argc, char **argv) {\n"
+        "    for (int i = 1; i < argc; i++) {\n"
+        "        if (strcmp(argv[i], \"--unoccluded-bad\") == 0) g_bad_unoccluded = true;\n"
+        "    }\n"
+        "    ig_app_desc_t desc = {\n"
+        "        .title = \"OcclShader\", .app_id = \"occl-shader\",\n"
+        "        .default_w = 800.0f, .default_h = 500.0f, .on_mount = mount_app,\n"
+        "    };\n"
+        "    return ig_app_run(&desc, argc, argv);\n"
+        "}\n";
+
+    CHECK(write_text_file(frag, shader_src), "wrote theme-aware dark_bg.frag");
+    CHECK(write_text_file(src, app_src), "wrote shader overlay occlusion test app");
+    CHECK(build_temp_app(dir, bin), "built shader overlay occlusion test app");
+
+    char *av_ok[] = { "./bin/igni", "audit", "--bin", bin, "--size", "800x500", "--json", NULL };
+    char *out_ok = NULL;
+    int rc_ok = run_capture(av_ok, &out_ok);
+    CHECK(out_ok && is_valid_json(out_ok), "occluded shader audit emits strict RFC 8259 JSON");
+    CHECK(out_ok && strstr(out_ok, "SHADER_BACKDROP_CONTRAST") == NULL,
+          "open high-z dialog/drawer over background text triggers 0 false SHADER_BACKDROP_CONTRAST");
+    CHECK(rc_ok == 0 && out_ok && strstr(out_ok, "\"ok\":true") != NULL,
+          "occluded shader audit passes cleanly");
+    free(out_ok);
+
+    char *av_bad[] = { "./bin/igni", "audit", "--bin", bin, "--size", "800x500", "--app-arg", "--unoccluded-bad", "--json", NULL };
+    char *out_bad = NULL;
+    int rc_bad = run_capture(av_bad, &out_bad);
+    CHECK(rc_bad == 1 && out_bad && is_valid_json(out_bad),
+          "unoccluded low-contrast text over IG_SHADER_CANVAS still fails audit");
+    CHECK(out_bad && strstr(out_bad, "SHADER_BACKDROP_CONTRAST") != NULL,
+          "unoccluded low-contrast text still triggers SHADER_BACKDROP_CONTRAST");
+    free(out_bad);
+
+    (void)unlink(bin);
+    (void)unlink(src);
+    (void)unlink(frag);
+    (void)rmdir(sdir);
+    (void)rmdir(dir);
+}
+
+/* ==================== Test 7: Non-Defect Audit Route Failures & Controls Count ==================== */
+
+static void test_audit_non_defect_route_failures_and_controls(void) {
+    printf("  [7/8] igni check forwards THEME_NO_DIFF when defect_count==0 & reports accurate controls\n");
+    const char *dir = "/tmp/test_m4_nodiff";
+    (void)mkdir(dir, 0755);
+    char src[256], bin[256];
+    snprintf(src, sizeof(src), "%s/main.c", dir);
+    snprintf(bin, sizeof(bin), "%s/nodiff_app", dir);
+
+    /* Full-bleed constant dark shader over SURFACE_BASE: static tokens pass, 2 clickable buttons
+     * get tested (controls_tested == 2), defect_count == 0, while Dark & Light renders differ by
+     * < 5% (roundtrip_ok == false -> THEME_NO_DIFF). */
+    char sdir[256], frag[256];
+    snprintf(sdir, sizeof(sdir), "%s/shaders", dir);
+    snprintf(frag, sizeof(frag), "%.220s/const_dark.frag", sdir);
+    (void)mkdir(sdir, 0755);
+    const char *shader_src =
+        "#version 450\n"
+        "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+        "    vec4 u_rect_px;\n"
+        "    vec4 u_clip_rect;\n"
+        "    vec4 u_clip_radii;\n"
+        "    vec4 u_radii;\n"
+        "    vec4 u_time_dpi;\n"
+        "    vec4 u_flags;\n"
+        "    vec4 u_theme_bg;\n"
+        "    vec4 u_theme_accent;\n"
+        "    vec4 u_params[24];\n"
+        "};\n"
+        "layout(location = 0) in vec2 v_uv;\n"
+        "layout(location = 1) in vec2 v_local_px;\n"
+        "layout(location = 2) in vec2 v_screen_px;\n"
+        "layout(location = 0) out vec4 out_color;\n"
+        "void main() {\n"
+        "    out_color = vec4(0.06, 0.07, 0.10, 1.0);\n"
+        "}\n";
+    const char *app_src =
+        "#include <igni/igni.h>\n"
+        "#include \"shaders/const_dark.h\"\n"
+        "static void on_btn_a(ig_ev_t *ev, void *ud) { (void)ev; (void)ud; }\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+        "    (void)ud;\n"
+        "    ig_shader_desc_t sd = ig_shader_desc_const_dark(\"test.const_dark\");\n"
+        "    ig_shader_t sh = ig_shader_register(ctx, &sd);\n"
+        "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+        "        IG_BOX(&(ig_box_t){\n"
+        "            .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.5f), .gap = ig_rem(1.0f) },\n"
+        "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
+        "            .role   = IG_A11Y_ROLE_REGION, .a11y_label = \"StaticColorApp\",\n"
+        "        }) {\n"
+        "            IG_BOX(&(ig_box_t){\n"
+        "                .layout = { .pos = IG_POS_ABSOLUTE, .inset = ig_pad_px(0.0f) },\n"
+        "            }) {\n"
+        "                IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){\n"
+        "                    .shader = sh, .w = ig_pct(100.0f), .h = ig_pct(100.0f),\n"
+        "                    .decorative = true,\n"
+        "                });\n"
+        "            }\n"
+        "            IG_TEXT(\"Constant Theme Surface\", &(ig_text_t){\n"
+        "                .role = IG_TYPE_H2, .fg_color = ig_rgba(0.95f, 0.96f, 0.98f, 1.0f), .wrap = true,\n"
+        "            });\n"
+        "            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f), .align_y = IG_CENTER }) {\n"
+        "                IG_BUTTON(&(ig_btn_t){ .label = \"Run Probe\", .variant = IG_BTN_SOLID, .on_click = on_btn_a });\n"
+        "                IG_BUTTON(&(ig_btn_t){ .label = \"Sync State\", .variant = IG_BTN_SOLID, .on_click = on_btn_a });\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "int main(int argc, char **argv) {\n"
+        "    ig_app_desc_t desc = {\n"
+        "        .title = \"NoDiff\", .app_id = \"no-diff\",\n"
+        "        .default_w = 800.0f, .default_h = 500.0f, .on_mount = mount_app,\n"
+        "    };\n"
+        "    return ig_app_run(&desc, argc, argv);\n"
+        "}\n";
+
+    CHECK(write_text_file(frag, shader_src), "wrote constant dark shader");
+    CHECK(write_text_file(src, app_src), "wrote no-theme-diff test app");
+    CHECK(build_temp_app(dir, bin), "built no-theme-diff test app");
+
+    char *av[] = { "./bin/igni", "check", bin, "--json", NULL };
+    char *out = NULL;
+    int rc = run_capture(av, &out);
+    CHECK(rc == 1 && out && is_valid_json(out), "no-theme-diff check fails with strict RFC 8259 JSON");
+    CHECK(out && strstr(out, "\"defects\":0") != NULL, "audit defect_count is 0");
+    CHECK(out && strstr(out, "\"rule\":\"THEME_NO_DIFF\"") != NULL,
+          "igni check forwards explicit THEME_NO_DIFF finding instead of generic AUDIT_FAILED");
+    CHECK(out && strstr(out, "\"rule\":\"AUDIT_FAILED\"") == NULL,
+          "does not fall back to generic AUDIT_FAILED when route failure reason is known");
+    CHECK(out && strstr(out, "\"controls\":2") != NULL,
+          "steps.audit.controls accurately reports controls_tested == 2 (not 0)");
+    free(out);
+
+    (void)unlink(bin);
+    (void)unlink(src);
+    (void)unlink(frag);
+    (void)rmdir(sdir);
+    (void)rmdir(dir);
+}
+
+/* ==================== Test 8: Repeatable --app-arg & --size Forwarding in igni check ==================== */
+
+static void test_check_app_arg_and_size_forwarding(void) {
+    printf("  [8/8] igni check forwards repeatable --app-arg and --size to verify, audit & live-tick\n");
+    const char *dir  = "/tmp/test_m4_apparg";
+    const char *sdir = "/tmp/test_m4_apparg_shots";
+    (void)mkdir(dir, 0755);
+    (void)mkdir(sdir, 0755);
+    char src[256], bin[256];
+    snprintf(src, sizeof(src), "%s/main.c", dir);
+    snprintf(bin, sizeof(bin), "%s/multimode_app", dir);
+
+    const char *app_src =
+        "#include <igni/igni.h>\n"
+        "#include <string.h>\n"
+        "static void on_act(ig_ev_t *ev, void *ud) { (void)ev; (void)ud; }\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+        "    (void)ud;\n"
+        "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
+        "        IG_BOX(&(ig_box_t){\n"
+        "            .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.75f) },\n"
+        "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },\n"
+        "            .role   = IG_A11Y_ROLE_REGION, .a11y_label = \"LibraryPopout\",\n"
+        "        }) {\n"
+        "            IG_TEXT(\"Library Mode Active\", &(ig_text_t){ .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });\n"
+        "            IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .align_y = IG_CENTER, .wrap = true }) {\n"
+        "                IG_BUTTON(&(ig_btn_t){ .label = \"Queue Track\", .variant = IG_BTN_SOLID, .on_click = on_act });\n"
+        "                IG_BUTTON(&(ig_btn_t){ .label = \"Start Radio\", .variant = IG_BTN_SURFACE, .on_click = on_act });\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "int main(int argc, char **argv) {\n"
+        "    bool got_mode = false, got_flag = false;\n"
+        "    for (int i = 1; i < argc; i++) {\n"
+        "        if (strcmp(argv[i], \"--mode\") == 0 && i + 1 < argc && strcmp(argv[i + 1], \"library\") == 0) got_mode = true;\n"
+        "        if (strcmp(argv[i], \"--popout\") == 0) got_flag = true;\n"
+        "    }\n"
+        "    if (!got_mode || !got_flag) return 3;\n"
+        "    ig_app_desc_t desc = {\n"
+        "        .title = \"MultiMode\", .app_id = \"multi-mode\",\n"
+        "        .default_w = 640.0f, .default_h = 480.0f, .on_mount = mount_app,\n"
+        "    };\n"
+        "    return ig_app_run(&desc, argc, argv);\n"
+        "}\n";
+
+    CHECK(write_text_file(src, app_src), "wrote multi-mode --app-arg test app");
+    CHECK(build_temp_app(dir, bin), "built multi-mode --app-arg test app");
+
+    /* Without --app-arg the binary exits 3 -> igni check must fail */
+    char *av_fail[] = { "./bin/igni", "check", bin, "--json", NULL };
+    char *out_fail = NULL;
+    int rc_fail = run_capture(av_fail, &out_fail);
+    CHECK(rc_fail == 1 && out_fail && strstr(out_fail, "\"ok\":false") != NULL,
+          "multi-mode binary fails igni check when required --app-arg is omitted");
+    free(out_fail);
+
+    /* With repeatable --app-arg and custom --size 640x480 -> passes all steps & captures 640x480 PNG */
+    char *av_ok[] = {
+        "./bin/igni", "check", bin,
+        "--app-arg", "--mode", "--app-arg", "library", "--app-arg", "--popout",
+        "--size", "640x480",
+        "--screenshots-dir", (char *)sdir,
+        "--json", NULL
+    };
+    char *out_ok = NULL;
+    int rc_ok = run_capture(av_ok, &out_ok);
+    CHECK(rc_ok == 0 && out_ok && is_valid_json(out_ok) && strstr(out_ok, "\"ok\":true") != NULL,
+          "igni check forwards repeatable --app-arg and --size cleanly across verify, audit & live-tick");
+    CHECK(out_ok && strstr(out_ok, "\"controls\":2") != NULL,
+          "forwarded --app-arg mode exercises both controls (controls==2)");
+    free(out_ok);
+
+    uint32_t sw = 0u, sh = 0u;
+    uint8_t *spx = NULL;
+    char dark_png[320];
+    snprintf(dark_png, sizeof(dark_png), "%s/default_dark.png", sdir);
+    bool png_ok = ig_minipng_read_rgba(dark_png, &sw, &sh, &spx);
+    CHECK(png_ok && sw == 640u && sh == 480u,
+          "igni check --size 640x480 produced exact 640x480 audit screenshot");
+    free(spx);
+
+    (void)unlink(dark_png);
+    char light_png[320], sheet_png[320];
+    snprintf(light_png, sizeof(light_png), "%s/default_light.png", sdir);
+    snprintf(sheet_png, sizeof(sheet_png), "%s/contact_sheet.png", sdir);
+    (void)unlink(light_png);
+    (void)unlink(sheet_png);
+    (void)rmdir(sdir);
+    (void)unlink(bin);
+    (void)unlink(src);
+    (void)rmdir(dir);
+}
+
 int main(void) {
     printf("=== Igni v0.5.0-M4 Dynamic Gate, Pixel Audit & Ref-Diff Suite ===\n");
     test_bad_tick_remount_and_click_cancel();
@@ -798,6 +1131,9 @@ int main(void) {
     test_bad_blank_canvas_2d();
     test_ref_diff_pass_and_drift();
     test_real_apps_and_musl_parity();
+    test_shader_contrast_overlay_occlusion();
+    test_audit_non_defect_route_failures_and_controls();
+    test_check_app_arg_and_size_forwarding();
     printf("test_v5_m4_check: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
 }

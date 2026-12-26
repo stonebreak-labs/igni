@@ -46,7 +46,8 @@
 #define MAX_VIEWS    64
 #define MAX_ITEMS    16
 #define MAX_CASES    8192
-#define MAX_ARGS     48
+#define MAX_ARGS     64
+#define MAX_APP_ARGS 16
 #define MAX_WORKERS  32
 #define OUT_BUF_CAP  16384
 #define PIPE_WIN     4
@@ -103,6 +104,8 @@ static bool          g_multi_view = false;
 static bool          g_force_oneshot = false;
 static bool          g_ctl_unsupported = false;
 static bool          g_stress_text = false;
+static const char   *g_app_args[MAX_APP_ARGS];
+static int           g_app_argc = 0;
 
 /* ==================== Utilities & JSON ==================== */
 
@@ -381,7 +384,10 @@ static void run_one_shot_case(int case_idx) {
         char *argv[MAX_ARGS];
         int argc = 0;
         argv[argc++] = (char *)c->bin;
-        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 14);
+        for (int a = 0; a < g_app_argc && argc < MAX_ARGS - 18; a++) {
+            argv[argc++] = (char *)g_app_args[a];
+        }
+        argc += split_words(extra_copy, argv + argc, MAX_ARGS - argc - 14);
         argv[argc++] = "--size";
         argv[argc++] = (char *)c->vp;
         if (c->dpi[0]) {
@@ -511,7 +517,10 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
         char *argv[MAX_ARGS];
         int argc = 0;
         argv[argc++] = (char *)seed->bin;
-        argc += split_words(extra_copy, argv + argc, MAX_ARGS - 18);
+        for (int a = 0; a < g_app_argc && argc < MAX_ARGS - 20; a++) {
+            argv[argc++] = (char *)g_app_args[a];
+        }
+        argc += split_words(extra_copy, argv + argc, MAX_ARGS - argc - 18);
         argv[argc++] = "--headless";
         argv[argc++] = "--size";
         argv[argc++] = (char *)seed->vp;
@@ -1273,6 +1282,7 @@ int igni_cmd_verify(int argc, char **argv) {
     g_force_oneshot = false;
     g_ctl_unsupported = false;
     g_stress_text = false;
+    g_app_argc = 0;
     g_ncases = 0;
     free_work_groups();
     const char *bin_path = NULL;
@@ -1408,10 +1418,19 @@ int igni_cmd_verify(int argc, char **argv) {
             wcag_200 = true;
         } else if (strcmp(argv[i], "--stress-text") == 0) {
             g_stress_text = true;
+        } else if (strcmp(argv[i], "--app-arg") == 0) {
+            const char *av_arg = need_opt_val(argc, argv, &i, "--app-arg");
+            if (!av_arg) return 2;
+            if (g_app_argc >= MAX_APP_ARGS) {
+                fprintf(stderr, "igni verify: too many --app-arg options (max %d)\n", MAX_APP_ARGS);
+                return 2;
+            }
+            g_app_args[g_app_argc++] = av_arg;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage: igni verify --bin <app> [--view \"name:args\" ...] [options]\n\n"
                    "Native Matrix Options:\n"
                    "  --view \"name:args\"      Add view/route to native WCAG/overflow matrix\n"
+                   "  --app-arg <ARG>         Extra arg forwarded to target app (repeatable, up to 16)\n"
                    "  --viewports WxH,...     Viewports (WxH@DPR or 1-to-1 with equal --dpi in --wasm)\n"
                    "  --dpi S,...             Comma-separated DPI scales (default: 1.0)\n"
                    "  --fonts N,...           Comma-separated font sizes px (default: 12,16,20)\n"
