@@ -985,6 +985,7 @@ struct ig_ctx {
     uint64_t             next_act_id;
     bool               (*action_trigger_fn)(ig_ctx_t *ctx, struct ig_action *act, const void *arg);
     void               (*action_bind_btn_fn)(ig_ctx_t *ctx, ig_node_t btn, const ig_btn_t *spec);
+    ig_scope_t         (*action_owner_scope_fn)(const struct ig_action *act);
     void               (*find_pre_compile)(ig_ctx_t *ctx, ig_win_t win);
     void               (*find_emit_highlights)(ig_ctx_t *ctx, uint32_t node_idx, ig_render_plan_t *plan,
                                                bool overlay_pills);

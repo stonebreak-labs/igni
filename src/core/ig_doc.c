@@ -1772,8 +1772,27 @@ static void ig_tf_flush_change(ig_ctx_t *ctx, ig_tf_rt_t *rt) {
         rt->debounce_timer = IG_TIMER_NULL;
     }
     rt->debounce_pending = false;
-    if (rt->on_change && ig_node_is_alive(ctx, rt->box) && ig_doc_is_alive(ctx, rt->doc)) {
-        rt->on_change(ctx, rt->doc, rt->ud);
+    ig_node_t box        = rt->box;
+    ig_doc_t doc         = rt->doc;
+    ig_text_change_fn fn = rt->on_change;
+    void *cb_ud          = rt->ud;
+    if (fn && ig_node_is_alive(ctx, box) && ig_doc_is_alive(ctx, doc)) {
+        fn(ctx, doc, cb_ud);
+    }
+}
+
+static void ig_tf_cmenu_on_change(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
+    ig_tf_rt_t *rt = (ig_tf_rt_t *)ud;
+    if (!ctx || !rt) return;
+    if (!ig_timer_is_null(rt->debounce_timer)) {
+        ig_timer_cancel(ctx, rt->debounce_timer);
+        rt->debounce_timer = IG_TIMER_NULL;
+    }
+    rt->debounce_pending = false;
+    ig_text_change_fn fn = rt->on_change;
+    void *cb_ud          = rt->ud;
+    if (fn && ig_doc_is_alive(ctx, doc)) {
+        fn(ctx, doc, cb_ud);
     }
 }
 
@@ -1800,6 +1819,10 @@ static void ig_tf_emit_change(ig_ctx_t *ctx, ig_tf_rt_t *rt) {
 static void ig_tf_cleanup(void *ud) {
     ig_tf_rt_t *rt = (ig_tf_rt_t *)ud;
     if (!rt) return;
+    if (rt->ctx && rt->ctx->cmenu_doc_ud == rt) {
+        rt->ctx->cmenu_doc_on_change = NULL;
+        rt->ctx->cmenu_doc_ud        = NULL;
+    }
     if (!ig_timer_is_null(rt->debounce_timer)) {
         ig_timer_cancel(rt->ctx, rt->debounce_timer);
         rt->debounce_timer = IG_TIMER_NULL;
@@ -2067,9 +2090,14 @@ static void ig_tf_on_key(ig_ev_t *ev, void *ud) {
         return;
     }
     if (ev->key == IG_KEY_ENTER) {
-        ig_tf_flush_change(ev->ctx, rt);
-        if (rt->on_submit && ig_node_is_alive(ev->ctx, rt->box)) {
-            rt->on_submit(ev->ctx, rt->doc, rt->ud);
+        ig_ctx_t *ctx        = ev->ctx;
+        ig_node_t box        = rt->box;
+        ig_doc_t doc         = rt->doc;
+        ig_text_change_fn fn = rt->on_submit;
+        void *cb_ud          = rt->ud;
+        ig_tf_flush_change(ctx, rt);
+        if (fn && ig_node_is_alive(ctx, box) && ig_doc_is_alive(ctx, doc)) {
+            fn(ctx, doc, cb_ud);
         }
         ev->prevent_default = true;
         return;
@@ -2117,19 +2145,24 @@ static void ig_tf_on_context_menu(ig_ev_t *ev, void *ud) {
     ig_tf_rt_t *rt = (ig_tf_rt_t *)ud;
     if (!rt || rt->disabled || ev->prevent_default) return;
     ig_focus_set(ev->ctx, rt->box);
+    ig_text_change_fn cm_cb = rt->on_change ? ig_tf_cmenu_on_change : NULL;
+    void *cm_ud             = rt->on_change ? (void *)rt : NULL;
     if (ig_default_context_menu_for_doc(ev->ctx, ev->win, ev->x, ev->y, rt->doc,
-                                        rt->disabled, rt->on_change, rt->ud)) {
+                                        rt->disabled, cm_cb, cm_ud)) {
         ev->prevent_default = true;
     }
 }
 
 static void ig_tf_on_focus_blur(ig_ev_t *ev, void *ud) {
     ig_tf_rt_t *rt = (ig_tf_rt_t *)ud;
+    ig_ctx_t *ctx  = ev->ctx;
+    ig_node_t box  = rt->box;
     if (ev->type == IG_EV_BLUR) {
-        ig_doc_clear_preedit(ev->ctx, rt->doc);
-        ig_tf_flush_change(ev->ctx, rt);
+        ig_doc_clear_preedit(ctx, rt->doc);
+        ig_tf_flush_change(ctx, rt);
+        if (!ig_node_is_alive(ctx, box)) return;
     }
-    ig_tf_sync_view(ev->ctx, rt);
+    ig_tf_sync_view(ctx, rt);
 }
 
 static void ig_tf_on_layout(ig_ctx_t *ctx, ig_node_t node, ig_rect_t rect, void *ud) {

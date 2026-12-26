@@ -28,6 +28,7 @@ struct ig_action {
     void              *active_arg_buf;
     const void        *active_arg_ptr;
     bool               pending;
+    bool               in_optimistic;
     bool               has_lease;
     uint64_t           lease_until_ms;
     uint64_t           last_start_toast_token;
@@ -49,12 +50,18 @@ typedef struct {
 typedef struct {
     ig_node_t    btn;
     ig_action_t *act;
+    ig_scope_t   act_scope;
+    uint64_t     act_id;
     const void  *act_arg;
     ig_ev_fn     on_click;
     void        *ud;
     bool         static_disabled;
     ig_sig_t     disabled_sig;
 } ig_act_btn_rt_t;
+
+static ig_scope_t ig_act_owner_scope_(const struct ig_action *act) {
+    return act ? act->owner_scope : IG_SCOPE_NULL;
+}
 
 static uint64_t ig_act_now_ms(const ig_ctx_t *ctx) {
     if (!ctx) return 0u;
@@ -184,6 +191,9 @@ static void ig_act_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
 static void ig_act_btn_sync(ig_ctx_t *ctx, void *ud) {
     ig_act_btn_rt_t *rt = (ig_act_btn_rt_t *)ud;
     if (!ctx || !rt || !rt->act || !ig_node_is_alive(ctx, rt->btn)) return;
+    if (!ig_scope_is_alive(ctx, rt->act_scope) || rt->act->disposed || rt->act->act_id != rt->act_id) {
+        return;
+    }
 
     bool pending = ig_sig_get_bool(ctx, rt->act->pending_sig);
     bool dis     = rt->static_disabled ||
@@ -212,6 +222,9 @@ static void ig_act_btn_click(ig_ev_t *ev, void *ud) {
     if (!ev || !ev->ctx || !rt || !rt->act) return;
     if (rt->static_disabled) return;
     if (!ig_sig_is_null(rt->disabled_sig) && ig_sig_get_bool(ev->ctx, rt->disabled_sig)) return;
+    if (!ig_scope_is_alive(ev->ctx, rt->act_scope) || rt->act->disposed || rt->act->act_id != rt->act_id) {
+        return;
+    }
 
     ig_node_t btn = rt->btn;
     ig_ev_fn fn   = rt->on_click;
@@ -229,6 +242,8 @@ static void ig_act_bind_btn_(ig_ctx_t *ctx, ig_node_t btn, const ig_btn_t *spec)
     if (!rt) return;
     rt->btn             = btn;
     rt->act             = spec->action;
+    rt->act_scope       = spec->action->owner_scope;
+    rt->act_id          = spec->action->act_id;
     rt->act_arg         = spec->action_arg;
     rt->on_click        = spec->on_click;
     rt->ud              = spec->ud;
@@ -249,8 +264,9 @@ ig_action_t *ig_action_create(ig_ctx_t *ctx, const ig_action_desc_t *desc) {
     if (!act) return NULL;
 
     /* Register core hooks dynamically so ig_action.c dead-code strips to 0 B when unused. */
-    ctx->action_trigger_fn  = ig_action_trigger;
-    ctx->action_bind_btn_fn = ig_act_bind_btn_;
+    ctx->action_trigger_fn     = ig_action_trigger;
+    ctx->action_bind_btn_fn    = ig_act_bind_btn_;
+    ctx->action_owner_scope_fn = ig_act_owner_scope_;
 
     act->alloc           = ctx->alloc;
     act->ctx             = ctx;
@@ -287,9 +303,13 @@ ig_action_t *ig_action_create(ig_ctx_t *ctx, const ig_action_desc_t *desc) {
 
 bool ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg) {
     if (!ctx || !act || act->disposed) return false;
-    if (act->policy == IG_ACT_DROP_WHILE_PENDING && act->pending) {
+    if (act->policy == IG_ACT_DROP_WHILE_PENDING && (act->pending || act->in_optimistic)) {
         return false;
     }
+
+    ig_scope_t owner_scope = act->owner_scope;
+    uint64_t act_id        = act->act_id;
+    bool has_run           = (act->run != NULL);
 
     act->active_token++;
     uint64_t tok = act->active_token;
@@ -312,13 +332,30 @@ bool ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg) {
 
     act->has_lease      = true;
     act->lease_until_ms = ig_act_now_ms(ctx) + (uint64_t)act->lease_settle_ms;
+    act->pending        = has_run;
+    act->in_optimistic  = true;
+
+    if (has_run) {
+        IG_BATCH(ctx) {
+            ig_sig_set_bool(ctx, act->pending_sig, true);
+            ig_sig_set_str(ctx, act->error_sig, "");
+        }
+    }
 
     if (act->optimistic) {
         act->optimistic(ctx, flight_arg, act->ud);
+        if (!ig_scope_is_alive(ctx, owner_scope) || act->disposed || act->act_id != act_id) {
+            return false;
+        }
+        /* If optimistic re-entrantly cancelled or superseded this token, stop cleanly. */
+        if (act->active_token != tok) {
+            act->in_optimistic = false;
+            return true;
+        }
     }
+    act->in_optimistic = false;
 
-    if (!act->run) {
-        act->pending = false;
+    if (!has_run) {
         IG_BATCH(ctx) {
             ig_sig_set_bool(ctx, act->pending_sig, false);
             ig_sig_set_str(ctx, act->error_sig, "");
@@ -329,19 +366,14 @@ bool ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg) {
         return true;
     }
 
-    act->pending = true;
-    IG_BATCH(ctx) {
-        ig_sig_set_bool(ctx, act->pending_sig, true);
-        ig_sig_set_str(ctx, act->error_sig, "");
-    }
     ig_act_emit_toast(ctx, act, act->toast_start, act->toast_tone, tok, true);
 
     ig_act_req_t req;
     req.ctx    = ctx;
     req.act    = act;
     req.token  = tok;
-    req.act_id = act->act_id;
-    req.scope  = act->owner_scope;
+    req.act_id = act_id;
+    req.scope  = owner_scope;
     act->run(ctx, req, flight_arg, act->ud);
     return true;
 }

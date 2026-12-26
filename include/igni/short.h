@@ -176,7 +176,7 @@
 #define SLICE_AT(ctx, slice, T, idx_s)  IG_SLICE_AT((ctx), (slice), T, (idx_s))
 #define BATCH(...)          IG_BATCH(__VA_ARGS__)
 #define UNTRACK(...)        IG_UNTRACK(__VA_ARGS__)
-#define ACTION(...)         IG_SH_2ARG(ig_action_create, ig_action_desc_t, __VA_ARGS__)
+#define ACTION(...)         IG_SH_2ARG(IG_ACTION, ig_action_desc_t, __VA_ARGS__)
 
 /* ==================== Responsive Breakpoint Rules ==================== */
 #define FROM_BP(bp)         IG_FROM_BP(bp)

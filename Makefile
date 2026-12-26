@@ -165,7 +165,7 @@ CORE_HEADERS := \
 	include/igni/core/ig_workbench.h \
 	include/igni/core/ig_action.h
 
-CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_baseline.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h src/core/ig_layout_fit.h
+CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_baseline.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h src/core/ig_layout_fit.h src/core/ig_resource_view.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
 
 CORE_SRCS := \

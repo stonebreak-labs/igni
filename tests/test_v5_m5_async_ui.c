@@ -655,7 +655,313 @@ static void test_scope_dispose_mid_flight(void) {
     ig_ctx_destroy(ctx);
 }
 
-/* ==================== 7. Hot-Slab Size Invariants ==================== */
+/* ==================== 7. Review Edge Cases & Adversarial ASan Regressions ==================== */
+
+/* 7a. IG_TEXTFIELD debounce flush re-entrancy (Enter & Blur disposing owning scope in on_change) */
+typedef struct {
+    ig_scope_t scope;
+    uint32_t   change_hits;
+    uint32_t   submit_hits;
+} tf_reent_t;
+
+static void tf_reent_change(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
+    (void)doc;
+    tf_reent_t *r = (tf_reent_t *)ud;
+    r->change_hits++;
+    if (!ig_scope_is_null(r->scope) && ig_scope_is_alive(ctx, r->scope)) {
+        ig_scope_dispose(ctx, r->scope);
+        r->scope = IG_SCOPE_NULL;
+    }
+}
+
+static void tf_reent_submit(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
+    (void)ctx; (void)doc;
+    ((tf_reent_t *)ud)->submit_hits++;
+}
+
+static void test_textfield_flush_reentrancy_and_cmenu(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "TFEdge", 640.0f, 480.0f, 1.0f);
+    ig_timers_tick(ctx, 1000u);
+
+    /* Case A: Enter flushes on_change which disposes owning scope -> 0 UAF, on_submit skipped */
+    tf_reent_t r1;
+    memset(&r1, 0, sizeof(r1));
+    r1.scope = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, r1.scope);
+    ig_node_t tf1 = IG_NODE_NULL;
+    MOUNT_WIN(ctx, win) {
+        tf1 = TEXTFIELD(.debounce_ms = 200u, .on_change = tf_reent_change, .on_submit = tf_reent_submit, .ud = &r1);
+    }
+    ig_scope_pop(ctx);
+    ig_layout_solve(ctx, win);
+    ig_focus_set(ctx, tf1);
+    ig_input_text(ctx, win, "x", 1010u);
+    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 1020u);
+    CHECK(r1.change_hits == 1u && r1.submit_hits == 0u,
+          "Enter flush disposing scope: 0 UAF and on_submit skipped cleanly");
+
+    /* Case B: Blur flushes on_change which disposes owning scope -> 0 UAF */
+    tf_reent_t r2;
+    memset(&r2, 0, sizeof(r2));
+    r2.scope = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, r2.scope);
+    ig_node_t tf2 = IG_NODE_NULL;
+    MOUNT_WIN(ctx, win) {
+        tf2 = TEXTFIELD(.debounce_ms = 200u, .on_change = tf_reent_change, .ud = &r2);
+    }
+    ig_scope_pop(ctx);
+    ig_layout_solve(ctx, win);
+    ig_focus_set(ctx, tf2);
+    ig_input_text(ctx, win, "y", 1030u);
+    ig_focus_clear(ctx);
+    CHECK(r2.change_hits == 1u, "Blur flush disposing scope: 0 UAF");
+
+    /* Case C: Context-menu Cut via keyboard while debounce timer is STILL pending (no blur)
+     * cancels the pending timer and fires on_change once (0 double-fire on timer expiry) */
+    tf_deb_harness_t h3;
+    memset(&h3, 0, sizeof(h3));
+    ig_node_t tf3 = IG_NODE_NULL;
+    MOUNT_WIN(ctx, win) {
+        tf3 = TEXTFIELD(.debounce_ms = 200u, .on_change = tf_on_change, .ud = &h3);
+    }
+    ig_layout_solve(ctx, win);
+    ig_focus_set(ctx, tf3);
+    ig_input_text(ctx, win, "abcdef", 1100u);
+    ig_doc_select_all(ctx, ig_node_get_doc(ctx, tf3));
+    ig_rect_t tr = ig_node_rect(ctx, tf3);
+    CHECK(ig_input_context_menu(ctx, win, tr.x + 10.0f, tr.y + 10.0f, 0u, 1110u),
+          "textfield context menu opened");
+    ig_layout_solve(ctx, win);
+    CHECK(h3.change_count == 0u, "debounce timer still pending while context menu is open");
+    ig_input_key(ctx, win, IG_KEY_DOWN,  0u, true, 1115u); /* highlight Cut (index 0) */
+    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 1120u); /* execute Cut without blurring tf3 */
+    CHECK(h3.change_count == 1u && strcmp(h3.last_text, "") == 0,
+          "Cut fired on_change once immediately with empty doc");
+    ig_timers_tick(ctx, 1500u);
+    CHECK(h3.change_count == 1u, "pending debounce timer cancelled by Cut (0 double-fire)");
+
+    ig_ctx_destroy(ctx);
+}
+
+/* 7b. IG_RESOURCE_VIEW REFRESHING -> ERROR preserves mount_ready + shows inline Retry banner,
+ *     and debounced resource (clear_on_source_change=false) invalidates stale in-flight requests */
+static void test_resource_refresh_error_and_stale_debounce(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "ResEdge", 800.0f, 600.0f, 1.0f);
+    ig_timers_tick(ctx, 2000u);
+
+    rv_harness_t h;
+    memset(&h, 0, sizeof(h));
+    h.query_sig = ig_tsig_str(ctx, "key-a");
+
+    ig_resource_t *res = ig_resource_create(ctx, &(ig_resource_desc_t){
+        .source_sig             = h.query_sig.sig,
+        .fetch                  = rv_fetch,
+        .free_data              = rv_free_str,
+        .ud                     = &h,
+        .debounce_ms            = 150u,
+        .clear_on_source_change = false,
+    });
+
+    MOUNT_WIN(ctx, win) {
+        RESOURCE_VIEW(
+            .resource    = res,
+            .mount_ready = rv_mount_ready,
+            .error_title = "Refresh failed",
+            .ud          = &h,
+        );
+    }
+
+    /* Initial fetch for key-a resolves -> READY */
+    CHECK(h.fetch_count == 1u, "eager initial fetch for key-a");
+    CHECK(ig_resource_resolve(h.reqs[0], dup_str("Track A"), rv_free_str, NULL), "resolve Track A");
+    CHECK(ig_async_drain(ctx) == 1u, "Track A drained");
+    CHECK(h.mount_ready_count == 1u, "Track A mounted once");
+    ig_node_t saved_btn = h.ready_btn;
+
+    /* Same-key refetch -> REFRESHING -> REJECT -> inline error banner + Retry WITHOUT remounting READY! */
+    ig_resource_refetch(ctx, res);
+    CHECK(ig_resource_state(ctx, res) == IG_RES_REFRESHING, "entered REFRESHING");
+    CHECK(ig_resource_reject(h.reqs[1], "503 Busy"), "reject refresh");
+    CHECK(ig_async_drain(ctx) == 1u, "refresh rejection drained");
+    CHECK(ig_resource_state(ctx, res) == IG_RES_ERROR && ig_resource_has_data(res),
+          "REFRESHING -> ERROR keeps preserved data");
+    CHECK(h.mount_ready_count == 1u && ig_node_is_alive(ctx, saved_btn),
+          "REFRESHING -> ERROR did NOT tear down/remount unchanged READY subtree");
+
+    ig_layout_solve(ctx, win);
+    ig_node_t retry_btn = ig_a11y_find_by_label_exact(ctx, win, "Retry");
+    CHECK(!ig_node_is_null(retry_btn), "inline error banner surfaced Retry button above READY view");
+    click_node(ctx, win, retry_btn, 2050u);
+    CHECK(h.fetch_count == 3u, "clicking inline Retry triggered refetch #3");
+    CHECK(ig_resource_state(ctx, res) == IG_RES_REFRESHING, "inline Retry moved back to REFRESHING");
+    CHECK(h.mount_ready_count == 1u && ig_node_is_alive(ctx, saved_btn),
+          "READY subtree survived READY -> REFRESHING -> ERROR -> Retry -> REFRESHING");
+
+    /* Stale in-flight invalidation when clear_on_source_change=false & source_sig changes during debounce */
+    ig_set(ctx, h.query_sig, "key-b"); /* arms 150ms debounce AND must invalidate reqs[2] (key-a)! */
+    CHECK(ig_resource_resolve(h.reqs[2], dup_str("Stale Key A"), rv_free_str, NULL),
+          "stale key-a completion queued during key-b debounce");
+    CHECK(ig_async_drain(ctx) == 1u, "stale key-a drained");
+    CHECK(strcmp((const char *)ig_resource_data(ctx, res), "Track A") == 0,
+          "stale key-a completion discarded during key-b debounce window");
+    ig_timers_tick(ctx, 2250u);
+    CHECK(h.fetch_count == 4u && strcmp(h.last_query, "key-b") == 0, "debounced key-b fetch fired");
+
+    ig_ctx_destroy(ctx);
+}
+
+/* 7c. Button busy opacity/cursor vs active_sig + disabled_sig, keyboard Enter/Space,
+ *     long-running lease (> settle_ms), transient child reopen, menu/optimistic UAF safety */
+typedef struct {
+    ig_action_t *act;
+    ig_scope_t   dispose_scope;
+    uint32_t     opt_calls;
+    uint32_t     run_calls;
+    bool         reenter_dropped;
+    ig_act_req_t last_req;
+} act_edge_t;
+
+static void act_edge_opt(ig_ctx_t *ctx, const void *arg, void *ud) {
+    (void)arg;
+    act_edge_t *e = (act_edge_t *)ud;
+    e->opt_calls++;
+    if (e->act) {
+        /* Re-entrant trigger during optimistic on DROP_WHILE_PENDING must be dropped */
+        e->reenter_dropped = !ig_action_trigger(ctx, e->act, NULL);
+    }
+    if (!ig_scope_is_null(e->dispose_scope) && ig_scope_is_alive(ctx, e->dispose_scope)) {
+        ig_scope_dispose(ctx, e->dispose_scope);
+        e->dispose_scope = IG_SCOPE_NULL;
+    }
+}
+
+static void act_edge_run(ig_ctx_t *ctx, ig_act_req_t req, const void *arg, void *ud) {
+    (void)ctx; (void)arg;
+    act_edge_t *e = (act_edge_t *)ud;
+    e->run_calls++;
+    e->last_req = req;
+}
+
+static void test_action_button_signals_lease_reopen_and_uaf(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "ActEdge", 800.0f, 600.0f, 1.0f);
+    ig_timers_tick(ctx, 1000u);
+
+    act_edge_t e;
+    memset(&e, 0, sizeof(e));
+    ig_sig_bool_t active_s = ig_tsig_bool(ctx, false);
+    ig_sig_bool_t dis_s    = ig_tsig_bool(ctx, false);
+
+    ig_action_t *parent_act = ACTION(ctx,
+        .policy          = IG_ACT_DROP_WHILE_PENDING,
+        .run             = act_edge_run,
+        .lease_settle_ms = 250u,
+        .win             = win,
+        .toast_start     = "Syncing...",
+        .toast_done      = "Synced",
+        .ud              = &e,
+    );
+
+    ig_node_t btn = IG_NODE_NULL;
+    MOUNT_WIN(ctx, win) {
+        btn = BUTTON(
+            .label        = "Toggle Sync",
+            .action       = parent_act,
+            .active_sig   = active_s.sig,
+            .disabled_sig = dis_s.sig,
+        );
+    }
+    ig_layout_solve(ctx, win);
+
+    /* Keyboard Enter triggers action; repeat Enter/Space while pending is dropped */
+    ig_focus_set(ctx, btn);
+    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 1000u);
+    ig_input_key(ctx, win, IG_KEY_SPACE, 0u, true, 1020u);
+    ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, 1040u);
+    CHECK(e.run_calls == 1u, "keyboard Enter/Space honors DROP_WHILE_PENDING");
+
+    /* Flipping active_sig while pending MUST NOT clobber busy opacity (0.68) / NOT_ALLOWED cursor! */
+    uint32_t bidx = 0u;
+    CHECK(ig_node_resolve(ctx, btn, &bidx), "button resolves");
+    ig_set(ctx, active_s, true);
+    CHECK(fabsf(ctx->nodes.style_hot[bidx].opacity - 0.68f) < 0.01f,
+          "active_sig update does not clobber busy opacity 0.68");
+    CHECK(ctx->nodes.style_hot[bidx].cursor == (uint8_t)IG_CURSOR_NOT_ALLOWED,
+          "active_sig update does not clobber busy NOT_ALLOWED cursor");
+
+    /* Flipping disabled_sig true -> false while pending transitions 0.55 -> 0.68 cleanly */
+    ig_set(ctx, dis_s, true);
+    CHECK(fabsf(ctx->nodes.style_hot[bidx].opacity - 0.55f) < 0.01f, "disabled overrides busy to 0.55");
+    ig_set(ctx, dis_s, false);
+    CHECK(fabsf(ctx->nodes.style_hot[bidx].opacity - 0.68f) < 0.01f, "re-enabling while pending restores 0.68");
+
+    /* Long-running run (600ms > 250ms lease_settle_ms) stays leased entire 600ms + 250ms post-resolve */
+    ig_timers_tick(ctx, 1600u);
+    CHECK(ig_action_is_leased(ctx, parent_act), "long-running 600ms action remains leased while pending");
+
+    /* Transient child scope mounting IG_BUTTON(.action = parent_act) closes mid-flight & reopens -> 0 UAF, 0 replayed toasts */
+    uint32_t toasts_before = ig_toast_active_count(ig_win_toasts(ctx, win));
+    ig_scope_t pop1 = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, pop1);
+    MOUNT_WIN(ctx, win) { BUTTON(.label = "Child Btn 1", .action = parent_act); }
+    ig_scope_pop(ctx);
+    ig_scope_dispose(ctx, pop1);
+
+    ig_scope_t pop2 = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, pop2);
+    ig_node_t child_btn2 = IG_NODE_NULL;
+    MOUNT_WIN(ctx, win) { child_btn2 = BUTTON(.label = "Child Btn 2", .action = parent_act); }
+    ig_scope_pop(ctx);
+    CHECK(ig_toast_active_count(ig_win_toasts(ctx, win)) == toasts_before,
+          "child reopen does not replay toasts");
+    ig_a11y_info_t cinfo;
+    CHECK(ig_a11y_get_info(ctx, child_btn2, &cinfo) && (cinfo.states & IG_A11Y_STATE_BUSY) != 0u,
+          "reopened child button reflects live BUSY state");
+
+    /* Resolve at t=1600 -> leased through t=1849, expires at t=1850 */
+    CHECK(ig_action_resolve(e.last_req) && ig_async_drain(ctx) == 1u, "long-running action resolved");
+    CHECK(ig_action_is_leased(ctx, parent_act), "leased right after 600ms resolve");
+    ig_timers_tick(ctx, 1849u);
+    CHECK(ig_action_is_leased(ctx, parent_act), "still leased at +249ms post-resolve");
+    ig_timers_tick(ctx, 1850u);
+    CHECK(!ig_action_is_leased(ctx, parent_act), "lease expired cleanly at +250ms post-resolve");
+    ig_scope_dispose(ctx, pop2);
+
+    /* Context menu holding child-scoped action: dispose child scope BEFORE clicking menu -> 0 UAF */
+    act_edge_t em;
+    memset(&em, 0, sizeof(em));
+    ig_scope_t row_sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, row_sc);
+    ig_action_t *row_act = ACTION(ctx, .run = act_edge_run, .ud = &em);
+    ig_scope_pop(ctx);
+
+    ig_menu_item_t mitems[1] = { { .label = "Delete Row", .action = row_act } };
+    ig_context_menu_open(ig_win_menu(ctx, win), 50.0f, 50.0f, mitems, 1u);
+    ig_layout_solve(ctx, win);
+    ig_scope_dispose(ctx, row_sc); /* row_act freed while menu is STILL open! */
+    ig_node_t del_item = ig_a11y_find_by_label_exact(ctx, win, "Delete Row");
+    CHECK(!ig_node_is_null(del_item), "open menu item still mounted");
+    click_node(ctx, win, del_item, 1900u);
+    CHECK(em.run_calls == 0u, "disposed menu action safely skipped (0 UAF)");
+
+    /* Optimistic re-entrancy & self-disposal safety */
+    act_edge_t eo;
+    memset(&eo, 0, sizeof(eo));
+    ig_scope_t opt_sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, opt_sc);
+    eo.dispose_scope = opt_sc;
+    eo.act = ACTION(ctx, .policy = IG_ACT_DROP_WHILE_PENDING, .optimistic = act_edge_opt, .run = act_edge_run, .ud = &eo);
+    ig_scope_pop(ctx);
+    CHECK(!ig_action_trigger(ctx, eo.act, NULL), "trigger returns false when optimistic disposes owner scope");
+    CHECK(eo.opt_calls == 1u && eo.reenter_dropped && eo.run_calls == 0u,
+          "optimistic re-entrant trigger dropped & self-disposal skips run with 0 UAF");
+
+    ig_ctx_destroy(ctx);
+}
+
+/* ==================== 8. Hot-Slab Size Invariants ==================== */
 
 static void test_hot_slab_sizes(void) {
     CHECK(sizeof(ig_layout_hot_t) == 64u, "sizeof(ig_layout_hot_t) == 64 B");
@@ -669,6 +975,9 @@ int main(void) {
     test_resource_view_and_debounce();
     test_textfield_debounce();
     test_scope_dispose_mid_flight();
+    test_textfield_flush_reentrancy_and_cmenu();
+    test_resource_refresh_error_and_stale_debounce();
+    test_action_button_signals_lease_reopen_and_uaf();
     test_hot_slab_sizes();
 
     printf("test_v5_m5_async_ui: %u passed, %u failed\n", g_pass, g_fail);
