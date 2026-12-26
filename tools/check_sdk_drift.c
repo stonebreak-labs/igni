@@ -683,7 +683,8 @@ static void check_consumer_cli_no_repo_paths(const char *root) {
             if (strcmp(name + nl - 2u, ".c") != 0 && strcmp(name + nl - 2u, ".h") != 0) continue;
             if (strcmp(name, "igni_doctor_drift.h") == 0 ||
                 strcmp(name, "igni_doctor_docs.h") == 0 ||
-                strcmp(name, "igni_doctor_ubo.h") == 0) {
+                strcmp(name, "igni_doctor_ubo.h") == 0 ||
+                strncmp(name, "igni_drift_", 11u) == 0) {
                 continue;
             }
             char rel[320];

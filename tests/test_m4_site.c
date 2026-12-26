@@ -1187,6 +1187,7 @@ static void test_m4_verify_and_lint(void) {
     char *sys_aud_argv[] = {
         "./bin/igni", "audit",
         "--bin", "./bin/igni-sysmon",
+        "--paused",
         "--size", "1100x720",
         "--json",
         NULL

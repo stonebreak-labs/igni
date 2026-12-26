@@ -43,7 +43,7 @@
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-shaders/SKILL.md",
       "representativeQueries": [
         "How do I author and compile a single-source GLSL 450 fragment shader with igni shader?",
-        "What is the 512-byte IgShaderUbo ABI and SH001..SH010 lint rules for IG_SHADER_CANVAS?",
+        "What is the 512-byte IgShaderUbo ABI and SH001..SH011 lint rules for IG_SHADER_CANVAS?",
         "How do I configure Dynamic Resolution Scaling (DRS) and prefers-reduced-motion in Igni shaders?",
         "How do I debug custom shaders live with igni workbench --shader?"
       ]

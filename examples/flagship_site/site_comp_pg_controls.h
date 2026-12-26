@@ -23,7 +23,7 @@ static void cw_mount_pg_overview(ig_ctx_t *ctx, site_app_t *app, bool compact) {
             IG_TEXTFIELD(&(ig_textfield_t){
                 .doc         = app->cw_search_doc,
                 .value_sig   = app->cw_search_sig,
-                .placeholder = "Filter " IG_BENCH_COMPONENT_COUNT_STR " components...",
+                .placeholder = compact ? "Search widgets..." : "Filter " IG_BENCH_COMPONENT_COUNT_STR " components...",
                 .a11y_label  = "Search component catalog",
                 .w           = compact ? ig_pct(100.0f) : ig_rem(22.0f),
             });

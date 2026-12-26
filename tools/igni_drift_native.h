@@ -51,6 +51,10 @@ static bool drift_link_unstripped_probe_(const char *cc, bool use_clang_lld,
     argv[argc++] = "-fdata-sections";
     argv[argc++] = "-Wl,--gc-sections";
     argv[argc++] = "-Wl,--as-needed";
+    argv[argc++] = "-Wl,--build-id=none";
+#if defined(__x86_64__) || defined(_M_X64)
+    argv[argc++] = "-Wl,-z,noseparate-code";
+#endif
     argv[argc++] = (char *)inc_flag;
     argv[argc++] = (char *)src_path;
     argv[argc++] = (char *)rel_lib;
@@ -196,6 +200,29 @@ static void check_native_hello_opt_in_leak(const char *root) {
                             k_banned_hello_syms,
                             sizeof(k_banned_hello_syms) / sizeof(k_banned_hello_syms[0]),
                             nm_buf, k_nm_cap);
+
+    /* Enforce consumer `igni build --release` stripped size cap via libigni_release.a */
+    if (access(hello_bin, R_OK) == 0 && drift_has_tool_in_path_("strip")) {
+        char strip_err[256] = "";
+        char *strip_argv[] = { "strip", "--strip-all", hello_bin, NULL };
+        if (run_exec_capture(strip_argv, strip_err, sizeof(strip_err)) == 0) {
+            struct stat hst;
+            if (stat(hello_bin, &hst) == 0 && S_ISREG(hst.st_mode)) {
+#if defined(__aarch64__) || defined(__arm64__)
+                const size_t k_consumer_hello_cap = 512u * 1024u + 196608u;
+#else
+                const size_t k_consumer_hello_cap = 512u * 1024u;
+#endif
+                if ((size_t)hst.st_size > k_consumer_hello_cap) {
+                    char msg[256];
+                    snprintf(msg, sizeof(msg),
+                             "Consumer release hello_app is %zu B (exceeds hard cap %zu B)",
+                             (size_t)hst.st_size, k_consumer_hello_cap);
+                    add_drift("build/libigni_release.a", 0, "BINARY_SIZE_CAP", msg);
+                }
+            }
+        }
+    }
 
     /* 3. Probe minimal BOX+TEXT+BUTTON app to verify 0 B leak of lazy overlays (cmenu/palette/inspector) */
     FILE *fm = fopen(min_src, "w");

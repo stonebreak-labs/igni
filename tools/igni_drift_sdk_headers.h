@@ -10,6 +10,10 @@
  *    public SDK headers never regress for external C11 consumers.
  * 2. Verifies site/studio/sdk_headers.json matches fresh bin/studio-pack-sdk output
  *    byte-for-byte so public header changes never silently desync #/studio (STUDIO_SDK_DRIFT).
+ * 3. Parses all `static inline` and `IG_ALWAYS_INLINE_` function definitions in
+ *    `include/igni/core/` headers and verifies every external `ig_*` callee appears as
+ *    `--export-if-defined=<sym>` in `examples/flagship_site/wasm_exports.rsp`
+ *    (STUDIO_WASM_EXPORT_DRIFT) so cc.wasm and stripped igni-site guest linking never break.
  */
 
 static bool drift_has_tool_in_path_(const char *bin) {
@@ -133,6 +137,375 @@ static void check_studio_sdk_drift_(const char *root, const char *tmp_dir) {
     for (size_t i = 0u; i < n_st;    i++) free(st_names[i]);
 }
 
+typedef struct {
+    char **items;
+    size_t count;
+    size_t cap;
+} drift_sym_set_t;
+
+static bool drift_sym_set_has_(const drift_sym_set_t *s, const char *name) {
+    for (size_t i = 0u; i < s->count; i++) {
+        if (strcmp(s->items[i], name) == 0) return true;
+    }
+    return false;
+}
+
+static void drift_sym_set_add_(drift_sym_set_t *s, const char *name, size_t len) {
+    if (!name || len == 0u) return;
+    char tmp[128];
+    if (len >= sizeof(tmp)) return;
+    memcpy(tmp, name, len);
+    tmp[len] = '\0';
+    if (drift_sym_set_has_(s, tmp)) return;
+    if (s->count >= s->cap) {
+        size_t ncap = s->cap ? (s->cap * 2u) : 128u;
+        char **ni = (char **)realloc(s->items, ncap * sizeof(char *));
+        if (!ni) return;
+        s->items = ni;
+        s->cap   = ncap;
+    }
+    char *cp = (char *)malloc(len + 1u);
+    if (!cp) return;
+    memcpy(cp, tmp, len + 1u);
+    s->items[s->count++] = cp;
+}
+
+static void drift_sym_set_free_(drift_sym_set_t *s) {
+    for (size_t i = 0u; i < s->count; i++) free(s->items[i]);
+    free(s->items);
+    s->items = NULL;
+    s->count = 0u;
+    s->cap   = 0u;
+}
+
+static bool drift_is_ident_char_(unsigned char c) {
+    return isalnum(c) || c == '_';
+}
+
+/* Strip C comments, string/char literal bodies, and preprocessor directives into spaces
+ * (preserving newlines) so inline function parsing is immune to comments, strings & macros. */
+static char *drift_sanitize_header_c_(const char *src) {
+    if (!src) return NULL;
+    size_t len = strlen(src);
+    char *out = (char *)malloc(len + 1u);
+    if (!out) return NULL;
+    size_t i = 0u;
+    bool at_line_start = true;
+    while (i < len) {
+        char c = src[i];
+        if (c == '/' && i + 1u < len && src[i + 1u] == '*') {
+            out[i++] = ' ';
+            out[i++] = ' ';
+            while (i < len) {
+                if (src[i] == '*' && i + 1u < len && src[i + 1u] == '/') {
+                    out[i++] = ' ';
+                    out[i++] = ' ';
+                    break;
+                }
+                out[i] = (src[i] == '\n') ? '\n' : ' ';
+                i++;
+            }
+            continue;
+        }
+        if (c == '/' && i + 1u < len && src[i + 1u] == '/') {
+            while (i < len && src[i] != '\n') out[i++] = ' ';
+            continue;
+        }
+        if (at_line_start && c == '#') {
+            bool cont = false;
+            while (i < len) {
+                if (src[i] == '\n') {
+                    out[i++] = '\n';
+                    if (!cont) break;
+                    cont = false;
+                    continue;
+                }
+                if (src[i] == '\\' && i + 1u < len &&
+                    (src[i + 1u] == '\n' || (src[i + 1u] == '\r' && i + 2u < len && src[i + 2u] == '\n'))) {
+                    cont = true;
+                }
+                out[i++] = ' ';
+            }
+            at_line_start = true;
+            continue;
+        }
+        if (c == '"' || c == '\'') {
+            char q = c;
+            out[i++] = ' ';
+            while (i < len) {
+                if (src[i] == '\\' && i + 1u < len) {
+                    out[i++] = ' ';
+                    out[i] = (src[i] == '\n') ? '\n' : ' ';
+                    i++;
+                    continue;
+                }
+                if (src[i] == q) {
+                    out[i++] = ' ';
+                    break;
+                }
+                out[i] = (src[i] == '\n') ? '\n' : ' ';
+                i++;
+            }
+            at_line_start = false;
+            continue;
+        }
+        out[i++] = c;
+        if (c == '\n') {
+            at_line_start = true;
+        } else if (c != ' ' && c != '\t' && c != '\r') {
+            at_line_start = false;
+        }
+    }
+    out[len] = '\0';
+    return out;
+}
+
+static bool drift_match_kw_(const char *s, size_t pos, const char *kw) {
+    size_t klen = strlen(kw);
+    if (pos > 0u && drift_is_ident_char_((unsigned char)s[pos - 1u])) return false;
+    if (strncmp(s + pos, kw, klen) != 0) return false;
+    if (drift_is_ident_char_((unsigned char)s[pos + klen])) return false;
+    return true;
+}
+
+static size_t drift_skip_ws_(const char *s, size_t pos) {
+    while (s[pos] && isspace((unsigned char)s[pos])) pos++;
+    return pos;
+}
+
+static size_t drift_skip_balanced_(const char *s, size_t pos, char open_ch, char close_ch) {
+    if (s[pos] != open_ch) return pos;
+    int depth = 0;
+    while (s[pos]) {
+        if (s[pos] == open_ch) depth++;
+        else if (s[pos] == close_ch) {
+            depth--;
+            if (depth == 0) return pos + 1u;
+        }
+        pos++;
+    }
+    return pos;
+}
+
+/* Parse inline definitions in sanitized header text.
+ * If collect_only is true, inserts defined function names into inline_defs.
+ * Otherwise scans each inline body for external ig_* calls missing from exported_syms
+ * (and missing from site/igni_site.wasm function exports when site_exports is non-NULL). */
+static void drift_scan_inline_header_(const char *san, const char *hdr_name,
+                                      bool collect_only,
+                                      drift_sym_set_t *inline_defs,
+                                      const drift_sym_set_t *exported_syms,
+                                      const wasm_sym_list_t *site_exports,
+                                      drift_sym_set_t *reported_missing) {
+    size_t len = strlen(san);
+    size_t i = 0u;
+    while (i < len) {
+        size_t sig_start = 0u;
+        if (drift_match_kw_(san, i, "IG_ALWAYS_INLINE_")) {
+            sig_start = i + strlen("IG_ALWAYS_INLINE_");
+        } else if (drift_match_kw_(san, i, "static")) {
+            size_t j = drift_skip_ws_(san, i + 6u);
+            if (drift_match_kw_(san, j, "inline")) {
+                sig_start = j + 6u;
+            }
+        }
+        if (sig_start == 0u) {
+            i++;
+            continue;
+        }
+
+        /* Scan forward from sig_start to find fn_name(...){...} or prototype ';'.
+         * If an #if/#else pair leaves two duplicate headers before '{', restart on the second. */
+        size_t p = sig_start;
+        char fn_name[128] = "";
+        size_t body_open = 0u;
+        bool aborted_restart = false;
+
+        while (p < len) {
+            p = drift_skip_ws_(san, p);
+            if (p >= len) break;
+            if (drift_match_kw_(san, p, "IG_ALWAYS_INLINE_") ||
+                (drift_match_kw_(san, p, "static") &&
+                 drift_match_kw_(san, drift_skip_ws_(san, p + 6u), "inline"))) {
+                i = p;
+                aborted_restart = true;
+                break;
+            }
+            if (san[p] == ';') {
+                p++;
+                break;
+            }
+            if (san[p] == '{') {
+                body_open = p;
+                break;
+            }
+            if (drift_match_kw_(san, p, "__attribute__")) {
+                p = drift_skip_ws_(san, p + strlen("__attribute__"));
+                p = drift_skip_balanced_(san, p, '(', ')');
+                continue;
+            }
+            if (isalpha((unsigned char)san[p]) || san[p] == '_') {
+                size_t id_start = p;
+                while (p < len && drift_is_ident_char_((unsigned char)san[p])) p++;
+                size_t id_len = p - id_start;
+                size_t after = drift_skip_ws_(san, p);
+                if (after < len && san[after] == '(' && fn_name[0] == '\0') {
+                    if (id_len < sizeof(fn_name)) {
+                        memcpy(fn_name, san + id_start, id_len);
+                        fn_name[id_len] = '\0';
+                    }
+                    p = drift_skip_balanced_(san, after, '(', ')');
+                    continue;
+                }
+                continue;
+            }
+            if (san[p] == '(') {
+                p = drift_skip_balanced_(san, p, '(', ')');
+                continue;
+            }
+            p++;
+        }
+
+        if (aborted_restart) continue;
+        if (body_open == 0u || fn_name[0] == '\0') {
+            i = (p > i) ? p : (i + 1u);
+            continue;
+        }
+
+        size_t body_end = drift_skip_balanced_(san, body_open, '{', '}');
+        if (collect_only) {
+            drift_sym_set_add_(inline_defs, fn_name, strlen(fn_name));
+        } else {
+            size_t k = body_open + 1u;
+            while (k + 3u < body_end) {
+                if (san[k] == 'i' && san[k + 1u] == 'g' && san[k + 2u] == '_' &&
+                    (k == 0u || !drift_is_ident_char_((unsigned char)san[k - 1u]))) {
+                    /* Ignore struct member access (.ig_foo or ->ig_foo) */
+                    size_t prev = k;
+                    while (prev > body_open && isspace((unsigned char)san[prev - 1u])) prev--;
+                    bool is_member = (prev > body_open &&
+                                      (san[prev - 1u] == '.' ||
+                                       (san[prev - 1u] == '>' && prev >= 2u && san[prev - 2u] == '-')));
+                    size_t id_start = k;
+                    while (k < body_end && drift_is_ident_char_((unsigned char)san[k])) k++;
+                    size_t id_len = k - id_start;
+                    size_t after = drift_skip_ws_(san, k);
+                    if (!is_member && after < body_end && san[after] == '(' && id_len < 128u) {
+                        char callee[128];
+                        memcpy(callee, san + id_start, id_len);
+                        callee[id_len] = '\0';
+                        if (!drift_sym_set_has_(inline_defs, callee) &&
+                            !drift_sym_set_has_(reported_missing, callee)) {
+                            bool in_rsp  = drift_sym_set_has_(exported_syms, callee);
+                            bool in_wasm = (!site_exports) || wasm_exports_has(site_exports, callee, 0);
+                            if (!in_rsp) {
+                                drift_sym_set_add_(reported_missing, callee, id_len);
+                                char msg[512];
+                                snprintf(msg, sizeof(msg),
+                                         "Inline function '%.64s' in include/igni/core/%.64s calls external '%.64s' "
+                                         "missing '--export-if-defined=%.64s' in examples/flagship_site/wasm_exports.rsp",
+                                         fn_name, hdr_name, callee, callee);
+                                add_drift("examples/flagship_site/wasm_exports.rsp", 0,
+                                          "STUDIO_WASM_EXPORT_DRIFT", msg);
+                            } else if (!in_wasm) {
+                                drift_sym_set_add_(reported_missing, callee, id_len);
+                                char msg[512];
+                                snprintf(msg, sizeof(msg),
+                                         "Inline function '%.64s' in include/igni/core/%.64s calls external '%.64s' "
+                                         "which is absent from site/igni_site.wasm exports (was stripped or not linked)",
+                                         fn_name, hdr_name, callee);
+                                add_drift("site/igni_site.wasm", 0,
+                                          "STUDIO_WASM_EXPORT_DRIFT", msg);
+                            }
+                        }
+                    }
+                    continue;
+                }
+                k++;
+            }
+        }
+        i = (body_end > i) ? body_end : (i + 1u);
+    }
+}
+
+static void check_studio_wasm_export_drift_(const char *root) {
+    char rsp_path[512];
+    snprintf(rsp_path, sizeof(rsp_path), "%s/examples/flagship_site/wasm_exports.rsp", root);
+    char *rsp_txt = read_file_text(rsp_path);
+    if (!rsp_txt) {
+        add_drift("examples/flagship_site/wasm_exports.rsp", 0, "STUDIO_WASM_EXPORT_DRIFT",
+                  "Missing examples/flagship_site/wasm_exports.rsp");
+        return;
+    }
+
+    drift_sym_set_t exported = {0};
+    const char *prefix = "--export-if-defined=";
+    size_t plen = strlen(prefix);
+    const char *p = rsp_txt;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        const char *end = eol ? eol : (p + strlen(p));
+        while (p < end && (*p == ' ' || *p == '\t')) p++;
+        if ((size_t)(end - p) > plen && strncmp(p, prefix, plen) == 0) {
+            const char *s = p + plen;
+            const char *se = s;
+            while (se < end && drift_is_ident_char_((unsigned char)*se)) se++;
+            if (se > s) drift_sym_set_add_(&exported, s, (size_t)(se - s));
+        }
+        if (!eol) break;
+        p = eol + 1;
+    }
+    free(rsp_txt);
+
+    wasm_sym_list_t site_exports = {0};
+    bool has_site_exports = false;
+    {
+        char site_wasm_p[512];
+        snprintf(site_wasm_p, sizeof(site_wasm_p), "%s/site/igni_site.wasm", root);
+        size_t slen = 0u;
+        uint8_t *sbytes = read_file_bytes(site_wasm_p, &slen);
+        if (sbytes) {
+            has_site_exports = wasm_parse_sections(sbytes, slen, NULL, &site_exports);
+            free(sbytes);
+        }
+    }
+
+    char core_dir[512];
+    snprintf(core_dir, sizeof(core_dir), "%s/include/igni/core", root);
+    char *core_names[128];
+    char *sanitized[128];
+    size_t n_core = drift_collect_sorted_headers_(core_dir, core_names, 128u);
+
+    drift_sym_set_t inline_defs = {0};
+    drift_sym_set_t reported    = {0};
+
+    for (size_t i = 0u; i < n_core; i++) {
+        char fpath[768];
+        snprintf(fpath, sizeof(fpath), "%.450s/%.200s", core_dir, core_names[i]);
+        char *raw = read_file_text(fpath);
+        sanitized[i] = raw ? drift_sanitize_header_c_(raw) : NULL;
+        free(raw);
+        if (sanitized[i]) {
+            drift_scan_inline_header_(sanitized[i], core_names[i], true,
+                                      &inline_defs, &exported, NULL, &reported);
+        }
+    }
+    for (size_t i = 0u; i < n_core; i++) {
+        if (sanitized[i]) {
+            drift_scan_inline_header_(sanitized[i], core_names[i], false,
+                                      &inline_defs, &exported,
+                                      has_site_exports ? &site_exports : NULL, &reported);
+            free(sanitized[i]);
+        }
+        free(core_names[i]);
+    }
+
+    wasm_sym_list_free(&site_exports);
+    drift_sym_set_free_(&exported);
+    drift_sym_set_free_(&inline_defs);
+    drift_sym_set_free_(&reported);
+}
+
 static void check_public_sdk_consumer_headers(const char *root) {
     char inc_flag[512];
     snprintf(inc_flag, sizeof(inc_flag), "-I%s/include", root);
@@ -250,6 +623,7 @@ static void check_public_sdk_consumer_headers(const char *root) {
     }
 
     check_studio_sdk_drift_(root, tmp_dir);
+    check_studio_wasm_export_drift_(root);
 
     unlink(explicit_c_path);
     unlink(short_c_path);

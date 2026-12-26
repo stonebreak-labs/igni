@@ -180,10 +180,16 @@ jobs:
           ./bin/musl/igni doc list >/dev/null
           readelf -lW bin/musl/igni | awk '$1=="LOAD"{n++; if($NF!="0x10000"){bad=1; exit 1}} END{if(bad || n==0) exit 1}'
 
-      - name: Smoke-test SDK install, igni build & pkg-config standalone compile
+      - name: Smoke-test SDK install, igni build (--release cap) & pkg-config standalone compile
         run: |
           ./bin/igni build examples/hello_app --out build/ci_hello_igni
           test -x build/ci_hello_igni
+          ./bin/igni build examples/hello_app --release --out build/ci_hello_igni_rel
+          test -x build/ci_hello_igni_rel
+          CSZ=$(stat -c%s build/ci_hello_igni_rel)
+          if [ "${{ matrix.arch }}" = "linux-arm64" ]; then CCAP=720896; else CCAP=524288; fi
+          echo "consumer release hello size: ${CSZ} B (budget <= ${CCAP} B)"
+          test "$CSZ" -le "$CCAP" || { echo "FAIL: consumer release hello (${CSZ} B) > ${CCAP} B"; exit 1; }
           make install PREFIX="$PWD/build/ci-sdk"
           PKG_CONFIG_PATH="$PWD/build/ci-sdk/lib/pkgconfig" \
             gcc -std=c11 -Wall -Wextra -Werror examples/hello_app/main.c \
