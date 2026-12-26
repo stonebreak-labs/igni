@@ -40,6 +40,7 @@
 #include "core/ig_workbench.h"
 #include "core/ig_smooth.h"
 #include "core/ig_channel.h"
+#include "core/ig_action.h"
 
 #endif /* IGNI_H */
 

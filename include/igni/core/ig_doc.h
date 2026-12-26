@@ -136,6 +136,7 @@ typedef struct {
     bool               disabled;
     ig_text_change_fn on_change;
     ig_text_change_fn on_submit;    /* invoked on Enter */
+    uint32_t          debounce_ms;  /* 0 = synchronous on_change; >0 = coalesce on_change via scope timer */
     void              *ud;
 } ig_textfield_t;
 

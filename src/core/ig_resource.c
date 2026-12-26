@@ -19,11 +19,17 @@ struct ig_resource {
     void               *default_free_ud;
     void               *ud;
     bool                lazy;
+    uint32_t            debounce_ms;
+    bool                clear_on_source_change;
+    ig_res_is_empty_fn  is_empty_fn;
+    ig_timer_t          debounce_timer;
+    bool                debouncing;
     bool                source_inited;
     bool                disposed;
 
     void               *data;
     bool                has_data;
+    int32_t             data_ver;
     ig_res_data_free_fn cur_free_fn;
     void               *cur_free_ud;
 
@@ -55,11 +61,21 @@ static void ig_res_free_cur_data(ig_resource_t *res) {
     if (d && fn) fn(d, fud);
 }
 
+static void ig_res_cancel_debounce(ig_resource_t *res) {
+    if (!res) return;
+    if (!ig_timer_is_null(res->debounce_timer)) {
+        ig_timer_cancel(res->ctx, res->debounce_timer);
+        res->debounce_timer = IG_TIMER_NULL;
+    }
+    res->debouncing = false;
+}
+
 static void ig_res_cleanup(void *ud) {
     ig_resource_t *res = (ig_resource_t *)ud;
     if (!res) return;
     res->disposed = true;
     res->active_token++;
+    ig_res_cancel_debounce(res);
     ig_res_free_cur_data(res);
     ig_alloc_t a = res->alloc;
     ig_mem_free(&a, res);
@@ -98,6 +114,7 @@ static void ig_res_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
         ig_res_free_cur_data(res);
         res->data        = comp->data;
         res->has_data    = true;
+        res->data_ver++;
         res->cur_free_fn = comp->free_fn ? comp->free_fn : res->default_free_fn;
         res->cur_free_ud = comp->free_fn ? comp->free_ud : res->default_free_ud;
         IG_BATCH(ctx) {
@@ -133,6 +150,14 @@ static void ig_res_subscribe_any_sig(ig_ctx_t *ctx, ig_sig_t sig) {
     }
 }
 
+static void ig_res_debounce_fire(ig_ctx_t *ctx, void *ud) {
+    ig_resource_t *res = (ig_resource_t *)ud;
+    if (!res || res->disposed) return;
+    res->debounce_timer = IG_TIMER_NULL;
+    res->debouncing     = false;
+    ig_resource_refetch(ctx, res);
+}
+
 static void ig_res_source_effect(ig_ctx_t *ctx, void *ud) {
     ig_resource_t *res = (ig_resource_t *)ud;
     if (!res || res->disposed) return;
@@ -140,9 +165,45 @@ static void ig_res_source_effect(ig_ctx_t *ctx, void *ud) {
     if (!res->source_inited) {
         res->source_inited = true;
         if (res->lazy) return;
+        IG_UNTRACK(ctx) {
+            ig_resource_refetch(ctx, res);
+        }
+        return;
     }
     IG_UNTRACK(ctx) {
-        ig_resource_refetch(ctx, res);
+        /* Unconditionally invalidate any in-flight request from the previous source key. */
+        res->active_token++;
+        if (res->clear_on_source_change) {
+            ig_res_free_cur_data(res);
+            res->data_ver++;
+            IG_BATCH(ctx) {
+                ig_sig_set_i32(ctx, res->state_sig, (int32_t)IG_RES_LOADING);
+                ig_sig_set_bool(ctx, res->loading_sig, true);
+                ig_sig_set_str(ctx, res->error_sig, "");
+                ig_sig_set_i32(ctx, res->version_sig, ig_sig_get_i32(ctx, res->version_sig) + 1);
+            }
+        }
+        if (res->debounce_ms > 0u) {
+            ig_res_cancel_debounce(res);
+            res->debouncing = true;
+            ig_res_state_t next_st = res->has_data ? IG_RES_REFRESHING : IG_RES_LOADING;
+            IG_BATCH(ctx) {
+                ig_sig_set_i32(ctx, res->state_sig, (int32_t)next_st);
+                ig_sig_set_bool(ctx, res->loading_sig, true);
+                ig_sig_set_str(ctx, res->error_sig, "");
+            }
+            if (ig_scope_is_alive(ctx, res->owner_scope)) {
+                ig_scope_push(ctx, res->owner_scope);
+                res->debounce_timer = ig_timer_after(ctx, (uint64_t)res->debounce_ms,
+                                                     ig_res_debounce_fire, res);
+                ig_scope_pop(ctx);
+            } else {
+                res->debounce_timer = ig_timer_after(ctx, (uint64_t)res->debounce_ms,
+                                                     ig_res_debounce_fire, res);
+            }
+        } else {
+            ig_resource_refetch(ctx, res);
+        }
     }
 }
 
@@ -151,16 +212,20 @@ ig_resource_t *ig_resource_create(ig_ctx_t *ctx, const ig_resource_desc_t *desc)
     ig_resource_t *res = (ig_resource_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_resource_t));
     if (!res) return NULL;
 
-    res->alloc           = ctx->alloc;
-    res->ctx             = ctx;
-    res->owner_scope     = ig_scope_current(ctx);
-    res->res_id          = ++ctx->next_res_id;
-    res->source_sig      = desc->source_sig;
-    res->fetch           = desc->fetch;
-    res->default_free_fn = desc->free_data;
-    res->default_free_ud = desc->free_ud;
-    res->ud              = desc->ud;
-    res->lazy            = desc->lazy;
+    res->alloc                  = ctx->alloc;
+    res->ctx                    = ctx;
+    res->owner_scope            = ig_scope_current(ctx);
+    res->res_id                 = ++ctx->next_res_id;
+    res->source_sig             = desc->source_sig;
+    res->fetch                  = desc->fetch;
+    res->default_free_fn        = desc->free_data;
+    res->default_free_ud        = desc->free_ud;
+    res->ud                     = desc->ud;
+    res->lazy                   = desc->lazy;
+    res->debounce_ms            = desc->debounce_ms;
+    res->clear_on_source_change = desc->clear_on_source_change;
+    res->is_empty_fn            = desc->is_empty;
+    res->debounce_timer         = IG_TIMER_NULL;
 
     res->state_sig   = ig_sig_i32(ctx, (int32_t)IG_RES_IDLE);
     res->loading_sig = ig_sig_bool(ctx, false);
@@ -179,6 +244,7 @@ ig_resource_t *ig_resource_create(ig_ctx_t *ctx, const ig_resource_desc_t *desc)
 
 void ig_resource_refetch(ig_ctx_t *ctx, ig_resource_t *res) {
     if (!ctx || !res || res->disposed || !res->fetch) return;
+    ig_res_cancel_debounce(res);
     res->active_token++;
     ig_res_state_t next_st = res->has_data ? IG_RES_REFRESHING : IG_RES_LOADING;
     IG_BATCH(ctx) {
@@ -199,6 +265,7 @@ void ig_resource_refetch(ig_ctx_t *ctx, ig_resource_t *res) {
 
 void ig_resource_cancel(ig_ctx_t *ctx, ig_resource_t *res) {
     if (!ctx || !res || res->disposed) return;
+    ig_res_cancel_debounce(res);
     res->active_token++;
     IG_BATCH(ctx) {
         ig_sig_set_i32(ctx, res->state_sig, (int32_t)(res->has_data ? IG_RES_READY : IG_RES_IDLE));
@@ -209,10 +276,12 @@ void ig_resource_cancel(ig_ctx_t *ctx, ig_resource_t *res) {
 void ig_resource_mutate(ig_ctx_t *ctx, ig_resource_t *res, void *new_data,
                         ig_res_data_free_fn free_fn, void *free_ud) {
     if (!ctx || !res || res->disposed) return;
+    ig_res_cancel_debounce(res);
     res->active_token++;
     ig_res_free_cur_data(res);
     res->data        = new_data;
     res->has_data    = true;
+    res->data_ver++;
     res->cur_free_fn = free_fn ? free_fn : res->default_free_fn;
     res->cur_free_ud = free_fn ? free_ud : res->default_free_ud;
     IG_BATCH(ctx) {
@@ -302,6 +371,13 @@ void *ig_resource_data(ig_ctx_t *ctx, const ig_resource_t *res) {
 
 bool ig_resource_has_data(const ig_resource_t *res) {
     return res && res->has_data;
+}
+
+bool ig_resource_is_empty(ig_ctx_t *ctx, const ig_resource_t *res) {
+    if (!ctx || !res) return true;
+    (void)ig_sig_get_i32(ctx, res->version_sig);
+    if (!res->has_data) return true;
+    return res->is_empty_fn ? res->is_empty_fn(res->data, res->ud) : false;
 }
 
 uint64_t ig_resource_active_token(const ig_resource_t *res) {
@@ -757,3 +833,6 @@ ig_node_t ig_build_empty_state(ig_ctx_t *ctx, const ig_empty_state_t *spec) {
     ctx->build_last = root;
     return root;
 }
+
+/* ==================== 6. IG_RESOURCE_VIEW ==================== */
+#include "ig_resource_view.h"

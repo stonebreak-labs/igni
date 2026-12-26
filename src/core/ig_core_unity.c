@@ -60,3 +60,4 @@
 #include "ig_comp_arctext.c"
 #include "ig_smooth.c"
 #include "ig_channel.c"
+#include "ig_action.c"

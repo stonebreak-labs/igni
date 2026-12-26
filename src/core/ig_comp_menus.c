@@ -18,6 +18,9 @@ struct ig_cmenu_owned_item {
     bool                    disabled;
     void                  (*on_select)(ig_ctx_t *ctx, void *ud);
     void                   *ud;
+    struct ig_action       *action;
+    ig_scope_t              action_scope;
+    const void             *action_arg;
     ig_cmenu_owned_item_t *children;
     uint32_t                child_count;
 };
@@ -73,21 +76,25 @@ static void cmenu_free_items(ig_alloc_t *a, ig_cmenu_owned_item_t *items, uint32
     ig_mem_free(a, items);
 }
 
-static ig_cmenu_owned_item_t *cmenu_clone_items(ig_alloc_t *a, const ig_menu_item_t *src,
+static ig_cmenu_owned_item_t *cmenu_clone_items(ig_ctx_t *ctx, ig_alloc_t *a, const ig_menu_item_t *src,
                                                  uint32_t count, uint32_t depth) {
     if (!a || !src || count == 0u || depth >= IG_CMENU_MAX_DEPTH) return NULL;
     ig_cmenu_owned_item_t *dst = (ig_cmenu_owned_item_t *)ig_mem_calloc(a, count, sizeof(ig_cmenu_owned_item_t));
     if (!dst) return NULL;
     for (uint32_t i = 0u; i < count; i++) {
-        dst[i].icon      = src[i].icon;
-        dst[i].separator = src[i].separator;
-        dst[i].disabled  = src[i].disabled;
-        dst[i].on_select = src[i].on_select;
-        dst[i].ud        = src[i].ud;
+        dst[i].icon         = src[i].icon;
+        dst[i].separator    = src[i].separator;
+        dst[i].disabled     = src[i].disabled;
+        dst[i].on_select    = src[i].on_select;
+        dst[i].ud           = src[i].ud;
+        dst[i].action       = src[i].action;
+        dst[i].action_arg   = src[i].action_arg;
+        dst[i].action_scope = (src[i].action && ctx && ctx->action_owner_scope_fn)
+                            ? ctx->action_owner_scope_fn(src[i].action) : IG_SCOPE_NULL;
         if (src[i].label)    dst[i].label    = ig_strdup_alloc(a, src[i].label);
         if (src[i].shortcut) dst[i].shortcut = ig_strdup_alloc(a, src[i].shortcut);
         if (src[i].children && src[i].child_count > 0u && depth + 1u < IG_CMENU_MAX_DEPTH) {
-            dst[i].children = cmenu_clone_items(a, src[i].children, src[i].child_count, depth + 1u);
+            dst[i].children = cmenu_clone_items(ctx, a, src[i].children, src[i].child_count, depth + 1u);
             dst[i].child_count = dst[i].children ? src[i].child_count : 0u;
         }
     }
@@ -188,10 +195,18 @@ static void cmenu_item_click(ig_ev_t *ev, void *ud) {
         ev->stop_propagation = true;
         return;
     }
+    struct ig_action *act = it->action;
+    ig_scope_t act_scope  = it->action_scope;
+    const void *act_arg   = it->action_arg;
     void (*fn)(ig_ctx_t *, void *) = it->on_select;
     void *cb_ud = it->ud;
     ig_context_menu_close(m);
-    if (fn) fn(ev->ctx, cb_ud);
+    bool ok = true;
+    if (act && ev->ctx->action_trigger_fn) {
+        ok = (!ig_scope_is_null(act_scope) && ig_scope_is_alive(ev->ctx, act_scope))
+           ? ev->ctx->action_trigger_fn(ev->ctx, act, act_arg) : false;
+    }
+    if (ok && fn) fn(ev->ctx, cb_ud);
     ev->stop_propagation = true;
 }
 
@@ -392,7 +407,7 @@ static void cmenu_open_root(ig_context_menu_t *menu, float x, float y, ig_node_t
                             const ig_menu_item_t *items, uint32_t count) {
     if (!menu || !items || count == 0u) return;
     /* Deep-copy caller's item tree BEFORE closing old levels so stack-allocated arrays are 100% safe */
-    ig_cmenu_owned_item_t *cloned = cmenu_clone_items(&menu->alloc, items, count, 0u);
+    ig_cmenu_owned_item_t *cloned = cmenu_clone_items(menu->ctx, &menu->alloc, items, count, 0u);
     if (!cloned) return;
     ig_node_t saved_prev = menu->prev_focus;
     if (!menu->open) {
@@ -508,11 +523,19 @@ static void cmenu_key_cap(ig_ev_t *ev, void *ud) {
             cmenu_open_level(m, lvl + 1u, 0.0f, 0.0f, lv->row_nodes[lv->active_idx], it->children, it->child_count);
             if (m->depth > lvl + 1u) cmenu_highlight_level(m, lvl + 1u, 0);
         } else if (!it->disabled && !it->separator) {
+            struct ig_action *act = it->action;
+            ig_scope_t act_scope  = it->action_scope;
+            const void *act_arg   = it->action_arg;
             void (*fn)(ig_ctx_t *, void *) = it->on_select;
             void *cb_ud = it->ud;
             m->restore_on_close = true;
             ig_context_menu_close(m);
-            if (fn) fn(ev->ctx, cb_ud);
+            bool ok = true;
+            if (act && ev->ctx->action_trigger_fn) {
+                ok = (!ig_scope_is_null(act_scope) && ig_scope_is_alive(ev->ctx, act_scope))
+                   ? ev->ctx->action_trigger_fn(ev->ctx, act, act_arg) : false;
+            }
+            if (ok && fn) fn(ev->ctx, cb_ud);
         }
         ev->stop_propagation = true; ev->prevent_default = true;
     }

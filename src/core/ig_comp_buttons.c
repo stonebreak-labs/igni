@@ -83,6 +83,8 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     bs.icon_rem     = spec ? spec->icon_rem : 0.0f;
     bs.on_paint_vec = spec ? spec->on_paint_vec : NULL;
     bs.vec_ud       = (spec && spec->vec_ud) ? spec->vec_ud : (spec ? spec->ud : NULL);
+    bs.action       = spec ? spec->action : NULL;
+    bs.action_arg   = spec ? spec->action_arg : NULL;
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {

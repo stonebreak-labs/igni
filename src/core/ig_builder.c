@@ -439,6 +439,7 @@ typedef struct {
     void            *ud;
     ig_vec_paint_fn  on_paint_vec;
     void            *vec_ud;
+    bool             has_action;
 } ig_btn_rt_t;
 
 static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t tone, bool active,
@@ -565,8 +566,10 @@ static void ig_btn_sync_disabled(ig_ctx_t *ctx, void *ud) {
         float rim;
         bool sheen;
         ig_btn_resolve_tactile(rt->variant, active, dis, &elev, &rim, &sheen);
-        ctx->nodes.style_hot[idx].opacity     = dis ? 0.55f : 1.0f;
-        ctx->nodes.style_hot[idx].cursor      = (uint8_t)(dis ? IG_CURSOR_NOT_ALLOWED : IG_CURSOR_POINTER);
+        if (!rt->has_action) {
+            ctx->nodes.style_hot[idx].opacity = dis ? 0.55f : 1.0f;
+            ctx->nodes.style_hot[idx].cursor  = (uint8_t)(dis ? IG_CURSOR_NOT_ALLOWED : IG_CURSOR_POINTER);
+        }
         ctx->nodes.style_hot[idx].elev        = (uint8_t)elev;
         ctx->nodes.style_hot[idx].inner_rim_q = (rim > 0.0f)
                                               ? (uint8_t)(ig_clampf(rim, 0.0f, 1.0f) * 255.0f + 0.5f)
@@ -725,6 +728,7 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     }
     ig_builder_pop(ctx);
 
+    bool has_action = (spec && spec->action != NULL);
     if (has_dis_sig || has_tone_sig || has_active_sig || has_vec_cb) {
         ig_btn_rt_t *rt = (ig_btn_rt_t *)ig_scope_alloc(ctx, sizeof(ig_btn_rt_t));
         if (rt) {
@@ -742,16 +746,20 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
             rt->ud              = spec->ud;
             rt->on_paint_vec    = spec->on_paint_vec;
             rt->vec_ud          = spec->vec_ud ? spec->vec_ud : spec->ud;
+            rt->has_action      = has_action;
             if (has_dis_sig) ig_effect_create(ctx, ig_btn_sync_disabled, rt);
             if (has_tone_sig || has_active_sig || has_vec_cb) {
                 ig_effect_create(ctx, ig_btn_sync_visual, rt);
             }
-            if (spec->on_click && !spec->disabled) {
+            if (!has_action && spec->on_click && !spec->disabled) {
                 ig_node_on(ctx, node, IG_EV_CLICK, false, ig_btn_guarded_click, rt);
             }
         }
-    } else if (spec && spec->on_click && !spec->disabled) {
+    } else if (!has_action && spec && spec->on_click && !spec->disabled) {
         ig_node_on(ctx, node, IG_EV_CLICK, false, spec->on_click, spec->ud);
+    }
+    if (has_action && ctx->action_bind_btn_fn) {
+        ctx->action_bind_btn_fn(ctx, node, spec);
     }
     ctx->build_last = node;
     return node;

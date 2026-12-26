@@ -58,5 +58,6 @@
 #include "../../core/ig_gesture.c"
 #include "../../core/ig_smooth.c"
 #include "../../core/ig_channel.c"
+#include "../../core/ig_action.c"
 #endif
 #include "../../core/ig_trace.c"
