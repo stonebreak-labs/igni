@@ -57,8 +57,59 @@ static bool vk_phys_supports_ext(VkPhysicalDevice pd, const char *ext_name) {
     return found;
 }
 
-static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, const char *app_name,
-                                        bool has_pref_drm_dev, int64_t pref_drm_major, int64_t pref_drm_minor) {
+static bool vk_query_phys_drm_props(VkInstance inst, VkPhysicalDevice pd,
+                                    bool *out_has_pri, int64_t *out_pri_maj, int64_t *out_pri_min,
+                                    bool *out_has_ren, int64_t *out_ren_maj, int64_t *out_ren_min) {
+    if (out_has_pri) *out_has_pri = false;
+    if (out_pri_maj) *out_pri_maj = 0;
+    if (out_pri_min) *out_pri_min = 0;
+    if (out_has_ren) *out_has_ren = false;
+    if (out_ren_maj) *out_ren_maj = 0;
+    if (out_ren_min) *out_ren_min = 0;
+#ifdef VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME
+    if (!inst || !pd) return false;
+    if (!vk_phys_supports_ext(pd, VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME)) return false;
+    PFN_vkGetPhysicalDeviceProperties2 pfn_props2 =
+        (PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(inst, "vkGetPhysicalDeviceProperties2");
+    if (!pfn_props2) {
+        pfn_props2 = (PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(
+            inst, "vkGetPhysicalDeviceProperties2KHR");
+    }
+    if (!pfn_props2) return false;
+    VkPhysicalDeviceDrmPropertiesEXT drm_props;
+    memset(&drm_props, 0, sizeof(drm_props));
+    drm_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT;
+    VkPhysicalDeviceProperties2 props2;
+    memset(&props2, 0, sizeof(props2));
+    props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
+    props2.pNext = &drm_props;
+    pfn_props2(pd, &props2);
+    if (out_has_pri) *out_has_pri = (drm_props.hasPrimary != VK_FALSE);
+    if (out_pri_maj) *out_pri_maj = drm_props.primaryMajor;
+    if (out_pri_min) *out_pri_min = drm_props.primaryMinor;
+    if (out_has_ren) *out_has_ren = (drm_props.hasRender != VK_FALSE);
+    if (out_ren_maj) *out_ren_maj = drm_props.renderMajor;
+    if (out_ren_min) *out_ren_min = drm_props.renderMinor;
+    return (drm_props.hasPrimary != VK_FALSE || drm_props.hasRender != VK_FALSE);
+#else
+    (void)inst; (void)pd;
+    return false;
+#endif
+}
+
+static uint32_t vk_find_graphics_queue_family(VkPhysicalDevice pd) {
+    uint32_t qf_cnt = 0u;
+    vkGetPhysicalDeviceQueueFamilyProperties(pd, &qf_cnt, NULL);
+    VkQueueFamilyProperties qfs[32];
+    if (qf_cnt > 32u) qf_cnt = 32u;
+    vkGetPhysicalDeviceQueueFamilyProperties(pd, &qf_cnt, qfs);
+    for (uint32_t q = 0u; q < qf_cnt; q++) {
+        if (qfs[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) return q;
+    }
+    return UINT32_MAX;
+}
+
+static bool vk_create_instance(ig_vk_t *v, bool need_wayland_surface, const char *app_name) {
     VkApplicationInfo ai = {
         .sType = VK_STRUCTURE_TYPE_APPLICATION_INFO,
         .pApplicationName = (app_name && app_name[0]) ? app_name : "igni",
@@ -79,8 +130,12 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
         .enabledExtensionCount = inst_ext_cnt,
         .ppEnabledExtensionNames = inst_ext_cnt ? inst_exts : NULL,
     };
-    if (vkCreateInstance(&ici, NULL, &v->instance) != VK_SUCCESS) return false;
+    return vkCreateInstance(&ici, NULL, &v->instance) == VK_SUCCESS;
+}
 
+static bool vk_select_phys_device_startup(ig_vk_t *v, bool has_pref_drm_dev,
+                                          int64_t pref_drm_major, int64_t pref_drm_minor,
+                                          VkPhysicalDevice *out_pd, uint32_t *out_qf) {
     uint32_t pd_cnt = 0u;
     vkEnumeratePhysicalDevices(v->instance, &pd_cnt, NULL);
     if (pd_cnt == 0u) return false;
@@ -110,27 +165,12 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
             want_dev_type = VK_PHYSICAL_DEVICE_TYPE_CPU;
         }
     }
-    PFN_vkGetPhysicalDeviceProperties2 pfn_props2 = NULL;
-    if (has_pref_drm_dev) {
-        pfn_props2 = (PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(
-            v->instance, "vkGetPhysicalDeviceProperties2");
-        if (!pfn_props2) {
-            pfn_props2 = (PFN_vkGetPhysicalDeviceProperties2)vkGetInstanceProcAddr(
-                v->instance, "vkGetPhysicalDeviceProperties2KHR");
-        }
-    }
+
     int best_score = -1;
-    v->queue_family = UINT32_MAX;
+    VkPhysicalDevice best_pd = VK_NULL_HANDLE;
+    uint32_t best_qf = UINT32_MAX;
     for (uint32_t i = 0u; i < pd_cnt; i++) {
-        uint32_t qf_cnt = 0u;
-        vkGetPhysicalDeviceQueueFamilyProperties(pds[i], &qf_cnt, NULL);
-        VkQueueFamilyProperties qfs[32];
-        if (qf_cnt > 32u) qf_cnt = 32u;
-        vkGetPhysicalDeviceQueueFamilyProperties(pds[i], &qf_cnt, qfs);
-        uint32_t gfx_qf = UINT32_MAX;
-        for (uint32_t q = 0u; q < qf_cnt; q++) {
-            if (qfs[q].queueFlags & VK_QUEUE_GRAPHICS_BIT) { gfx_qf = q; break; }
-        }
+        uint32_t gfx_qf = vk_find_graphics_queue_family(pds[i]);
         if (gfx_qf == UINT32_MAX) continue;
 
         VkPhysicalDeviceProperties props;
@@ -142,29 +182,16 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
             score = (int)(pd_cnt - i) * 1000;
         } else {
             bool drm_matched = false;
-#ifdef VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME
-            if (has_pref_drm_dev && pfn_props2 &&
-                vk_phys_supports_ext(pds[i], VK_EXT_PHYSICAL_DEVICE_DRM_EXTENSION_NAME)) {
-                VkPhysicalDeviceDrmPropertiesEXT drm_props;
-                memset(&drm_props, 0, sizeof(drm_props));
-                drm_props.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRM_PROPERTIES_EXT;
-                VkPhysicalDeviceProperties2 props2;
-                memset(&props2, 0, sizeof(props2));
-                props2.sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2;
-                props2.pNext = &drm_props;
-                pfn_props2(pds[i], &props2);
-                if ((drm_props.hasRender &&
-                     drm_props.renderMajor == pref_drm_major &&
-                     drm_props.renderMinor == pref_drm_minor) ||
-                    (drm_props.hasPrimary &&
-                     drm_props.primaryMajor == pref_drm_major &&
-                     drm_props.primaryMinor == pref_drm_minor)) {
-                    drm_matched = true;
+            if (has_pref_drm_dev) {
+                bool hp = false, hr = false;
+                int64_t pmaj = 0, pmin = 0, rmaj = 0, rmin = 0;
+                if (vk_query_phys_drm_props(v->instance, pds[i], &hp, &pmaj, &pmin, &hr, &rmaj, &rmin)) {
+                    if ((hr && rmaj == pref_drm_major && rmin == pref_drm_minor) ||
+                        (hp && pmaj == pref_drm_major && pmin == pref_drm_minor)) {
+                        drm_matched = true;
+                    }
                 }
             }
-#else
-            (void)pref_drm_major; (void)pref_drm_minor;
-#endif
             if (drm_matched) {
                 score = 500;
             } else if (props.deviceType == VK_PHYSICAL_DEVICE_TYPE_INTEGRATED_GPU) {
@@ -179,13 +206,34 @@ static bool vk_init_instance_and_device(ig_vk_t *v, bool need_wayland_surface, c
         }
         if (score > best_score) {
             best_score = score;
-            v->phys = pds[i];
-            v->gpu_type = props.deviceType;
-            v->queue_family = gfx_qf;
-            snprintf(v->gpu_name, sizeof(v->gpu_name), "%s", props.deviceName);
+            best_pd = pds[i];
+            best_qf = gfx_qf;
         }
     }
-    if (v->queue_family == UINT32_MAX) return false;
+    if (best_qf == UINT32_MAX || best_pd == VK_NULL_HANDLE) return false;
+    *out_pd = best_pd;
+    *out_qf = best_qf;
+    return true;
+}
+
+static bool vk_create_logical_device_for_phys(ig_vk_t *v, VkPhysicalDevice pd, uint32_t gfx_qf,
+                                              bool need_wayland_surface) {
+    if (!v || !v->instance || !pd || gfx_qf == UINT32_MAX) return false;
+    VkPhysicalDeviceProperties props;
+    vkGetPhysicalDeviceProperties(pd, &props);
+    v->phys         = pd;
+    v->gpu_type     = props.deviceType;
+    v->queue_family = gfx_qf;
+    snprintf(v->gpu_name, sizeof(v->gpu_name), "%s", props.deviceName);
+    (void)vk_query_phys_drm_props(v->instance, pd,
+                                  &v->has_drm_primary, &v->drm_primary_major, &v->drm_primary_minor,
+                                  &v->has_drm_render,  &v->drm_render_major,  &v->drm_render_minor);
+
+    v->has_dual_src_blend   = false;
+    v->has_ext_mem_fd       = false;
+    v->has_ext_mem_dmabuf   = false;
+    v->has_drm_modifier     = false;
+    v->pfn_get_mem_fd_props = NULL;
 
     float prio = 1.0f;
     VkDeviceQueueCreateInfo qci = {
@@ -791,6 +839,17 @@ static bool vk_init_buffers_and_atlases(ig_vk_t *v) {
     return true;
 }
 
+static bool vk_init_device_subsystems(ig_vk_t *v) {
+    v->atlas_inited       = false;
+    v->color_atlas_inited = false;
+    v->shader_cache_count = 0u;
+    v->frame_counter      = 0u;
+    return vk_init_cmd_sync_and_passes(v, v->prefer_1x_msaa) &&
+           vk_init_samplers_and_desc_layouts(v) &&
+           vk_init_pipelines(v) &&
+           vk_init_buffers_and_atlases(v);
+}
+
 bool ig_vk_init_device(ig_vk_t *v, bool need_wayland_surface, const char *app_name) {
     return ig_vk_init_device_drm(v, need_wayland_surface, app_name, false, false, 0, 0);
 }
@@ -804,14 +863,23 @@ bool ig_vk_init_device_drm(ig_vk_t *v, bool need_wayland_surface, const char *ap
                            int64_t pref_drm_major, int64_t pref_drm_minor) {
     if (!v) return false;
     memset(v, 0, sizeof(*v));
-    (void)ig_vk_narrow_igpu_icd(has_pref_drm_dev, pref_drm_major, pref_drm_minor);
+    v->need_wayland_surface = need_wayland_surface;
+    v->prefer_1x_msaa       = prefer_1x_msaa;
+    snprintf(v->app_name, sizeof(v->app_name), "%s", (app_name && app_name[0]) ? app_name : "igni");
+    v->icd_narrowed = ig_vk_narrow_igpu_icd(has_pref_drm_dev, pref_drm_major, pref_drm_minor);
 
-    if (!vk_init_instance_and_device(v, need_wayland_surface, app_name,
-                                     has_pref_drm_dev, pref_drm_major, pref_drm_minor) ||
-        !vk_init_cmd_sync_and_passes(v, prefer_1x_msaa) ||
-        !vk_init_samplers_and_desc_layouts(v) ||
-        !vk_init_pipelines(v) ||
-        !vk_init_buffers_and_atlases(v)) {
+    bool inst_ok = vk_create_instance(v, need_wayland_surface, v->app_name);
+    if (v->icd_narrowed) {
+        /* Vulkan loader already scanned ICDs during vkCreateInstance; clear our process-wide
+         * env override so child apps and later mid-session full-ICD hot-swaps are never pinned. */
+        unsetenv("VK_DRIVER_FILES");
+    }
+    VkPhysicalDevice pd = VK_NULL_HANDLE;
+    uint32_t gfx_qf = UINT32_MAX;
+    if (!inst_ok ||
+        !vk_select_phys_device_startup(v, has_pref_drm_dev, pref_drm_major, pref_drm_minor, &pd, &gfx_qf) ||
+        !vk_create_logical_device_for_phys(v, pd, gfx_qf, need_wayland_surface) ||
+        !vk_init_device_subsystems(v)) {
         ig_vk_destroy(v);
         return false;
     }

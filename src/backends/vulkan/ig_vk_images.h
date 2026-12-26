@@ -282,6 +282,8 @@ static void vk_shader_pair_ds_invalidate(ig_vk_t *v, uint32_t img_id) {
 static VkDescriptorSet vk_get_shader_ds(ig_vk_t *v, uint32_t fi, uint32_t img_a_id, uint32_t img_b_id) {
     ig_vk_image_t *im_a = (img_a_id != 0u) ? vk_find_image(v, img_a_id) : NULL;
     ig_vk_image_t *im_b = (img_b_id != 0u) ? vk_find_image(v, img_b_id) : NULL;
+    if (im_a && im_a->view == VK_NULL_HANDLE) im_a = NULL;
+    if (im_b && im_b->view == VK_NULL_HANDLE) im_b = NULL;
     if (!im_b) {
         return (im_a && im_a->shader_ds[fi]) ? im_a->shader_ds[fi] : v->shader_ds[fi];
     }
@@ -422,7 +424,13 @@ static bool vk_image_alloc_and_write_descs(ig_vk_t *v, ig_vk_image_t *im) {
 bool ig_vk_image_create_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
                                uint32_t w, uint32_t h, uint32_t flags) {
     if (!v || !v->device || img == IG_IMAGE_NULL || !pixels || w == 0u || h == 0u) return false;
+    if ((uint64_t)w * (uint64_t)h > (uint64_t)(SIZE_MAX / 4u)) return false;
     if (vk_find_image(v, img) != NULL) ig_vk_image_destroy(v, img);
+
+    size_t nbytes = (size_t)w * (size_t)h * 4u;
+    uint8_t *shadow = (uint8_t *)malloc(nbytes);
+    if (!shadow) return false;
+    memcpy(shadow, pixels, nbytes);
 
     VkFormat fmt = (flags & IG_IMAGE_DATA_LINEAR) ? VK_FORMAT_R8G8B8A8_UNORM : VK_FORMAT_R8G8B8A8_SRGB;
     uint32_t mips = vk_calc_mip_levels(v, w, h, fmt, flags);
@@ -433,12 +441,14 @@ bool ig_vk_image_create_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
     VkDeviceMemory vk_mem = VK_NULL_HANDLE;
     VkImageView vk_view = VK_NULL_HANDLE;
     if (!vk_create_img2d_mips(v, w, h, mips, fmt, usage, &vk_im, &vk_mem, &vk_view)) {
+        free(shadow);
         return false;
     }
     if (!vk_upload_rgba8_to_img(v, vk_im, w, h, mips, VK_IMAGE_LAYOUT_UNDEFINED, pixels)) {
         vkDestroyImageView(v->device, vk_view, NULL);
         vkDestroyImage(v->device, vk_im, NULL);
         vkFreeMemory(v->device, vk_mem, NULL);
+        free(shadow);
         return false;
     }
 
@@ -447,6 +457,7 @@ bool ig_vk_image_create_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
         vkDestroyImageView(v->device, vk_view, NULL);
         vkDestroyImage(v->device, vk_im, NULL);
         vkFreeMemory(v->device, vk_mem, NULL);
+        free(shadow);
         return false;
     }
     slot->alive         = true;
@@ -466,6 +477,7 @@ bool ig_vk_image_create_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
     slot->mem           = vk_mem;
     slot->view          = vk_view;
     slot->sampler       = vk_pick_image_sampler(v, flags, mips);
+    slot->cpu_rgba      = shadow;
     if (!vk_image_alloc_and_write_descs(v, slot)) {
         ig_vk_image_destroy(v, img);
         return false;
@@ -476,16 +488,27 @@ bool ig_vk_image_create_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
 bool ig_vk_image_update_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
                                uint32_t w, uint32_t h) {
     if (!v || !v->device || img == IG_IMAGE_NULL || !pixels || w == 0u || h == 0u) return false;
+    if ((uint64_t)w * (uint64_t)h > (uint64_t)(SIZE_MAX / 4u)) return false;
     ig_vk_image_t *im = vk_find_image(v, img);
     if (!im || im->external) return false;
 
-    if (im->width == w && im->height == h) {
+    size_t nbytes = (size_t)w * (size_t)h * 4u;
+    if (im->width == w && im->height == h && im->img != VK_NULL_HANDLE) {
         /* Zero-reallocation fast path: overwrite existing VkImage + regenerate mipmaps in place */
-        return vk_upload_rgba8_to_img(v, im->img, w, h, im->mip_levels,
-                                      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, pixels);
+        if (!vk_upload_rgba8_to_img(v, im->img, w, h, im->mip_levels,
+                                    VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, pixels)) {
+            return false;
+        }
+        if (!im->cpu_rgba) im->cpu_rgba = (uint8_t *)malloc(nbytes);
+        if (im->cpu_rgba) memcpy(im->cpu_rgba, pixels, nbytes);
+        return true;
     }
 
     /* Dimension change: recreate VkImage/VkImageView/VkDeviceMemory and update descriptors in place */
+    uint8_t *new_shadow = (uint8_t *)malloc(nbytes);
+    if (!new_shadow) return false;
+    memcpy(new_shadow, pixels, nbytes);
+
     vkDeviceWaitIdle(v->device);
     uint32_t mips = vk_calc_mip_levels(v, w, h, im->format, im->flags);
     VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
@@ -495,17 +518,20 @@ bool ig_vk_image_update_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
     VkDeviceMemory n_mem = VK_NULL_HANDLE;
     VkImageView n_view = VK_NULL_HANDLE;
     if (!vk_create_img2d_mips(v, w, h, mips, im->format, usage, &n_im, &n_mem, &n_view)) {
+        free(new_shadow);
         return false;
     }
     if (!vk_upload_rgba8_to_img(v, n_im, w, h, mips, VK_IMAGE_LAYOUT_UNDEFINED, pixels)) {
         vkDestroyImageView(v->device, n_view, NULL);
         vkDestroyImage(v->device, n_im, NULL);
         vkFreeMemory(v->device, n_mem, NULL);
+        free(new_shadow);
         return false;
     }
     if (im->owns_view && im->view)   vkDestroyImageView(v->device, im->view, NULL);
     if (im->owns_image && im->img)   vkDestroyImage(v->device, im->img, NULL);
     if (im->owns_mem && im->mem)     vkFreeMemory(v->device, im->mem, NULL);
+    free(im->cpu_rgba);
 
     im->img        = n_im;
     im->mem        = n_mem;
@@ -514,6 +540,7 @@ bool ig_vk_image_update_rgba8(ig_vk_t *v, ig_image_t img, const uint8_t *pixels,
     im->height     = h;
     im->mip_levels = mips;
     im->sampler    = vk_pick_image_sampler(v, im->flags, mips);
+    im->cpu_rgba   = new_shadow;
     return vk_image_alloc_and_write_descs(v, im);
 }
 
@@ -750,8 +777,58 @@ void ig_vk_image_destroy(ig_vk_t *v, ig_image_t img) {
     if (im->owns_image && im->img)   vkDestroyImage(v->device, im->img, NULL);
     if (im->owns_mem && im->mem)     vkFreeMemory(v->device, im->mem, NULL);
     if (im->owned_fd >= 0)           close(im->owned_fd);
+    free(im->cpu_rgba);
     memset(im, 0, sizeof(*im));
     im->owned_fd = -1;
+}
+
+static bool vk_images_reupload_after_hotswap(ig_vk_t *v) {
+    if (!v || !v->device || !v->images) return true;
+    bool all_ok = true;
+    for (uint32_t i = 0u; i < v->image_count; i++) {
+        ig_vk_image_t *im = &v->images[i];
+        if (!im->alive || im->external || !im->cpu_rgba || im->width == 0u || im->height == 0u) {
+            continue;
+        }
+        uint32_t mips = vk_calc_mip_levels(v, im->width, im->height, im->format, im->flags);
+        VkImageUsageFlags usage = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT;
+        if (mips > 1u) usage |= VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
+
+        VkImage vk_im = VK_NULL_HANDLE;
+        VkDeviceMemory vk_mem = VK_NULL_HANDLE;
+        VkImageView vk_view = VK_NULL_HANDLE;
+        if (!vk_create_img2d_mips(v, im->width, im->height, mips, im->format, usage,
+                                  &vk_im, &vk_mem, &vk_view)) {
+            all_ok = false;
+            continue;
+        }
+        if (!vk_upload_rgba8_to_img(v, vk_im, im->width, im->height, mips,
+                                    VK_IMAGE_LAYOUT_UNDEFINED, im->cpu_rgba)) {
+            vkDestroyImageView(v->device, vk_view, NULL);
+            vkDestroyImage(v->device, vk_im, NULL);
+            vkFreeMemory(v->device, vk_mem, NULL);
+            all_ok = false;
+            continue;
+        }
+        im->owns_image = true;
+        im->owns_view  = true;
+        im->owns_mem   = true;
+        im->mip_levels = mips;
+        im->img        = vk_im;
+        im->mem        = vk_mem;
+        im->view       = vk_view;
+        im->sampler    = vk_pick_image_sampler(v, im->flags, mips);
+        if (!vk_image_alloc_and_write_descs(v, im)) {
+            vkDestroyImageView(v->device, im->view, NULL);
+            vkDestroyImage(v->device, im->img, NULL);
+            vkFreeMemory(v->device, im->mem, NULL);
+            im->view = VK_NULL_HANDLE;
+            im->img  = VK_NULL_HANDLE;
+            im->mem  = VK_NULL_HANDLE;
+            all_ok = false;
+        }
+    }
+    return all_ok;
 }
 
 #endif /* IG_VK_IMAGES_H */

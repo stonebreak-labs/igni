@@ -32,6 +32,54 @@ static bool vk_str_ieq(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
+static bool vk_drm_driver_is_non_vulkan(const char *drv) {
+    if (!drv || !drv[0]) return true;
+    static const char *const k_non_vk[] = {
+        "simpledrm", "efidrm", "vesadrm", "vgem", "evdi", "udl", "ast", "mgag200",
+    };
+    for (size_t i = 0u; i < sizeof(k_non_vk) / sizeof(k_non_vk[0]); i++) {
+        if (strcmp(drv, k_non_vk[i]) == 0) return true;
+    }
+    return false;
+}
+
+static bool vk_drm_dev_has_sysfs_driver(int64_t maj, int64_t min) {
+    if (maj < 0 || min < 0) return false;
+    char dev_uev[128];
+    snprintf(dev_uev, sizeof(dev_uev), "/sys/dev/char/%lld:%lld/uevent",
+             (long long)maj, (long long)min);
+    FILE *df = fopen(dev_uev, "r");
+    if (!df) return false;
+    bool is_drm_minor = false;
+    char line[160];
+    while (fgets(line, sizeof(line), df)) {
+        if (strncmp(line, "DEVTYPE=drm_minor", 17) == 0) {
+            is_drm_minor = true;
+            break;
+        }
+    }
+    fclose(df);
+    if (!is_drm_minor) return false;
+
+    char uev[128], drv[64] = "";
+    snprintf(uev, sizeof(uev), "/sys/dev/char/%lld:%lld/device/uevent",
+             (long long)maj, (long long)min);
+    FILE *uf = fopen(uev, "r");
+    if (!uf) return false;
+    while (fgets(line, sizeof(line), uf)) {
+        if (strncmp(line, "DRIVER=", 7) == 0) {
+            size_t n = strlen(line + 7);
+            while (n > 0u && (line[7 + n - 1u] == '\n' || line[7 + n - 1u] == '\r')) n--;
+            if (n >= sizeof(drv)) n = sizeof(drv) - 1u;
+            memcpy(drv, line + 7, n);
+            drv[n] = '\0';
+            break;
+        }
+    }
+    fclose(uf);
+    return !vk_drm_driver_is_non_vulkan(drv);
+}
+
 static bool vk_drm_dev_is_apu(int64_t maj, int64_t min) {
     char uev[128], drv[32] = "";
     snprintf(uev, sizeof(uev), "/sys/dev/char/%lld:%lld/device/uevent",

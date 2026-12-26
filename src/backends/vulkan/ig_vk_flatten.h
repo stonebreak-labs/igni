@@ -425,7 +425,7 @@ static void vk_flatten_image_cmd(ig_vk_t *v, const ig_render_cmd_t *c, float sca
                                  const float clip[4], const float screen_clip[4],
                                  vk_mat2d_t mat, float op, vk_flatten_blur_state_t *bs) {
     ig_vk_image_t *im = vk_find_image(v, c->asset_id);
-    if (!im || c->rect.w <= 0.01f || c->rect.h <= 0.01f) return;
+    if (!im || im->view == VK_NULL_HANDLE || c->rect.w <= 0.01f || c->rect.h <= 0.01f) return;
     ig_gpu_quad_t q;
     memset(&q, 0, sizeof(q));
     bool is_axis = (fabsf(mat.b) < 1e-4f && fabsf(mat.c) < 1e-4f &&

@@ -85,6 +85,7 @@ typedef struct {
     VkSampler       sampler;
     VkDescriptorSet img_ds;
     VkDescriptorSet shader_ds[IG_VK_FRAMES_IN_FLIGHT];
+    uint8_t        *cpu_rgba; /* RGBA8 shadow copy for live VkDevice hot-swap (NULL when external/inactive) */
 } ig_vk_image_t;
 
 typedef struct {
@@ -296,6 +297,18 @@ typedef struct ig_vk {
     bool                  has_ext_mem_dmabuf;
     bool                  has_drm_modifier;
     PFN_vkGetMemoryFdPropertiesKHR pfn_get_mem_fd_props;
+
+    /* Retained startup config & active DRM node for live mid-session VkDevice hot-swap */
+    bool                  need_wayland_surface;
+    bool                  prefer_1x_msaa;
+    bool                  icd_narrowed;
+    char                  app_name[64];
+    bool                  has_drm_primary;
+    int64_t               drm_primary_major;
+    int64_t               drm_primary_minor;
+    bool                  has_drm_render;
+    int64_t               drm_render_major;
+    int64_t               drm_render_minor;
 } ig_vk_t;
 
 /* Initialize Vulkan device with optional Wayland dmabuf DRM device preference & iGPU fallback */
@@ -306,6 +319,23 @@ bool           ig_vk_init_device_drm(ig_vk_t *v, bool need_wayland_surface, cons
                                      int64_t pref_drm_major, int64_t pref_drm_minor);
 ig_gpu_tier_t ig_vk_detect_gpu_tier(const ig_vk_t *v);
 void           ig_vk_destroy(ig_vk_t *v);
+
+/* Live mid-session VkDevice hot-swap & DRM physical device queries */
+bool     ig_vk_matches_drm_dev(const ig_vk_t *v, int64_t drm_major, int64_t drm_minor);
+bool     ig_vk_instance_has_drm_dev(const ig_vk_t *v, int64_t drm_major, int64_t drm_minor);
+bool     ig_vk_can_migrate_to_drm_dev(const ig_vk_t *v, int64_t drm_major, int64_t drm_minor);
+bool     ig_vk_drm_needs_instance_recreate(const ig_vk_t *v, int64_t drm_major, int64_t drm_minor);
+uint32_t ig_vk_phys_device_count(const ig_vk_t *v);
+bool     ig_vk_phys_device_drm_info(const ig_vk_t *v, uint32_t phys_idx,
+                                    bool *out_has_primary, int64_t *out_primary_major, int64_t *out_primary_minor,
+                                    bool *out_has_render,  int64_t *out_render_major,  int64_t *out_render_minor);
+void     ig_vk_surf_release_device_resources(ig_vk_t *v, ig_vk_surf_t *s, bool keep_vk_surface);
+bool     ig_vk_surf_recreate_after_hotswap(ig_vk_t *v, ig_vk_surf_t *s,
+                                           struct wl_display *wl_dpy, struct wl_surface *wl_surf,
+                                           uint32_t phys_w, uint32_t phys_h);
+bool     ig_vk_migrate_to_drm_dev(ig_vk_t *v, int64_t drm_major, int64_t drm_minor,
+                                  bool *out_recreated_instance);
+bool     ig_vk_migrate_to_phys_index(ig_vk_t *v, uint32_t phys_idx);
 
 /* Create/resize/destroy live Wayland or headless offscreen surface + Kawase blur targets */
 bool ig_vk_surf_init_wayland(ig_vk_t *v, ig_vk_surf_t *s,

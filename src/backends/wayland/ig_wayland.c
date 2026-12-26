@@ -1383,7 +1383,24 @@ static void wl_output_release_proxy(ig_wl_output_info_t *o) {
 }
 
 static void dmabuf_fb_done(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb) {
-    (void)data; (void)fb;
+    (void)fb;
+    ig_wl_backend_t *be = (ig_wl_backend_t *)data;
+    if (!be || !be->has_dmabuf_main_dev || be->vk.device == VK_NULL_HANDLE) return;
+
+    /* Respect explicit user GPU pin overrides */
+    const char *ig_dev   = getenv("IG_VK_DEVICE");
+    const char *mesa_sel = getenv("MESA_VK_DEVICE_SELECT");
+    if ((ig_dev && ig_dev[0]) || (mesa_sel && mesa_sel[0])) return;
+
+    if (ig_vk_matches_drm_dev(&be->vk, be->dmabuf_dev_major, be->dmabuf_dev_minor)) {
+        be->has_pending_gpu_hotswap = false;
+        return;
+    }
+    if (ig_vk_can_migrate_to_drm_dev(&be->vk, be->dmabuf_dev_major, be->dmabuf_dev_minor)) {
+        be->pending_gpu_dev = (uint64_t)makedev((unsigned int)be->dmabuf_dev_major,
+                                                (unsigned int)be->dmabuf_dev_minor);
+        be->has_pending_gpu_hotswap = true;
+    }
 }
 
 static void dmabuf_fb_format_table(void *data, struct zwp_linux_dmabuf_feedback_v1 *fb,
@@ -2720,14 +2737,8 @@ bool ig_wl_backend_init_ex(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless,
         wl_registry_add_listener(be->reg, &k_reg_l, be);
         wl_display_roundtrip(be->dpy);
         wl_display_roundtrip(be->dpy);
-        if (be->dmabuf_fb) {
-            zwp_linux_dmabuf_feedback_v1_destroy(be->dmabuf_fb);
-            be->dmabuf_fb = NULL;
-        }
-        if (be->dmabuf) {
-            zwp_linux_dmabuf_v1_destroy(be->dmabuf);
-            be->dmabuf = NULL;
-        }
+        /* Keep be->dmabuf and be->dmabuf_fb alive for mid-session main_device GPU hot-swaps;
+         * ig_wl_backend_destroy() cleans up both proxies on shutdown. */
         if (be->data_mgr && be->seat) {
             be->data_dev = wl_data_device_manager_get_data_device(be->data_mgr, be->seat);
             wl_data_device_add_listener(be->data_dev, &k_ddev_l, be);
@@ -2896,6 +2907,12 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
                                      bool *out_presented) {
     if (out_presented) *out_presented = false;
     if (!be || !be->ctx) return false;
+    if (be->has_pending_gpu_hotswap) {
+        uint64_t target_dev = be->pending_gpu_dev;
+        be->has_pending_gpu_hotswap = false;
+        (void)ig_wl_backend_migrate_to_drm_dev(be, target_dev);
+        force_compile = true;
+    }
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->configured) return false;
 
@@ -2933,6 +2950,17 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
         w->needs_resize = false;
         if (!ig_vk_surf_init_wayland_ex(&be->vk, &w->vk_surf, be->dpy, w->wl_surf,
                                         pw, ph, w->transparent)) {
+            w->needs_resize = true;
+            return false;
+        }
+        wl_win_sync_output_subpixel(be, w);
+        force_compile = true;
+    } else if (!be->headless && !w->vk_surf.headless && w->wl_surf &&
+               w->vk_surf.surface == VK_NULL_HANDLE) {
+        w->logical_w = lw; w->logical_h = lh; w->dpi_scale = dpi;
+        w->phys_w = pw; w->phys_h = ph;
+        w->needs_resize = false;
+        if (!ig_vk_surf_recreate_after_hotswap(&be->vk, &w->vk_surf, be->dpy, w->wl_surf, pw, ph)) {
             w->needs_resize = true;
             return false;
         }

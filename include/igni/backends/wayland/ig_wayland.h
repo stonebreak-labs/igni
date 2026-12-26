@@ -292,6 +292,9 @@ struct ig_wl_backend {
     bool                                   has_dmabuf_main_dev;
     int64_t                                dmabuf_dev_major;
     int64_t                                dmabuf_dev_minor;
+    bool                                   has_pending_gpu_hotswap;
+    uint64_t                               pending_gpu_dev;
+    uint32_t                               gpu_hotswap_count;
 
     /* Tracked wl_output monitors (v4 hotplug support) */
     ig_wl_output_info_t                   outputs[IG_WL_MAX_OUTPUTS];
@@ -501,6 +504,11 @@ bool ig_wl_backend_win_phys_size(const ig_wl_backend_t *be, ig_win_t win,
 
 /* Query tracked seat modifier bitmask (IG_MOD_SHIFT/CTRL/ALT/SUPER; works on KB_NONE layer bars) */
 uint32_t ig_wl_backend_mods(const ig_wl_backend_t *be);
+
+/* Live mid-session Wayland zwp_linux_dmabuf_feedback_v1.main_device GPU hot-swap */
+uint32_t ig_wl_backend_gpu_hotswap_count(const ig_wl_backend_t *be);
+bool     ig_wl_backend_migrate_to_drm_dev(ig_wl_backend_t *be, uint64_t drm_dev);
+bool     ig_wl_backend_migrate_to_phys_device_index(ig_wl_backend_t *be, uint32_t phys_idx);
 
 /* Monitor enumeration & hotplug callbacks (wl_output v4) */
 uint32_t                   ig_wl_backend_output_count(const ig_wl_backend_t *be);

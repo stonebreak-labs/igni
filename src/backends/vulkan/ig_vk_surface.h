@@ -186,6 +186,7 @@ bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t w, uint32_t h) {
         s->minimized = false;
         return surf_create_postfx(v, s, w, h);
     }
+    if (s->surface == VK_NULL_HANDLE) return false;
 
     VkSurfaceCapabilitiesKHR caps;
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(v->phys, s->surface, &caps) != VK_SUCCESS) {
@@ -345,44 +346,85 @@ bool ig_vk_surf_init_headless(ig_vk_t *v, ig_vk_surf_t *s, uint32_t phys_w, uint
     return ig_vk_surf_init_headless_ex(v, s, phys_w, phys_h, false);
 }
 
+void ig_vk_surf_release_device_resources(ig_vk_t *v, ig_vk_surf_t *s, bool keep_vk_surface) {
+    if (!v || !s) return;
+    if (v->device) {
+        surf_destroy_postfx(v, s);
+        for (uint32_t i = 0u; i < IG_VK_MAX_SWAP_IMAGES; i++) {
+            if (s->swap_fbs[i])   { vkDestroyFramebuffer(v->device, s->swap_fbs[i], NULL); s->swap_fbs[i] = VK_NULL_HANDLE; }
+            if (s->swap_views[i]) { vkDestroyImageView(v->device, s->swap_views[i], NULL); s->swap_views[i] = VK_NULL_HANDLE; }
+            if (s->sem_done[i])   { vkDestroySemaphore(v->device, s->sem_done[i], NULL);   s->sem_done[i] = VK_NULL_HANDLE; }
+            s->swap_images[i] = VK_NULL_HANDLE;
+        }
+        s->swap_count = 0u;
+        if (s->swapchain) { vkDestroySwapchainKHR(v->device, s->swapchain, NULL); s->swapchain = VK_NULL_HANDLE; }
+        if (s->sdf_ds[0] && v->desc_pool) {
+            VkDescriptorSet sets[IG_VK_FRAMES_IN_FLIGHT + 4u];
+            for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) sets[fi] = s->sdf_ds[fi];
+            sets[IG_VK_FRAMES_IN_FLIGHT + 0u] = s->blur_scene_ds;
+            sets[IG_VK_FRAMES_IN_FLIGHT + 1u] = s->blur_half_ds;
+            sets[IG_VK_FRAMES_IN_FLIGHT + 2u] = s->blur_quarter_ds;
+            sets[IG_VK_FRAMES_IN_FLIGHT + 3u] = s->blur_drs_ds;
+            vkFreeDescriptorSets(v->device, v->desc_pool, IG_VK_FRAMES_IN_FLIGHT + 4u, sets);
+        }
+    }
+    for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) s->sdf_ds[fi] = VK_NULL_HANDLE;
+    s->blur_scene_ds         = VK_NULL_HANDLE;
+    s->blur_half_ds          = VK_NULL_HANDLE;
+    s->blur_quarter_ds       = VK_NULL_HANDLE;
+    s->blur_drs_ds           = VK_NULL_HANDLE;
+    s->swap_transfer_src     = false;
+    s->swapchain_out_of_date = false;
+    s->minimized             = false;
+    if (!keep_vk_surface && s->surface && v->instance) {
+        vkDestroySurfaceKHR(v->instance, s->surface, NULL);
+        s->surface = VK_NULL_HANDLE;
+    }
+}
+
+bool ig_vk_surf_recreate_after_hotswap(ig_vk_t *v, ig_vk_surf_t *s,
+                                       struct wl_display *wl_dpy, struct wl_surface *wl_surf,
+                                       uint32_t phys_w, uint32_t phys_h) {
+    if (!v || !v->device || !s) return false;
+    if (s->headless) {
+        return ig_vk_surf_resize(v, s, phys_w, phys_h);
+    }
+    if (s->surface == VK_NULL_HANDLE) {
+        if (!wl_dpy || !wl_surf || !v->instance) return false;
+        VkWaylandSurfaceCreateInfoKHR wci = {
+            .sType = VK_STRUCTURE_TYPE_WAYLAND_SURFACE_CREATE_INFO_KHR,
+            .display = wl_dpy,
+            .surface = wl_surf,
+        };
+        if (vkCreateWaylandSurfaceKHR(v->instance, &wci, NULL, &s->surface) != VK_SUCCESS) {
+            return false;
+        }
+    }
+    return ig_vk_surf_resize(v, s, phys_w, phys_h);
+}
+
 void ig_vk_surf_destroy(ig_vk_t *v, ig_vk_surf_t *s) {
-    if (!v || !v->device || !s) return;
-    vkDeviceWaitIdle(v->device);
-    surf_destroy_postfx(v, s);
-    for (uint32_t i = 0u; i < IG_VK_MAX_SWAP_IMAGES; i++) {
-        if (s->swap_fbs[i])   vkDestroyFramebuffer(v->device, s->swap_fbs[i], NULL);
-        if (s->swap_views[i]) vkDestroyImageView(v->device, s->swap_views[i], NULL);
-        if (s->sem_done[i])   vkDestroySemaphore(v->device, s->sem_done[i], NULL);
-    }
-    if (s->swapchain) vkDestroySwapchainKHR(v->device, s->swapchain, NULL);
-    if (s->surface)   vkDestroySurfaceKHR(v->instance, s->surface, NULL);
-    if (s->sdf_ds[0]) {
-        VkDescriptorSet sets[IG_VK_FRAMES_IN_FLIGHT + 4u];
-        for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) sets[fi] = s->sdf_ds[fi];
-        sets[IG_VK_FRAMES_IN_FLIGHT + 0u] = s->blur_scene_ds;
-        sets[IG_VK_FRAMES_IN_FLIGHT + 1u] = s->blur_half_ds;
-        sets[IG_VK_FRAMES_IN_FLIGHT + 2u] = s->blur_quarter_ds;
-        sets[IG_VK_FRAMES_IN_FLIGHT + 3u] = s->blur_drs_ds;
-        vkFreeDescriptorSets(v->device, v->desc_pool, IG_VK_FRAMES_IN_FLIGHT + 4u, sets);
-    }
+    if (!v || !s) return;
+    if (v->device) vkDeviceWaitIdle(v->device);
+    ig_vk_surf_release_device_resources(v, s, false);
     memset(s, 0, sizeof(*s));
 }
 
-void ig_vk_destroy(ig_vk_t *v) {
+static void vk_destroy_device_objects(ig_vk_t *v, bool destroy_image_table) {
     if (!v) return;
     if (v->device) {
         vkDeviceWaitIdle(v->device);
-        if (v->atlas_stage_buf) vkDestroyBuffer(v->device, v->atlas_stage_buf, NULL);
-        if (v->atlas_stage_mem) vkFreeMemory(v->device, v->atlas_stage_mem, NULL);
-        if (v->atlas_view)      vkDestroyImageView(v->device, v->atlas_view, NULL);
-        if (v->atlas_img)       vkDestroyImage(v->device, v->atlas_img, NULL);
-        if (v->atlas_mem)       vkFreeMemory(v->device, v->atlas_mem, NULL);
+        if (v->atlas_stage_buf)       vkDestroyBuffer(v->device, v->atlas_stage_buf, NULL);
+        if (v->atlas_stage_mem)       vkFreeMemory(v->device, v->atlas_stage_mem, NULL);
+        if (v->atlas_view)            vkDestroyImageView(v->device, v->atlas_view, NULL);
+        if (v->atlas_img)             vkDestroyImage(v->device, v->atlas_img, NULL);
+        if (v->atlas_mem)             vkFreeMemory(v->device, v->atlas_mem, NULL);
         if (v->color_atlas_stage_buf) vkDestroyBuffer(v->device, v->color_atlas_stage_buf, NULL);
         if (v->color_atlas_stage_mem) vkFreeMemory(v->device, v->color_atlas_stage_mem, NULL);
         if (v->color_atlas_view)      vkDestroyImageView(v->device, v->color_atlas_view, NULL);
         if (v->color_atlas_img)       vkDestroyImage(v->device, v->color_atlas_img, NULL);
         if (v->color_atlas_mem)       vkFreeMemory(v->device, v->color_atlas_mem, NULL);
-        if (v->linear_sampler)  vkDestroySampler(v->device, v->linear_sampler, NULL);
+        if (v->linear_sampler)        vkDestroySampler(v->device, v->linear_sampler, NULL);
         for (uint32_t si = 0u; si < 6u; si++) {
             if (v->img_samplers[si]) vkDestroySampler(v->device, v->img_samplers[si], NULL);
         }
@@ -394,15 +436,26 @@ void ig_vk_destroy(ig_vk_t *v) {
                 if (im->owns_view && im->view)   vkDestroyImageView(v->device, im->view, NULL);
                 if (im->owns_image && im->img)   vkDestroyImage(v->device, im->img, NULL);
                 if (im->owns_mem && im->mem)     vkFreeMemory(v->device, im->mem, NULL);
-                if (im->owned_fd >= 0)           close(im->owned_fd);
+                if (im->owned_fd >= 0) {
+                    close(im->owned_fd);
+                    im->owned_fd = -1;
+                }
+                im->view    = VK_NULL_HANDLE;
+                im->img     = VK_NULL_HANDLE;
+                im->mem     = VK_NULL_HANDLE;
+                im->sampler = VK_NULL_HANDLE;
+                im->img_ds  = VK_NULL_HANDLE;
+                memset(im->shader_ds, 0, sizeof(im->shader_ds));
+                if (!destroy_image_table && im->external) {
+                    im->owns_image = false;
+                    im->owns_view  = false;
+                    im->owns_mem   = false;
+                }
             }
-            free(v->images);
-            v->images = NULL;
-            v->image_count = v->image_cap = 0u;
         }
-        if (v->white_view)      vkDestroyImageView(v->device, v->white_view, NULL);
-        if (v->white_img)       vkDestroyImage(v->device, v->white_img, NULL);
-        if (v->white_mem)       vkFreeMemory(v->device, v->white_mem, NULL);
+        if (v->white_view) vkDestroyImageView(v->device, v->white_view, NULL);
+        if (v->white_img)  vkDestroyImage(v->device, v->white_img, NULL);
+        if (v->white_mem)  vkFreeMemory(v->device, v->white_mem, NULL);
 
         for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) {
             if (v->quad_buf[fi])       vkDestroyBuffer(v->device, v->quad_buf[fi], NULL);
@@ -419,41 +472,83 @@ void ig_vk_destroy(ig_vk_t *v) {
             if (v->shaders[si].pipeline)    vkDestroyPipeline(v->device, v->shaders[si].pipeline, NULL);
             if (v->shaders[si].pipeline_1x) vkDestroyPipeline(v->device, v->shaders[si].pipeline_1x, NULL);
         }
-        if (v->shader_vs)         vkDestroyShaderModule(v->device, v->shader_vs, NULL);
-        if (v->sdf_pipe)          vkDestroyPipeline(v->device, v->sdf_pipe, NULL);
-        if (v->vec_pipe)          vkDestroyPipeline(v->device, v->vec_pipe, NULL);
-        if (v->blur_pipe)         vkDestroyPipeline(v->device, v->blur_pipe, NULL);
-        if (v->drs_blit_pipe)     vkDestroyPipeline(v->device, v->drs_blit_pipe, NULL);
-        if (v->present_swap_pipe) vkDestroyPipeline(v->device, v->present_swap_pipe, NULL);
-        if (v->present_off_pipe)  vkDestroyPipeline(v->device, v->present_off_pipe, NULL);
-        if (v->sdf_pl)            vkDestroyPipelineLayout(v->device, v->sdf_pl, NULL);
-        if (v->vec_pl)            vkDestroyPipelineLayout(v->device, v->vec_pl, NULL);
-        if (v->blur_pl)           vkDestroyPipelineLayout(v->device, v->blur_pl, NULL);
-        if (v->shader_pl)         vkDestroyPipelineLayout(v->device, v->shader_pl, NULL);
-        if (v->sdf_dsl)           vkDestroyDescriptorSetLayout(v->device, v->sdf_dsl, NULL);
-        if (v->img_dsl)           vkDestroyDescriptorSetLayout(v->device, v->img_dsl, NULL);
-        if (v->blur_dsl)          vkDestroyDescriptorSetLayout(v->device, v->blur_dsl, NULL);
-        if (v->shader_dsl)        vkDestroyDescriptorSetLayout(v->device, v->shader_dsl, NULL);
-        if (v->img_desc_pool)     vkDestroyDescriptorPool(v->device, v->img_desc_pool, NULL);
-        if (v->desc_pool)         vkDestroyDescriptorPool(v->device, v->desc_pool, NULL);
-
+        if (v->shader_vs)            vkDestroyShaderModule(v->device, v->shader_vs, NULL);
+        if (v->sdf_pipe)             vkDestroyPipeline(v->device, v->sdf_pipe, NULL);
+        if (v->vec_pipe)             vkDestroyPipeline(v->device, v->vec_pipe, NULL);
+        if (v->blur_pipe)            vkDestroyPipeline(v->device, v->blur_pipe, NULL);
+        if (v->drs_blit_pipe)        vkDestroyPipeline(v->device, v->drs_blit_pipe, NULL);
+        if (v->present_swap_pipe)    vkDestroyPipeline(v->device, v->present_swap_pipe, NULL);
+        if (v->present_off_pipe)     vkDestroyPipeline(v->device, v->present_off_pipe, NULL);
+        if (v->sdf_pl)               vkDestroyPipelineLayout(v->device, v->sdf_pl, NULL);
+        if (v->vec_pl)               vkDestroyPipelineLayout(v->device, v->vec_pl, NULL);
+        if (v->blur_pl)              vkDestroyPipelineLayout(v->device, v->blur_pl, NULL);
+        if (v->shader_pl)            vkDestroyPipelineLayout(v->device, v->shader_pl, NULL);
+        if (v->sdf_dsl)              vkDestroyDescriptorSetLayout(v->device, v->sdf_dsl, NULL);
+        if (v->img_dsl)              vkDestroyDescriptorSetLayout(v->device, v->img_dsl, NULL);
+        if (v->blur_dsl)             vkDestroyDescriptorSetLayout(v->device, v->blur_dsl, NULL);
+        if (v->shader_dsl)           vkDestroyDescriptorSetLayout(v->device, v->shader_dsl, NULL);
+        if (v->img_desc_pool)        vkDestroyDescriptorPool(v->device, v->img_desc_pool, NULL);
+        if (v->desc_pool)            vkDestroyDescriptorPool(v->device, v->desc_pool, NULL);
         if (v->rp_scene_clear)       vkDestroyRenderPass(v->device, v->rp_scene_clear, NULL);
         if (v->rp_scene_load)        vkDestroyRenderPass(v->device, v->rp_scene_load, NULL);
         if (v->rp_scene_clear_final) vkDestroyRenderPass(v->device, v->rp_scene_clear_final, NULL);
         if (v->rp_scene_load_final)  vkDestroyRenderPass(v->device, v->rp_scene_load_final, NULL);
         if (v->rp_blur)              vkDestroyRenderPass(v->device, v->rp_blur, NULL);
         if (v->rp_drs_clear)         vkDestroyRenderPass(v->device, v->rp_drs_clear, NULL);
-        if (v->rp_present_swap) vkDestroyRenderPass(v->device, v->rp_present_swap, NULL);
-        if (v->rp_present_off)  vkDestroyRenderPass(v->device, v->rp_present_off, NULL);
+        if (v->rp_present_swap)      vkDestroyRenderPass(v->device, v->rp_present_swap, NULL);
+        if (v->rp_present_off)       vkDestroyRenderPass(v->device, v->rp_present_off, NULL);
 
         for (uint32_t fi = 0u; fi < IG_VK_FRAMES_IN_FLIGHT; fi++) {
             if (v->sem_avail[fi]) vkDestroySemaphore(v->device, v->sem_avail[fi], NULL);
             if (v->fences[fi])    vkDestroyFence(v->device, v->fences[fi], NULL);
         }
         if (v->upload_fence) vkDestroyFence(v->device, v->upload_fence, NULL);
-        if (v->cmd_pool)  vkDestroyCommandPool(v->device, v->cmd_pool, NULL);
+        if (v->cmd_pool)     vkDestroyCommandPool(v->device, v->cmd_pool, NULL);
         vkDestroyDevice(v->device, NULL);
     }
+
+    /* Always free host-side CPU shadow buffers & image table on full destroy, even when v->device == VK_NULL_HANDLE */
+    if (destroy_image_table && v->images) {
+        for (uint32_t ii = 0u; ii < v->image_count; ii++) {
+            free(v->images[ii].cpu_rgba);
+            v->images[ii].cpu_rgba = NULL;
+            if (v->images[ii].owned_fd >= 0) {
+                close(v->images[ii].owned_fd);
+                v->images[ii].owned_fd = -1;
+            }
+        }
+        free(v->images);
+        v->images = NULL;
+        v->image_count = v->image_cap = 0u;
+    }
+
+    /* Zero all device-scoped handles while preserving instance, text_atlas, config, and (if kept) image table */
+    VkInstance       saved_inst      = v->instance;
+    ig_text_atlas_t *saved_atlas     = v->text_atlas;
+    bool             saved_need_wl   = v->need_wayland_surface;
+    bool             saved_1x        = v->prefer_1x_msaa;
+    bool             saved_narrowed  = v->icd_narrowed;
+    char             saved_app[64];
+    memcpy(saved_app, v->app_name, sizeof(saved_app));
+    ig_vk_image_t   *saved_images    = destroy_image_table ? NULL : v->images;
+    uint32_t         saved_img_cnt   = destroy_image_table ? 0u : v->image_count;
+    uint32_t         saved_img_cap   = destroy_image_table ? 0u : v->image_cap;
+
+    memset(v, 0, sizeof(*v));
+    v->instance             = saved_inst;
+    v->text_atlas           = saved_atlas;
+    v->need_wayland_surface = saved_need_wl;
+    v->prefer_1x_msaa       = saved_1x;
+    v->icd_narrowed         = saved_narrowed;
+    memcpy(v->app_name, saved_app, sizeof(v->app_name));
+    v->images               = saved_images;
+    v->image_count          = saved_img_cnt;
+    v->image_cap            = saved_img_cap;
+}
+
+void ig_vk_destroy(ig_vk_t *v) {
+    if (!v) return;
+    vk_destroy_device_objects(v, true);
     if (v->instance) vkDestroyInstance(v->instance, NULL);
     memset(v, 0, sizeof(*v));
 }
