@@ -426,6 +426,7 @@ static void ex_mc_mount_insp_app(ig_ctx_t *ctx, ex_mc_rt_t *rt) {
     }
 }
 
+/* ig-lint-ok: selection-driven inspector (non-streaming) */
 static void ex_mc_mount_inspector_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     ex_mc_rt_t *rt = (ex_mc_rt_t *)ud;
     if (!rt || !rt->app) return;

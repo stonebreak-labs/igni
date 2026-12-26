@@ -533,7 +533,24 @@ static void sh_mark_ok(const char *s, size_t cs, size_t ce, int l0, int l1, bool
 }
 
 static bool sh_span_has(const sh_tok_t *tk, size_t a, size_t b, char v[][48], size_t vn, bool tm) {
+    uint8_t call_stk[64];
+    int pd = 0, fn_depth = 0;
     for (size_t i = a; i < b; i++) {
+        if (tm && tk[i].kind == 2u && tk[i].len == 1u) {
+            if (tk[i].s[0] == '(') {
+                bool is_call = (i > a && tk[i - 1u].kind == 1u);
+                if (pd < 64) call_stk[pd] = is_call ? 1u : 0u;
+                pd++;
+                if (is_call) fn_depth++;
+                continue;
+            }
+            if (tk[i].s[0] == ')' && pd > 0) {
+                pd--;
+                if (pd < 64 && call_stk[pd] && fn_depth > 0) fn_depth--;
+                continue;
+            }
+        }
+        if (tm && fn_depth > 0) continue;
         if (tk[i].kind != 1u || (i > a && tk[i - 1u].kind == 2u && sh_teq(&tk[i - 1u], "."))) continue;
         if (tm && sh_teq(&tk[i], "u_time_dpi") && i + 2u < b && sh_teq(&tk[i + 1u], ".") &&
             tk[i + 2u].kind == 1u && (tk[i + 2u].s[0] == 'x' || tk[i + 2u].s[0] == 'r')) return true;
@@ -921,7 +938,7 @@ static void print_shader_help(void) {
     fputs("igni shader — Single-Source GLSL 450 -> SPIR-V / WGSL / WebGL2 Compiler & Packer\n\n"
           "Usage:\n"
           "  igni shader init <out.frag> [--force]\n"
-          "  igni shader check [--json] <files...>\n"
+          "  igni shader check [--strict] [--json] <files...>\n"
           "  igni shader compile [--json] <in.frag> --out <out.h> --prefix <NAME>\n"
           "                      [--no-spv] [--deflate-wasm] [--no-deflate]\n"
           "                      [--embed-source] [--wasm-from-glsl]\n\n"

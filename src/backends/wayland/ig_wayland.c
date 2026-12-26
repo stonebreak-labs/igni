@@ -1,6 +1,9 @@
 #define _GNU_SOURCE
 #include "ig_wayland.h"
 #include "ig_linux_os.h"
+#ifndef IG_NO_CTL
+#include "ig_wayland_chaos.h"
+#endif
 
 #ifdef IG_OPTIN_LINUX_OS
 /* Weak declarations so stripped `make release` binaries that never call OS plumbing
@@ -5168,6 +5171,8 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         free(px);
         ig_str_fmt(&resp, "{\"ok\":%s,\"hash\":\"%016llx\",\"w\":%u,\"h\":%u}\n",
                     ok ? "true" : "false", (unsigned long long)h, pw, ph);
+    } else if (wl_ctl_handle_chaos(ctx, line, &resp)) {
+        /* handled by ig_wayland_chaos.h */
     } else if (strcmp(line, "quit") == 0) {
         be->running = false;
         ig_str_buf_set_cstr(&resp, "{\"ok\":true}\n");

@@ -3126,3 +3126,15 @@ uint32_t g_ig_image_hooks_registered = 0u;
 bool ig_ctx_has_images(const ig_ctx_t *ctx) {
     return g_ig_image_hooks_registered != 0u && ctx != NULL && ctx->image_reg != NULL;
 }
+
+/* ==================== Context-Wide Chaos Config ==================== */
+
+void ig_ctx_set_chaos(ig_ctx_t *ctx, const ig_chaos_cfg_t *cfg) {
+    if (!ctx) return;
+    if (cfg) ctx->chaos_cfg = *cfg;
+    else memset(&ctx->chaos_cfg, 0, sizeof(ctx->chaos_cfg));
+}
+
+const ig_chaos_cfg_t *ig_ctx_get_chaos(const ig_ctx_t *ctx) {
+    return ctx ? &ctx->chaos_cfg : NULL;
+}

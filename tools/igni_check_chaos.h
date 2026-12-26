@@ -317,12 +317,29 @@ static bool chaos_find_duplicate_alert(const chaos_tree_snap_t *s, const chaos_t
         if (!s->alerts[i].label[0]) continue;
         for (int j = i + 1; j < s->alert_count; j++) {
             if (!s->alerts[j].label[0]) continue;
+            bool both_toasts = s->alerts[i].is_toast && s->alerts[j].is_toast;
             bool exact = (strcmp(s->alerts[i].label, s->alerts[j].label) == 0);
-            bool twin  = allow_counter_twins &&
-                         chaos_alerts_counter_twins(s->alerts[i].label, s->alerts[j].label) &&
-                         (!prev || (!chaos_snap_has_alert_label(prev, s->alerts[i].label, false) &&
-                                    !chaos_snap_has_alert_label(prev, s->alerts[j].label, false)));
-            if (exact || twin) {
+            if (exact) {
+                if (!both_toasts) {
+                    int cur_c = 0, prev_c = 0;
+                    for (int k = 0; k < s->alert_count; k++) {
+                        if (strcmp(s->alerts[k].label, s->alerts[i].label) == 0) cur_c++;
+                    }
+                    if (prev) {
+                        for (int k = 0; k < prev->alert_count; k++) {
+                            if (strcmp(prev->alerts[k].label, s->alerts[i].label) == 0) prev_c++;
+                        }
+                    }
+                    if (cur_c <= prev_c) continue;
+                }
+                snprintf(out_lbl, cap, "%.127s", s->alerts[i].label);
+                return true;
+            }
+            bool twin = allow_counter_twins && both_toasts &&
+                        chaos_alerts_counter_twins(s->alerts[i].label, s->alerts[j].label) &&
+                        (!prev || (!chaos_snap_has_alert_label(prev, s->alerts[i].label, false) &&
+                                   !chaos_snap_has_alert_label(prev, s->alerts[j].label, false)));
+            if (twin) {
                 snprintf(out_lbl, cap, "%.127s", s->alerts[i].label);
                 return true;
             }
@@ -609,9 +626,17 @@ static void chaos_run_dynamic_gates(const char *sock, const char *sdir, const ch
                                     bool routing_supported, const char *init_route,
                                     bool dark_before, const locator_list_t *locs_init,
                                     route_result_t *res) {
-    char resp[512];
+    char resp[512], rstep[128];
+    snprintf(rstep, sizeof(rstep), "route %.115s", res->route);
     (void)ctl_send(sock, "key Escape", resp, sizeof(resp));
-    (void)ctl_send(sock, "chaos 250 400 33", resp, sizeof(resp));
+    bool chaos_on_ok = ctl_send(sock, "chaos 250 400 33", resp, sizeof(resp)) &&
+                       strstr(resp, "\"ok\":true") != NULL;
+    if (!chaos_on_ok) {
+        const char *st[] = { rstep, "chaos 250 400 33" };
+        record_defect_ex(res, sock, sdir, slug, "2.2.2", "ASYNC_CHAOS_GATE",
+                         "ctl:chaos", 0u, false, 0.0, 1.0, st, 2,
+                         "Target backend rejected `chaos 250 400 33` ctl injection; async chaos gate could not engage");
+    }
 
     chaos_tree_snap_t snap_base;
     if (!chaos_query_tree_snap(sock, &snap_base)) {
@@ -640,7 +665,14 @@ static void chaos_run_dynamic_gates(const char *sock, const char *sdir, const ch
         chaos_check_shader_jitter(sock, sdir, slug, &snap_base, res);
     }
 
-    (void)ctl_send(sock, "chaos off", resp, sizeof(resp));
+    bool chaos_off_ok = ctl_send(sock, "chaos off", resp, sizeof(resp)) &&
+                        strstr(resp, "\"ok\":true") != NULL;
+    if (chaos_on_ok && !chaos_off_ok) {
+        const char *st[] = { rstep, "chaos off" };
+        record_defect_ex(res, sock, sdir, slug, "2.2.2", "ASYNC_CHAOS_GATE",
+                         "ctl:chaos", 0u, false, 0.0, 1.0, st, 2,
+                         "Target backend rejected `chaos off` cleanup command after dynamic chaos gate");
+    }
     restore_clean_route(sock, init_route, dark_before, routing_supported);
 }
 

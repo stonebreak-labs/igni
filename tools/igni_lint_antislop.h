@@ -91,7 +91,9 @@ typedef struct {
     const offroad_fn_t *fns;
     size_t              fn_cnt;
     bool                has_short_names;
-    uint8_t             vis_mask[OFFROAD_MAX_FNS]; /* bit0: non-loop, bit1: in-loop */
+    uint8_t             on_stack[OFFROAD_MAX_FNS];
+    uint8_t             memo_mask[OFFROAD_MAX_FNS]; /* bit0: non-loop, bit1: in-loop */
+    int                 memo_inter[OFFROAD_MAX_FNS];
     int                 total_interactive;
     const token_t      *heavy_tok;
     const token_t      *heavy_via_fn;
@@ -101,64 +103,104 @@ typedef struct {
     int                 loop_hop;
 } antislop_slot_walk_t;
 
-static void antislop_walk_slot_fn(antislop_slot_walk_t *w, size_t fn_idx, int hop, bool in_loop) {
-    uint8_t bit = in_loop ? 2u : 1u;
-    if (fn_idx >= w->fn_cnt || (w->vis_mask[fn_idx] & bit) != 0u) return;
-    w->vis_mask[fn_idx] |= bit;
+static int antislop_walk_slot_fn(antislop_slot_walk_t *w, size_t fn_idx, int hop, bool in_loop);
 
+static void antislop_stmt_body(const lex_result_t *lr, size_t pos, size_t limit,
+                               size_t *out_s, size_t *out_e, size_t *out_after) {
+    if (pos < limit && tok_eq(&lr->items[pos], "{")) {
+        size_t cb = find_matching_brace(lr, pos);
+        if (cb < limit) {
+            *out_s = pos + 1u;
+            *out_e = cb;
+            *out_after = cb + 1u;
+            return;
+        }
+    }
+    size_t se = antislop_find_stmt_end(lr, pos, limit);
+    *out_s = pos;
+    *out_e = (se < limit) ? (se + 1u) : limit;
+    *out_after = *out_e;
+}
+
+static int antislop_walk_range(antislop_slot_walk_t *w, size_t fn_idx, size_t start, size_t end,
+                               int hop, bool in_loop) {
     const lex_result_t *lr = w->lr;
     const offroad_fn_t *fn = &w->fns[fn_idx];
     const token_t *fname   = &lr->items[fn->name_idx];
-    bool count_once        = ((w->vis_mask[fn_idx] & (uint8_t)(~bit)) == 0u);
+    int count = 0;
 
-    size_t loop_ends[ANTISLOP_MAX_LOOP_DEPTH];
-    size_t loop_depth = 0u;
-
-    for (size_t i = fn->brace_open + 1u; i < fn->brace_close; i++) {
-        while (loop_depth > 0u && i > loop_ends[loop_depth - 1u]) loop_depth--;
+    for (size_t i = start; i < end; i++) {
         const token_t *ti = &lr->items[i];
 
-        /* Track loop scopes: for (...) / while (...) / do { ... } */
-        if (ti->kind == TOK_IDENT && i + 1u < fn->brace_close) {
+        /* Mutually exclusive if / else if / else chain: take max interactive count across branches */
+        if (ti->kind == TOK_IDENT && tok_eq(ti, "if") && i + 1u < end &&
+            tok_eq(&lr->items[i + 1u], "(")) {
+            int branch_max = 0;
+            size_t cur = i;
+            size_t after = i + 1u;
+            while (cur < end && tok_eq(&lr->items[cur], "if") && cur + 1u < end &&
+                   tok_eq(&lr->items[cur + 1u], "(")) {
+                size_t cp = find_matching_paren(lr, cur + 1u);
+                if (cp >= end || cp + 1u >= end) { after = end; break; }
+                size_t bs = 0u, be = 0u;
+                antislop_stmt_body(lr, cp + 1u, end, &bs, &be, &after);
+                int bc = antislop_walk_range(w, fn_idx, bs, be, hop, in_loop);
+                if (bc > branch_max) branch_max = bc;
+                if (after < end && tok_eq(&lr->items[after], "else")) {
+                    if (after + 2u < end && tok_eq(&lr->items[after + 1u], "if") &&
+                        tok_eq(&lr->items[after + 2u], "(")) {
+                        cur = after + 1u;
+                        continue;
+                    }
+                    size_t es = 0u, ee = 0u, eafter = after + 1u;
+                    antislop_stmt_body(lr, after + 1u, end, &es, &ee, &eafter);
+                    int ec = antislop_walk_range(w, fn_idx, es, ee, hop, in_loop);
+                    if (ec > branch_max) branch_max = ec;
+                    after = eafter;
+                }
+                break;
+            }
+            count += branch_max;
+            i = (after > i) ? (after - 1u) : i;
+            continue;
+        }
+
+        /* Loop scopes: for (...) / while (...) / do { ... } */
+        if (ti->kind == TOK_IDENT && i + 1u < end) {
             if ((tok_eq(ti, "for") || tok_eq(ti, "while")) && tok_eq(&lr->items[i + 1u], "(")) {
                 size_t cp = find_matching_paren(lr, i + 1u);
-                if (cp < fn->brace_close && cp + 1u < fn->brace_close &&
-                    loop_depth < ANTISLOP_MAX_LOOP_DEPTH) {
-                    size_t lend = tok_eq(&lr->items[cp + 1u], "{")
-                                ? find_matching_brace(lr, cp + 1u)
-                                : antislop_find_stmt_end(lr, cp + 1u, fn->brace_close);
-                    if (lend < fn->brace_close) loop_ends[loop_depth++] = lend;
+                if (cp < end && cp + 1u < end) {
+                    size_t ls = 0u, le = 0u, after = end;
+                    antislop_stmt_body(lr, cp + 1u, end, &ls, &le, &after);
+                    count += antislop_walk_range(w, fn_idx, ls, le, hop, true);
+                    i = (after > i) ? (after - 1u) : i;
                 }
                 continue;
             }
             if (tok_eq(ti, "do") && tok_eq(&lr->items[i + 1u], "{")) {
                 size_t cb = find_matching_brace(lr, i + 1u);
-                if (cb < fn->brace_close && loop_depth < ANTISLOP_MAX_LOOP_DEPTH) {
-                    loop_ends[loop_depth++] = cb;
+                if (cb < end) {
+                    count += antislop_walk_range(w, fn_idx, i + 2u, cb, hop, true);
+                    i = cb;
                 }
                 continue;
             }
         }
 
-        if (ti->kind != TOK_IDENT || i + 1u >= fn->brace_close ||
-            !tok_eq(&lr->items[i + 1u], "(")) {
-            continue;
-        }
+        if (ti->kind != TOK_IDENT || i + 1u >= end || !tok_eq(&lr->items[i + 1u], "(")) continue;
         size_t cp = find_matching_paren(lr, i + 1u);
         int end_line = (cp < lr->count) ? lr->items[cp].line : ti->line;
-        bool cur_in_loop = in_loop || (loop_depth > 0u);
         bool suppressed = range_has_ok(lr, ti->line, end_line);
 
         bool is_inter = offroad_is_interactive_widget(ti, w->has_short_names) ||
                         antislop_is_context_menu_call(ti);
-        if (!is_inter && cp < fn->brace_close &&
-            antislop_is_container_for_interactive(ti, w->has_short_names)) {
+        if (!is_inter && cp < end && antislop_is_container_for_interactive(ti, w->has_short_names)) {
             is_inter = antislop_container_spec_is_interactive(lr, i + 1u, cp);
         }
 
         if (is_inter && !suppressed) {
-            if (count_once) w->total_interactive++;
-            if (cur_in_loop && !w->loop_tok) {
+            count++;
+            if (in_loop && !w->loop_tok) {
                 w->loop_tok    = ti;
                 w->loop_via_fn = (hop > 0) ? fname : NULL;
                 w->loop_hop    = hop;
@@ -175,10 +217,25 @@ static void antislop_walk_slot_fn(antislop_slot_walk_t *w, size_t fn_idx, int ho
             int callee = antislop_find_fn(lr, w->fns, w->fn_cnt, ti);
             if (callee >= 0 && (size_t)callee != fn_idx &&
                 !offroad_fn_header_ok(lr, &w->fns[callee])) {
-                antislop_walk_slot_fn(w, (size_t)callee, hop + 1, cur_in_loop);
+                count += antislop_walk_slot_fn(w, (size_t)callee, hop + 1, in_loop);
             }
         }
     }
+    return count;
+}
+
+static int antislop_walk_slot_fn(antislop_slot_walk_t *w, size_t fn_idx, int hop, bool in_loop) {
+    if (fn_idx >= w->fn_cnt || w->on_stack[fn_idx]) return 0;
+    uint8_t bit = in_loop ? 2u : 1u;
+    if ((w->memo_mask[fn_idx] & bit) != 0u) return w->memo_inter[fn_idx];
+
+    w->on_stack[fn_idx] = 1u;
+    const offroad_fn_t *fn = &w->fns[fn_idx];
+    int n = antislop_walk_range(w, fn_idx, fn->brace_open + 1u, fn->brace_close, hop, in_loop);
+    w->on_stack[fn_idx] = 0u;
+    w->memo_mask[fn_idx] |= bit;
+    w->memo_inter[fn_idx] = n;
+    return n;
 }
 
 static void antislop_scan_coarse_reactive_slots(const char *path, const lex_result_t *lr,
@@ -246,7 +303,7 @@ static void antislop_scan_coarse_reactive_slots(const char *path, const lex_resu
         w.fns             = fns;
         w.fn_cnt          = fn_cnt;
         w.has_short_names = has_short_names;
-        antislop_walk_slot_fn(&w, f, 0, false);
+        w.total_interactive = antislop_walk_slot_fn(&w, f, 0, false);
 
         if (body_lines > 60 || w.total_interactive >= 8 || w.heavy_tok != NULL || w.loop_tok != NULL) {
             char msg[256];

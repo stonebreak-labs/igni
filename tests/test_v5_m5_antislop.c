@@ -24,8 +24,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 static int g_pass = 0;
@@ -273,7 +276,30 @@ static void test_lint_coarse_slot_multihop(const char *igni_bin, int pid) {
           "COARSE_REACTIVE_SLOT passes clean compact badge slot with 0 findings");
     free(out);
 
-    unlink(f_bad1); unlink(f_bad2); unlink(f_ok); unlink(f_clean);
+    /* Mutually exclusive if/else if/else branches (4-5 controls each, sum 13, max 5 -> clean!) */
+    char f_br[128];
+    snprintf(f_br, sizeof(f_br), "/tmp/ig_m5_slot_branch_%d.c", pid);
+    write_text(f_br,
+        "#include <igni/short.h>\n"
+        "static void mount_b1(ig_ctx_t *ctx) { BUTTON(.label=\"A\"); BUTTON(.label=\"B\"); BUTTON(.label=\"C\"); BUTTON(.label=\"D\"); BUTTON(.label=\"E\"); }\n"
+        "static void mount_b2(ig_ctx_t *ctx) { BUTTON(.label=\"F\"); BUTTON(.label=\"G\"); BUTTON(.label=\"H\"); BUTTON(.label=\"I\"); }\n"
+        "static void mount_b3(ig_ctx_t *ctx) { BUTTON(.label=\"J\"); BUTTON(.label=\"K\"); BUTTON(.label=\"L\"); BUTTON(.label=\"M\"); }\n"
+        "static void mount_branch_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+        "    int k = *(int *)ud;\n"
+        "    MOUNT(ctx, parent) {\n"
+        "        if (k == 1) mount_b1(ctx);\n"
+        "        else if (k == 2) mount_b2(ctx);\n"
+        "        else mount_b3(ctx);\n"
+        "    }\n"
+        "}\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_sig_t s, void *ud) { REACTIVE_SLOT(s, mount_branch_slot, ud); }\n");
+    char *av_br[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_br, NULL };
+    rc = run_exec(av_br, &out);
+    CHECK(rc == 0 && out && strstr(out, "\"findings\":[]") != NULL,
+          "COARSE_REACTIVE_SLOT takes max across mutually-exclusive if/else-if/else branches");
+    free(out);
+
+    unlink(f_bad1); unlink(f_bad2); unlink(f_ok); unlink(f_clean); unlink(f_br);
 }
 
 /* ==================== 2. DEMO_BRANCH_BYPASS ==================== */
@@ -449,19 +475,49 @@ static void test_shader_sh011(const char *igni_bin, int pid) {
     snprintf(buf, sizeof(buf),
              "%svoid main() {\n"
              "    float phase = u_params[0].x;\n"
+             "    float amp = u_params[0].w;\n"
              "    float dpi_w = u_params[0].y * max(u_time_dpi.z, 1.0);\n"
              "    float drift = u_time_dpi.x * 0.5;\n"
-             "    float v = 0.2 + 0.1 * sin(v_uv.x * 4.0 + phase + drift + dpi_w * 0.01);\n"
+             "    float pulse = sin(u_time_dpi.x * 0.7) * u_params[0].x;\n"
+             "    float v = 0.2 + 0.1 * sin(v_uv.x * 4.0 + phase + drift + dpi_w * 0.01) + pulse * amp * 0.01;\n"
              "    out_color = vec4(vec3(v), 1.0);\n"
              "}\n", k_hdr);
     write_text(f_clean, buf);
     char *av_cl[] = { (char *)igni_bin, "shader", "check", "--strict", "--json", f_clean, NULL };
     rc = run_exec(av_cl, &out);
     CHECK(rc == 0 && out && strstr(out, "\"warnings\":0") != NULL && strstr(out, "\"errors\":0") != NULL,
-          "SH011 passes C-integrated phase + constant u_time_dpi.x*0.5 + u_time_dpi.z DPI scale cleanly");
+          "SH011 passes C-integrated phase, sin(time*const)*u_params amplitude scaling & DPI scale cleanly");
     free(out);
 
-    unlink(f_bad); unlink(f_ok); unlink(f_clean);
+    /* `igni shader init` starter template MUST pass `igni shader check --strict` with 0 findings */
+    char f_init[128], f_inarg[128];
+    snprintf(f_init,  sizeof(f_init),  "/tmp/ig_m5_sh_init_%d.frag",  pid);
+    snprintf(f_inarg, sizeof(f_inarg), "/tmp/ig_m5_sh_inarg_%d.frag", pid);
+    char *av_in[] = { (char *)igni_bin, "shader", "init", f_init, "--force", NULL };
+    rc = run_exec(av_in, &out);
+    free(out);
+    char *av_inc[] = { (char *)igni_bin, "shader", "check", "--strict", "--json", f_init, NULL };
+    rc = run_exec(av_inc, &out);
+    CHECK(rc == 0 && out && strstr(out, "\"warnings\":0") != NULL && strstr(out, "\"errors\":0") != NULL,
+          "SH011 passes `igni shader init` starter template under --strict with 0 findings");
+    free(out);
+
+    /* Inside function args & grouping parens MUST still trigger SH011 */
+    snprintf(buf, sizeof(buf),
+             "%svoid main() {\n"
+             "    float spd = u_params[0].x;\n"
+             "    float a = sin(u_time_dpi.x * u_params[0].x);\n"
+             "    float b = sin((u_time_dpi.x + 1.0) * spd);\n"
+             "    out_color = vec4(vec3(0.5 + 0.1 * (a + b)), 1.0);\n"
+             "}\n", k_hdr);
+    write_text(f_inarg, buf);
+    char *av_ia[] = { (char *)igni_bin, "shader", "check", "--strict", "--json", f_inarg, NULL };
+    rc = run_exec(av_ia, &out);
+    CHECK(rc == 1 && out && strstr(out, "\"errors\":2") != NULL && strstr(out, "\"code\":\"SH011\"") != NULL,
+          "SH011 still catches sin(u_time_dpi.x * u_params) and sin((u_time_dpi.x + 1.0) * spd)");
+    free(out);
+
+    unlink(f_bad); unlink(f_ok); unlink(f_clean); unlink(f_init); unlink(f_inarg);
 }
 
 /* ==================== 5. `igni check` Bad Menu / Duplicate Toast / Stale Replay ==================== */
@@ -655,6 +711,98 @@ static void test_check_bad_menu_orphan_and_shader_jitter(int pid) {
 
 /* ==================== 7. Clean M5 App Passes Lint, Shader Check & `igni check` ==================== */
 
+static bool ctl_req(const char *sock, const char *cmd, char *out, size_t cap) {
+    int fd = socket(AF_UNIX, SOCK_STREAM, 0);
+    if (fd < 0) return false;
+    struct sockaddr_un sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sun_family = AF_UNIX;
+    snprintf(sa.sun_path, sizeof(sa.sun_path), "%s", sock);
+    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa)) != 0) { close(fd); return false; }
+    size_t clen = strlen(cmd);
+    if (write(fd, cmd, clen) != (ssize_t)clen || write(fd, "\n", 1) != 1) { close(fd); return false; }
+    size_t tot = 0u;
+    while (tot + 1u < cap) {
+        ssize_t r = read(fd, out + tot, cap - 1u - tot);
+        if (r <= 0) break;
+        tot += (size_t)r;
+    }
+    out[tot] = '\0';
+    close(fd);
+    return tot > 0u;
+}
+
+static void verify_ctl_chaos_injection(const char *bin, int pid) {
+    char sock[128];
+    snprintf(sock, sizeof(sock), "/tmp/ig_m5_chaos_%d.sock", pid);
+    unlink(sock);
+
+    pid_t child = fork();
+    if (child == 0) {
+        prctl(PR_SET_PDEATHSIG, SIGKILL);
+        int devn = open("/dev/null", O_RDWR);
+        if (devn >= 0) { dup2(devn, 1); dup2(devn, 2); close(devn); }
+        char *av[] = { (char *)bin, "--headless", "--ctl-sock", sock, NULL };
+        execv(bin, av);
+        _exit(127);
+    }
+    CHECK(child > 0, "forked headless clean M5 app for live ctl chaos probe");
+    if (child <= 0) return;
+
+    char resp[4096] = "";
+    bool ready = false;
+    struct timespec ts = { 0, 20000000L };
+    for (int i = 0; i < 60; i++) {
+        if (ctl_req(sock, "ping", resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) { ready = true; break; }
+        nanosleep(&ts, NULL);
+    }
+    CHECK(ready, "headless app ctl socket ready for chaos injection test");
+    if (ready) {
+        bool q0 = ctl_req(sock, "chaos", resp, sizeof(resp)) &&
+                  strstr(resp, "\"ok\":true") && strstr(resp, "\"enabled\":false");
+        CHECK(q0, "app without hardcoded ig_ctx_set_chaos starts with chaos disabled");
+
+        bool q1 = ctl_req(sock, "chaos 250 400 33", resp, sizeof(resp)) &&
+                  strstr(resp, "\"ok\":true") && strstr(resp, "\"enabled\":true") &&
+                  strstr(resp, "\"latency_min_ms\":250") && strstr(resp, "\"latency_max_ms\":400");
+        CHECK(q1, "ctl `chaos 250 400 33` activates backend ctx->chaos_cfg cleanly");
+
+        /* Find Queue Track button coords and click while chaos latency is active */
+        char locs[8192] = "";
+        float bx = 0.0f, by = 0.0f;
+        if (ctl_req(sock, "locators interactive", locs, sizeof(locs))) {
+            const char *qt = strstr(locs, "\"Queue Track\"");
+            if (qt) {
+                const char *rc = strstr(qt, "\"rect\":[");
+                float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+                if (rc && sscanf(rc + 8, "%f,%f,%f,%f", &x, &y, &w, &h) == 4) {
+                    bx = x + w * 0.5f; by = y + h * 0.5f;
+                }
+            }
+        }
+        char cmd[96], tree1[8192] = "", tree2[8192] = "";
+        snprintf(cmd, sizeof(cmd), "click %.1f %.1f", (double)bx, (double)by);
+        (void)ctl_req(sock, cmd, resp, sizeof(resp));
+        (void)ctl_req(sock, "tick 100 100", resp, sizeof(resp));
+        (void)ctl_req(sock, "tree", tree1, sizeof(tree1));
+        CHECK(bx > 1.0f && strstr(tree1, "\"busy\":true") != NULL,
+              "ctl-injected chaos genuinely holds action button busy across 100ms (< 250ms min latency)");
+
+        (void)ctl_req(sock, "tick 400 100", resp, sizeof(resp));
+        (void)ctl_req(sock, "tree", tree2, sizeof(tree2));
+        CHECK(strstr(tree2, "\"busy\":true") == NULL && strstr(tree2, "Queued track") != NULL,
+              "action resolves and emits toast after 400ms (> chaos max latency)");
+
+        bool q2 = ctl_req(sock, "chaos off", resp, sizeof(resp)) &&
+                  strstr(resp, "\"ok\":true") && strstr(resp, "\"enabled\":false");
+        CHECK(q2, "ctl `chaos off` resets backend ctx->chaos_cfg cleanly");
+    }
+    (void)ctl_req(sock, "quit", resp, sizeof(resp));
+    int st = 0;
+    if (waitpid(child, &st, 0) < 0) kill(child, SIGKILL);
+    unlink(sock);
+}
+
 static void test_check_clean_m5_app(int pid) {
     char dir[128], sdir[160], frag[192], src[192], bin[192];
     snprintf(dir,  sizeof(dir),  "/tmp/ig_m5_clean_%d", pid);
@@ -754,18 +902,19 @@ static void test_check_clean_m5_app(int pid) {
         "    s->search_doc = ig_doc_create_in_scope(ctx, \"\");\n"
         "    ig_smooth_val_init(&s->lvl, 0.45f);\n"
         "    ig_phase_accum_init(&s->ph, 0.6f, 0.8f, 0.0f);\n"
-        "    ig_chaos_cfg_t c = { .enabled = true, .latency_min_ms = 250u, .latency_max_ms = 350u, .stream_interval_ms = 33u };\n"
-        "    ig_ctx_set_chaos(ctx, &c);\n"
+        "    /* No hardcoded ig_ctx_set_chaos(): igni check injects chaos dynamically via ctl! */\n"
         "    s->ch = ig_channel_create(ctx, &(ig_channel_desc_t){ .on_event = on_ev, .ud = s });\n"
-        "    ig_channel_attach_replay_mem(s->ch, k_trace, sizeof(k_trace) - 1u, &c);\n"
+        "    ig_channel_attach_replay_mem(s->ch, k_trace, sizeof(k_trace) - 1u, NULL);\n"
         "    ig_channel_connect(s->ch);\n"
         "    s->act = ACTION(ctx, .run = on_queue_run, .win = win, .toast_done = \"Queued track\", .ud = s);\n"
         "    ig_shader_desc_t sd = ig_shader_desc_calm(\"clean.calm\");\n"
         "    ig_shader_t sh = ig_shader_register(ctx, &sd);\n"
         "    MOUNT_WIN(ctx, win) {\n"
-        "        BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.5f), .gap = rem(0.9f) },\n"
+        "        BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.5f), .gap = rem(0.9f), .scroll_y = true, .auto_gutter = true },\n"
         "            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {\n"
         "            TEXT(\"Clean Async & Smooth App\", .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);\n"
+        "            ALERT(.title = \"Notice\", .description = \"Static page banner\", .tone = IG_ALERT_INFO);\n"
+        "            ALERT(.title = \"Notice\", .description = \"Static page banner\", .tone = IG_ALERT_INFO);\n"
         "            TEXTFIELD(.doc = s->search_doc, .on_change = on_search, .debounce_ms = 250, .ud = s,\n"
         "                      .placeholder = \"Search...\", .a11y_label = \"Search library\", .w = pct(100.0f));\n"
         "            ROW(.gap = rem(0.75f), .wrap = true) {\n"
@@ -800,6 +949,7 @@ static void test_check_clean_m5_app(int pid) {
     free(out);
 
     CHECK(build_app(dir, bin), "built clean M5 app");
+    verify_ctl_chaos_injection(bin, pid);
     char *av_chk[] = { "./bin/igni", "check", bin, "--json", NULL };
     rc = run_exec(av_chk, &out);
     CHECK(rc == 0 && out && is_valid_json(out) && strstr(out, "\"ok\":true") != NULL,
