@@ -6,7 +6,7 @@
 
 ## Active Focus: `v0.5.0` — Zero-Boilerplate Craft, Motion, 2D Canvas & First-Shot Agent Intuition
 
-> **Status:** `v0.5.0-M1..M5` (`Items 1–38`) are **code-complete and multi-toolchain verified**; clean-slate Swampbox dogfooding in Ogreland is now active prior to founder tag/push sign-off.
+> **Status:** `v0.5.0-M1..M5` (`Items 1–38`) are **code-complete and multi-toolchain verified**; **`v0.5.0-M6` (`Items 39–42`, Compiler, Linker & SDK-First Lean Builder Overhaul)** is active ahead of clean-slate Swampbox dogfooding and founder tag/push sign-off.
 > **Latest Shipped Release:** **`v0.4.1`** ([GitHub Releases](https://github.com/stonebreak-labs/igni/releases) · [Live Site](https://igni.stonebreak.dev/)) under the MIT License (`linux-x86_64` and `linux-arm64`). Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`**. *(Never `git push` without explicit user approval.)*
 
 ### Non-Negotiable `v0.5.0` Guardrails
@@ -33,6 +33,12 @@
 - [x] **37. Deep Call-Graph & Anti-Demo-Bypass Rules in `igni lint` & `igni shader check`:** Walk 2+ helper call hops and flag widget loops inside `IG_REACTIVE_SLOT`, flag dual-codepath `demo_mode` branches bypassing `ig_channel_t`, flag un-debounced `on_change` RPC spam, and flag raw `u_time_dpi.x * <uniform>` shader phase jumps (`SH011`).
 - [x] **38. Built-In Async Chaos, Menu-Toggle, Reopen, Shader-Jitter & Input-Overflow Gate in `igni check`:** Exercise trigger re-click toggling, rapid double-click idempotency + single-toast assertions, `350 ms` latency + `30 Hz` stream updates while menus are open, root unmount/remount toast-replay checks, 8-frame `30 Hz` step shader temporal-jitter bounds, and deterministic horizontal/vertical placeholder & fixed-input overflow checks across all input and picker components inside `igni check`, synced across all 4 product surfaces.
 
+### Track 8 — Compiler, Linker & SDK-First Lean Builder Overhaul (`v0.5.0-M6`)
+- [ ] **39. Release Toolchain, WASM Bulk-Memory/SIMD & `libigni_release.a`:** Drop `-ffreestanding -fno-builtin` scalar byte loops on WASM in favor of native `memory.copy`/`memory.fill` + `-msimd128` (`~3×` faster render-plan compile), switch native releases off slow `-Oz` + machine-outliner to Clang `-Os -flto -fuse-ld=lld` (`~2×` faster signals/layout, plus opt-in `make release-pgo`), ship dedicated `libigni_release.a` (`-66%` consumer `igni build --release` size), and reclaim `bin/musl/igni` headroom (`64 KB` ELF page-aligned on `arm64`).
+- [ ] **40. SPIR-V Specialization-Constant Dedup & Native Dead-Code Isolation:** Deduplicate `ui_sdf` vs. `ui_sdf_nodual` SPIR-V via Vulkan specialization constant (`-12 KB`), decouple lazy per-window debug/overlay services (`inspector`, `palette`, `context_menu`, `hints`, `find`, `code_editor`) and optional Wayland protocols from minimal native apps, and enforce `NATIVE_HELLO_OPT_IN_LEAK` symbol tripwires in `make check-drift`.
+- [ ] **41. SDK-First Flattened `BOX`, Zero-Bitfield Struct Packing & First-Class Custom Components:** Flatten `ig_box_t` (`BOX(.pad = ..., .bg_tok = ...)` matching the other 64 flat widgets while keeping intuitive props inline for `clangd` autocomplete), pack `4 B` Q10 `ig_len_t` (`0` bitfields, `#/studio` `cc.wasm` parity) and `1 B` enum typedefs, emit `NULL` on empty container calls, 2-register `TEXT("...")`, `.rodata` `const` spec hoisting, and `-std=c11 -Wpedantic`-clean `IG_COMPONENT` / `COMPONENT` & slotted container builders (`0` `_ig_ctx` leaks, returning `ig_node_t` alongside explicit `ig_node_*` C decorators).
+- [ ] **42. Codebase View Migration, 4-Surface Sync & Tightened Footprint Caps:** Migrate `src/workbench/`, `examples/*`, and `igni init` blueprints to flattened `BOX` & custom components, update `igni lint`/`igni index`/API docs/`make studio-sdk`/Handbook/5 skills, refresh `make update-benchmarks`, and lock tightened binary caps across CI and `make check-drift`.
+
 ### `v0.5.0` Milestone Execution Table
 
 | Milestone | Status | Deliverables | Hard Exit Proof |
@@ -41,7 +47,8 @@
 | **`v0.5.0-M2` — Component, Vector & `CANVAS_2D` Craft** | `[x]` | Items `5–10` | Slim sliders, 65 icons, `LIST_ITEM`, `INLINE_EDIT`, custom-row `DND_LIST`, `CANVAS_2D`, dual-image shaders, and scoped accent verified (`0 B` leak in `igni_hello.wasm`). |
 | **`v0.5.0-M3` — Typography, Subpixel, Emoji & Desktop Pacing** | `[x]` | Items `15–24` | Spacing-locked 4-phase OLED grayscale + auto Wayland 3× LCD subpixel, baseline/tabular/`ARC_TEXT`, Color Emoji, Wayland IME, 360 Hz pacing, and `fit_content_h` verified. |
 | **`v0.5.0-M4` — First-Shot Agent CLI, Motion Gates & Dogfooding** | `[x]` | Items `25–30` | `igni check` live-tick + `--ref` + rendered-pixel audit, anti-off-road lint, 5 blueprints, `--detach` Workbench, `make check-drift` split, and upgraded examples/flagship site. |
-| **`v0.5.0-M5` — Robust Async, Live GPU Hot-Swap & Anti-Slop Gate** | `[x]` | Items `31–38` | `ig_action_t`, `IG_RESOURCE_VIEW`, `ig_channel_t` + replay/chaos, `ig_smooth.h`, menu toggle/toast fixes, live Wayland `VkDevice` hot-swap, deep lint + `igni check` chaos gate green across all 5 toolchains (`0 B` leak in `igni_hello.wasm`) & entering clean-slate Swampbox dogfooding. |
+| **`v0.5.0-M5` — Robust Async, Live GPU Hot-Swap & Anti-Slop Gate** | `[x]` | Items `31–38` | `ig_action_t`, `IG_RESOURCE_VIEW`, `ig_channel_t` + replay/chaos, `ig_smooth.h`, menu toggle/toast fixes, live Wayland `VkDevice` hot-swap, deep lint + `igni check` chaos gate green across all 5 toolchains (`0 B` leak in `igni_hello.wasm`). |
+| **`v0.5.0-M6` — Compiler, Linker & SDK-First Lean Builder Overhaul** | `[ ]` | Items `39–42` | Consumer `igni build --release` `<= 380 KB`, WASM `~3×` render-plan speed, `NATIVE_HELLO_OPT_IN_LEAK` `0` leaks, flattened `BOX` + `4 B` zero-bitfield `ig_len_t` (`cc.wasm` parity) + `-Wpedantic` `COMPONENT` SDK synced across all 4 surfaces & 5 toolchains before clean-slate Swampbox dogfooding. |
 
 ---
 

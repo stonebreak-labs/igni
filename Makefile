@@ -910,7 +910,7 @@ $(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IGNI_HD
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 CHECK_SDK_DRIFT_BIN := $(BIN_DIR)/check_sdk_drift
-SDK_DRIFT_HDRS      := $(IGNI_DOCTOR_HDRS) tools/igni_doctor_drift.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h
+SDK_DRIFT_HDRS      := $(IGNI_DOCTOR_HDRS) tools/igni_doctor_drift.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h tools/igni_drift_sdk_headers.h
 
 $(CHECK_SDK_DRIFT_BIN): tools/check_sdk_drift.c $(SDK_DRIFT_HDRS) $(IGNI_HDR) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) tools/check_sdk_drift.c -o $@

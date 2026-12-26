@@ -36,6 +36,7 @@
 #include "igni_doctor_common.h"
 #include "igni_doctor_web.h"
 #include "igni_doctor_wasm.h"
+#include "igni_drift_sdk_headers.h"
 
 /* ==================== Repo-Only Helper Primitives ==================== */
 
@@ -923,6 +924,7 @@ static void run_sdk_drift_checks(const char *root) {
     check_component_registry_drift(root, schema_from_src ? NULL : schema_txt);
     check_docs_and_api_drift(root);
     check_shader_ubo_drift(root);
+    check_public_sdk_consumer_headers(root);
     check_sdk_wasm_caps_and_chunks(root, false);
 
     free(schema_txt);
