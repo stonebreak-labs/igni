@@ -207,7 +207,8 @@ uint32_t ig_wl_backend_gpu_hotswap_count(const ig_wl_backend_t *be) {
 
 static bool wl_hotswap_migrate_core(ig_wl_backend_t *be, bool by_drm,
                                     int64_t drm_major, int64_t drm_minor,
-                                    uint32_t phys_idx) {
+                                    uint32_t phys_idx, bool *out_rebuilt) {
+    if (out_rebuilt) *out_rebuilt = false;
     if (!be || be->vk.device == VK_NULL_HANDLE) return false;
     if (by_drm) {
         if (ig_vk_matches_drm_dev(&be->vk, drm_major, drm_minor)) return false;
@@ -220,6 +221,7 @@ static bool wl_hotswap_migrate_core(ig_wl_backend_t *be, bool by_drm,
     bool keep_vk_surf  = !recreate_inst;
 
     vkDeviceWaitIdle(be->vk.device);
+    if (out_rebuilt) *out_rebuilt = true;
 
     bool had_surf[IG_WL_MAX_WINDOWS];
     memset(had_surf, 0, sizeof(had_surf));
@@ -267,12 +269,12 @@ static bool wl_hotswap_migrate_core(ig_wl_backend_t *be, bool by_drm,
 bool ig_wl_backend_migrate_to_drm_dev(ig_wl_backend_t *be, uint64_t drm_dev) {
     if (!be) return false;
     dev_t dev = (dev_t)drm_dev;
-    return wl_hotswap_migrate_core(be, true, (int64_t)major(dev), (int64_t)minor(dev), 0u);
+    return wl_hotswap_migrate_core(be, true, (int64_t)major(dev), (int64_t)minor(dev), 0u, NULL);
 }
 
 bool ig_wl_backend_migrate_to_phys_device_index(ig_wl_backend_t *be, uint32_t phys_idx) {
     if (!be) return false;
-    return wl_hotswap_migrate_core(be, false, 0, 0, phys_idx);
+    return wl_hotswap_migrate_core(be, false, 0, 0, phys_idx, NULL);
 }
 
 static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_win_t primary_win,
@@ -281,17 +283,20 @@ static wl_pacing_step_out_t wl_pacing_step_and_render(ig_wl_backend_t *be, ig_wi
     memset(&out, 0, sizeof(out));
 
     bool did_hotswap = false;
+    bool rebuilt_dev = false;
     if (be->has_pending_gpu_hotswap) {
         uint64_t target_dev = be->pending_gpu_dev;
         be->has_pending_gpu_hotswap = false;
-        did_hotswap = ig_wl_backend_migrate_to_drm_dev(be, target_dev);
-        if (did_hotswap) {
+        dev_t dev = (dev_t)target_dev;
+        did_hotswap = wl_hotswap_migrate_core(be, true, (int64_t)major(dev), (int64_t)minor(dev),
+                                              0u, &rebuilt_dev);
+        if (did_hotswap || rebuilt_dev) {
             wl_pacing_cancel_all_cbs(be);
             be->frame_cb_fired    = false;
             be->frame_cb_has_time = false;
         }
     }
-    bool force_frame = first_frame || did_hotswap;
+    bool force_frame = first_frame || did_hotswap || rebuilt_dev;
 
     uint64_t now     = wl_now_ms(be);
     double   now_f64 = wl_now_ms_f64(be);

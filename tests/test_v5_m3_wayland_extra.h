@@ -380,13 +380,13 @@ typedef struct {
     bool        shader_ok;
 } hs_scene_t;
 
-static hs_scene_t hs_mount_rich_scene(ig_ctx_t *ctx, ig_win_t win) {
+static hs_scene_t hs_mount_rich_scene_ex(ig_ctx_t *ctx, ig_win_t win, bool swapped_colors, const char *title) {
     hs_scene_t sc;
     memset(&sc, 0, sizeof(sc));
-    sc.state_sig = ig_tsig_i32(ctx, 42);
+    sc.state_sig = ig_tsig_i32(ctx, swapped_colors ? 99 : 42);
 
     uint8_t img_rgba[32u * 32u * 4u];
-    hs_fill_quadrant_rgba(img_rgba, 32u, 32u, false);
+    hs_fill_quadrant_rgba(img_rgba, 32u, 32u, swapped_colors);
     sc.img = ig_image_create_rgba8(ctx, img_rgba, 32u, 32u, IG_IMAGE_NEAREST);
 
     char sh_err[256] = "";
@@ -415,7 +415,9 @@ static hs_scene_t hs_mount_rich_scene(ig_ctx_t *ctx, ig_win_t win) {
     IG_MOUNT(ctx, root) {
         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .align_y = IG_ALIGN_CENTER }) {
             IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){ .size_rem = 1.25f, .fg_tok = IG_TOK_ACCENT });
-            IG_TEXT("HotSwap GPU Parity", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
+            IG_TEXT(title ? title : "HotSwap GPU Parity",
+                    &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
+                                  .overflow = IG_TEXT_ELLIPSIS });
         }
         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.75f) }) {
             IG_IMAGE(sc.img, &(ig_image_spec_t){
@@ -436,6 +438,10 @@ static hs_scene_t hs_mount_rich_scene(ig_ctx_t *ctx, ig_win_t win) {
         }
     }
     return sc;
+}
+
+static hs_scene_t hs_mount_rich_scene(ig_ctx_t *ctx, ig_win_t win) {
+    return hs_mount_rich_scene_ex(ctx, win, false, "HotSwap GPU Parity");
 }
 
 static void hs_verify_frame_pixels(const uint8_t *rgba, uint32_t w, uint32_t h,
@@ -715,6 +721,222 @@ static void test_vk_device_recreation_and_image_shadow_lifecycle(void) {
 
     free(rgba);
     disconnect_mock_backend(&srv, ctx, be);
+}
+
+/* ==================== Test (l): Multi-Window Sparse-Slot Hot-Swap (ogre-shell Realistic) ==================== */
+
+static void test_multi_window_sparse_hotswap(void) {
+    int64_t g_maj[8], g_min[8];
+    char g_names[8][128];
+    uint32_t ngpus = hs_discover_host_drm_gpus(g_maj, g_min, g_names);
+    uint32_t init_maj = ngpus >= 1u ? (uint32_t)g_maj[0] : 226u;
+    uint32_t init_min = ngpus >= 1u ? (uint32_t)g_min[0] : 128u;
+
+    mock_srv_t srv;
+    if (!mock_srv_start_ex(&srv, 1920, 1080, true, init_maj, init_min)) {
+        CHECK(false, "multi-hs: mock server started");
+        return;
+    }
+    ig_wl_backend_t *be = (ig_wl_backend_t *)calloc(1u, sizeof(ig_wl_backend_t));
+    ig_ctx_t *ctx = ig_ctx_create();
+    bool ok = be && ctx && ig_wl_backend_init(be, ctx, false, "test-multi-hs");
+    mock_srv_restore_env(&srv);
+    CHECK(ok, "multi-hs: connected to mock Wayland compositor");
+    if (!ok) {
+        if (ctx) ig_ctx_destroy(ctx);
+        if (be) { ig_wl_backend_destroy(be); free(be); }
+        mock_srv_stop(&srv);
+        return;
+    }
+    be->vk_headless_fallback = true;
+
+    const uint32_t W = 256u, H = 176u;
+    ig_wl_layer_desc_t d0 = {
+        .output_name = "DP-1", .layer = IG_WL_LAYER_TOP, .anchor = IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_LEFT,
+        .width = W, .height = H, .namespace_name = "hs-bar0",
+    };
+    ig_wl_layer_desc_t dp = {
+        .output_name = "DP-1", .layer = IG_WL_LAYER_OVERLAY, .anchor = IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_RIGHT,
+        .width = 200u, .height = 120u, .namespace_name = "hs-popout",
+    };
+    ig_wl_layer_desc_t d1 = {
+        .output_name = "DP-1", .layer = IG_WL_LAYER_TOP, .anchor = IG_WL_ANCHOR_BOTTOM | IG_WL_ANCHOR_LEFT,
+        .width = W, .height = H, .namespace_name = "hs-bar1",
+    };
+    ig_win_t bar0 = ig_wl_layer_create(be, &d0);
+    ig_win_t pop  = ig_wl_layer_create(be, &dp);
+    ig_win_t bar1 = ig_wl_layer_create(be, &d1);
+    CHECK(!ig_win_is_null(bar0) && !ig_win_is_null(pop) && !ig_win_is_null(bar1),
+          "multi-hs: created 2 monitor bars + 1 transient popout across slots 0..2");
+
+    hs_scene_t sc0 = hs_mount_rich_scene_ex(ctx, bar0, false, "Bar 0");
+    hs_scene_t sc1 = hs_mount_rich_scene_ex(ctx, bar1, true,  "Bar 1");
+    uint8_t *rgba0 = (uint8_t *)calloc((size_t)W * (size_t)H * 4u, 1u);
+    uint8_t *rgba1 = (uint8_t *)calloc((size_t)W * (size_t)H * 4u, 1u);
+
+    CHECK(ig_wl_backend_render_win(be, bar0, true, NULL, rgba0) &&
+          ig_wl_backend_render_win(be, pop,  true, NULL, NULL) &&
+          ig_wl_backend_render_win(be, bar1, true, NULL, rgba1),
+          "multi-hs: initial render of all 3 windows succeeded");
+    hs_verify_frame_pixels(rgba0, W, H, sc0.shader_ok, false, "multi-hs-bar0-pre");
+    hs_verify_frame_pixels(rgba1, W, H, sc1.shader_ok, true,  "multi-hs-bar1-pre");
+
+    /* Close middle slot (slot 1) -> sparse active slots [0]=active, [1]=inactive, [2]=active */
+    ig_wl_win_destroy(be, pop);
+    CHECK(be->wins[0].active && !be->wins[1].active && be->wins[2].active,
+          "multi-hs: destroyed middle popout leaving sparse inactive slot 1");
+
+    if (ngpus >= 2u) {
+        int alt_idx = -1;
+        for (uint32_t i = 0u; i < ngpus; i++) {
+            if (!ig_vk_matches_drm_dev(&be->vk, g_maj[i], g_min[i])) { alt_idx = (int)i; break; }
+        }
+        if (alt_idx >= 0) {
+            int64_t orig_maj = be->vk.has_drm_render ? be->vk.drm_render_major : be->vk.drm_primary_major;
+            int64_t orig_min = be->vk.has_drm_render ? be->vk.drm_render_minor : be->vk.drm_primary_minor;
+
+            /* 1. VkInstance-widening hot-swap across sparse multi-window table */
+            mock_srv_send_dmabuf_dev(&srv, (uint32_t)g_maj[alt_idx], (uint32_t)g_min[alt_idx]);
+            sleep_ms(10);
+            wl_display_roundtrip(be->dpy);
+            CHECK(ig_wl_backend_render_win(be, bar0, false, NULL, rgba0) &&
+                  ig_wl_backend_render_win(be, bar1, false, NULL, rgba1),
+                  "multi-hs: both surviving bars rendered cleanly after widening hot-swap");
+            hs_verify_frame_pixels(rgba0, W, H, sc0.shader_ok, false, "multi-hs-bar0-gpuB");
+            hs_verify_frame_pixels(rgba1, W, H, sc1.shader_ok, true,  "multi-hs-bar1-gpuB");
+
+            /* 2. Same-VkInstance hot-swap back to original GPU across sparse multi-window table */
+            VkInstance kept_inst = be->vk.instance;
+            mock_srv_send_dmabuf_dev(&srv, (uint32_t)orig_maj, (uint32_t)orig_min);
+            sleep_ms(10);
+            wl_display_roundtrip(be->dpy);
+            CHECK(ig_wl_backend_render_win(be, bar0, false, NULL, rgba0) &&
+                  ig_wl_backend_render_win(be, bar1, false, NULL, rgba1),
+                  "multi-hs: both surviving bars rendered cleanly after same-instance swap back");
+            CHECK(be->vk.instance == kept_inst, "multi-hs: same-instance swap preserved VkInstance");
+            hs_verify_frame_pixels(rgba0, W, H, sc0.shader_ok, false, "multi-hs-bar0-gpuA");
+            hs_verify_frame_pixels(rgba1, W, H, sc1.shader_ok, true,  "multi-hs-bar1-gpuA");
+        }
+    }
+
+    /* Universal single/multi-GPU sparse multi-window VkDevice recreation */
+    CHECK(ig_wl_backend_migrate_to_phys_device_index(be, 0u),
+          "multi-hs: universal phys-index recreation succeeded across sparse window slots");
+    CHECK(ig_wl_backend_render_win(be, bar0, false, NULL, rgba0) &&
+          ig_wl_backend_render_win(be, bar1, false, NULL, rgba1),
+          "multi-hs: both bars re-rendered cleanly after phys-index recreation");
+    hs_verify_frame_pixels(rgba0, W, H, sc0.shader_ok, false, "multi-hs-bar0-phys0");
+    hs_verify_frame_pixels(rgba1, W, H, sc1.shader_ok, true,  "multi-hs-bar1-phys0");
+    CHECK(ig_get(ctx, sc0.state_sig) == 42 && ig_get(ctx, sc1.state_sig) == 99,
+          "multi-hs: independent per-window signal states intact");
+
+    free(rgba0);
+    free(rgba1);
+    disconnect_mock_backend(&srv, ctx, be);
+}
+
+/* ==================== Test (m): Null-Device Shadow Cleanup (LSan), Null-Surface Guard & Widening Rollback ==================== */
+
+static void test_hotswap_fallback_and_null_device_cleanup(void) {
+    /* 1. ig_vk_destroy() MUST free cpu_rgba + v->images even when v->device == VK_NULL_HANDLE (0 LSan leaks) */
+    ig_vk_t v_null;
+    memset(&v_null, 0, sizeof(v_null));
+    v_null.images = (ig_vk_image_t *)calloc(2u, sizeof(ig_vk_image_t));
+    CHECK(v_null.images != NULL, "null-dev: allocated synthetic retained image table");
+    if (v_null.images) {
+        v_null.image_count = v_null.image_cap = 2u;
+        for (uint32_t i = 0u; i < 2u; i++) {
+            v_null.images[i].alive    = true;
+            v_null.images[i].owned_fd = -1;
+            v_null.images[i].cpu_rgba = (uint8_t *)malloc(64u * 64u * 4u);
+            if (v_null.images[i].cpu_rgba) memset(v_null.images[i].cpu_rgba, 0xAB, 64u * 64u * 4u);
+        }
+        ig_vk_destroy(&v_null);
+        CHECK(v_null.images == NULL && v_null.image_count == 0u,
+              "null-dev: ig_vk_destroy freed retained cpu_rgba shadows & image table when device==NULL");
+    }
+
+    /* 2. ig_vk_surf_resize() rejects non-headless surface with VkSurfaceKHR == VK_NULL_HANDLE cleanly */
+    ig_vk_t v_probe;
+    if (ig_vk_init_device(&v_probe, false, "null-surf-guard")) {
+        ig_vk_surf_t bad_surf;
+        memset(&bad_surf, 0, sizeof(bad_surf));
+        bad_surf.headless = false;
+        bad_surf.surface  = VK_NULL_HANDLE;
+        CHECK(!ig_vk_surf_resize(&v_probe, &bad_surf, 128u, 128u),
+              "null-surf: ig_vk_surf_resize safely returns false when VkSurfaceKHR==NULL");
+        /* Non-DRM char device (1:3 /dev/null) & bogus (254:99) never trigger VkInstance widening */
+        CHECK(!ig_vk_drm_needs_instance_recreate(&v_probe, 1, 3) &&
+              !ig_vk_drm_needs_instance_recreate(&v_probe, 254, 99),
+              "prefilter: non-DRM and nonexistent char devices never trigger VkInstance widening");
+        ig_vk_destroy(&v_probe);
+    }
+
+    /* 3. Widening rollback survival: force target GPU invisible on widened VkInstance via VK_LOADER_DRIVERS_SELECT */
+    int64_t g_maj[8], g_min[8];
+    char g_names[8][128];
+    uint32_t ngpus = hs_discover_host_drm_gpus(g_maj, g_min, g_names);
+    if (ngpus >= 2u) {
+        int apu_idx = -1, alt_idx = -1;
+        for (uint32_t i = 0u; i < ngpus; i++) {
+            if (strstr(g_names[i], "Radeon") || strstr(g_names[i], "Intel") || strstr(g_names[i], "AMD")) {
+                if (apu_idx < 0) apu_idx = (int)i;
+            }
+        }
+        if (apu_idx >= 0) {
+            for (uint32_t i = 0u; i < ngpus; i++) {
+                if ((int)i != apu_idx) { alt_idx = (int)i; break; }
+            }
+        }
+        if (apu_idx >= 0 && alt_idx >= 0) {
+            const char *old_sel = getenv("VK_LOADER_DRIVERS_SELECT");
+            char saved_sel[128] = "";
+            if (old_sel) snprintf(saved_sel, sizeof(saved_sel), "%.127s", old_sel);
+            setenv("VK_LOADER_DRIVERS_SELECT", "radeon*,intel*", 1);
+
+            mock_srv_t srv;
+            if (mock_srv_start_ex(&srv, 1920, 1080, true, (uint32_t)g_maj[apu_idx], (uint32_t)g_min[apu_idx])) {
+                ig_wl_backend_t *be = (ig_wl_backend_t *)calloc(1u, sizeof(ig_wl_backend_t));
+                ig_ctx_t *ctx = ig_ctx_create();
+                bool ok = be && ctx && ig_wl_backend_init(be, ctx, false, "test-hs-rollback");
+                mock_srv_restore_env(&srv);
+                if (ok) {
+                    be->vk_headless_fallback = true;
+                    ig_wl_layer_desc_t ld = {
+                        .output_name = "DP-1", .layer = IG_WL_LAYER_TOP,
+                        .anchor = IG_WL_ANCHOR_TOP | IG_WL_ANCHOR_LEFT,
+                        .width = 256u, .height = 176u, .namespace_name = "hs-rollback",
+                    };
+                    ig_win_t win = ig_wl_layer_create(be, &ld);
+                    hs_scene_t sc = hs_mount_rich_scene_ex(ctx, win, false, "Rollback Survival");
+                    uint8_t *rgba = (uint8_t *)calloc(256u * 176u * 4u, 1u);
+                    CHECK(ig_wl_backend_render_win(be, win, true, NULL, rgba),
+                          "rollback: pre-migration render on APU ok");
+
+                    /* Widens VkInstance, fails to find masked dGPU, must roll back cleanly onto APU! */
+                    uint64_t alt_dev = (uint64_t)makedev((unsigned int)g_maj[alt_idx], (unsigned int)g_min[alt_idx]);
+                    bool mig_ok = ig_wl_backend_migrate_to_drm_dev(be, alt_dev);
+                    CHECK(!mig_ok, "rollback: missing target GPU on widened VkInstance returns false");
+                    CHECK(be->vk.device != VK_NULL_HANDLE,
+                          "rollback: v->device survived failure and was NOT left VK_NULL_HANDLE");
+                    CHECK(ig_vk_matches_drm_dev(&be->vk, g_maj[apu_idx], g_min[apu_idx]),
+                          "rollback: cleanly restored previous working APU DRM GPU");
+                    CHECK(ig_wl_backend_gpu_hotswap_count(be) == 0u,
+                          "rollback: failed target switch did not falsely increment hotswap_count");
+                    CHECK(ig_wl_backend_render_win(be, win, true, NULL, rgba),
+                          "rollback: post-rollback rendering & pixel readback succeeded");
+                    hs_verify_frame_pixels(rgba, 256u, 176u, sc.shader_ok, false, "rollback-post");
+                    free(rgba);
+                }
+                if (ctx) ig_ctx_destroy(ctx);
+                if (be) { ig_wl_backend_destroy(be); free(be); }
+                mock_srv_stop(&srv);
+            }
+
+            if (saved_sel[0]) setenv("VK_LOADER_DRIVERS_SELECT", saved_sel, 1);
+            else              unsetenv("VK_LOADER_DRIVERS_SELECT");
+        }
+    }
 }
 
 #endif /* IGNI_TEST_V5_M3_WAYLAND_EXTRA_H */

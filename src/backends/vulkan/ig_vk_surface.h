@@ -186,6 +186,7 @@ bool ig_vk_surf_resize(ig_vk_t *v, ig_vk_surf_t *s, uint32_t w, uint32_t h) {
         s->minimized = false;
         return surf_create_postfx(v, s, w, h);
     }
+    if (s->surface == VK_NULL_HANDLE) return false;
 
     VkSurfaceCapabilitiesKHR caps;
     if (vkGetPhysicalDeviceSurfaceCapabilitiesKHR(v->phys, s->surface, &caps) != VK_SUCCESS) {
@@ -445,19 +446,11 @@ static void vk_destroy_device_objects(ig_vk_t *v, bool destroy_image_table) {
                 im->sampler = VK_NULL_HANDLE;
                 im->img_ds  = VK_NULL_HANDLE;
                 memset(im->shader_ds, 0, sizeof(im->shader_ds));
-                if (destroy_image_table) {
-                    free(im->cpu_rgba);
-                    im->cpu_rgba = NULL;
-                } else if (im->external) {
+                if (!destroy_image_table && im->external) {
                     im->owns_image = false;
                     im->owns_view  = false;
                     im->owns_mem   = false;
                 }
-            }
-            if (destroy_image_table) {
-                free(v->images);
-                v->images = NULL;
-                v->image_count = v->image_cap = 0u;
             }
         }
         if (v->white_view) vkDestroyImageView(v->device, v->white_view, NULL);
@@ -514,6 +507,21 @@ static void vk_destroy_device_objects(ig_vk_t *v, bool destroy_image_table) {
         vkDestroyDevice(v->device, NULL);
     }
 
+    /* Always free host-side CPU shadow buffers & image table on full destroy, even when v->device == VK_NULL_HANDLE */
+    if (destroy_image_table && v->images) {
+        for (uint32_t ii = 0u; ii < v->image_count; ii++) {
+            free(v->images[ii].cpu_rgba);
+            v->images[ii].cpu_rgba = NULL;
+            if (v->images[ii].owned_fd >= 0) {
+                close(v->images[ii].owned_fd);
+                v->images[ii].owned_fd = -1;
+            }
+        }
+        free(v->images);
+        v->images = NULL;
+        v->image_count = v->image_cap = 0u;
+    }
+
     /* Zero all device-scoped handles while preserving instance, text_atlas, config, and (if kept) image table */
     VkInstance       saved_inst      = v->instance;
     ig_text_atlas_t *saved_atlas     = v->text_atlas;
@@ -541,14 +549,6 @@ static void vk_destroy_device_objects(ig_vk_t *v, bool destroy_image_table) {
 void ig_vk_destroy(ig_vk_t *v) {
     if (!v) return;
     vk_destroy_device_objects(v, true);
-    if (v->images) {
-        for (uint32_t ii = 0u; ii < v->image_count; ii++) {
-            free(v->images[ii].cpu_rgba);
-            if (v->images[ii].owned_fd >= 0) close(v->images[ii].owned_fd);
-        }
-        free(v->images);
-        v->images = NULL;
-    }
     if (v->instance) vkDestroyInstance(v->instance, NULL);
     memset(v, 0, sizeof(*v));
 }

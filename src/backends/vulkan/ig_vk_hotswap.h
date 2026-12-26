@@ -104,6 +104,17 @@ static bool vk_rebuild_on_phys(ig_vk_t *v, VkPhysicalDevice target_pd, uint32_t 
     return false;
 }
 
+static bool vk_try_bringup_phys(ig_vk_t *v, VkPhysicalDevice pd, uint32_t qf) {
+    if (!v || !v->instance || pd == VK_NULL_HANDLE || qf == UINT32_MAX) return false;
+    if (vk_create_logical_device_for_phys(v, pd, qf, v->need_wayland_surface) &&
+        vk_init_device_subsystems(v)) {
+        (void)vk_images_reupload_after_hotswap(v);
+        return true;
+    }
+    vk_destroy_device_objects(v, false);
+    return false;
+}
+
 bool ig_vk_migrate_to_drm_dev(ig_vk_t *v, int64_t drm_major, int64_t drm_minor,
                               bool *out_recreated_instance) {
     if (out_recreated_instance) *out_recreated_instance = false;
@@ -119,6 +130,14 @@ bool ig_vk_migrate_to_drm_dev(ig_vk_t *v, int64_t drm_major, int64_t drm_minor,
         return false;
     }
 
+    /* Save previous working DRM identity so failure to find/init target_pd rolls back cleanly */
+    bool    prev_has_ren = v->has_drm_render;
+    int64_t prev_ren_maj = v->drm_render_major;
+    int64_t prev_ren_min = v->drm_render_minor;
+    bool    prev_has_pri = v->has_drm_primary;
+    int64_t prev_pri_maj = v->drm_primary_major;
+    int64_t prev_pri_min = v->drm_primary_minor;
+
     /* Startup narrowed VK_DRIVER_FILES to APU-only for 0 MiB idle dGPU VRAM; now that the
      * compositor switched main_device to a real secondary GPU, widen VkInstance once. */
     vk_destroy_device_objects(v, false);
@@ -131,20 +150,30 @@ bool ig_vk_migrate_to_drm_dev(ig_vk_t *v, int64_t drm_major, int64_t drm_minor,
     }
     if (out_recreated_instance) *out_recreated_instance = true;
 
-    bool found = vk_find_phys_for_drm_on_instance(v->instance, drm_major, drm_minor,
-                                                  &target_pd, &target_qf);
-    if (!found) {
-        if (!vk_select_phys_device_startup(v, false, 0, 0, &target_pd, &target_qf)) {
-            return false;
-        }
+    if (vk_find_phys_for_drm_on_instance(v->instance, drm_major, drm_minor, &target_pd, &target_qf) &&
+        vk_try_bringup_phys(v, target_pd, target_qf)) {
+        return true;
     }
-    if (!vk_create_logical_device_for_phys(v, target_pd, target_qf, v->need_wayland_surface) ||
-        !vk_init_device_subsystems(v)) {
-        vk_destroy_device_objects(v, false);
+
+    /* Fallback 1: restore previous working DRM GPU on the widened VkInstance */
+    VkPhysicalDevice fb_pd = VK_NULL_HANDLE;
+    uint32_t fb_qf = UINT32_MAX;
+    if (prev_has_ren &&
+        vk_find_phys_for_drm_on_instance(v->instance, prev_ren_maj, prev_ren_min, &fb_pd, &fb_qf) &&
+        vk_try_bringup_phys(v, fb_pd, fb_qf)) {
         return false;
     }
-    (void)vk_images_reupload_after_hotswap(v);
-    return found;
+    if (prev_has_pri &&
+        vk_find_phys_for_drm_on_instance(v->instance, prev_pri_maj, prev_pri_min, &fb_pd, &fb_qf) &&
+        vk_try_bringup_phys(v, fb_pd, fb_qf)) {
+        return false;
+    }
+
+    /* Fallback 2: select any working default GPU so v->device is never left VK_NULL_HANDLE */
+    if (vk_select_phys_device_startup(v, false, 0, 0, &fb_pd, &fb_qf)) {
+        (void)vk_try_bringup_phys(v, fb_pd, fb_qf);
+    }
+    return false;
 }
 
 bool ig_vk_migrate_to_phys_index(ig_vk_t *v, uint32_t phys_idx) {

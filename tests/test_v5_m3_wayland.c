@@ -937,6 +937,8 @@ int main(void) {
     test_dmabuf_main_device_capture();
     test_dmabuf_live_gpu_hotswap();
     test_vk_device_recreation_and_image_shadow_lifecycle();
+    test_multi_window_sparse_hotswap();
+    test_hotswap_fallback_and_null_device_cleanup();
     int p = atomic_load(&g_pass), f = atomic_load(&g_fail);
     printf("[test_v5_m3_wayland] %d passed, %d failed\n", p, f);
     return f == 0 ? 0 : 1;

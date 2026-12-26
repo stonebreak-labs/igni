@@ -2910,9 +2910,8 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
     if (be->has_pending_gpu_hotswap) {
         uint64_t target_dev = be->pending_gpu_dev;
         be->has_pending_gpu_hotswap = false;
-        if (ig_wl_backend_migrate_to_drm_dev(be, target_dev)) {
-            force_compile = true;
-        }
+        (void)ig_wl_backend_migrate_to_drm_dev(be, target_dev);
+        force_compile = true;
     }
     ig_wl_win_t *w = find_win_by_handle(be, win);
     if (!w || !w->configured) return false;
@@ -2951,6 +2950,17 @@ static bool wl_backend_render_win_ex(ig_wl_backend_t *be, ig_win_t win, bool for
         w->needs_resize = false;
         if (!ig_vk_surf_init_wayland_ex(&be->vk, &w->vk_surf, be->dpy, w->wl_surf,
                                         pw, ph, w->transparent)) {
+            w->needs_resize = true;
+            return false;
+        }
+        wl_win_sync_output_subpixel(be, w);
+        force_compile = true;
+    } else if (!be->headless && !w->vk_surf.headless && w->wl_surf &&
+               w->vk_surf.surface == VK_NULL_HANDLE) {
+        w->logical_w = lw; w->logical_h = lh; w->dpi_scale = dpi;
+        w->phys_w = pw; w->phys_h = ph;
+        w->needs_resize = false;
+        if (!ig_vk_surf_recreate_after_hotswap(&be->vk, &w->vk_surf, be->dpy, w->wl_surf, pw, ph)) {
             w->needs_resize = true;
             return false;
         }
