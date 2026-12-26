@@ -112,7 +112,7 @@
 - [AGENTS.md](AGENTS.md) — Consumer-vs-SDK manual, maintainer pipelines, benchmarking, and isolation rules.
 - [docs/architecture-v1.md](docs/architecture-v1.md) — DOD Retained Scene Graph, Solid-style signals, GPU pipeline, and verification gates.
 - [docs/studio-compiler.md](docs/studio-compiler.md) — In-browser `cc.wasm` Studio compiler, `xcc` linker patch, and `make studio-sdk` pipeline.
-- [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) — Semantic tokens, `rem` scale, WCAG 2.2 AA+ math, and 64-component catalog.
+- [DESIGN-SYSTEM.md](DESIGN-SYSTEM.md) — Semantic tokens, `rem` scale, WCAG 2.2 AA+ math, and 65-component catalog.
 - [BACKEND-GUIDE.md](BACKEND-GUIDE.md) — `ig_backend_vtable_t`, optical parity, and platform porting guide.
 - [ISSUES.md](ISSUES.md) — Archived regression history (`ISS-001`–`ISS-003`).
 - [skills/igni-craft/SKILL.md](skills/igni-craft/SKILL.md) — Self-contained AI craft & accessibility engineering standard.

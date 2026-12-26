@@ -36,7 +36,7 @@ Never write ad-hoc bash/`ctl` screenshot scripts or inspect 15 separate PNGs. Ru
 # -> Inspect ONE image: read_file("/tmp/chk/contact_sheet.png")
 
 # Optional: restrict routes, pass multi-mode binary args & popout size, stitch --ref diff, or check WASM parity
-./bin/igni check examples/flagship_site --routes "/,#/components,#/docs" \
+./bin/igni check examples/my-app --routes "/,#/components,#/docs" \
   --stress-text --screenshots-dir /tmp/chk --json
 ./bin/igni check ./bin/my-app --app-arg --library --size 420x560 --screenshots-dir /tmp/pop --json
 ./bin/igni check examples/my-app --ref ./refs/baseline.png --screenshots-dir /tmp/diff --json
@@ -81,10 +81,10 @@ For interactive layout, visual polish, and live user steering, run zero-config W
 
 Headless workbench verification works identically through `igni ctl run`:
 ```bash
-./bin/igni build examples/flagship_site --mod
+./bin/igni build my-app --mod
 ./bin/igni ctl run --bin ./bin/igni --subcmd workbench --size 1280x760 \
   --cmd 'workbench-status; route "#/studio"; reload; workbench-status; assert-audit' \
-  -- --module examples/flagship_site/build/flagship_site_mod.so
+  -- --module my-app/build/my_app_mod.so
 ```
 
 ### 2.1 Tight Collaborative Loops, A/B Review & Interactive Coverage Rules

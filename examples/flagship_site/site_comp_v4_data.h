@@ -269,28 +269,28 @@ static void cw_mount_resource_action_card(ig_ctx_t *ctx, cw_v4_data_rt_t *rt) {
             .elev     = IG_ELEV_1,
             .gap      = ig_rem(0.60f),
         }) {
+            IG_TEXTFIELD(&(ig_textfield_t){
+                .value_sig   = rt->rv_query.sig,
+                .placeholder = "Filter (type 'none' for empty)...",
+                .a11y_label  = "Filter ResourceView demo",
+                .w           = ig_pct(100.0f),
+                .debounce_ms = 180u,
+                .on_change   = cw_rv_on_query,
+                .ud          = rt,
+            });
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER, .wrap = true }) {
-                IG_TEXTFIELD(&(ig_textfield_t){
-                    .value_sig   = rt->rv_query.sig,
-                    .placeholder = "Type 'none' for EmptyState (180 ms debounce)...",
-                    .a11y_label  = "Filter ResourceView demo",
-                    .w           = ig_rem(16.0f),
-                    .debounce_ms = 180u,
-                    .on_change   = cw_rv_on_query,
-                    .ud          = rt,
-                });
-                IG_TOGGLE_SWITCH(&(ig_switch_t){
-                    .label     = "Error State",
-                    .checked   = rt->rv_fail.sig,
-                    .on_change = cw_rv_on_fail_toggle,
-                    .ud        = rt,
-                });
                 IG_BUTTON(&(ig_btn_t){
                     .label      = "Save Snapshot",
                     .a11y_label = "Trigger single-flight save action",
                     .icon       = IG_ICON_CHECK,
                     .variant    = IG_BTN_SOLID,
                     .action     = rt->save_act,
+                });
+                IG_TOGGLE_SWITCH(&(ig_switch_t){
+                    .label     = "Error State",
+                    .checked   = rt->rv_fail.sig,
+                    .on_change = cw_rv_on_fail_toggle,
+                    .ud        = rt,
                 });
             }
             IG_TEXT_BIND(rt->rv_save_status.sig, &(ig_text_t){

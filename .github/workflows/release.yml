@@ -225,7 +225,7 @@ jobs:
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
           cat > release_notes.md <<EOF
-          **Modern UI. Native speed. Zero deps.** 64 retained components, 65 built-in vector icons, 17-Chapter Docs — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
+          **Modern UI. Native speed. Zero deps.** 65 retained components, 65 built-in vector icons, 17-Chapter Docs — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
 
           ### Live WebAssembly Site (GitHub Pages)
           - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[17-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**

@@ -388,9 +388,10 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 64 components in catalog (42 v0.3 + 17 v0.4.0 + 5 v0.5.0 components) */
-        CHECK(strstr(sr.out, "\"component_count\": 64") != NULL, "schema declares component_count: 64");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 64u, "schema catalog exposes exact 64 retained components");
+        /* Verify all 65 components in catalog (42 v0.3 + 17 v0.4.0 + 6 v0.5.0 components) */
+        CHECK(strstr(sr.out, "\"component_count\": 65") != NULL, "schema declares component_count: 65");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 65u, "schema catalog exposes exact 65 retained components");
+        CHECK(strstr(sr.out, "\"IG_RESOURCE_VIEW\"") != NULL, "schema exposes M5 IG_RESOURCE_VIEW component");
         CHECK(strstr(sr.out, "\"IG_LIST_ITEM\"") != NULL &&
               strstr(sr.out, "\"IG_INLINE_EDIT\"") != NULL &&
               strstr(sr.out, "\"IG_VGRID\"") != NULL &&
