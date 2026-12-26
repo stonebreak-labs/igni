@@ -111,7 +111,8 @@ void  ig_phase_accum_init(ig_phase_accum_t *acc, float base_rate_rad_s,
 float ig_phase_accum_step(ig_phase_accum_t *acc, float dt_sec, float mod_val);
 
 /* Integrates *phase_io forward at rate max(0, base_rate + max(0, mod_val) * mod_rate)
- * modulo wrap_period_rad so phase never reverses or jumps backward when mod_val drops. */
+ * modulo wrap_period_rad (<= 0 defaults to IG_SMOOTH_TWO_PI) so phase never reverses
+ * or jumps backward when mod_val drops, and never produces NaN on overflow. */
 float ig_phase_step(float *phase_io, float dt_sec, float base_rate_rad_s,
                     float mod_val, float mod_rate_rad_s, float wrap_period_rad);
 

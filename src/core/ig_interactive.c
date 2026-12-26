@@ -300,12 +300,16 @@ static void ig_menu_bind_on_ctx_menu(ig_ev_t *ev, void *ud) {
     }
     if (ig_menu_target_is_nested_ctrl(ev->ctx, ev->target, mb->node)) return;
     ig_win_t win = !ig_win_is_null(ev->win) ? ev->win : ig_inter_find_win(ev->ctx, mb->node);
-    if (ig_win_has_open_menu(ev->ctx, win)) return;
     ig_context_menu_t *menu = ig_win_menu(ev->ctx, win);
     if (!menu) return;
     if (ev->button == 0u) {
+        if (ig_win_has_open_menu(ev->ctx, win) &&
+            !ig_context_menu_is_anchored_at_(menu, mb->node)) {
+            return;
+        }
         ig_context_menu_open_at_node(menu, mb->node, mb->items, mb->count);
     } else {
+        if (ig_win_has_open_menu(ev->ctx, win)) return;
         ig_context_menu_open(menu, ev->x, ev->y, mb->items, mb->count);
     }
     ev->prevent_default  = true;

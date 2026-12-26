@@ -101,6 +101,37 @@ static void test_smooth_dt_invariance_and_peaks(void) {
           fabsf(p360.peak - expected_peak) < 0.001f,
           "ig_peak_hold: 60 Hz vs 360 Hz has 0 dt^2 divergence & matches exact kinematics");
 
+    /* Explicit 30 Hz (18 x 1/30 s = 0.60 s) vs 360 Hz (216 x 1/360 s = 0.60 s) < 1e-4 convergence */
+    {
+        ig_smooth_val_t a30, a360, r30, r360;
+        ig_smooth_val_init(&a30,  0.0f);
+        ig_smooth_val_init(&a360, 0.0f);
+        ig_smooth_val_init(&r30,  1.0f);
+        ig_smooth_val_init(&r360, 1.0f);
+        for (int i = 0; i < 18; i++) {
+            ig_smooth_step(&a30, 1.0f, 1.0f / 30.0f, &cfg);
+            ig_smooth_step(&r30, 0.0f, 1.0f / 30.0f, &cfg);
+        }
+        for (int i = 0; i < 216; i++) {
+            ig_smooth_step(&a360, 1.0f, 1.0f / 360.0f, &cfg);
+            ig_smooth_step(&r360, 0.0f, 1.0f / 360.0f, &cfg);
+        }
+        CHECK(fabsf(a30.value - a360.value) < 1e-4f &&
+              fabsf(r30.value - r360.value) < 1e-4f,
+              "ig_smooth: 30 Hz (18x) vs 360 Hz (216x) attack & release converge within < 1e-4");
+
+        ig_peak_hold_t pk30, pk360;
+        ig_peak_hold_init(&pk30, 0.0f);
+        ig_peak_hold_init(&pk360, 0.0f);
+        ig_peak_hold_cfg_t pkc = { .hang_sec = 0.08f, .gravity_per_sec2 = 1.80f, .deadband = 0.0f };
+        ig_peak_hold_step(&pk30,  1.0f, 1.0f / 30.0f,  &pkc);
+        ig_peak_hold_step(&pk360, 1.0f, 1.0f / 360.0f, &pkc);
+        for (int i = 0; i < 18; i++)  ig_peak_hold_step(&pk30,  0.0f, 1.0f / 30.0f,  &pkc);
+        for (int i = 0; i < 216; i++) ig_peak_hold_step(&pk360, 0.0f, 1.0f / 360.0f, &pkc);
+        CHECK(fabsf(pk30.peak - pk360.peak) < 1e-4f,
+              "ig_peak_hold: 30 Hz (18x) vs 360 Hz (216x) converge within < 1e-4");
+    }
+
     /* Peak-hold bank helper */
     ig_peak_hold_t pbank[4];
     float pvals[4] = { 0.8f, 0.6f, 0.4f, 0.2f };
@@ -208,6 +239,18 @@ static void test_smooth_packet_slewing_spatial_safety_and_phase(void) {
     float a3 = ig_phase_accum_step(&acc, nan_v, 1.0f);  /* NaN dt ignored */
     CHECK(feq(a1, 0.15f, 1e-5f) && feq(a2, 0.20f, 1e-5f) && feq(a3, 0.20f, 1e-5f),
           "ig_phase_accum: clamps negative modulation, stays monotonic, ignores NaN dt");
+
+    /* Default wrap_period_rad <= 0 -> 2*pi, plus extreme overflow non-NaN guard */
+    float p_def = 6.0f;
+    float p_wrapped = ig_phase_step(&p_def, 0.10f, 10.0f, 0.0f, 0.0f, 0.0f);
+    CHECK(p_wrapped >= 0.0f && p_wrapped < IG_SMOOTH_TWO_PI &&
+          feq(p_wrapped, fmodf(7.0f, IG_SMOOTH_TWO_PI), 1e-4f),
+          "ig_phase_step: wrap_period_rad <= 0 defaults to IG_SMOOTH_TWO_PI");
+
+    float p_ovf = 1.25f;
+    float p_after_ovf = ig_phase_step(&p_ovf, 0.05f, 1.0f, 1e38f, 1e38f, IG_SMOOTH_TWO_PI);
+    CHECK(isfinite(p_after_ovf) && feq(p_after_ovf, 1.25f, 1e-5f),
+          "ig_phase_step: guards float overflow so phase never becomes NaN");
 }
 
 /* ==================== 2. Context Menu Trigger Toggle & Anchor Survival ==================== */
@@ -314,7 +357,7 @@ static void test_context_menu_toggle_and_anchor_survival(void) {
     CHECK(ig_context_menu_is_open(menu),
           "cmenu toggle: click #3 on same trigger opens cleanly again");
 
-    /* 4. Aborted drag on open trigger (down on btn1, release outside) -> closes; next click opens */
+    /* 4. Aborted drag on open trigger + POINTER_CANCEL never leave suppressed_anchor latched */
     {
         ig_rect_t r1 = ig_node_rect(ctx, u1.btn);
         float r1x = r1.x + r1.w * 0.5f;
@@ -330,9 +373,48 @@ static void test_context_menu_toggle_and_anchor_survival(void) {
         ig_layout_solve(ctx, win);
         CHECK(!ig_context_menu_is_open(menu),
               "cmenu toggle: pointer-down on trigger + release outside closes menu");
-        click_center(ctx, win, u1.btn, &t);
+
+        /* Immediate programmatic open after aborted drag MUST succeed (suppressed_anchor cleared!) */
+        ig_menu_item_t prog_items[1] = {
+            { .label = "Quick Action", .on_select = on_menu_action, .ud = &u1 },
+        };
+        ig_context_menu_open_at_node(menu, u1.btn, prog_items, 1u);
+        ig_layout_solve(ctx, win);
         CHECK(ig_context_menu_is_open(menu),
-              "cmenu toggle: subsequent click after aborted drag opens cleanly on first try");
+              "cmenu toggle: programmatic open immediately after aborted drag succeeds");
+
+        /* Aborted off-window drag (-50, -50) -> immediate programmatic open MUST also succeed */
+        t += 20u;
+        ig_input_pointer_move(ctx, win, r1x, r1y, t);
+        t += 10u;
+        ig_input_pointer_down(ctx, win, r1x, r1y, IG_MOUSE_LEFT, t);
+        t += 10u;
+        ig_input_pointer_up(ctx, win, -50.0f, -50.0f, IG_MOUSE_LEFT, t);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_context_menu_is_open(menu),
+              "cmenu toggle: off-window aborted drag closes open menu");
+        ig_context_menu_open_at_node(menu, u1.btn, prog_items, 1u);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_context_menu_is_open(menu),
+              "cmenu toggle: programmatic open after off-window aborted drag succeeds");
+
+        /* POINTER_CANCEL during trigger press -> keyboard Enter opens cleanly on first press */
+        t += 20u;
+        ig_input_pointer_move(ctx, win, r1x, r1y, t);
+        t += 10u;
+        ig_input_pointer_down(ctx, win, r1x, r1y, IG_MOUSE_LEFT, t);
+        ig_input_pointer_cancel(ctx, win);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_context_menu_is_open(menu),
+              "cmenu toggle: POINTER_CANCEL after trigger press leaves menu closed");
+        ig_focus_set(ctx, u1.btn);
+        t += 20u;
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, true, t);
+        t += 10u;
+        ig_input_key(ctx, win, IG_KEY_ENTER, 0u, false, t);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_context_menu_is_open(menu),
+              "cmenu toggle: keyboard Enter opens cleanly after POINTER_CANCEL on trigger");
     }
 
     /* 5. Clicking DIFFERENT row's trigger (btn2) switches directly to btn2's menu */
@@ -409,6 +491,120 @@ static void test_context_menu_toggle_and_anchor_survival(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== 2b. Declarative .on_right_click & .menu_items Toggle ==================== */
+
+static void on_box_right_click(ig_ev_t *ev, void *ud) {
+    menu_test_ud_t *u = (menu_test_ud_t *)ud;
+    ig_context_menu_t *menu = ig_win_menu(ev->ctx, u->win);
+    ig_menu_item_t items[2] = {
+        { .label = "Play next", .on_select = on_menu_action, .ud = u },
+        { .label = "Copy link", .on_select = on_menu_action, .ud = u },
+    };
+    ig_context_menu_open_at_node(menu, u->btn, items, 2u);
+    ev->prevent_default  = true;
+    ev->stop_propagation = true;
+}
+
+static void test_context_menu_right_click_and_menu_items_toggle(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "RightClickMenuTest", 640.0f, 480.0f, 1.0f);
+
+    menu_test_ud_t u_rc = { .win = win, .last_row = 1 };
+    menu_test_ud_t u_mi = { .win = win, .last_row = 2 };
+    ig_menu_item_t decl_items[2] = {
+        { .label = "Queue album", .on_select = on_menu_action, .ud = &u_mi },
+        { .label = "Open artist", .on_select = on_menu_action, .ud = &u_mi },
+    };
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        ig_node_t col = ig_build_col(ctx, &(ig_col_t){
+            .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.5f), .w = ig_pct(100.0f),
+        });
+        ig_builder_push(ctx, col);
+        {
+            u_rc.btn = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .w = ig_rem(16.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.5f) },
+                .interactive    = true,
+                .on_right_click = on_box_right_click,
+                .ud             = &u_rc,
+                .a11y_label     = "Custom right-click row",
+            });
+            u_mi.btn = ig_build_box(ctx, &(ig_box_t){
+                .layout = { .w = ig_rem(16.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.5f) },
+                .interactive = true,
+                .menu_items  = decl_items,
+                .menu_count  = 2u,
+                .a11y_label  = "Declarative menu_items row",
+            });
+        }
+        ig_builder_pop(ctx);
+    }
+    ig_layout_solve(ctx, win);
+
+    ig_context_menu_t *menu = ig_win_menu(ctx, win);
+    uint64_t t = 5000u;
+
+    /* A. Explicit .on_right_click: right-click opens + Shift+F10 toggles closed/open */
+    {
+        ig_rect_t r = ig_node_rect(ctx, u_rc.btn);
+        t += 20u;
+        bool handled = ig_input_context_menu(ctx, win, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 0u, t);
+        ig_layout_solve(ctx, win);
+        CHECK(handled && ig_context_menu_is_open(menu),
+              "on_right_click: right-click opens anchored context menu");
+
+        /* Focus box and press Shift+F10 -> toggles closed */
+        ig_focus_set(ctx, u_rc.btn);
+        t += 20u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, true, t);
+        t += 10u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, false, t);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_context_menu_is_open(menu),
+              "on_right_click: Shift+F10 on open anchored box toggles menu closed");
+
+        /* Shift+F10 again -> re-opens cleanly */
+        t += 20u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, true, t);
+        t += 10u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, false, t);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_context_menu_is_open(menu),
+              "on_right_click: second Shift+F10 re-opens anchored menu");
+        ig_context_menu_close(menu);
+    }
+
+    /* B. Declarative .menu_items: right-click opens + Shift+F10 #1 open / #2 close */
+    {
+        ig_rect_t r = ig_node_rect(ctx, u_mi.btn);
+        t += 20u;
+        bool handled = ig_input_context_menu(ctx, win, r.x + r.w * 0.5f, r.y + r.h * 0.5f, 0u, t);
+        ig_layout_solve(ctx, win);
+        CHECK(handled && ig_context_menu_is_open(menu),
+              "menu_items: right-click opens declarative context menu");
+        ig_context_menu_close(menu);
+
+        ig_focus_set(ctx, u_mi.btn);
+        t += 20u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, true, t);
+        t += 10u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, false, t);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_context_menu_is_open(menu),
+              "menu_items: Shift+F10 #1 opens anchored declarative context menu");
+
+        t += 20u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, true, t);
+        t += 10u;
+        ig_input_key(ctx, win, IG_KEY_F10, IG_MOD_SHIFT, false, t);
+        ig_layout_solve(ctx, win);
+        CHECK(!ig_context_menu_is_open(menu),
+              "menu_items: Shift+F10 #2 on same node toggles declarative menu closed");
+    }
+
+    ig_ctx_destroy(ctx);
+}
+
 /* ==================== 3. Keyed & Active Toast Deduplication ==================== */
 
 static void test_toast_dedup_and_remount_watermark(void) {
@@ -481,6 +677,7 @@ int main(void) {
     test_smooth_dt_invariance_and_peaks();
     test_smooth_packet_slewing_spatial_safety_and_phase();
     test_context_menu_toggle_and_anchor_survival();
+    test_context_menu_right_click_and_menu_items_toggle();
     test_toast_dedup_and_remount_watermark();
 
     printf("test_v5_m5_smooth_menus: %d passed, %d failed\n", g_pass, g_fail);

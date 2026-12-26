@@ -311,13 +311,15 @@ float ig_phase_step(float *phase_io, float dt_sec, float base_rate_rad_s,
     float mod   = (isfinite(mod_val) && mod_val > 0.0f) ? mod_val : 0.0f;
     float mrate = (isfinite(mod_rate_rad_s) && mod_rate_rad_s > 0.0f) ? mod_rate_rad_s : 0.0f;
     float rate  = base + mod * mrate;
-    if (rate < 0.0f) rate = 0.0f;
+    if (!isfinite(rate) || rate < 0.0f) return cur;
 
+    float wrap = (isfinite(wrap_period_rad) && wrap_period_rad > 1e-5f)
+               ? wrap_period_rad : IG_SMOOTH_TWO_PI;
     float next = cur + dt * rate;
-    if (isfinite(wrap_period_rad) && wrap_period_rad > 1e-5f) {
-        next = fmodf(next, wrap_period_rad);
-        if (next < 0.0f) next += wrap_period_rad;
-    }
+    if (!isfinite(next)) return cur;
+    next = fmodf(next, wrap);
+    if (!isfinite(next)) return cur;
+    if (next < 0.0f) next += wrap;
     *phase_io = next;
     return next;
 }

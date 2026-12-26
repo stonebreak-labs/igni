@@ -1514,6 +1514,7 @@ bool  ig_default_context_menu_for_node(ig_ctx_t *ctx, ig_win_t win, float x, flo
 ig_node_t ig_find_href_node(const ig_ctx_t *ctx, ig_node_t start, const char **out_href);
 bool  ig_win_has_open_menu(const ig_ctx_t *ctx, ig_win_t win);
 void  ig_win_close_open_menu(ig_ctx_t *ctx, ig_win_t win);
+bool  ig_context_menu_is_anchored_at_(const ig_context_menu_t *menu, ig_node_t anchor);
 void  ig_palette_remove_by_ud(ig_palette_t *pal, ig_palette_cmd_fn fn, void *ud);
 
 /* Intrusive close-watcher list for ig_prefs_t (0 symbol coupling from ig_os.c -> ig_psig.c) */

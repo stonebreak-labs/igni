@@ -41,6 +41,9 @@ struct ig_context_menu {
     ig_node_t              open_anchor;
     ig_node_t              suppressed_anchor;
     uint32_t                down_lid;
+    uint32_t                up_lid;
+    uint32_t                click_lid;
+    uint32_t                cancel_lid;
     uint32_t                key_lid;
     ig_cmenu_owned_item_t *owned_root_items;
     uint32_t                owned_root_count;
@@ -418,13 +421,35 @@ static void cmenu_outside_down(ig_ev_t *ev, void *ud) {
         if (ig_comp_node_is_descendant_of(ev->ctx, ev->target, m->lvls[l].panel)) return;
     }
     ig_node_t hit_anchor = IG_NODE_NULL;
-    if (!ig_node_is_null(m->open_anchor) &&
+    if (ev->button == IG_MOUSE_LEFT &&
+        !ig_node_is_null(m->open_anchor) &&
         ig_comp_node_is_descendant_of(ev->ctx, ev->target, m->open_anchor)) {
         hit_anchor = m->open_anchor;
     }
     m->restore_on_close = false;
     ig_context_menu_close(m);
     m->suppressed_anchor = hit_anchor;
+}
+
+static void cmenu_outside_up(ig_ev_t *ev, void *ud) {
+    ig_context_menu_t *m = (ig_context_menu_t *)ud;
+    if (ig_node_is_null(m->suppressed_anchor)) return;
+    if (ev->button != IG_MOUSE_LEFT ||
+        !ig_comp_node_is_descendant_of(ev->ctx, ev->target, m->suppressed_anchor)) {
+        m->suppressed_anchor = IG_NODE_NULL;
+    }
+}
+
+static void cmenu_click_bubble(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ig_context_menu_t *m = (ig_context_menu_t *)ud;
+    m->suppressed_anchor = IG_NODE_NULL;
+}
+
+static void cmenu_pointer_cancel(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ig_context_menu_t *m = (ig_context_menu_t *)ud;
+    m->suppressed_anchor = IG_NODE_NULL;
 }
 
 static void cmenu_key_cap(ig_ev_t *ev, void *ud) {
@@ -502,8 +527,11 @@ static void cmenu_cleanup(void *ud) {
         }
     }
     cmenu_close_from(m, 0u);
-    if (m->down_lid && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->down_lid);
-    if (m->key_lid  && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->key_lid);
+    if (m->down_lid   && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->down_lid);
+    if (m->up_lid     && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->up_lid);
+    if (m->click_lid  && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->click_lid);
+    if (m->cancel_lid && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->cancel_lid);
+    if (m->key_lid    && ig_node_is_alive(m->ctx, m->win_root)) ig_node_off(m->ctx, m->win_root, m->key_lid);
     ig_alloc_t a = m->alloc;
     ig_mem_free(&a, m);
 }
@@ -521,8 +549,11 @@ ig_context_menu_t *ig_context_menu_create(ig_ctx_t *ctx, ig_win_t win) {
     m->win         = win;
     m->win_root    = wroot;
     m->portal_root = proot;
-    m->down_lid    = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN, true, cmenu_outside_down, m);
-    m->key_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     true, cmenu_key_cap,      m);
+    m->down_lid    = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN,   true,  cmenu_outside_down,   m);
+    m->up_lid      = ig_node_on(ctx, wroot, IG_EV_POINTER_UP,     true,  cmenu_outside_up,     m);
+    m->click_lid   = ig_node_on(ctx, wroot, IG_EV_CLICK,          false, cmenu_click_bubble,   m);
+    m->cancel_lid  = ig_node_on(ctx, wroot, IG_EV_POINTER_CANCEL, true,  cmenu_pointer_cancel, m);
+    m->key_lid     = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,       true,  cmenu_key_cap,        m);
     ig_on_cleanup(ctx, cmenu_cleanup, m);
     return m;
 }
@@ -540,8 +571,11 @@ void ig_context_menu_open_at_node(ig_context_menu_t *menu, ig_node_t anchor,
     if (!ig_node_is_null(anchor)) {
         if (!ig_node_is_null(menu->suppressed_anchor) &&
             ig_node_eq(menu->suppressed_anchor, anchor)) {
+            bool same_press = menu->ctx &&
+                              !ig_node_is_null(menu->ctx->press_target) &&
+                              ig_comp_node_is_descendant_of(menu->ctx, menu->ctx->press_target, anchor);
             menu->suppressed_anchor = IG_NODE_NULL;
-            return;
+            if (same_press) return;
         }
         if (menu->open && ig_node_eq(menu->open_anchor, anchor)) {
             menu->suppressed_anchor = IG_NODE_NULL;
@@ -551,6 +585,10 @@ void ig_context_menu_open_at_node(ig_context_menu_t *menu, ig_node_t anchor,
     }
     menu->suppressed_anchor = IG_NODE_NULL;
     cmenu_open_root(menu, 0.0f, 0.0f, anchor, items, count);
+}
+
+bool ig_context_menu_is_anchored_at_(const ig_context_menu_t *menu, ig_node_t anchor) {
+    return menu && menu->open && !ig_node_is_null(anchor) && ig_node_eq(menu->open_anchor, anchor);
 }
 
 void ig_context_menu_close(ig_context_menu_t *menu) {
