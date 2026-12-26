@@ -18,6 +18,7 @@ extern "C" {
  */
 
 struct ig_menu_item;
+struct ig_action;
 
 typedef struct {
     ig_edges_t    pad;
@@ -258,6 +259,8 @@ typedef struct {
     ig_sig_t          active_sig;   /* optional reactive bool signal -> active highlight (0 layout!) */
     ig_vec_paint_fn   on_paint_vec; /* optional custom 24x24 vector leading icon callback */
     void             *vec_ud;       /* userdata for on_paint_vec (falls back to .ud if NULL) */
+    struct ig_action *action;       /* optional scope-owned async mutation action */
+    const void       *action_arg;   /* optional argument passed to ig_action_trigger */
 } ig_btn_t;
 
 typedef enum {

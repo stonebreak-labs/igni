@@ -19,6 +19,8 @@ extern "C" {
 
 /* -------------------- Controls -------------------- */
 
+struct ig_action;
+
 typedef struct {
     ig_icon_t        icon;
     const char       *a11y_label; /* REQUIRED for WCAG 2.2 AA+ */
@@ -40,6 +42,8 @@ typedef struct {
     float            icon_rem;   /* 0 = optical default (~52% of button size or 1.125rem) */
     ig_vec_paint_fn  on_paint_vec; /* optional custom 24x24 vector icon painter */
     void            *vec_ud;     /* userdata for on_paint_vec (falls back to .ud if NULL) */
+    struct ig_action *action;    /* optional scope-owned async mutation action */
+    const void       *action_arg;/* optional argument passed to ig_action_trigger */
 } ig_icon_btn_t;
 
 typedef struct {
@@ -546,6 +550,8 @@ struct ig_menu_item {
     bool                   disabled;
     void                 (*on_select)(ig_ctx_t *ctx, void *ud);
     void                  *ud;
+    struct ig_action      *action;     /* optional scope-owned async mutation action */
+    const void            *action_arg; /* optional argument passed to ig_action_trigger */
     const ig_menu_item_t *children;
     uint32_t               child_count;
 };

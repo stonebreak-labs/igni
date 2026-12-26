@@ -50,13 +50,18 @@ typedef struct {
 
 typedef void (*ig_res_fetch_fn)(ig_ctx_t *ctx, ig_res_req_t req, void *ud);
 
+typedef bool (*ig_res_is_empty_fn)(const void *data, void *ud);
+
 typedef struct {
-    ig_sig_t            source_sig; /* optional reactive trigger signal (any type); refetches on change */
-    ig_res_fetch_fn     fetch;      /* transport-agnostic fetcher calling ig_resource_resolve/reject */
-    ig_res_data_free_fn free_data;  /* optional default destructor for resolved payloads */
-    void               *free_ud;    /* optional user data for default free_data */
-    void               *ud;         /* user data passed to fetch() */
-    bool                lazy;       /* true = start in IG_RES_IDLE until refetch() or source change */
+    ig_sig_t            source_sig;             /* optional reactive trigger signal (any type); refetches on change */
+    ig_res_fetch_fn     fetch;                  /* transport-agnostic fetcher calling ig_resource_resolve/reject */
+    ig_res_data_free_fn free_data;              /* optional default destructor for resolved payloads */
+    void               *free_ud;                /* optional user data for default free_data */
+    void               *ud;                     /* user data passed to fetch() and is_empty() */
+    bool                lazy;                   /* true = start in IG_RES_IDLE until refetch() or source change */
+    uint32_t            debounce_ms;            /* >0: coalesce rapid source_sig changes via scope-owned timer */
+    bool                clear_on_source_change; /* true: clear stale data & enter LOADING when source_sig changes */
+    ig_res_is_empty_fn  is_empty;               /* optional emptiness predicate for IG_RESOURCE_VIEW */
 } ig_resource_desc_t;
 
 /* Lifecycle (automatically owned by active ig_scope_t) */
@@ -83,6 +88,7 @@ bool           ig_resource_loading(ig_ctx_t *ctx, const ig_resource_t *res);
 const char    *ig_resource_error(ig_ctx_t *ctx, const ig_resource_t *res);
 void          *ig_resource_data(ig_ctx_t *ctx, const ig_resource_t *res);
 bool           ig_resource_has_data(const ig_resource_t *res);
+bool           ig_resource_is_empty(ig_ctx_t *ctx, const ig_resource_t *res);
 uint64_t       ig_resource_active_token(const ig_resource_t *res);
 
 /* ==================== Loading & Status Components (WCAG 2.2 AA+, rem, Reduced Motion) ==================== */
@@ -157,11 +163,33 @@ typedef struct {
 
 ig_node_t ig_build_empty_state(ig_ctx_t *ctx, const ig_empty_state_t *spec);
 
+/* 5. Declarative Async Resource View (IDLE / LOADING / ERROR+Retry / EMPTY / READY-no-flicker) */
+typedef void (*ig_res_mount_ready_fn)(ig_ctx_t *ctx, void *data, void *ud);
+typedef void (*ig_res_mount_loading_fn)(ig_ctx_t *ctx, void *ud);
+
+typedef struct {
+    ig_resource_t          *resource;
+    ig_res_mount_ready_fn   mount_ready;
+    ig_res_mount_loading_fn mount_loading;  /* optional; defaults to skeleton_lines (default 3) IG_SKELETON rows */
+    void                   *ud;
+    uint32_t                skeleton_lines; /* default 3 */
+    ig_icon_t               empty_icon;     /* default IG_ICON_SEARCH */
+    const char             *empty_title;    /* default "Nothing here yet" */
+    const char             *empty_desc;
+    const char             *error_title;    /* default "Could not load data" */
+    ig_len_t                w;              /* default 100% */
+    ig_len_t                h;
+    ig_len_t                gap;            /* default 0.5rem */
+} ig_resource_view_t;
+
+ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec);
+
 /* Declarative Builder Macros */
-#define IG_SKELETON(...)    ig_build_skeleton(_ig_ctx, (__VA_ARGS__))
-#define IG_SPINNER(...)     ig_build_spinner(_ig_ctx, (__VA_ARGS__))
-#define IG_ALERT(...)       ig_build_alert(_ig_ctx, (__VA_ARGS__))
-#define IG_EMPTY_STATE(...) ig_build_empty_state(_ig_ctx, (__VA_ARGS__))
+#define IG_SKELETON(...)      ig_build_skeleton(_ig_ctx, (__VA_ARGS__))
+#define IG_SPINNER(...)       ig_build_spinner(_ig_ctx, (__VA_ARGS__))
+#define IG_ALERT(...)         ig_build_alert(_ig_ctx, (__VA_ARGS__))
+#define IG_EMPTY_STATE(...)   ig_build_empty_state(_ig_ctx, (__VA_ARGS__))
+#define IG_RESOURCE_VIEW(...) ig_build_resource_view(_ig_ctx, (__VA_ARGS__))
 
 #ifdef __cplusplus
 }

@@ -1935,6 +1935,7 @@ static void ig_a11y_dump_node_rec(const ig_ctx_t *ctx, uint32_t idx, float win_w
     }
     if (hidden)      ig_str_buf_append_cstr(out, ",\"hidden\":true");
     if (disabled)    ig_str_buf_append_cstr(out, ",\"disabled\":true");
+    if ((states & IG_A11Y_STATE_BUSY) != 0u) ig_str_buf_append_cstr(out, ",\"busy\":true");
     if (bg_opaque)   ig_str_buf_append_cstr(out, ",\"opaque\":true");
     if (bg_occludes) ig_str_buf_append_cstr(out, ",\"occludes\":true");
     if (n->kind[idx] == IG_NODE_TEXT) {

@@ -64,6 +64,7 @@ typedef enum {
 #define IG_A11Y_STATE_ROVING_SKIP (1u << 9)
 #define IG_A11Y_STATE_INVALID     (1u << 10)
 #define IG_A11Y_STATE_REQUIRED    (1u << 11)
+#define IG_A11Y_STATE_BUSY        (1u << 12)
 
 typedef struct {
     ig_a11y_role_t role;

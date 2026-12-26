@@ -725,6 +725,7 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     }
     ig_builder_pop(ctx);
 
+    bool has_action = (spec && spec->action != NULL);
     if (has_dis_sig || has_tone_sig || has_active_sig || has_vec_cb) {
         ig_btn_rt_t *rt = (ig_btn_rt_t *)ig_scope_alloc(ctx, sizeof(ig_btn_rt_t));
         if (rt) {
@@ -746,12 +747,15 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
             if (has_tone_sig || has_active_sig || has_vec_cb) {
                 ig_effect_create(ctx, ig_btn_sync_visual, rt);
             }
-            if (spec->on_click && !spec->disabled) {
+            if (!has_action && spec->on_click && !spec->disabled) {
                 ig_node_on(ctx, node, IG_EV_CLICK, false, ig_btn_guarded_click, rt);
             }
         }
-    } else if (spec && spec->on_click && !spec->disabled) {
+    } else if (!has_action && spec && spec->on_click && !spec->disabled) {
         ig_node_on(ctx, node, IG_EV_CLICK, false, spec->on_click, spec->ud);
+    }
+    if (has_action && ctx->action_bind_btn_fn) {
+        ctx->action_bind_btn_fn(ctx, node, spec);
     }
     ctx->build_last = node;
     return node;

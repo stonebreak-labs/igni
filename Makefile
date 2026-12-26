@@ -118,6 +118,10 @@ TEST_V5_M4_LINT_BIN    := $(BIN_DIR)/test_v5_m4_lint
 TEST_V5_M4_LINT_CLANG  := $(BIN_DIR)/test_v5_m4_lint_clang
 TEST_V5_M4_LINT_ASAN   := $(BIN_DIR)/test_v5_m4_lint_asan
 TEST_V5_M4_WB_BIN    := $(BIN_DIR)/test_v5_m4_wb
+TEST_V5_M5_AUI_BIN   := $(BIN_DIR)/test_v5_m5_async_ui
+TEST_V5_M5_AUI_CLANG := $(BIN_DIR)/test_v5_m5_async_ui_clang
+TEST_V5_M5_AUI_MUSL  := $(BIN_DIR)/test_v5_m5_async_ui_musl
+TEST_V5_M5_AUI_ASAN  := $(BIN_DIR)/test_v5_m5_async_ui_asan
 BENCH_M1_BIN         := $(BIN_DIR)/bench_m1_core
 
 CORE_HEADERS := \
@@ -158,7 +162,8 @@ CORE_HEADERS := \
 	include/igni/core/ig_router.h \
 	include/igni/core/ig_trace.h \
 	include/igni/core/ig_app.h \
-	include/igni/core/ig_workbench.h
+	include/igni/core/ig_workbench.h \
+	include/igni/core/ig_action.h
 
 CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_baseline.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h src/core/ig_layout_fit.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
@@ -217,7 +222,8 @@ CORE_SRCS := \
 	src/core/ig_psig.c \
 	src/core/ig_canvas.c \
 	src/core/ig_canvas_viewport.c \
-	src/core/ig_comp_arctext.c
+	src/core/ig_comp_arctext.c \
+	src/core/ig_action.c
 
 CORE_BASES      := $(notdir $(CORE_SRCS:.c=.o))
 CORE_OBJS       := $(addprefix $(CORE_OBJ_DIR)/,$(CORE_BASES))
@@ -241,7 +247,7 @@ WASM_OPT_FLAGS   := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapp
         test-m1 bench-m1 check-m1 check-drift check-fast check-explore \
         check-explore-hello check-explore-notes check-explore-sysmon check-explore-site \
         m2 test-m2 test-wayland-layer test-wayland-session-lock test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-m3-unit test-m3-journeys test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-wb test-workbench-shared \
-        test-m4 test-m10 test-v5-m4-blueprints test-build-transforms test-igni-check test-v5-m4-check test-igni-index test-text-stress test-v5-m4-lint pkgconfig install check clean clean-core
+        test-m4 test-m10 test-v5-m4-blueprints test-build-transforms test-igni-check test-v5-m4-check test-igni-index test-text-stress test-v5-m4-lint test-v5-m5-async-ui pkgconfig install check clean clean-core
 
 all: core tools examples $(FULL_LIB) pkgconfig
 
@@ -348,7 +354,10 @@ $(WASM_DIR)/wasm_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(CORE_IN
 $(WASM_DIR)/wasm_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_psig.o $(WASM_DIR)/wasm_keymap.o $(WASM_DIR)/wasm_collections.o $(WASM_DIR)/wasm_vgrid.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_agent.o $(WASM_DIR)/wasm_agent_ui.o $(WASM_DIR)/wasm_interactive.o $(WASM_DIR)/wasm_canvas.o $(WASM_DIR)/wasm_canvas_viewport.o $(WASM_DIR)/wasm_comp_listitem.o $(WASM_DIR)/wasm_dnd.o $(WASM_DIR)/wasm_arctext.o $(WASM_DIR)/wasm_gesture.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
+$(WASM_DIR)/wasm_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/libigni_wasm_os.a: $(WASM_DIR)/wasm_os.o $(WASM_DIR)/wasm_psig.o $(WASM_DIR)/wasm_keymap.o $(WASM_DIR)/wasm_collections.o $(WASM_DIR)/wasm_vgrid.o $(WASM_DIR)/wasm_temporal.o $(WASM_DIR)/wasm_widgets_v4.o $(WASM_DIR)/wasm_agent.o $(WASM_DIR)/wasm_agent_ui.o $(WASM_DIR)/wasm_interactive.o $(WASM_DIR)/wasm_canvas.o $(WASM_DIR)/wasm_canvas_viewport.o $(WASM_DIR)/wasm_comp_listitem.o $(WASM_DIR)/wasm_dnd.o $(WASM_DIR)/wasm_arctext.o $(WASM_DIR)/wasm_gesture.o $(WASM_DIR)/wasm_action.o $(WASM_DIR)/wasm_image_load.o | $(WASM_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_DIR)/wasm_backend.o: src/backends/wasm/ig_wasm.c $(wildcard src/backends/wasm/ig_wasm_*.h) include/igni/backends/wasm/ig_wasm.h $(CORE_HEADERS) | $(WASM_DIR)
@@ -378,6 +387,7 @@ WASM_SDK_PIC_OBJS   := \
 	$(WASM_SDK_DIR)/chunk_dnd.o \
 	$(WASM_SDK_DIR)/chunk_arctext.o \
 	$(WASM_SDK_DIR)/chunk_gesture.o \
+	$(WASM_SDK_DIR)/chunk_action.o \
 	$(WASM_SDK_DIR)/chunk_shader_transpile.o \
 	$(WASM_SDK_DIR)/chunk_shader_playground.o \
 	$(WASM_SDK_DIR)/chunk_workbench_ui.o
@@ -443,7 +453,10 @@ $(WASM_SDK_DIR)/wasm_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(COR
 $(WASM_SDK_DIR)/wasm_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
 
-$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_psig.o $(WASM_SDK_DIR)/wasm_keymap.o $(WASM_SDK_DIR)/wasm_collections.o $(WASM_SDK_DIR)/wasm_vgrid.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o $(WASM_SDK_DIR)/wasm_agent.o $(WASM_SDK_DIR)/wasm_agent_ui.o $(WASM_SDK_DIR)/wasm_interactive.o $(WASM_SDK_DIR)/wasm_canvas.o $(WASM_SDK_DIR)/wasm_canvas_viewport.o $(WASM_SDK_DIR)/wasm_comp_listitem.o $(WASM_SDK_DIR)/wasm_dnd.o $(WASM_SDK_DIR)/wasm_arctext.o $(WASM_SDK_DIR)/wasm_gesture.o $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
+$(WASM_SDK_DIR)/wasm_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/libigni_wasm_os.a: $(WASM_SDK_DIR)/wasm_os.o $(WASM_SDK_DIR)/wasm_psig.o $(WASM_SDK_DIR)/wasm_keymap.o $(WASM_SDK_DIR)/wasm_collections.o $(WASM_SDK_DIR)/wasm_vgrid.o $(WASM_SDK_DIR)/wasm_temporal.o $(WASM_SDK_DIR)/wasm_widgets_v4.o $(WASM_SDK_DIR)/wasm_agent.o $(WASM_SDK_DIR)/wasm_agent_ui.o $(WASM_SDK_DIR)/wasm_interactive.o $(WASM_SDK_DIR)/wasm_canvas.o $(WASM_SDK_DIR)/wasm_canvas_viewport.o $(WASM_SDK_DIR)/wasm_comp_listitem.o $(WASM_SDK_DIR)/wasm_dnd.o $(WASM_SDK_DIR)/wasm_arctext.o $(WASM_SDK_DIR)/wasm_gesture.o $(WASM_SDK_DIR)/wasm_action.o $(WASM_SDK_DIR)/wasm_image_load.o | $(WASM_SDK_DIR)
 	rm -f $@ && ar rcs $@ $^
 
 $(WASM_SDK_DIR)/chunk_keymap.o: src/core/ig_keymap.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
@@ -495,6 +508,9 @@ $(WASM_SDK_DIR)/chunk_arctext.o: src/core/ig_comp_arctext.c $(CORE_HEADERS) $(CO
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_SDK_DIR)/chunk_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
+	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_SDK_DIR)/chunk_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_SDK_DIR)
 	$(CLANG) $(WASM_SDK_PIC_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_SDK_DIR)/chunk_shader_transpile.o: src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h | $(WASM_SDK_DIR)
@@ -1608,6 +1624,7 @@ WASM_PIC_OBJS      := \
 	$(WASM_DIR)/chunk_dnd.o \
 	$(WASM_DIR)/chunk_arctext.o \
 	$(WASM_DIR)/chunk_gesture.o \
+	$(WASM_DIR)/chunk_action.o \
 	$(WASM_DIR)/chunk_shader_transpile.o \
 	$(WASM_DIR)/chunk_shader_playground.o \
 	$(WASM_DIR)/chunk_workbench_ui.o
@@ -1669,6 +1686,9 @@ $(WASM_DIR)/chunk_keymap.o: src/core/ig_keymap.c $(CORE_HEADERS) $(CORE_INTERNAL
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_DIR)/chunk_gesture.o: src/core/ig_gesture.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
+	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
+
+$(WASM_DIR)/chunk_action.o: src/core/ig_action.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CHUNK_CFLAGS) -Isrc/core -c $< -o $@
 
 $(WASM_DIR)/chunk_collections.o: src/core/ig_collections.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
@@ -2125,13 +2145,32 @@ $(TEST_V5_M4_WB_BIN): tests/test_v5_m4_wb.c | $(BIN_DIR)
 test-v5-m4-wb: tools $(CHECK_SDK_DRIFT_BIN) $(FULL_LIB) $(TEST_V5_M4_WB_BIN)
 	./$(TEST_V5_M4_WB_BIN)
 
+# ── v0.5.0-M5 Items 31-32: Async Actions, IG_RESOURCE_VIEW & Debounced Inputs ─
+$(TEST_V5_M5_AUI_BIN): tests/test_v5_m5_async_ui.c $(GCC_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M5_AUI_CLANG): tests/test_v5_m5_async_ui.c $(CLANG_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_V5_M5_AUI_MUSL): tests/test_v5_m5_async_ui.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_V5_M5_AUI_ASAN): tests/test_v5_m5_async_ui.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-v5-m5-async-ui: $(TEST_V5_M5_AUI_BIN) $(TEST_V5_M5_AUI_CLANG) $(TEST_V5_M5_AUI_MUSL) $(TEST_V5_M5_AUI_ASAN)
+	./$(TEST_V5_M5_AUI_BIN)
+	./$(TEST_V5_M5_AUI_CLANG)
+	./$(TEST_V5_M5_AUI_MUSL)
+	ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_V5_M5_AUI_ASAN)
+
 # ── M12: Blazing-Fast (<10s incremental) Parallel Developer Feedback Loop ────
 LINT_FAST_FILES := \
 	$(CORE_HEADERS) $(CORE_SRCS) \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN)
+check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN) $(TEST_V5_M5_AUI_BIN)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -2161,6 +2200,7 @@ check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TE
 	./$(TEST_V5_M3_TYPO_VK)
 	./$(TEST_V5_M3_OLED_BIN)
 	./$(TEST_V5_M3_IN_BIN)
+	./$(TEST_V5_M5_AUI_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(CHECK_SDK_DRIFT_BIN)
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -2183,7 +2223,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-m4 test-m10 test-igni-index check-drift check-explore wasm
+check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-v5-m5-async-ui test-m4 test-m10 test-igni-index check-drift check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -2211,6 +2251,7 @@ clean-core:
 		$(TEST_V5_M3_IN_BIN) $(TEST_V5_M3_IN_CLANG) $(TEST_V5_M3_IN_MUSL) $(TEST_V5_M3_IN_ASAN) \
 		$(TEST_V5_M4_LINT_BIN) $(TEST_V5_M4_LINT_CLANG) $(TEST_V5_M4_LINT_ASAN) \
 		$(TEST_V5_M4_WB_BIN) \
+		$(TEST_V5_M5_AUI_BIN) $(TEST_V5_M5_AUI_CLANG) $(TEST_V5_M5_AUI_MUSL) $(TEST_V5_M5_AUI_ASAN) \
 		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
 
 clean:
