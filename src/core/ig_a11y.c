@@ -674,9 +674,22 @@ static bool ig_audit_node_flow_visible(const ig_ctx_t *ctx, uint32_t idx) {
 
 static bool ig_audit_node_vis_rect(const ig_ctx_t *ctx, uint32_t idx, ig_rect_t vp, ig_rect_t *out_vis);
 
+typedef struct {
+    float win_w;
+    float clip_r_x;
+    bool  has_input_box;
+    bool  input_scroll_x;
+    bool  input_scroll_y;
+    bool  input_disabled;
+    bool  input_in_outer_scroll_x;
+    float input_inner_r_x;
+    float input_inner_b_y;
+    float input_outer_h;
+} ig_audit_clip_t;
+
 static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            const ig_tokens_t *tok,
-                           float win_w, float clip_r_x, ig_rgba_t eff_bg,
+                           ig_audit_clip_t clip, ig_rgba_t eff_bg,
                            bool inside_scroll_x, bool can_scroll_x, bool inside_scroll_y,
                            bool has_portal_bounds, ig_rect_t portal_r,
                            bool portal_scroll_x, bool portal_scroll_y,
@@ -843,8 +856,8 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     }
 
     /* 1. Horizontal viewport overflow outside horizontal scroll containers */
-    if (!inside_scroll_x && lo->rect.w > 0.0f && (lo->rect.x + lo->rect.w) > win_w + 1.0f) {
-        ig_audit_push(rep, IG_AUDIT_OVERFLOW_X, h, lo->rect.x + lo->rect.w, win_w,
+    if (!inside_scroll_x && lo->rect.w > 0.0f && (lo->rect.x + lo->rect.w) > clip.win_w + 1.0f) {
+        ig_audit_push(rep, IG_AUDIT_OVERFLOW_X, h, lo->rect.x + lo->rect.w, clip.win_w,
                        "Node overflows viewport width");
     }
 
@@ -986,7 +999,18 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             }
         }
 
-        if (visible_box && !has_xf) {
+        bool is_placeholder    = (cn->text_dyn_flags & IG_TEXT_DYN_PLACEHOLDER) != 0u;
+        bool is_input_fixed    = (cn->text_dyn_flags & IG_TEXT_DYN_INPUT_FIXED) != 0u;
+        bool input_no_scroll_x = is_placeholder || is_input_fixed ||
+                                 (clip.has_input_box && clip.input_disabled);
+        bool parent_visible    = (pidx != IG_INVALID_IDX &&
+                                  n->style_hot[pidx].opacity > 0.01f &&
+                                  n->layout_out[pidx].rect.w > 0.5f &&
+                                  n->layout_out[pidx].rect.h > 0.5f);
+        bool check_text_ov     = !has_xf && st->opacity > 0.01f &&
+                                 (visible_box || (input_no_scroll_x && (clip.has_input_box || parent_visible)));
+
+        if (check_text_ov) {
             float pt = ig_len_resolve(ig_lh_len(li->pad_t, li->pad_t_u), lo->rect.h, rem_px, 0.0f);
             float pr = ig_len_resolve(ig_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
             float pb = ig_len_resolve(ig_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
@@ -995,6 +1019,14 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             float box_h = lo->rect.h > (pt + pb) ? (lo->rect.h - pt - pb) : 0.0f;
             char tag[32], msg[128];
             ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+
+            bool input_no_ellipsis = is_placeholder || is_input_fixed;
+            bool eff_ellipsis      = (cn->overflow == IG_TEXT_ELLIPSIS) && !input_no_ellipsis;
+            bool eff_inside_sx     = inside_scroll_x && !input_no_scroll_x;
+            bool eff_can_sx        = can_scroll_x    && !input_no_scroll_x;
+            bool eff_inside_sy     = clip.has_input_box
+                                   ? (clip.input_scroll_y && !is_placeholder)
+                                   : (inside_scroll_y && !is_placeholder);
 
             if (!cn->wrap) {
                 bool direct_scroll_x = (pidx != IG_INVALID_IDX && (n->layout_hot[pidx].flags & IG_LH_SCROLL_X) != 0u);
@@ -1006,31 +1038,71 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                         if (ig_audit_node_flow_visible(ctx, s)) { has_right_sib = true; break; }
                     }
                 }
-                if (!inside_scroll_x || has_right_sib) {
-                    ig_vec2_t ts = ig_layout_measure_text_node(ctx, idx, 1e6f);
-                    if (cn->overflow != IG_TEXT_ELLIPSIS && ts.x > box_w + 2.5f) {
-                        snprintf(msg, sizeof(msg), "Text '%s' width %.1fpx > box %.1fpx",
+                float eff_clip_r_x = clip.clip_r_x;
+                if (input_no_scroll_x && clip.has_input_box) {
+                    /* Audit input placeholders / fixed values against their own input box's
+                     * inner content rect (and any narrower non-scrolling outer clip ancestor). */
+                    eff_clip_r_x = clip.input_in_outer_scroll_x
+                                 ? clip.input_inner_r_x
+                                 : fminf(clip.clip_r_x, clip.input_inner_r_x);
+                    if (pidx != IG_INVALID_IDX &&
+                        (n->layout_hot[pidx].dir == (uint8_t)IG_DIR_ROW ||
+                         n->layout_hot[pidx].dir == (uint8_t)IG_DIR_ROW_REV)) {
+                        for (uint32_t s = n->next_sib[idx]; s != IG_INVALID_IDX; s = n->next_sib[s]) {
+                            if (ig_audit_node_flow_visible(ctx, s) && n->layout_out[s].rect.x < eff_clip_r_x) {
+                                eff_clip_r_x = n->layout_out[s].rect.x;
+                            }
+                        }
+                    }
+                }
+                ig_vec2_t ts = ig_layout_measure_text_node(ctx, idx, 1e6f);
+                bool flagged_h = false;
+                if (!eff_inside_sx || has_right_sib) {
+                    if (!eff_ellipsis && ts.x > box_w + 2.5f) {
+                        snprintf(msg, sizeof(msg), "%s '%s' width %.1fpx > box %.1fpx",
+                                 is_placeholder ? "Input placeholder"
+                                                : (is_input_fixed ? "Input value" : "Text"),
                                  tag, (double)ts.x, (double)box_w);
                         ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.x, box_w, msg);
-                    } else if (!can_scroll_x && cn->overflow != IG_TEXT_ELLIPSIS &&
-                               (lo->rect.x + pl + ts.x) > clip_r_x + 2.5f) {
-                        float avail_clip = clip_r_x > (lo->rect.x + pl) ? (clip_r_x - (lo->rect.x + pl)) : 0.0f;
-                        snprintf(msg, sizeof(msg), "Text '%s' clipped horizontally (%.1fpx > clip %.1fpx without scroll_x)",
+                        flagged_h = true;
+                    } else if (!eff_can_sx && !eff_ellipsis &&
+                               (lo->rect.x + pl + ts.x) > eff_clip_r_x + 2.5f) {
+                        float avail_clip = eff_clip_r_x > (lo->rect.x + pl)
+                                         ? (eff_clip_r_x - (lo->rect.x + pl)) : 0.0f;
+                        snprintf(msg, sizeof(msg), "%s '%s' clipped horizontally (%.1fpx > clip %.1fpx)",
+                                 is_placeholder ? "Input placeholder"
+                                                : (is_input_fixed ? "Input value" : "Text"),
                                  tag, (double)ts.x, (double)avail_clip);
                         ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.x, avail_clip, msg);
-                    } else if (!inside_scroll_y && ts.y > box_h + 2.5f) {
-                        snprintf(msg, sizeof(msg), "Text '%s' height %.1fpx > box %.1fpx",
-                                 tag, (double)ts.y, (double)box_h);
-                        ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.y, box_h, msg);
+                        flagged_h = true;
                     }
-                } else if (!can_scroll_x && cn->overflow != IG_TEXT_ELLIPSIS) {
+                } else if (!eff_can_sx && !eff_ellipsis) {
                     /* Even inside a scroll_x node, flag if content_w failed to exceed rect.w so horizontal scroll is dead */
-                    ig_vec2_t ts = ig_layout_measure_text_node(ctx, idx, 1e6f);
-                    if ((lo->rect.x + pl + ts.x) > clip_r_x + 2.5f) {
-                        float avail_clip = clip_r_x > (lo->rect.x + pl) ? (clip_r_x - (lo->rect.x + pl)) : 0.0f;
+                    if ((lo->rect.x + pl + ts.x) > eff_clip_r_x + 2.5f) {
+                        float avail_clip = eff_clip_r_x > (lo->rect.x + pl)
+                                         ? (eff_clip_r_x - (lo->rect.x + pl)) : 0.0f;
                         snprintf(msg, sizeof(msg), "Text '%s' clipped horizontally (%.1fpx > clip %.1fpx, scroll_x inactive)",
                                  tag, (double)ts.x, (double)avail_clip);
                         ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.x, avail_clip, msg);
+                        flagged_h = true;
+                    }
+                }
+                if (!flagged_h && !eff_inside_sy) {
+                    if (ts.y > box_h + 2.5f) {
+                        snprintf(msg, sizeof(msg), "%s '%s' height %.1fpx > box %.1fpx",
+                                 is_placeholder ? "Input placeholder" : "Text",
+                                 tag, (double)ts.y, (double)box_h);
+                        ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.y, box_h, msg);
+                    } else if (clip.has_input_box && !clip.input_scroll_y &&
+                               (ts.y > clip.input_outer_h + 1.0f ||
+                                (lo->rect.y + pt + ts.y) > clip.input_inner_b_y + 2.5f)) {
+                        float avail_h = clip.input_inner_b_y > (lo->rect.y + pt)
+                                      ? (clip.input_inner_b_y - (lo->rect.y + pt)) : 0.0f;
+                        if (clip.input_outer_h < avail_h) avail_h = clip.input_outer_h;
+                        snprintf(msg, sizeof(msg), "%s '%s' height %.1fpx clipped by input box %.1fpx",
+                                 is_placeholder ? "Input placeholder" : "Input text",
+                                 tag, (double)ts.y, (double)avail_h);
+                        ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.y, avail_h, msg);
                     }
                 }
             } else {
@@ -1039,10 +1111,24 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                     snprintf(msg, sizeof(msg), "Wrapped text '%s' height %.1fpx > box %.1fpx",
                              tag, (double)ts.y, (double)box_h);
                     ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.y, box_h, msg);
-                } else if (!inside_scroll_x && ts.x > box_w + 2.5f) {
+                } else if (is_placeholder && clip.has_input_box &&
+                           (lo->rect.y + pt + ts.y) > clip.input_inner_b_y + 2.5f) {
+                    float avail_h = clip.input_inner_b_y > (lo->rect.y + pt)
+                                  ? (clip.input_inner_b_y - (lo->rect.y + pt)) : 0.0f;
+                    snprintf(msg, sizeof(msg), "Input placeholder '%s' height %.1fpx clipped by input box %.1fpx",
+                             tag, (double)ts.y, (double)avail_h);
+                    ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.y, avail_h, msg);
+                } else if (!eff_inside_sx && ts.x > box_w + 2.5f) {
                     snprintf(msg, sizeof(msg), "Wrapped text '%s' word width %.1fpx > box %.1fpx",
                              tag, (double)ts.x, (double)box_w);
                     ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.x, box_w, msg);
+                } else if (is_placeholder && clip.has_input_box &&
+                           (lo->rect.x + pl + ts.x) > clip.input_inner_r_x + 2.5f) {
+                    float avail_w = clip.input_inner_r_x > (lo->rect.x + pl)
+                                  ? (clip.input_inner_r_x - (lo->rect.x + pl)) : 0.0f;
+                    snprintf(msg, sizeof(msg), "Input placeholder '%s' width %.1fpx clipped by input box %.1fpx",
+                             tag, (double)ts.x, (double)avail_w);
+                    ig_audit_push(rep, IG_AUDIT_TEXT_OVERFLOW, h, ts.x, avail_w, msg);
                 }
             }
         }
@@ -1228,7 +1314,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         uint16_t wi = n->window_idx[idx];
         ig_rect_t wvp = (wi < ctx->wins.count && ctx->wins.alive[wi])
                       ? (ig_rect_t){ 0.0f, 0.0f, ctx->wins.w[wi], ctx->wins.h[wi] }
-                      : (ig_rect_t){ 0.0f, 0.0f, win_w, 1e6f };
+                      : (ig_rect_t){ 0.0f, 0.0f, clip.win_w, 1e6f };
         ig_rect_t vis = { 0.0f, 0.0f, 0.0f, 0.0f };
         if (!ig_audit_node_vis_rect(ctx, idx, wvp, &vis)) {
             ig_audit_push(rep, IG_AUDIT_FOCUS_OUT_OF_VIEW, h, 0.0f, 1.0f,
@@ -1366,10 +1452,32 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     bool self_portal   = ig_node_is_portal_root(ctx, h) && lo->rect.w > 1.0f && lo->rect.h > 1.0f;
     bool next_has_portal = self_portal ? true : has_portal_bounds;
     ig_rect_t next_portal_r = self_portal ? lo->rect : portal_r;
-    float next_clip_r_x = clip_r_x;
+    ig_audit_clip_t next_clip = clip;
     if ((li->flags & (IG_LH_CLIP_OVERFLOW | IG_LH_SCROLL_X | IG_LH_SCROLL_Y)) && lo->rect.w > 0.5f) {
         float cr = lo->rect.x + lo->rect.w;
-        if (cr < next_clip_r_x) next_clip_r_x = cr;
+        if (cr < next_clip.clip_r_x) next_clip.clip_r_x = cr;
+    }
+    if ((a11y_role == IG_A11Y_ROLE_TEXTBOX || a11y_role == IG_A11Y_ROLE_COMBOBOX) &&
+        visible_box) {
+        float pr_i = ig_len_resolve(ig_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
+        float pb_i = ig_len_resolve(ig_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
+        next_clip.has_input_box           = true;
+        next_clip.input_scroll_x          = self_sx;
+        next_clip.input_scroll_y          = self_sy;
+        next_clip.input_disabled          = is_disabled;
+        next_clip.input_in_outer_scroll_x = inside_scroll_x;
+        next_clip.input_inner_r_x         = lo->rect.x + lo->rect.w - pr_i - lo->gutter_r;
+        next_clip.input_inner_b_y         = lo->rect.y + lo->rect.h - pb_i - lo->gutter_b;
+        next_clip.input_outer_h           = lo->rect.h;
+    } else if (next_clip.has_input_box &&
+               (li->flags & (IG_LH_CLIP_OVERFLOW | IG_LH_SCROLL_X | IG_LH_SCROLL_Y)) != 0u &&
+               lo->rect.w > 0.5f && lo->rect.h > 0.5f) {
+        float pr_i = ig_len_resolve(ig_lh_len(li->pad_r, li->pad_r_u), lo->rect.w, rem_px, 0.0f);
+        float pb_i = ig_len_resolve(ig_lh_len(li->pad_b, li->pad_b_u), lo->rect.h, rem_px, 0.0f);
+        float icr = lo->rect.x + lo->rect.w - pr_i - lo->gutter_r;
+        float icb = lo->rect.y + lo->rect.h - pb_i - lo->gutter_b;
+        if (icr < next_clip.input_inner_r_x) next_clip.input_inner_r_x = icr;
+        if (icb < next_clip.input_inner_b_y) next_clip.input_inner_b_y = icb;
     }
     for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
         bool c_portal_sx = portal_scroll_x || self_sx;
@@ -1379,7 +1487,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             c_portal_sx = c_rel ? self_sx : false;
             c_portal_sy = c_rel ? self_sy : false;
         }
-        ig_audit_walk(ctx, c, idx, tok, win_w, next_clip_r_x, cur_bg,
+        ig_audit_walk(ctx, c, idx, tok, next_clip, cur_bg,
                        next_scroll_x, next_can_sx, next_scroll_y,
                        next_has_portal, next_portal_r, c_portal_sx, c_portal_sy,
                        has_xf, is_disabled, in_overlay, prev_heading_level, rep);
@@ -1581,7 +1689,10 @@ bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) 
     base_bg.a = 1.0f;
     uint8_t prev_heading = 0u;
     ig_rect_t no_portal = { 0.0f, 0.0f, 0.0f, 0.0f };
-    ig_audit_walk(ctx, ridx, IG_INVALID_IDX, &ctx->tokens, ctx->wins.w[widx], ctx->wins.w[widx],
+    ig_audit_clip_t root_clip = { 0 };
+    root_clip.win_w    = ctx->wins.w[widx];
+    root_clip.clip_r_x = ctx->wins.w[widx];
+    ig_audit_walk(ctx, ridx, IG_INVALID_IDX, &ctx->tokens, root_clip,
                    base_bg, false, false, false, false, no_portal, false, false,
                    false, false, false, &prev_heading, rep);
 
@@ -1664,6 +1775,7 @@ static bool ig_audit_is_dynamic_text(const ig_ctx_t *ctx, uint32_t idx) {
     if (ctx->nodes.kind[idx] != IG_NODE_TEXT) return false;
     const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
     if (!cn || cn->fixed_box) return false;
+    if ((cn->text_dyn_flags & (IG_TEXT_DYN_PLACEHOLDER | IG_TEXT_DYN_INPUT_FIXED)) != 0u) return false;
     return (cn->text_dyn_flags & (IG_TEXT_DYN_BOUND | IG_TEXT_DYN_RUNTIME)) != 0u;
 }
 

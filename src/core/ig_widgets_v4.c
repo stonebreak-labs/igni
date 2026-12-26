@@ -528,12 +528,15 @@ static void w4_cb_sync(ig_ctx_t *ctx, void *ud) {
         if (rt->query_len > 0u) {
             ig_node_set_text_style(ctx, rt->query_txt, IG_TYPE_BODY, IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
             ig_node_set_text(ctx, rt->query_txt, rt->query);
+            ig_node_set_text_dyn_flag(ctx, rt->query_txt, IG_TEXT_DYN_PLACEHOLDER, false);
         } else if (!rt->multi && sel >= 0 && (uint32_t)sel < rt->count) {
             ig_node_set_text_style(ctx, rt->query_txt, IG_TYPE_BODY, IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
             ig_node_set_text(ctx, rt->query_txt, rt->options[sel]);
+            ig_node_set_text_dyn_flag(ctx, rt->query_txt, IG_TEXT_DYN_PLACEHOLDER, false);
         } else {
             ig_node_set_text_style(ctx, rt->query_txt, IG_TYPE_BODY, IG_TOK_FG_TERTIARY, ig_rgba(0, 0, 0, 0), false);
             ig_node_set_text(ctx, rt->query_txt, rt->placeholder ? rt->placeholder : "Search...");
+            ig_node_set_text_dyn_flag(ctx, rt->query_txt, IG_TEXT_DYN_PLACEHOLDER, true);
         }
     }
 
@@ -859,7 +862,10 @@ ig_node_t ig_build_combobox(ig_ctx_t *ctx, const ig_combobox_t *spec) {
     {
         uint32_t qidx = 0u;
         if (ig_node_resolve(ctx, qtxt, &qidx)) {
-            ctx->nodes.layout_hot[qidx].flex_grow = 1.0f;
+            ctx->nodes.layout_hot[qidx].flex_grow   = 1.0f;
+            ctx->nodes.layout_hot[qidx].flex_shrink = 1.0f;
+            ig_layout_ext_t *qlx = ig_node_layout_ext_ensure(ctx, qidx);
+            if (qlx) qlx->min_w = ig_px(0.0f);
         }
     }
     ig_build_icon(ctx, IG_ICON_CHEVRON_DOWN, &(ig_icon_spec_t){
@@ -1414,10 +1420,13 @@ ig_node_t ig_build_number_input(ig_ctx_t *ctx, const ig_number_input_t *spec) {
         .align = IG_TEXT_RIGHT, .overflow = IG_TEXT_ELLIPSIS,
         .non_selectable = true, .fixed_box = true,
     });
+    ig_node_set_text_dyn_flag(ctx, val_txt, IG_TEXT_DYN_INPUT_FIXED, true);
     {
         uint32_t vidx = 0u;
         if (ig_node_resolve(ctx, val_txt, &vidx)) {
             ctx->nodes.layout_hot[vidx].flex_grow = 1.0f;
+            ig_layout_ext_t *vlx = ig_node_layout_ext_ensure(ctx, vidx);
+            if (vlx) vlx->min_w = ig_px(0.0f);
         }
     }
 
@@ -2109,11 +2118,14 @@ ig_node_t ig_build_date_picker(ig_ctx_t *ctx, const ig_date_picker_t *spec) {
         .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .monospace = true,
         .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
     });
+    ig_node_set_text_dyn_flag(ctx, vtxt, IG_TEXT_DYN_INPUT_FIXED, true);
     {
         uint32_t vidx = 0u;
         if (ig_node_resolve(ctx, vtxt, &vidx)) {
             ctx->nodes.layout_hot[vidx].flex_grow   = 1.0f;
             ctx->nodes.layout_hot[vidx].flex_shrink = 1.0f;
+            ig_layout_ext_t *vlx = ig_node_layout_ext_ensure(ctx, vidx);
+            if (vlx) vlx->min_w = ig_px(0.0f);
         }
     }
     ig_build_icon(ctx, IG_ICON_CHEVRON_DOWN, &(ig_icon_spec_t){
@@ -3654,6 +3666,7 @@ ig_node_t ig_build_color_picker(ig_ctx_t *ctx, const ig_color_picker_t *spec) {
         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
         .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true, .fixed_box = true,
     });
+    ig_node_set_text_dyn_flag(ctx, hex_txt, IG_TEXT_DYN_INPUT_FIXED, true);
     ig_builder_pop(ctx);
     ig_builder_pop(ctx);
 

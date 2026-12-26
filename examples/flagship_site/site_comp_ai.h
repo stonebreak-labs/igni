@@ -304,7 +304,7 @@ static void cw_ai_mount_playground_card(ig_ctx_t *ctx, cw_ai_rt_t *rt) {
 
             IG_CHAT_COMPOSER(&(ig_chat_composer_t){
                 .agent           = rt->agent,
-                .placeholder     = "Ask the mock agent to build or audit a widget...",
+                .placeholder     = "Ask the agent to build or audit...",
                 .a11y_label      = "Live AI playground prompt composer",
                 .min_rows        = 2u,
                 .max_rows        = 4u,

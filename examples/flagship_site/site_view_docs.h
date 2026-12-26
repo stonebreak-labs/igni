@@ -151,7 +151,7 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
                                 }) {
                                     IG_TEXTFIELD(&(ig_textfield_t){
                                         .doc         = drt->api_search_doc,
-                                        .placeholder = "Filter by symbol, header, or keyword...",
+                                        .placeholder = "Filter symbols, headers...",
                                         .a11y_label  = "Search C11 API reference",
                                         .w           = ig_pct(100.0f),
                                         .on_change   = docs_api_on_search_change,

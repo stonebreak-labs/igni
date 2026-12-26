@@ -644,7 +644,7 @@ static void mount_process_card(ig_ctx_t *ctx, sysmon_state_t *s) {
             .wrap = true, .stack_below_bp = BELOW_BP(IG_BP_MD), .w = pct(100.0f)) {
             BOX(.layout = { .w = pct(100.0f), .max_w = rem(18.0f) }) {
                 TEXTFIELD(.doc = s->filter_doc, .value_sig = s->filter_str.sig,
-                          .placeholder = "Filter processes or PID...",
+                          .placeholder = "Filter name or PID...",
                           .a11y_label = "Filter processes by name or PID", .w = pct(100.0f));
             }
             SEGMENTED(.labels = k_sort_labels, .count = 4u, .active = s->sort_mode.sig,

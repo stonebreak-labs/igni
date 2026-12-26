@@ -1385,8 +1385,19 @@ bool       ig_scroll_apply_offset(ig_ctx_t *ctx, uint32_t idx, float nx, float n
 bool       ig_scroll_tick_all(ig_ctx_t *ctx, float dt_sec);
 bool       ig_sb_compute_geom(const ig_ctx_t *ctx, uint32_t idx, bool horiz,
                                ig_rect_t *out_track, ig_rect_t *out_thumb);
-#define IG_TEXT_DYN_BOUND   (1u << 0)
-#define IG_TEXT_DYN_RUNTIME (1u << 1)
+#define IG_TEXT_DYN_BOUND       (1u << 0)
+#define IG_TEXT_DYN_RUNTIME     (1u << 1)
+#define IG_TEXT_DYN_PLACEHOLDER (1u << 2) /* Input placeholder: non-scrollable, never ellipsize-excused, preserved under --stress-text */
+#define IG_TEXT_DYN_INPUT_FIXED (1u << 3) /* Fixed-format/disabled input value: must fit intact, preserved under --stress-text */
+
+static inline void ig_node_set_text_dyn_flag(ig_ctx_t *ctx, ig_node_t node, uint8_t flag, bool on) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+    if (!c) return;
+    if (on) c->text_dyn_flags |= flag;
+    else    c->text_dyn_flags &= (uint8_t)~flag;
+}
 
 typedef struct {
     uint32_t start;

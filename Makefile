@@ -1937,6 +1937,30 @@ test-text-stress: tools $(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TES
 	./$(TEST_TXT_MUSL)
 	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_TXT_ASAN)
 
+# ── Deterministic Input & Placeholder Overflow Auditing Suite ─────────────────
+TEST_IN_OV_BIN   := $(BIN_DIR)/test_input_overflow_audit
+TEST_IN_OV_CLANG := $(BIN_DIR)/test_input_overflow_audit_clang
+TEST_IN_OV_MUSL  := $(BIN_DIR)/test_input_overflow_audit_musl
+TEST_IN_OV_ASAN  := $(BIN_DIR)/test_input_overflow_audit_asan
+
+$(TEST_IN_OV_BIN): tests/test_input_overflow_audit.c $(GCC_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
+
+$(TEST_IN_OV_CLANG): tests/test_input_overflow_audit.c $(CLANG_CORE_LIB) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(CLANG_CORE_LIB) -o $@ -lm
+
+$(TEST_IN_OV_MUSL): tests/test_input_overflow_audit.c $(MUSL_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(MUSL_CC) $(STRICT_C11) -O2 -static -Iinclude -Iinclude/igni/core $< $(MUSL_CORE_OBJ) -o $@ -lm
+
+$(TEST_IN_OV_ASAN): tests/test_input_overflow_audit.c $(ASAN_CORE_OBJ) $(CORE_HEADERS) | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) $< $(ASAN_CORE_OBJ) -o $@ -lm
+
+test-input-overflow: tools $(FULL_LIB) $(TEST_IN_OV_BIN) $(TEST_IN_OV_CLANG) $(TEST_IN_OV_MUSL) $(TEST_IN_OV_ASAN)
+	./$(TEST_IN_OV_BIN)
+	./$(TEST_IN_OV_CLANG)
+	./$(TEST_IN_OV_MUSL)
+	ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./$(TEST_IN_OV_ASAN)
+
 # ── v0.5.0-M1B: Declarative Positioning, Sticky, Interactive States, Hover Reveal & FLIP ─
 $(TEST_V5_M1B_BIN): tests/test_v5_m1b.c $(GCC_CORE_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) | $(BIN_DIR)
 	gcc $(STRICT_C11) $(OPT) -Iinclude -Iinclude/igni/core $< $(GCC_CORE_LIB) -o $@ -lm
@@ -2266,7 +2290,7 @@ LINT_FAST_FILES := \
 	examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c \
 	$(SITE_SRCS)
 
-check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN) $(TEST_V5_M5_SM_BIN) $(TEST_V5_M5_CH_BIN) $(TEST_V5_M5_AUI_BIN) $(TEST_V5_M5_AS_BIN) $(FULL_LIB)
+check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TEST_M1_BIN) $(TEST_WASM_ALLOC_BIN) $(BENCH_M1_BIN) $(TEST_M3_BIN) $(TEST_FIND_BIN) $(TEST_OS_BIN) $(TEST_OS_NATIVE_BIN) $(TEST_WL_LOCK_BIN) $(TEST_V5_M3_WL_BIN) $(TEST_IMAGES_BIN) $(TEST_BP_BIN) $(TEST_DG_BIN) $(TEST_W4_BIN) $(TEST_AGENT_BIN) $(TEST_V5_M1A_BIN) $(TEST_V5_M1B_BIN) $(TEST_V5_M2_SL_BIN) $(TEST_V5_M2_DUAL_BIN) $(TEST_V5_M2_DUAL_VK) $(TEST_V5_M2C_BIN) $(TEST_V5_M2_LI_BIN) $(TEST_V5_M2_IC_BIN) $(TEST_V5_M2_DND_BIN) $(TEST_V5_M3_ASSET_BIN) $(TEST_V5_M3_ARC_BIN) $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_VK) $(TEST_V5_M3_OLED_BIN) $(TEST_V5_M3_IN_BIN) $(TEST_V5_M5_SM_BIN) $(TEST_V5_M5_CH_BIN) $(TEST_V5_M5_AUI_BIN) $(TEST_V5_M5_AS_BIN) $(TEST_IN_OV_BIN) $(FULL_LIB)
 	./$(TEST_M1_BIN)
 	./$(TEST_WASM_ALLOC_BIN)
 	./$(BENCH_M1_BIN) --check-budgets
@@ -2300,6 +2324,7 @@ check-fast: core $(NATIVE_LIB) tools $(CHECK_SDK_DRIFT_BIN) $(SITE_APP_BIN) $(TE
 	./$(TEST_V5_M5_CH_BIN)
 	./$(TEST_V5_M5_AUI_BIN)
 	./$(TEST_V5_M5_AS_BIN)
+	./$(TEST_IN_OV_BIN)
 	./$(IGNI_BIN) lint $(LINT_FAST_FILES)
 	./$(CHECK_SDK_DRIFT_BIN)
 	./$(IGNI_BIN) verify --bin ./$(SITE_APP_BIN) \
@@ -2322,7 +2347,7 @@ check-explore-site: $(IGNI_BIN) $(SITE_APP_BIN)
 
 check-explore: check-explore-hello check-explore-notes check-explore-sysmon check-explore-site
 
-check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-v5-m5-smooth-menus test-v5-m5-channel test-v5-m5-async-ui test-v5-m5-antislop test-m4 test-m10 test-igni-index check-drift check-explore wasm
+check: check-m1 test-m2 test-v5-m3-wayland test-v5-m3-emoji-ime test-m3 test-find test-os-plumbing test-images test-browser-polish test-datagrid-async test-widgets-v4 test-agent test-v5-m1a test-v5-m1b test-v5-m2-slider test-v5-m2-dual-tex test-v5-m2-canvas test-v5-m2-listitem test-v5-m2-icons test-v5-m2-dnd test-v5-m3-asset test-v5-m3-arctext test-v5-m3-typography test-v5-m3-oled-text test-v5-m3-input test-v5-m4-lint test-v5-m4-wb test-v5-m4-check test-v5-m4-blueprints test-v5-m5-smooth-menus test-v5-m5-channel test-v5-m5-async-ui test-v5-m5-antislop test-input-overflow test-m4 test-m10 test-igni-index check-drift check-explore wasm
 
 clean-core:
 	rm -rf $(GCC_DIR) $(CLANG_DIR) $(MUSL_DIR) $(ASAN_DIR) $(CORE_LIB) \
@@ -2354,7 +2379,8 @@ clean-core:
 		$(TEST_V5_M5_CH_BIN) $(TEST_V5_M5_CH_CLANG) $(TEST_V5_M5_CH_MUSL) $(TEST_V5_M5_CH_ASAN) \
 		$(TEST_V5_M5_AUI_BIN) $(TEST_V5_M5_AUI_CLANG) $(TEST_V5_M5_AUI_MUSL) $(TEST_V5_M5_AUI_ASAN) \
 		$(TEST_V5_M5_AS_BIN) $(TEST_V5_M5_AS_CLANG) $(TEST_V5_M5_AS_ASAN) \
-		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN)
+		$(TEST_TXT_BIN) $(TEST_TXT_CLANG) $(TEST_TXT_MUSL) $(TEST_TXT_ASAN) \
+		$(TEST_IN_OV_BIN) $(TEST_IN_OV_CLANG) $(TEST_IN_OV_MUSL) $(TEST_IN_OV_ASAN)
 
 clean:
 	rm -rf $(BUILD_DIR) $(BIN_DIR)

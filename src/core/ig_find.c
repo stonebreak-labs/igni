@@ -1127,7 +1127,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
         });
         f->input_node = ig_build_textfield(ctx, &(ig_textfield_t){
             .doc         = f->query_doc,
-            .placeholder = "Find in page...",
+            .placeholder = "Find...",
             .a11y_label  = "Find in page query",
             .w           = ig_grow(1.0f),
             .on_change   = find_on_query_change,

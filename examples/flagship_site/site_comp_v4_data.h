@@ -265,13 +265,13 @@ static void cw_mount_resource_action_card(ig_ctx_t *ctx, cw_v4_data_rt_t *rt) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_CARD(&(ig_card_t){
             .title    = "ResourceView & Optimistic Action",
-            .subtitle = "One-macro IG_RESOURCE_VIEW paired with debounced search and single-flight IG_ACTION.",
+            .subtitle = "One-macro IG_RESOURCE_VIEW with debounced search (type 'none' for empty) and single-flight IG_ACTION.",
             .elev     = IG_ELEV_1,
             .gap      = ig_rem(0.60f),
         }) {
             IG_TEXTFIELD(&(ig_textfield_t){
                 .value_sig   = rt->rv_query.sig,
-                .placeholder = "Filter (type 'none' for empty)...",
+                .placeholder = "Filter snapshots...",
                 .a11y_label  = "Filter ResourceView demo",
                 .w           = ig_pct(100.0f),
                 .debounce_ms = 180u,

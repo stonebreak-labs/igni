@@ -448,6 +448,7 @@ static void ig_ie_sync_display(ig_ctx_t *ctx, ig_ie_rt_t *rt) {
     bool empty = (cur[0] == '\0');
     const char *shown = empty ? (rt->placeholder ? rt->placeholder : "") : cur;
     ig_node_set_text(ctx, rt->display_txt, shown);
+    ig_node_set_text_dyn_flag(ctx, rt->display_txt, IG_TEXT_DYN_PLACEHOLDER, empty);
     ig_node_set_text_style(ctx, rt->display_txt, rt->role,
                            empty ? IG_TOK_FG_TERTIARY : IG_TOK_FG_PRIMARY,
                            ig_rgba(0.0f, 0.0f, 0.0f, 0.0f), false);

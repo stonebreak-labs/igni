@@ -32,7 +32,7 @@ jobs:
             bin/test_v5_m2_listitem bin/test_v5_m2_icons bin/test_v5_m2_dnd bin/test_v5_m3_arctext \
             bin/test_v5_m3_typography bin/test_v5_m3_input bin/test_v5_m4_lint \
             bin/test_v5_m5_smooth_menus bin/test_v5_m5_channel bin/test_v5_m5_async_ui \
-            bin/test_workbench_shared \
+            bin/test_input_overflow_audit bin/test_workbench_shared \
             bin/check_sdk_drift musl-tools core-wasm wasm-sdk-objs studio-sdk
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm
@@ -58,6 +58,7 @@ jobs:
           ./bin/test_v5_m5_smooth_menus
           ./bin/test_v5_m5_channel
           ./bin/test_v5_m5_async_ui
+          ./bin/test_input_overflow_audit
           ./bin/test_workbench_shared
           test -s site/igni_hello.wasm
           HSZ=$(stat -c%s site/igni_hello.wasm)
@@ -107,6 +108,7 @@ jobs:
             bin/test_v5_m5_smooth_menus_clang bin/test_v5_m5_smooth_menus_musl bin/test_v5_m5_smooth_menus_asan \
             bin/test_v5_m5_channel_clang bin/test_v5_m5_channel_musl bin/test_v5_m5_channel_asan \
             bin/test_v5_m5_async_ui_clang bin/test_v5_m5_async_ui_musl bin/test_v5_m5_async_ui_asan \
+            bin/test_input_overflow_audit_clang bin/test_input_overflow_audit_musl bin/test_input_overflow_audit_asan \
             bin/test_workbench_shared_clang bin/test_workbench_shared_musl bin/test_workbench_shared_asan \
             musl-tools bin/gen_api_docs bin/check_sdk_drift
 
@@ -127,7 +129,7 @@ jobs:
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_agent_asan
           ./bin/test_igni_index_clang
           ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 ./bin/test_igni_index_asan
-          for suite in test_v5_m1a test_v5_m1b test_v5_m2_slider test_v5_m2_dual_tex test_v5_m2_canvas test_v5_m2_listitem test_v5_m2_icons test_v5_m2_dnd test_v5_m3_arctext test_v5_m3_typography test_v5_m3_input test_v5_m5_smooth_menus test_v5_m5_channel test_v5_m5_async_ui test_workbench_shared; do
+          for suite in test_v5_m1a test_v5_m1b test_v5_m2_slider test_v5_m2_dual_tex test_v5_m2_canvas test_v5_m2_listitem test_v5_m2_icons test_v5_m2_dnd test_v5_m3_arctext test_v5_m3_typography test_v5_m3_input test_v5_m5_smooth_menus test_v5_m5_channel test_v5_m5_async_ui test_input_overflow_audit test_workbench_shared; do
             "./bin/${suite}_clang"
             "./bin/${suite}_musl"
             ASAN_OPTIONS=detect_leaks=1 UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 "./bin/${suite}_asan"

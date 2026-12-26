@@ -275,7 +275,7 @@ static void doc_mount_demo_m5_async_suite(ig_ctx_t *ctx, site_app_t *app) {
                 });
                 IG_TEXTFIELD(&(ig_textfield_t){
                     .value_sig   = rt->query_sig.sig,
-                    .placeholder = "Filter nodes (200 ms debounce)...",
+                    .placeholder = "Filter nodes...",
                     .a11y_label  = "Filter recorded nodes with debounce",
                     .w           = ig_pct(100.0f),
                     .debounce_ms = 200u,

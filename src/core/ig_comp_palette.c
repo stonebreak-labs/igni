@@ -418,7 +418,7 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
             .size_rem = 0.95f, .fg_tok = IG_TOK_FG_TERTIARY,
         });
         p->input_node = ig_build_textfield(ctx, &(ig_textfield_t){
-            .doc = p->query_doc, .placeholder = "Type a command...", .a11y_label = "Command palette search",
+            .doc = p->query_doc, .placeholder = "Command...", .a11y_label = "Command palette search",
             .w = ig_grow(1.0f),
             .on_change = pal_on_query_change, .on_submit = pal_on_submit, .ud = p,
         });

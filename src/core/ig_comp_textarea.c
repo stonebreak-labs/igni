@@ -479,6 +479,7 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
         .wrap           = true,
         .non_selectable = true,
     });
+    ig_node_set_text_dyn_flag(ctx, rt->ph_node, IG_TEXT_DYN_PLACEHOLDER, true);
     ig_node_set_pointer_events(ctx, rt->ph_node, IG_PE_NONE);
     {
         ig_layout_in_t pli = *ig_node_get_layout(ctx, rt->ph_node);

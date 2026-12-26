@@ -1874,6 +1874,8 @@ static void ig_tf_sync_view(ig_ctx_t *ctx, ig_tf_rt_t *rt) {
         ig_node_set_text_style(ctx, rt->text_node, rt->monospace ? IG_TYPE_CODE : IG_TYPE_BODY,
                                 IG_TOK_FG_TERTIARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text(ctx, rt->text_node, ph);
+        ig_node_set_text_dyn_flag(ctx, rt->text_node, IG_TEXT_DYN_PLACEHOLDER, true);
+        ig_node_set_text_dyn_flag(ctx, rt->text_node, IG_TEXT_DYN_INPUT_FIXED, false);
         ig_node_set_text_spans(ctx, rt->text_node, NULL, 0u);
     } else if (pre_len > 0u) {
         ig_str_buf_t vis;
@@ -1885,6 +1887,8 @@ static void ig_tf_sync_view(ig_ctx_t *ctx, ig_tf_rt_t *rt) {
         ig_node_set_text_style(ctx, rt->text_node, rt->monospace ? IG_TYPE_CODE : IG_TYPE_BODY,
                                 IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text_n(ctx, rt->text_node, vis.data, vis.len);
+        ig_node_set_text_dyn_flag(ctx, rt->text_node, IG_TEXT_DYN_PLACEHOLDER, false);
+        ig_node_set_text_dyn_flag(ctx, rt->text_node, IG_TEXT_DYN_INPUT_FIXED, rt->disabled);
         ig_text_span_t sp;
         memset(&sp, 0, sizeof(sp));
         sp.start     = ins;
@@ -1901,6 +1905,8 @@ static void ig_tf_sync_view(ig_ctx_t *ctx, ig_tf_rt_t *rt) {
         ig_node_set_text_style(ctx, rt->text_node, rt->monospace ? IG_TYPE_CODE : IG_TYPE_BODY,
                                 IG_TOK_FG_PRIMARY, ig_rgba(0, 0, 0, 0), false);
         ig_node_set_text_n(ctx, rt->text_node, txt.data, txt.len);
+        ig_node_set_text_dyn_flag(ctx, rt->text_node, IG_TEXT_DYN_PLACEHOLDER, false);
+        ig_node_set_text_dyn_flag(ctx, rt->text_node, IG_TEXT_DYN_INPUT_FIXED, rt->disabled);
         ig_node_set_text_spans(ctx, rt->text_node, NULL, 0u);
         total_w = doc_measure_prefix(ctx, txt.data, txt.len, fpx, rt->monospace);
         caret_x = (cur >= txt.len)
