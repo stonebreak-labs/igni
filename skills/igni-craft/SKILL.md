@@ -60,6 +60,7 @@ Igni is **mount-once, never an immediate-mode render loop**. Components construc
    - Use stack-first `ig_tsig_fmt(ctx, str_sig, fmt, ...)` (or `ig_sig_fmt`) for live readouts instead of `char buf[]; snprintf(); ig_set()` (0 dirty propagation if output matches).
    - Use 1-line `ig_psig_bool/i32/f32/str(ctx, prefs, "key", default_val)` for settings backed by `ig_prefs_t` (`$XDG_CONFIG_HOME` on native, `localStorage` on WASM).
    - Pass `.sig` to widget specs (`.value = s->gain.sig`, `.label_sig = s->txt.sig`, `.tone_sig = s->tone.sig`, `.bg_sig`, `.fg_sig`, `.opacity_sig`, `.visible_sig`, `.disabled_sig`).
+   - Scope dynamic per-panel or album-art accent colors to a subtree without mutating global `ctx->tokens` via `BOX(.style = { .accent_sig = s->accent.sig })` (or `.accent_color = col, .has_accent = true`, `ig_node_set_accent()`, `ig_bind_accent()`, `ig_node_tokens()`): themes all descendant sliders, buttons, custom `.on_paint_vec` icons, progress bars/rings, badges, tabs, and WCAG focus rings with `0 B` `hot_slab` growth and `0` layout passes (clearing alpha to `0` restores global tokens).
    - Coalesce multi-signal writes inside `IG_BATCH(ctx) { ... }` so downstream memos flush once with zero diamond glitches.
 4. **Zero-Layout Paint-Only Updates, Declarative Interactivity & Keymaps:**
    - Updating colors, opacity, transforms, progress fills, hover/press states, scroll offsets, or toggling themes sets ONLY `IG_DIRTY_PAINT` (`layout_passes_delta == 0`). Never tear down and remount subtrees just to change a label, badge tone, or color.

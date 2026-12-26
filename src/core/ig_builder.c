@@ -466,7 +466,9 @@ static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t ton
 static void ig_btn_sync_vec_icon_(ig_ctx_t *ctx, ig_btn_rt_t *rt, ig_color_tok_t fg_tok) {
     if (!rt || !rt->on_paint_vec) return;
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
-    ig_rgba_t fg   = ig_tok_color(&ctx->tokens, fg_tok);
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, rt->btn, &ltok);
+    ig_rgba_t fg   = ig_tok_color(tok, fg_tok);
     ig_rgba_t none = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
     ig_path_t pf, ps;
     ig_path_init(&pf, ctx->alloc);
@@ -476,10 +478,20 @@ static void ig_btn_sync_vec_icon_(ig_ctx_t *ctx, ig_btn_rt_t *rt, ig_color_tok_t
     if (!ig_node_is_null(rt->vec_fill_node)) {
         ig_node_set_vector(ctx, rt->vec_fill_node, pf.cmds, pf.count, fg, none, 0.0f);
         ig_node_set_vector_viewbox(ctx, rt->vec_fill_node, 24.0f, 24.0f);
+        uint32_t vidx = 0u;
+        if (ig_node_resolve(ctx, rt->vec_fill_node, &vidx)) {
+            ig_node_content_t *vcn = ig_node_content_mut_if(ctx, vidx);
+            if (vcn) vcn->vec_fill_tok = (uint8_t)fg_tok;
+        }
     }
     if (!ig_node_is_null(rt->vec_stroke_node)) {
         ig_node_set_vector(ctx, rt->vec_stroke_node, ps.cmds, ps.count, none, fg, sw);
         ig_node_set_vector_viewbox(ctx, rt->vec_stroke_node, 24.0f, 24.0f);
+        uint32_t vidx = 0u;
+        if (ig_node_resolve(ctx, rt->vec_stroke_node, &vidx)) {
+            ig_node_content_t *vcn = ig_node_content_mut_if(ctx, vidx);
+            if (vcn) vcn->vec_stroke_tok = (uint8_t)fg_tok;
+        }
     }
     ig_path_free(&pf);
     ig_path_free(&ps);

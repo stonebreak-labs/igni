@@ -77,6 +77,7 @@ void ig_render_plan_push_highlight_rect(ig_render_plan_t *plan, ig_node_t node,
 }
 
 static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
+                                         const ig_tokens_t *tok,
                                          ig_node_t h, const ig_node_content_t *cn,
                                          ig_rect_t rect,
                                          float fpx, bool mono, bool overlay_pills) {
@@ -95,8 +96,8 @@ static void ig_emit_text_selection_rects(ig_ctx_t *ctx, ig_render_plan_t *plan,
     uint8_t sel_flags = g_ig_typo_ext_registered ? ig_text_meas_flags(cn) : 0u;
     float   sel_ls    = g_ig_typo_ext_registered ? ig_clamp_letter_spacing_em(cn->letter_spacing_em) : 0.0f;
     ig_rgba_t sel_col = overlay_pills
-        ? ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.40f : 0.34f)
-        : ig_rgba_a(ctx->tokens.accent, ctx->tokens.is_dark ? 0.34f : 0.26f);
+        ? ig_rgba_a(tok->accent, tok->is_dark ? 0.40f : 0.34f)
+        : ig_rgba_a(tok->accent, tok->is_dark ? 0.34f : 0.26f);
     float y_off = overlay_pills ? 0.5f : 0.0f;
     float h_pad = overlay_pills ? 1.0f : 0.0f;
 
@@ -357,7 +358,8 @@ static void ig_vec_cache_store(ig_ctx_t *ctx, ig_node_content_t *cn,
     cn->vec_cache_valid     = true;
 }
 
-static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan, bool in_xform,
+static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
+                            const ig_tokens_t *tok, bool in_xform,
                             float slide_dx, float slide_dy, ig_rect_t parent_clip, bool use_parent_clip) {
     ig_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx]) return;
@@ -375,6 +377,12 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
 
     n->dirty[idx] &= (uint8_t)~(IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE);
     if (st->opacity <= 0.001f) return;
+
+    ig_tokens_t local_tok;
+    if (ctx->accent_scope_count > 0u && stx && stx->has_accent_override) {
+        ig_tokens_build(&local_tok, &ctx->theme, &stx->accent_override);
+        tok = &local_tok;
+    }
 
     /* Compute paint-only modulated rect (zero-layout sticky offsets, slider fills/thumbs & progress bars) */
     float sdx = 0.0f, sdy = 0.0f;
@@ -468,24 +476,24 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         sh.enabled = true;
         sh.ox      = 0.0f;
         /* Cool slate shadow tint (#0F172A) on Light mode matching Stitch; pure black on Dark */
-        float sr = ctx->tokens.is_dark ? 0.0f : 0.059f;
-        float sg = ctx->tokens.is_dark ? 0.0f : 0.090f;
-        float sb = ctx->tokens.is_dark ? 0.0f : 0.165f;
+        float sr = tok->is_dark ? 0.0f : 0.059f;
+        float sg = tok->is_dark ? 0.0f : 0.090f;
+        float sb = tok->is_dark ? 0.0f : 0.165f;
         if (st->elev == (uint8_t)IG_ELEV_1) {
-            sh.oy     = ctx->tokens.is_dark ? 2.5f : 2.0f;
-            sh.blur   = ctx->tokens.is_dark ? 8.5f : 7.5f;
+            sh.oy     = tok->is_dark ? 2.5f : 2.0f;
+            sh.blur   = tok->is_dark ? 8.5f : 7.5f;
             sh.spread = 0.0f;
-            sh.color  = ig_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.46f : 0.12f);
+            sh.color  = ig_rgba(sr, sg, sb, tok->is_dark ? 0.46f : 0.12f);
         } else if (st->elev == (uint8_t)IG_ELEV_2) {
-            sh.oy     = ctx->tokens.is_dark ? 10.0f : 12.0f;
-            sh.blur   = ctx->tokens.is_dark ? 28.0f : 34.0f;
+            sh.oy     = tok->is_dark ? 10.0f : 12.0f;
+            sh.blur   = tok->is_dark ? 28.0f : 34.0f;
             sh.spread = 0.0f;
-            sh.color  = ig_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.54f : 0.11f);
+            sh.color  = ig_rgba(sr, sg, sb, tok->is_dark ? 0.54f : 0.11f);
         } else {
-            sh.oy     = ctx->tokens.is_dark ? 14.0f : 16.0f;
-            sh.blur   = ctx->tokens.is_dark ? 38.0f : 42.0f;
+            sh.oy     = tok->is_dark ? 14.0f : 16.0f;
+            sh.blur   = tok->is_dark ? 38.0f : 42.0f;
             sh.spread = 0.0f;
-            sh.color  = ig_rgba(sr, sg, sb, ctx->tokens.is_dark ? 0.64f : 0.17f);
+            sh.color  = ig_rgba(sr, sg, sb, tok->is_dark ? 0.64f : 0.17f);
         }
         /* Grounded depression when actively pressed under pointer */
         if (is_prs && is_hov) {
@@ -540,9 +548,9 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 bc->glass_bevel_px = stx->glass_bevel_px;
                 if (stx->glass_crystal) {
                     bc->color = (st->bg_tok != (uint8_t)IG_TOK_NONE)
-                              ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
-                              : ((st->bg_kind == (uint8_t)IG_BG_SOLID) ? st->bg_color : ctx->tokens.surface_card);
-                    bc->border_color = ctx->tokens.accent;
+                              ? ig_tok_color(tok, (ig_color_tok_t)st->bg_tok)
+                              : ((st->bg_kind == (uint8_t)IG_BG_SOLID) ? st->bg_color : tok->surface_card);
+                    bc->border_color = tok->accent;
                     if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
                         /* Solid tint is physically integrated inside Carved Thick-Crystal Glass core
                          * so the outer curved bevel & crisp optical lip stay gleaming and un-muffled. */
@@ -567,8 +575,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     float eff_bw   = (st->border_w > 0.0f) ? st->border_w : ((tier_tonal_glass && stx && stx->glass_crystal) ? 1.0f : 0.0f);
     bool split_bd  = push_clip && has_bd && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
     ig_rgba_t bd_col = (st->border_tok != (uint8_t)IG_TOK_NONE)
-                      ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->border_tok)
-                      : ((st->border_w > 0.0f) ? ig_node_border_color_raw(ctx, idx) : ctx->tokens.border_subtle);
+                      ? ig_tok_color(tok, (ig_color_tok_t)st->border_tok)
+                      : ((st->border_w > 0.0f) ? ig_node_border_color_raw(ctx, idx) : tok->border_subtle);
     /* Tactile outline buttons (IG_BTN_OUTLINE) using BORDER_SUBTLE get a refined translucent hairline
      * (~13% sRGB Dark / ~14.5% Light), while recessed inputs/selects & dividers stay whisper-thin (~6.5%). */
     const ig_node_a11y_t *a11y_ro = ig_node_a11y_ro(ctx, idx);
@@ -577,7 +585,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                           (st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE);
     if (is_outline_btn) {
         /* Linear-light calibrated translucent hairline (~13% sRGB Dark / ~14.5% Light) */
-        bd_col = ig_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.048f : 0.145f);
+        bd_col = ig_rgba_a(tok->fg_primary, tok->is_dark ? 0.048f : 0.145f);
     }
     bool is_recessed_ctrl = has_bg && a11y_ro &&
                             (a11y_ro->role == (uint8_t)IG_A11Y_ROLE_TEXTBOX ||
@@ -593,14 +601,14 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             ig_rgba_t eff_bg_col = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
             if (has_bg) {
                 if (st->bg_tok != (uint8_t)IG_TOK_NONE) {
-                    eff_bg_col = ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok);
+                    eff_bg_col = ig_tok_color(tok, (ig_color_tok_t)st->bg_tok);
                 } else if (st->bg_kind != (uint8_t)IG_BG_NONE) {
                     eff_bg_col = st->bg_color;
                 } else if (tier_tonal_glass) {
-                    eff_bg_col = ctx->tokens.surface_card;
+                    eff_bg_col = tok->surface_card;
                 }
                 if (tier_tonal_glass && eff_bg_kind == IG_BG_SOLID) {
-                    float min_a = ctx->tokens.is_dark ? 0.90f : 0.92f;
+                    float min_a = tok->is_dark ? 0.90f : 0.92f;
                     if (eff_bg_col.a < min_a) eff_bg_col.a = min_a;
                 }
             }
@@ -620,7 +628,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 /* Light-mode bright tactile surfaces receive a crisp 1px cool-slate perimeter
                  * so bright surfaces never dissolve into a white parent card; dark surfaces
                  * (including Light-mode dark Primary Solid buttons) skip it via base_luma check. */
-                if (!ctx->tokens.is_dark && st->border_w < 0.01f) {
+                if (!tok->is_dark && st->border_w < 0.01f) {
                     rc->light_perim = (st->flags & IG_SH_TACTILE_SHEEN) ? 0.12f : 0.07f;
                 }
             }
@@ -642,7 +650,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             if (mc) {
                 mc->rect   = eff_rect;
                 mc->radius = (eff_rad.tl > 0.1f || eff_rad.tr > 0.1f)
-                           ? eff_rad : ig_radii_all(ctx->tokens.rad_sm);
+                           ? eff_rad : ig_radii_all(tok->rad_sm);
                 bool solid_accent = (st->bg_kind == (uint8_t)IG_BG_SOLID) &&
                                     (st->bg_tok == (uint8_t)IG_TOK_ACCENT ||
                                      st->bg_tok == (uint8_t)IG_TOK_WARNING_BG ||
@@ -652,28 +660,28 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 if (is_prs && is_hov) {
                     mc->bg_kind = IG_BG_SOLID;
                     mc->color   = solid_mono
-                                ? ig_rgba_a(ctx->tokens.surface_base, 0.18f)
+                                ? ig_rgba_a(tok->surface_base, 0.18f)
                                 : (solid_accent
                                    ? ig_rgba(0.0f, 0.0f, 0.0f, 0.14f)
-                                   : ig_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.11f : 0.09f));
+                                   : ig_rgba_a(tok->fg_primary, tok->is_dark ? 0.11f : 0.09f));
                     if (st->border_w > 0.0f) {
                         if (split_bd) {
-                            bd_col = ctx->tokens.border_strong;
+                            bd_col = tok->border_strong;
                         } else {
                             mc->border_w     = st->border_w;
-                            mc->border_color = ctx->tokens.border_strong;
+                            mc->border_color = tok->border_strong;
                         }
                     }
                 } else if (is_hov) {
                     mc->bg_kind = IG_BG_SOLID;
                     mc->color   = solid_mono
-                                ? ig_rgba_a(ctx->tokens.surface_base, 0.09f)
+                                ? ig_rgba_a(tok->surface_base, 0.09f)
                                 : (solid_accent
                                    ? ig_rgba(1.0f, 1.0f, 1.0f, 0.10f)
-                                   : ctx->tokens.surface_hover);
+                                   : tok->surface_hover);
                     if (st->border_w > 0.0f && st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE) {
-                        ig_rgba_t hbc = ig_rgba_a(ctx->tokens.fg_primary,
-                                                    ctx->tokens.is_dark ? 0.085f : 0.16f);
+                        ig_rgba_t hbc = ig_rgba_a(tok->fg_primary,
+                                                    tok->is_dark ? 0.085f : 0.16f);
                         if (split_bd) {
                             bd_col = hbc;
                         } else {
@@ -690,12 +698,12 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     if (cn && n->kind[idx] == IG_NODE_TEXT && cn->text_len > 0u &&
         eff_rect.w > 0.01f && eff_rect.h > 0.01f &&
         (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, 8.0f))) {
-        float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
+        float fpx = ig_tok_font_px(tok, cn->type_role);
         bool mono = cn->monospace || ig_type_role_is_mono(cn->type_role);
 
         /* Emit translucent selection highlight rects behind non-pill text (0 layout passes!) */
         if (cn->sel_anchor != cn->sel_cursor) {
-            ig_emit_text_selection_rects(ctx, plan, h, cn, eff_rect, fpx, mono, false);
+            ig_emit_text_selection_rects(ctx, plan, tok, h, cn, eff_rect, fpx, mono, false);
         }
 
         /* Optional Find-in-Page match highlights behind non-pill text (0 B when ig_win_find() is unused!) */
@@ -707,7 +715,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         if (tc) {
             tc->rect        = eff_rect;
             tc->color       = (cn->fg_tok != IG_TOK_NONE)
-                            ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+                            ? ig_tok_color(tok, cn->fg_tok) : cn->fg_color;
             tc->font_px           = fpx;
             tc->font_weight       = g_ig_typo_ext_registered ? ig_text_effective_weight(cn, cn->type_role)
                                                              : ig_type_role_weight(cn->type_role);
@@ -795,8 +803,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                                     ig_text_span_t ns = *os;
                                     ns.start = out_off + (s0 - ln.start);
                                     ns.len   = s1 - s0;
-                                    if (ns.fg_tok != IG_TOK_NONE) ns.fg_color = ig_tok_color(&ctx->tokens, ns.fg_tok);
-                                    if (ns.bg_tok != IG_TOK_NONE) ns.bg_color = ig_tok_color(&ctx->tokens, ns.bg_tok);
+                                    if (ns.fg_tok != IG_TOK_NONE) ns.fg_color = ig_tok_color(tok, ns.fg_tok);
+                                    if (ns.bg_tok != IG_TOK_NONE) ns.bg_color = ig_tok_color(tok, ns.bg_tok);
                                     (void)ig_plan_copy_spans(plan, &ns, 1u);
                                     span_emitted++;
                                 }
@@ -867,10 +875,10 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                             else if (sp->start + sp->len > keep_bytes) { sp->len = keep_bytes - sp->start; }
                         }
                         if (sp->fg_tok != IG_TOK_NONE) {
-                            sp->fg_color = ig_tok_color(&ctx->tokens, sp->fg_tok);
+                            sp->fg_color = ig_tok_color(tok, sp->fg_tok);
                         }
                         if (sp->bg_tok != IG_TOK_NONE) {
-                            sp->bg_color = ig_tok_color(&ctx->tokens, sp->bg_tok);
+                            sp->bg_color = ig_tok_color(tok, sp->bg_tok);
                         }
                     }
                 }
@@ -880,7 +888,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         /* Post-text overlay highlights for ranges overlapping opaque IG_PROSE code-chip pills */
         if (cn->span_count > 0u) {
             if (cn->sel_anchor != cn->sel_cursor) {
-                ig_emit_text_selection_rects(ctx, plan, h, cn, eff_rect, fpx, mono, true);
+                ig_emit_text_selection_rects(ctx, plan, tok, h, cn, eff_rect, fpx, mono, true);
             }
             if (g_ig_find_hooks_registered && ctx->find_emit_highlights) {
                 ctx->find_emit_highlights(ctx, idx, plan, true);
@@ -892,7 +900,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             ic->rect           = eff_rect;
             ic->asset_id       = (uint32_t)cn->icon;
             ic->color          = (cn->fg_tok != IG_TOK_NONE)
-                               ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+                               ? ig_tok_color(tok, cn->fg_tok) : cn->fg_color;
             ic->vec_vtx_offset = plan->vec_mesh.vtx_count;
             ic->vec_idx_offset = plan->vec_mesh.idx_count;
             bool hit = cn->vec_cache_valid &&
@@ -957,9 +965,15 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         if (child_xform || ig_rects_overlap_pad(eff_rect, cur_clip, eff_stroke_w + 4.0f)) {
             ig_render_cmd_t *vc = ig_plan_push_cmd(plan, IG_CMD_VECTOR_PATH, h);
             if (vc) {
+                ig_rgba_t eff_vfill = (cn->vec_fill_tok != (uint8_t)IG_TOK_NONE && cn->vec_fill.a > 1e-4f)
+                                    ? ig_tok_color(tok, (ig_color_tok_t)cn->vec_fill_tok)
+                                    : cn->vec_fill;
+                ig_rgba_t eff_vstroke = (cn->vec_stroke_tok != (uint8_t)IG_TOK_NONE && cn->vec_stroke.a > 1e-4f)
+                                      ? ig_tok_color(tok, (ig_color_tok_t)cn->vec_stroke_tok)
+                                      : cn->vec_stroke;
                 vc->rect           = eff_rect;
-                vc->color          = cn->vec_fill;
-                vc->border_color   = cn->vec_stroke;
+                vc->color          = eff_vfill;
+                vc->border_color   = eff_vstroke;
                 vc->stroke_w       = eff_stroke_w;
                 vc->path_offset    = ig_plan_copy_paths(plan, cn->path_cmds, cn->path_count);
                 vc->path_count     = cn->path_count;
@@ -972,8 +986,8 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                            fabsf(cn->vec_cache_vb_w - cn->vec_viewbox_w) < 1e-4f &&
                            fabsf(cn->vec_cache_vb_h - cn->vec_viewbox_h) < 1e-4f &&
                            fabsf(cn->vec_cache_stroke_w - eff_stroke_w) < 1e-4f &&
-                           ig_rgba_eq_exact(cn->vec_cache_fill, cn->vec_fill) &&
-                           ig_rgba_eq_exact(cn->vec_cache_stroke, cn->vec_stroke);
+                           ig_rgba_eq_exact(cn->vec_cache_fill, eff_vfill) &&
+                           ig_rgba_eq_exact(cn->vec_cache_stroke, eff_vstroke);
                 if (hit) {
                     float dx = eff_rect.x - cn->vec_cache_ox;
                     float dy = eff_rect.y - cn->vec_cache_oy;
@@ -984,19 +998,19 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 } else {
                     uint32_t v0 = plan->vec_mesh.vtx_count;
                     uint32_t i0 = plan->vec_mesh.idx_count;
-                    if (cn->vec_fill.a > 1e-4f) {
+                    if (eff_vfill.a > 1e-4f) {
                         (void)ig_vec_tessellate_fill(cn->path_cmds, cn->path_count,
                                                       eff_rect.x, eff_rect.y, sx, sy,
-                                                      cn->vec_fill, 0.9f, &plan->vec_mesh);
+                                                      eff_vfill, 0.9f, &plan->vec_mesh);
                     }
-                    if (cn->vec_stroke.a > 1e-4f && eff_stroke_w > 0.0f) {
+                    if (eff_vstroke.a > 1e-4f && eff_stroke_w > 0.0f) {
                         (void)ig_vec_tessellate_stroke(cn->path_cmds, cn->path_count,
                                                         eff_rect.x, eff_rect.y, sx, sy,
-                                                        eff_stroke_w, cn->vec_stroke,
+                                                        eff_stroke_w, eff_vstroke,
                                                         0.9f, &plan->vec_mesh);
                     }
                     ig_vec_cache_store(ctx, cn, &plan->vec_mesh, v0, i0, eff_rect,
-                                        cn->vec_path_gen, cn->vec_fill, cn->vec_stroke,
+                                        cn->vec_path_gen, eff_vfill, eff_vstroke,
                                         eff_stroke_w, cn->vec_viewbox_w, cn->vec_viewbox_h);
                 }
                 vc->vec_idx_count = plan->vec_mesh.idx_count - vc->vec_idx_offset;
@@ -1075,7 +1089,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         if (!need_z_sort) {
             /* Fast path (99% of containers): O(C), 0 allocations — direct forward DOM order */
             for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
-                ig_compile_node(ctx, c, plan, child_xform, child_dx, child_dy, next_clip, in_sticky);
+                ig_compile_node(ctx, c, plan, tok, child_xform, child_dx, child_dy, next_clip, in_sticky);
             }
         } else {
             uint32_t cc = n->child_count[idx];
@@ -1095,7 +1109,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 }
                 ig_sort_paint_children(arr, k);
                 for (uint32_t i = 0; i < k; i++) {
-                    ig_compile_node(ctx, arr[i].idx, plan, child_xform, child_dx, child_dy, next_clip, in_sticky);
+                    ig_compile_node(ctx, arr[i].idx, plan, tok, child_xform, child_dx, child_dy, next_clip, in_sticky);
                 }
                 if (arr != stack_buf) ig_mem_free(&ctx->alloc, arr);
             }
@@ -1129,7 +1143,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                 sb->rect    = pill;
                 sb->radius  = ig_radii_all(pill_t * 0.5f);
                 sb->bg_kind = IG_BG_SOLID;
-                sb->color   = ig_rgba_a(ctx->tokens.fg_primary, alpha);
+                sb->color   = ig_rgba_a(tok->fg_primary, alpha);
             }
         }
     }
@@ -1173,7 +1187,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             }
             fr->bg_kind      = IG_BG_NONE;
             fr->border_w     = 2.0f;
-            fr->border_color = ctx->tokens.focus_ring;
+            fr->border_color = tok->focus_ring;
         }
     }
 
@@ -1214,7 +1228,7 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
         ctx->find_pre_compile(ctx, win);
     }
 
-    ig_compile_node(ctx, ridx, plan, false, 0.0f, 0.0f, ctx->nodes.layout_out[ridx].clip_rect, false);
+    ig_compile_node(ctx, ridx, plan, &ctx->tokens, false, 0.0f, 0.0f, ctx->nodes.layout_out[ridx].clip_rect, false);
 
     /* Lightweight paint-only bottom-left hover URL preview pill (0 nodes, 0 layout passes) */
     if (!ig_node_is_null(ctx->hover_href_node) && ig_node_is_alive(ctx, ctx->hover_href_node) &&

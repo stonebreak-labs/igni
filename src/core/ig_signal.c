@@ -1497,7 +1497,8 @@ typedef enum {
     IG_BIND_ROT,
     IG_BIND_W_REM,
     IG_BIND_H_REM,
-    IG_BIND_VISIBLE
+    IG_BIND_VISIBLE,
+    IG_BIND_ACCENT
 } ig_bind_kind_t;
 
 typedef struct {
@@ -1575,6 +1576,11 @@ static void ig_prop_bind_run(ig_ctx_t *ctx, void *ud) {
             ig_node_set_display(ctx, b->node, vis ? b->saved_display : IG_DISPLAY_NONE);
             break;
         }
+        case IG_BIND_ACCENT: {
+            ig_rgba_t col = ig_sig_get_rgba(ctx, b->sig);
+            ig_node_set_accent(ctx, b->node, (col.a > 0.001f) ? &col : NULL);
+            break;
+        }
     }
 }
 
@@ -1611,6 +1617,7 @@ ig_effect_t ig_bind_rotate(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)      { r
 ig_effect_t ig_bind_width_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)   { return ig_bind_create(ctx, node, sig, IG_BIND_W_REM); }
 ig_effect_t ig_bind_height_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)  { return ig_bind_create(ctx, node, sig, IG_BIND_H_REM); }
 ig_effect_t ig_bind_visible(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)     { return ig_bind_create(ctx, node, sig, IG_BIND_VISIBLE); }
+ig_effect_t ig_bind_accent(ig_ctx_t *ctx, ig_node_t node, ig_sig_t sig)      { return ig_bind_create(ctx, node, sig, IG_BIND_ACCENT); }
 
 typedef struct {
     ig_node_t node;

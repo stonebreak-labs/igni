@@ -562,7 +562,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  \"reactivity\": {\n"
     "    \"primitives\": [\"ig_sig_*\", \"ig_tsig_*\", \"ig_sig_fmt\", \"ig_tsig_fmt\", \"ig_psig_*\", \"ig_memo_*\", \"ig_effect_create\", \"IG_BATCH\", \"IG_UNTRACK\", \"ig_scope_create\", \"ig_scope_alloc\", \"ig_on_cleanup\", \"ig_provide\", \"ig_use_context\"],\n"
     "    \"control_flow\": [\"IG_SHOW\", \"IG_REACTIVE_SLOT\", \"IG_SWITCH\", \"IG_MATCH\", \"IG_FOR\", \"IG_FOR_SLICE\", \"IG_VLIST\", \"IG_VGRID\", \"ig_selection_t\"],\n"
-    "    \"bindings\": [\"ig_bind_text\", \"ig_bind_bg_color\", \"ig_bind_fg_color\", \"ig_bind_opacity\", \"ig_bind_translate_x\", \"ig_bind_translate_y\", \"ig_bind_scale\", \"ig_bind_rotate\", \"ig_bind_visible\"],\n"
+    "    \"bindings\": [\"ig_bind_text\", \"ig_bind_bg_color\", \"ig_bind_fg_color\", \"ig_bind_opacity\", \"ig_bind_translate_x\", \"ig_bind_translate_y\", \"ig_bind_scale\", \"ig_bind_rotate\", \"ig_bind_visible\", \"ig_bind_accent\"],\n"
     "    \"safety\": [\"32-bit generational handles (20-bit index + 12-bit gen)\", \"scope-owned auto-cancelling event listeners\", \"scope-owned ig_scope_alloc\", \"LIFO on_cleanup disposal\", \"paint-only 0-layout signal mutations\"]\n"
     "  },\n"
     "  \"layout\": {\n"

@@ -384,6 +384,10 @@ bool       ig_node_is_visible(const ig_ctx_t *ctx, ig_node_t node);
 void       ig_node_set_portal_root(ig_ctx_t *ctx, ig_node_t node, bool enabled);
 bool       ig_node_is_portal_root(const ig_ctx_t *ctx, ig_node_t node);
 
+/* Scoped subtree accent override (cold style_ext pool, 0 B hot_slab growth, 0 layout passes) */
+void               ig_node_set_accent(ig_ctx_t *ctx, ig_node_t node, const ig_rgba_t *accent_or_null);
+const ig_tokens_t *ig_node_tokens(const ig_ctx_t *ctx, ig_node_t node, ig_tokens_t *scratch);
+
 /* ==================== Retained Node CRUD & Tree Operations ==================== */
 
 bool       ig_nodes_reserve(ig_ctx_t *ctx, uint32_t capacity);

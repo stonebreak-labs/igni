@@ -644,6 +644,264 @@ static void test_small_font_wcag_and_pct_height_vertical(void) {
     }
 }
 
+/* ── 7. Scoped Subtree Accent (0 B hot_slab, 0 layout passes, sibling isolation, all 4 presets + HC) ── */
+static void test_custom_vec_icon_paint(ig_path_t *fill_path, ig_path_t *stroke_path,
+                                       float *stroke_w, ig_rgba_t fg, void *ud) {
+    (void)fg;
+    (void)ud;
+    *stroke_w = 2.0f;
+    ig_path_move_to(fill_path, 6.0f, 5.0f);
+    ig_path_line_to(fill_path, 19.0f, 12.0f);
+    ig_path_line_to(fill_path, 6.0f, 19.0f);
+    ig_path_close(fill_path);
+    ig_path_move_to(stroke_path, 4.0f, 4.0f);
+    ig_path_line_to(stroke_path, 20.0f, 20.0f);
+}
+
+static bool rgba_near(ig_rgba_t a, ig_rgba_t b, float eps) {
+    return fabsf(a.r - b.r) <= eps && fabsf(a.g - b.g) <= eps &&
+           fabsf(a.b - b.b) <= eps && fabsf(a.a - b.a) <= eps;
+}
+
+static const ig_render_cmd_t *find_cmd_for(const ig_render_plan_t *plan, ig_node_t node,
+                                           ig_cmd_kind_t kind, bool focus_ring) {
+    for (uint32_t i = 0u; i < plan->cmd_count; i++) {
+        const ig_render_cmd_t *c = &plan->cmds[i];
+        if (!ig_node_eq(c->node, node) || c->kind != kind) continue;
+        if (kind == IG_CMD_RECT) {
+            bool is_fr = (c->bg_kind == IG_BG_NONE && fabsf(c->border_w - 2.0f) < 0.01f);
+            if (is_fr != focus_ring) continue;
+        }
+        return c;
+    }
+    return NULL;
+}
+
+static void test_scoped_subtree_accent_and_slim_rail(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "Scoped Accent", 760.0f, 540.0f, 1.0f);
+    ig_node_t root = ig_win_root(ctx, win);
+
+    const ig_rgba_t c_coral = ig_rgba_hex("#ff5c5c", 1.0f);
+    const ig_rgba_t c_mint  = ig_rgba_hex("#2ee59d", 1.0f);
+    ig_sig_rgba_t acc_sig   = ig_tsig_rgba(ctx, c_coral);
+    ig_sig_f32_t  s_in_v    = ig_tsig_f32(ctx, 0.55f);
+    ig_sig_f32_t  s_out_v   = ig_tsig_f32(ctx, 0.45f);
+    ig_sig_f32_t  p_in_v    = ig_tsig_f32(ctx, 0.70f);
+
+    ig_node_t scope_box = IG_NODE_NULL;
+    ig_node_t sl_in = IG_NODE_NULL, sl_out = IG_NODE_NULL;
+    ig_node_t ib_builtin_in = IG_NODE_NULL, ib_vec_in = IG_NODE_NULL, btn_in = IG_NODE_NULL;
+    ig_node_t ib_builtin_out = IG_NODE_NULL, btn_out = IG_NODE_NULL;
+    ig_node_t pb_in = IG_NODE_NULL, pr_in = IG_NODE_NULL;
+    ig_scope_t dyn_scope = ig_scope_create(ctx, ig_scope_current(ctx));
+
+    MOUNT(ctx, root) {
+        COL(.pad = pad_rem(1.0f), .gap = rem(0.75f), .w = pct(100.0f)) {
+            /* Subtree A: reactive scoped accent via .style.accent_sig */
+            ig_scope_push(ctx, dyn_scope);
+            BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.60f), .pad = pad_rem(0.75f), .w = pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f,
+                            .inner_rim = 0.145f, .accent_sig = acc_sig.sig }) {
+                scope_box = ig_builder_parent(ctx);
+                sl_in = SLIDER(.a11y_label = "Scoped Seek", .value = s_in_v.sig, .variant = IG_SLIDER_SLIM);
+                ROW(.gap = rem(0.50f)) {
+                    ib_builtin_in = ICON_BUTTON(.icon = IG_ICON_PLAY, .a11y_label = "Scoped Play",
+                                                .variant = IG_BTN_TINTED, .tone = IG_TONE_ACCENT);
+                    ib_vec_in     = ICON_BUTTON(.a11y_label = "Scoped Custom Vec",
+                                                .variant = IG_BTN_TINTED, .tone = IG_TONE_ACCENT,
+                                                .on_paint_vec = test_custom_vec_icon_paint);
+                    btn_in        = BUTTON(.label = "Scoped Action", .variant = IG_BTN_TINTED,
+                                           .tone = IG_TONE_ACCENT);
+                }
+                pb_in = PROGRESS_BAR(.label = "Scoped Progress", .value = p_in_v.sig, .tone = IG_TONE_ACCENT);
+                pr_in = PROGRESS_RING(.label = "Scoped Ring", .value = p_in_v.sig, .tone = IG_TONE_ACCENT);
+            }
+            ig_scope_pop(ctx);
+
+            /* Subtree B: sibling outside accent scope MUST keep global ctx->tokens.accent */
+            BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.60f), .pad = pad_rem(0.75f), .w = pct(100.0f) },
+                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f, .inner_rim = 0.145f }) {
+                sl_out = SLIDER(.a11y_label = "Global Seek", .value = s_out_v.sig, .variant = IG_SLIDER_SLIM);
+                ROW(.gap = rem(0.50f)) {
+                    ib_builtin_out = ICON_BUTTON(.icon = IG_ICON_PLAY, .a11y_label = "Global Play",
+                                                 .variant = IG_BTN_TINTED, .tone = IG_TONE_ACCENT);
+                    btn_out        = BUTTON(.label = "Global Action", .variant = IG_BTN_TINTED,
+                                            .tone = IG_TONE_ACCENT);
+                }
+            }
+        }
+    }
+
+    ig_render_plan_t plan;
+    ig_render_plan_init(&plan, ig_alloc_default());
+    ig_layout_solve(ctx, win);
+
+    /* Put keyboard focus on scoped button to check scoped focus_ring in render plan */
+    ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 5u);
+    ig_focus_set(ctx, btn_in);
+    ig_render_plan_compile(ctx, win, &plan, true);
+
+    ig_tokens_t tok_coral;
+    ig_tokens_build(&tok_coral, ig_ctx_theme(ctx), &c_coral);
+    const ig_tokens_t *tok_global = ig_ctx_tokens(ctx);
+
+    /* Resolve descendant nodes inside sliders & buttons */
+    ig_node_t sl_in_rail   = nth_child(ctx, sl_in, 0u);
+    ig_node_t sl_in_fill   = nth_child(ctx, sl_in_rail, 0u);
+    ig_node_t sl_in_thumb  = nth_child(ctx, nth_child(ctx, sl_in, 1u), 0u);
+    ig_node_t sl_out_rail  = nth_child(ctx, sl_out, 0u);
+    ig_node_t sl_out_fill  = nth_child(ctx, sl_out_rail, 0u);
+    ig_node_t sl_out_thumb = nth_child(ctx, nth_child(ctx, sl_out, 1u), 0u);
+    ig_node_t ic_in        = nth_child(ctx, ib_builtin_in, 0u);
+    ig_node_t ic_out       = nth_child(ctx, ib_builtin_out, 0u);
+    ig_node_t vec_wrap     = nth_child(ctx, ib_vec_in, 0u);
+    ig_node_t vec_fill_n   = nth_child(ctx, vec_wrap, 0u);
+    ig_node_t vec_stroke_n = nth_child(ctx, vec_wrap, 1u);
+    ig_node_t pb_fill_in   = nth_child(ctx, pb_in, 0u);
+
+    /* Verify IG_SLIDER_SLIM unfilled rail is a translucent wash (not opaque elevated charcoal) */
+    const ig_render_cmd_t *c_rail_in = find_cmd_for(&plan, sl_in_rail, IG_CMD_RECT, false);
+    CHECK(c_rail_in && c_rail_in->color.a > 0.10f && c_rail_in->color.a < 0.22f,
+          "IG_SLIDER_SLIM unfilled rail renders as translucent track wash");
+
+    /* Verify scoped descendants use coral tokens while siblings use global tokens */
+    const ig_render_cmd_t *c_fill_in   = find_cmd_for(&plan, sl_in_fill,   IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_thumb_in  = find_cmd_for(&plan, sl_in_thumb,  IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_fill_out  = find_cmd_for(&plan, sl_out_fill,  IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_thumb_out = find_cmd_for(&plan, sl_out_thumb, IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_ic_in     = find_cmd_for(&plan, ic_in,        IG_CMD_ICON, false);
+    const ig_render_cmd_t *c_ic_out    = find_cmd_for(&plan, ic_out,       IG_CMD_ICON, false);
+    const ig_render_cmd_t *c_vf_in     = find_cmd_for(&plan, vec_fill_n,   IG_CMD_VECTOR_PATH, false);
+    const ig_render_cmd_t *c_vs_in     = find_cmd_for(&plan, vec_stroke_n, IG_CMD_VECTOR_PATH, false);
+    const ig_render_cmd_t *c_btn_in    = find_cmd_for(&plan, btn_in,       IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_btn_out   = find_cmd_for(&plan, btn_out,      IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_fr_in     = find_cmd_for(&plan, btn_in,       IG_CMD_RECT, true);
+    const ig_render_cmd_t *c_pb_in     = find_cmd_for(&plan, pb_fill_in,   IG_CMD_RECT, false);
+    const ig_render_cmd_t *c_pr_in     = find_cmd_for(&plan, pr_in,        IG_CMD_VECTOR_PATH, false);
+
+    CHECK(c_fill_in  && rgba_near(c_fill_in->color,  tok_coral.accent, 1e-4f), "scoped SLIM slider fill uses scoped accent");
+    CHECK(c_thumb_in && rgba_near(c_thumb_in->color, tok_coral.accent, 1e-4f), "scoped SLIM slider thumb uses scoped accent");
+    CHECK(c_fill_out  && rgba_near(c_fill_out->color,  tok_global->accent, 1e-4f), "sibling SLIM slider fill stays on global accent");
+    CHECK(c_thumb_out && rgba_near(c_thumb_out->color, tok_global->accent, 1e-4f), "sibling SLIM slider thumb stays on global accent");
+    CHECK(c_ic_in  && rgba_near(c_ic_in->color,  tok_coral.accent_fg, 1e-4f), "scoped IG_ICON_BUTTON icon uses scoped accent_fg");
+    CHECK(c_ic_out && rgba_near(c_ic_out->color, tok_global->accent_fg, 1e-4f), "sibling IG_ICON_BUTTON icon stays on global accent_fg");
+    CHECK(c_vf_in  && rgba_near(c_vf_in->color,        tok_coral.accent_fg, 1e-4f), "scoped .on_paint_vec fill resolves scoped accent_fg");
+    CHECK(c_vs_in  && rgba_near(c_vs_in->border_color, tok_coral.accent_fg, 1e-4f), "scoped .on_paint_vec stroke resolves scoped accent_fg");
+    CHECK(c_btn_in  && rgba_near(c_btn_in->color,  tok_coral.surface_tinted, 1e-4f), "scoped IG_BUTTON TINTED uses scoped surface_tinted");
+    CHECK(c_btn_out && rgba_near(c_btn_out->color, tok_global->surface_tinted, 1e-4f), "sibling IG_BUTTON TINTED stays on global surface_tinted");
+    CHECK(c_fr_in && rgba_near(c_fr_in->border_color, tok_coral.focus_ring, 1e-4f), "scoped keyboard focus_ring uses scoped focus_ring");
+    CHECK(c_pb_in && rgba_near(c_pb_in->color, tok_coral.accent, 1e-4f), "scoped IG_PROGRESS_BAR uses scoped accent");
+    CHECK(c_pr_in && rgba_near(c_pr_in->border_color, tok_coral.accent, 1e-4f), "scoped IG_PROGRESS_RING uses scoped accent");
+
+    /* Reactive ig_tsig_rgba update -> 0 layout passes, all descendants including .on_paint_vec update! */
+    uint64_t lp0 = ig_layout_pass_count(ctx);
+    ig_set(ctx, acc_sig, c_mint);
+    bool did_layout = ig_layout_solve(ctx, win);
+    bool compiled   = ig_render_plan_compile(ctx, win, &plan, false);
+    CHECK(!did_layout && ig_layout_pass_count(ctx) == lp0, "reactive accent_sig update triggers 0 layout passes");
+    CHECK(compiled, "reactive accent_sig update marks subtree paint dirty for recompile");
+
+    ig_tokens_t tok_mint;
+    ig_tokens_build(&tok_mint, ig_ctx_theme(ctx), &c_mint);
+    c_fill_in  = find_cmd_for(&plan, sl_in_fill,   IG_CMD_RECT, false);
+    c_thumb_in = find_cmd_for(&plan, sl_in_thumb,  IG_CMD_RECT, false);
+    c_vf_in    = find_cmd_for(&plan, vec_fill_n,   IG_CMD_VECTOR_PATH, false);
+    c_vs_in    = find_cmd_for(&plan, vec_stroke_n, IG_CMD_VECTOR_PATH, false);
+    c_fr_in    = find_cmd_for(&plan, btn_in,       IG_CMD_RECT, true);
+    c_pr_in    = find_cmd_for(&plan, pr_in,        IG_CMD_VECTOR_PATH, false);
+    CHECK(c_fill_in  && rgba_near(c_fill_in->color,        tok_mint.accent, 1e-4f), "reactive accent_sig updates slider fill to mint");
+    CHECK(c_thumb_in && rgba_near(c_thumb_in->color,       tok_mint.accent, 1e-4f), "reactive accent_sig updates slider thumb to mint");
+    CHECK(c_vf_in    && rgba_near(c_vf_in->color,          tok_mint.accent_fg, 1e-4f), "reactive accent_sig updates .on_paint_vec fill to mint");
+    CHECK(c_vs_in    && rgba_near(c_vs_in->border_color,   tok_mint.accent_fg, 1e-4f), "reactive accent_sig updates .on_paint_vec stroke to mint");
+    CHECK(c_fr_in    && rgba_near(c_fr_in->border_color,   tok_mint.focus_ring, 1e-4f), "reactive accent_sig updates focus_ring to mint");
+    CHECK(c_pr_in    && rgba_near(c_pr_in->border_color,   tok_mint.accent, 1e-4f), "reactive accent_sig updates IG_PROGRESS_RING to mint");
+
+    /* Audit across all 4 built-in presets + High Contrast (Dark & Light) -> 0 defects! */
+    static const ig_theme_preset_t k_presets[4] = {
+        IG_PRESET_STONEBREAK_DARK, IG_PRESET_STUDIO_INDIGO,
+        IG_PRESET_STONEBREAK_LIGHT, IG_PRESET_WARM_PAPER
+    };
+    ig_audit_report_t rep;
+    ig_audit_report_init(&rep, ig_alloc_default());
+    for (int pi = 0; pi < 4; pi++) {
+        ig_theme_apply_preset(ctx, k_presets[pi]);
+        ig_theme_commit_pending(ctx);
+        ig_layout_solve(ctx, win);
+        bool ok = ig_audit_window(ctx, win, &rep);
+        if (!ok || rep.count > 0u) {
+            for (uint32_t i = 0u; i < rep.count; i++) {
+                fprintf(stderr, "  scoped preset %d audit[%u]: %s — %s\n",
+                        pi, i, ig_audit_code_name(rep.issues[i].code), rep.issues[i].detail);
+            }
+        }
+        CHECK(ok && rep.count == 0u, "scoped accent + IG_SLIDER_SLIM pass ig_audit_window across all 4 presets");
+    }
+    ig_theme_set_high_contrast(ctx, true);
+    ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_DARK);
+    ig_theme_commit_pending(ctx);
+    bool hc_d_ok = ig_audit_window(ctx, win, &rep);
+    for (uint32_t i = 0u; i < rep.count; i++) {
+        fprintf(stderr, "  HC dark audit[%u]: %s — %s\n",
+                i, ig_audit_code_name(rep.issues[i].code), rep.issues[i].detail);
+    }
+    CHECK(hc_d_ok && rep.count == 0u, "scoped accent + IG_SLIDER_SLIM pass High Contrast Dark audit");
+    ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_LIGHT);
+    ig_theme_commit_pending(ctx);
+    bool hc_l_ok = ig_audit_window(ctx, win, &rep);
+    for (uint32_t i = 0u; i < rep.count; i++) {
+        fprintf(stderr, "  HC light audit[%u]: %s — %s\n",
+                i, ig_audit_code_name(rep.issues[i].code), rep.issues[i].detail);
+    }
+    CHECK(hc_l_ok && rep.count == 0u, "scoped accent + IG_SLIDER_SLIM pass High Contrast Light audit");
+    ig_theme_set_high_contrast(ctx, false);
+    ig_theme_apply_preset(ctx, IG_PRESET_STONEBREAK_DARK);
+    ig_theme_commit_pending(ctx);
+    ig_audit_report_free(&rep);
+
+    /* Dark <-> Light roundtrip preserves 0.0000% drift on both scoped and global tokens */
+    ig_render_plan_compile(ctx, win, &plan, true);
+    ig_rgba_t before_fill  = find_cmd_for(&plan, sl_in_fill, IG_CMD_RECT, false)->color;
+    ig_rgba_t before_rail  = find_cmd_for(&plan, sl_in_rail, IG_CMD_RECT, false)->color;
+    ig_rgba_t before_vec   = find_cmd_for(&plan, vec_fill_n, IG_CMD_VECTOR_PATH, false)->color;
+    ig_theme_toggle(ctx);
+    ig_theme_commit_pending(ctx);
+    ig_render_plan_compile(ctx, win, &plan, true);
+    ig_theme_toggle(ctx);
+    ig_theme_commit_pending(ctx);
+    ig_render_plan_compile(ctx, win, &plan, true);
+    CHECK(rgba_near(find_cmd_for(&plan, sl_in_fill, IG_CMD_RECT, false)->color, before_fill, 1e-6f) &&
+          rgba_near(find_cmd_for(&plan, sl_in_rail, IG_CMD_RECT, false)->color, before_rail, 1e-6f) &&
+          rgba_near(find_cmd_for(&plan, vec_fill_n, IG_CMD_VECTOR_PATH, false)->color, before_vec, 1e-6f),
+          "Dark<->Light roundtrip preserves 0.0000% drift with scoped accent & IG_SLIDER_SLIM");
+
+    /* Clearing accent_sig to alpha 0 restores global ctx->tokens.accent with 0 layout passes */
+    lp0 = ig_layout_pass_count(ctx);
+    ig_set(ctx, acc_sig, ig_rgba(0.0f, 0.0f, 0.0f, 0.0f));
+    ig_layout_solve(ctx, win);
+    ig_render_plan_compile(ctx, win, &plan, false);
+    CHECK(ig_layout_pass_count(ctx) == lp0, "clearing accent_sig to alpha 0 causes 0 layout passes");
+    c_fill_in = find_cmd_for(&plan, sl_in_fill, IG_CMD_RECT, false);
+    CHECK(c_fill_in && rgba_near(c_fill_in->color, ig_ctx_tokens(ctx)->accent, 1e-4f),
+          "clearing accent_sig to alpha 0 restores global ctx->tokens.accent");
+    ig_tokens_t scratch;
+    CHECK(ig_node_tokens(ctx, sl_in_fill, &scratch) == ig_ctx_tokens(ctx),
+          "ig_node_tokens fast-paths to &ctx->tokens when accent_scope_count == 0");
+
+    /* Re-enable accent, then dispose dyn_scope -> destroying scoped node decrements accent_scope_count to 0 */
+    ig_set(ctx, acc_sig, c_coral);
+    CHECK(ig_node_tokens(ctx, sl_in_fill, &scratch) == &scratch &&
+          rgba_near(scratch.accent, tok_coral.accent, 1e-4f),
+          "ig_node_tokens returns scoped scratch tokens while scope is active");
+    ig_scope_dispose(ctx, dyn_scope);
+    CHECK(!ig_node_is_alive(ctx, scope_box), "dyn_scope disposal destroys scoped subtree");
+    CHECK(ig_node_tokens(ctx, sl_out_fill, &scratch) == ig_ctx_tokens(ctx),
+          "destroying scoped node decrements accent_scope_count cleanly back to 0");
+
+    ig_render_plan_free(&plan);
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_inline_labelless_and_audit();
     test_centerline_alignment_matrix();
@@ -651,6 +909,7 @@ int main(void) {
     test_user_only_callbacks_and_no_feedback_loop();
     test_uaf_unmount_and_pointer_edge_cases();
     test_small_font_wcag_and_pct_height_vertical();
+    test_scoped_subtree_accent_and_slim_rail();
 
     printf("test_v5_m2_slider: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

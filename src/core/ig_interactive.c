@@ -113,6 +113,8 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
     ig_bg_kind_t   final_kind = IG_BG_SOLID;
     ig_rgba_t      fallback   = rt->base_bg_color;
 
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, rt->node, &ltok);
     if (rt->pressed) {
         target_tok = rt->press_bg_tok;
         final_kind = (target_tok != IG_TOK_NONE) ? IG_BG_SOLID : IG_BG_NONE;
@@ -126,12 +128,12 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
         target_tok = rt->base_bg_tok;
         final_kind = rt->base_bg_kind;
         if (target_tok == IG_TOK_NONE && final_kind != IG_BG_SOLID) {
-            fallback = ig_rgba_a(ig_tok_color(&ctx->tokens, rt->hover_bg_tok), 0.0f);
+            fallback = ig_rgba_a(ig_tok_color(tok, rt->hover_bg_tok), 0.0f);
         }
     }
 
     ig_rgba_t target_col = (target_tok != IG_TOK_NONE)
-                         ? ig_tok_color(&ctx->tokens, target_tok)
+                         ? ig_tok_color(tok, target_tok)
                          : fallback;
     if (st->bg_kind == (uint8_t)IG_BG_NONE && st->bg_tok == (uint8_t)IG_TOK_NONE) {
         st->bg_color = ig_rgba_a(target_col, 0.0f);

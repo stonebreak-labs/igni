@@ -6,6 +6,7 @@
 /* ==================== Shared Component Helpers (ig_comp_shared.c) ==================== */
 
 ig_color_tok_t ig_comp_tone_fg_tok(ig_tone_t tone);
+ig_color_tok_t ig_comp_tone_fill_tok(ig_tone_t tone);
 ig_rgba_t      ig_comp_tone_color_resolved(const ig_tokens_t *tok, ig_tone_t tone);
 ig_node_t      ig_comp_find_win_root(const ig_ctx_t *ctx, ig_node_t node);
 ig_node_t      ig_comp_find_portal_root(const ig_ctx_t *ctx, ig_node_t node);

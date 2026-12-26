@@ -135,6 +135,8 @@ typedef struct {
     bool            use_paint_slide;
     float           paint_slide_x;
     float           paint_slide_y;
+    bool            has_accent_override;
+    ig_rgba_t       accent_override;
 } ig_style_ext_t;
 
 /* Cold optional node metadata (user_id, drag_type, drag_payload — 0 B for plain nodes!) */
@@ -199,6 +201,8 @@ typedef struct {
     float            vec_viewbox_h;
     uint32_t         vec_path_gen;
     uint8_t          vec_stroke_mode; /* ig_stroke_mode_t: 0 = IG_STROKE_VIEWBOX, 1 = IG_STROKE_RAW_PX */
+    uint8_t          vec_fill_tok;    /* optional ig_color_tok_t resolved dynamically at render-plan time */
+    uint8_t          vec_stroke_tok;  /* optional ig_color_tok_t resolved dynamically at render-plan time */
 
     /* Cached tessellated mesh for ICON & VECTOR (translated O(V) on scroll/move, 0 Bezier work!) */
     ig_vec_vtx_t   *vec_cache_verts;
@@ -782,6 +786,7 @@ struct ig_ctx {
     float                 active_dpi_scale;
     ig_layout_stats_t    layout_stats;
     uint32_t              bp_scope_count;
+    uint32_t              accent_scope_count;
     uint32_t              active_scroll_anims;
     ig_layout_obs_pool_t layout_obs;
     bool                  in_layout_obs_notify;

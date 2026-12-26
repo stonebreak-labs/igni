@@ -169,6 +169,10 @@ static const curated_meta_t k_curated[] = {
       "Marks a container as an overlay portal root so modals, drawers, popovers, menus, tooltips, and toasts mount inside and clamp to its bounds." },
     { "ig_node_is_portal_root", "Layout", "layout",
       "Returns true if a node is configured as an enclosing overlay portal-root stage (checked by overlays and ig_audit_window())." },
+    { "ig_node_set_accent", "Rendering", "rendering",
+      "Sets or clears a scoped subtree accent color on a node (cold style_ext pool, 0 B hot_slab growth, 0 layout passes) without mutating global ctx->tokens." },
+    { "ig_node_tokens", "Rendering", "rendering",
+      "Resolves the effective ig_tokens_t for a node, walking ancestors for the nearest scoped accent override (O(1) fast-path to &ctx->tokens when unused)." },
     { "ig_str_fmt", NULL, "signals",
       "Formats printf-style UTF-8 text into a growable ig_str_buf_t (commonly used inside string memos)." },
     { "ig_hash_str", NULL, "control-flow",
@@ -244,6 +248,7 @@ static const curated_meta_t k_curated[] = {
     { "ig_bind_bg_color", "Signals", "signals", "Binds an RGBA signal to a node's background color (paint-only, 0 layout passes)." },
     { "ig_bind_opacity",  "Signals", "signals", "Binds a float signal to a node's opacity (paint-only, 0 layout passes)." },
     { "ig_bind_visible",  "Signals", "signals", "Binds a bool signal to toggle a node between visible and display:none." },
+    { "ig_bind_accent",   "Signals", "signals", "Binds an RGBA signal to a node's scoped subtree accent override (alpha <= 0.001 clears override, 0 layout passes)." },
     { "ig_virtual_list_create", "Signals", "control-flow", "Creates an O(visible) virtualized list engine inside a scroll container for 100k+ rows." },
 
     /* ---- Layout ---- */

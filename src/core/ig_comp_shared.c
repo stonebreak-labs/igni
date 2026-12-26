@@ -19,6 +19,18 @@ ig_color_tok_t ig_comp_tone_fg_tok(ig_tone_t tone) {
     }
 }
 
+ig_color_tok_t ig_comp_tone_fill_tok(ig_tone_t tone) {
+    switch (tone) {
+        case IG_TONE_SUCCESS: return IG_TOK_SUCCESS_FG;
+        case IG_TONE_WARNING: return IG_TOK_WARNING_FG;
+        case IG_TONE_DANGER:  return IG_TOK_DANGER_FG;
+        case IG_TONE_MUTED:   return IG_TOK_FG_SECONDARY;
+        case IG_TONE_ACCENT:
+        case IG_TONE_DEFAULT:
+        default:              return IG_TOK_ACCENT;
+    }
+}
+
 ig_rgba_t ig_comp_tone_color_resolved(const ig_tokens_t *tok, ig_tone_t tone) {
     if (!tok) return ig_rgba(0.22f, 0.74f, 0.97f, 1.0f);
     switch (tone) {

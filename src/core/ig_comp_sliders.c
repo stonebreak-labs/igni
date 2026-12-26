@@ -9,6 +9,7 @@
 typedef struct {
     ig_alloc_t          alloc;
     ig_node_t           track;
+    ig_node_t           rail;
     ig_node_t           fill;
     ig_node_t           buf_fill;
     ig_node_t           thumb;
@@ -59,6 +60,12 @@ static void ig_slider_fmt_val(float v, float min_v, float max_v, float step,
     }
 }
 
+static ig_rgba_t ig_slider_slim_rail_color(const ig_tokens_t *tok) {
+    if (!tok) return ig_rgba(1.0f, 1.0f, 1.0f, 0.15f);
+    float a = tok->high_contrast ? 0.28f : (tok->is_dark ? 0.15f : 0.16f);
+    return ig_rgba_a(tok->fg_primary, a);
+}
+
 static void ig_slider_sync_thumb(ig_ctx_t *ctx, ig_slider_rt_t *s) {
     uint32_t tidx = 0u;
     if (!ctx || !s || !ig_node_resolve(ctx, s->thumb, &tidx)) return;
@@ -66,10 +73,13 @@ static void ig_slider_sync_thumb(ig_ctx_t *ctx, ig_slider_rt_t *s) {
     if (!tok) return;
 
     bool slim = (s->variant == IG_SLIDER_SLIM);
+    if (slim && ig_node_is_alive(ctx, s->rail)) {
+        ig_node_set_bg_color(ctx, s->rail, ig_slider_slim_rail_color(tok));
+    }
     float thumb_d = ig_slider_thumb_rem(s->variant);
     ig_style_t st = *ig_node_get_style(ctx, s->thumb);
     st.bg_kind         = IG_BG_SOLID;
-    st.bg_tok          = IG_TOK_NONE;
+    st.bg_tok          = (s->dragging || s->hovered || s->focused) ? IG_TOK_ACCENT_FG : IG_TOK_ACCENT;
     st.border_tok      = IG_TOK_NONE;
     st.radius          = ig_radii_all(0.5f * thumb_d * tok->rem_px);
     st.use_paint_slide = true;
@@ -79,7 +89,6 @@ static void ig_slider_sync_thumb(ig_ctx_t *ctx, ig_slider_rt_t *s) {
     st.tactile_sheen   = true;
     if (s->dragging) {
         float sc = slim ? 1.28f : 1.14f;
-        st.bg_color      = tok->accent_fg;
         st.border_color  = tok->is_dark ? ig_rgba_a(tok->fg_primary, 0.70f)
                                         : ig_rgba_a(tok->surface_card, 0.90f);
         st.border_w      = slim ? 1.25f : 1.5f;
@@ -90,7 +99,6 @@ static void ig_slider_sync_thumb(ig_ctx_t *ctx, ig_slider_rt_t *s) {
         st.has_transform = true;
     } else if (s->hovered || s->focused) {
         float sc = slim ? 1.18f : 1.08f;
-        st.bg_color      = tok->accent_fg;
         st.border_color  = tok->is_dark ? ig_rgba_a(tok->fg_primary, 0.45f)
                                         : ig_rgba_a(tok->surface_card, 0.85f);
         st.border_w      = 1.0f;
@@ -100,7 +108,6 @@ static void ig_slider_sync_thumb(ig_ctx_t *ctx, ig_slider_rt_t *s) {
         st.transform.sy  = sc;
         st.has_transform = true;
     } else {
-        st.bg_color      = tok->accent;
         st.border_w      = 0.0f;
         st.elev          = IG_ELEV_1;
         st.transform     = ig_affine_identity();
@@ -315,6 +322,60 @@ static void ig_slider_set_abs_fill(ig_ctx_t *ctx, ig_node_t node) {
     }
 }
 
+static ig_node_t ig_slider_mount_header_(ig_ctx_t *ctx, const ig_slider_t *spec, bool vertical,
+                                         bool has_label, bool v_fill_h, ig_len_t root_w,
+                                         ig_len_t root_h, ig_node_t *out_val_txt) {
+    ig_node_t wrap = IG_NODE_NULL;
+    ig_node_t val_txt = IG_NODE_NULL;
+    if (vertical) {
+        wrap = ig_build_col(ctx, &(ig_col_t){
+            .gap = ig_rem(0.30f), .align_x = IG_CENTER, .h = v_fill_h ? root_h : ig_auto(),
+        });
+        if (ig_node_is_null(wrap)) return wrap;
+        ig_builder_push(ctx, wrap);
+        val_txt = ig_build_text(ctx, "", &(ig_text_t){
+            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+            .monospace = true, .fixed_box = true,
+        });
+        uint32_t vidx = 0u;
+        if (ig_node_resolve(ctx, val_txt, &vidx)) {
+            ig_layout_ext_t *vlx = ig_node_layout_ext_ensure(ctx, vidx);
+            if (vlx) vlx->min_w = ig_rem(3.0f);
+        }
+    } else {
+        wrap = ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.25f), .w = root_w });
+        if (ig_node_is_null(wrap)) return wrap;
+        ig_builder_push(ctx, wrap);
+        ig_node_t hdr = ig_build_row(ctx, &(ig_row_t){
+            .align_x = has_label ? IG_SPACE_BETWEEN : IG_END,
+            .align_y = IG_CENTER, .gap = ig_rem(0.50f), .w = ig_pct(100.0f),
+        });
+        ig_builder_push(ctx, hdr);
+        if (has_label) {
+            ig_node_t lbl = ig_build_text(ctx, spec->label, &(ig_text_t){
+                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
+            });
+            uint32_t lidx = 0u;
+            if (ig_node_resolve(ctx, lbl, &lidx)) {
+                ig_lh_set_w(&ctx->nodes.layout_hot[lidx], ig_grow(1.0f));
+                ctx->nodes.layout_hot[lidx].flex_grow = 1.0f;
+            }
+        }
+        val_txt = ig_build_text(ctx, "", &(ig_text_t){
+            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
+            .monospace = true, .no_shrink = true, .fixed_box = true,
+        });
+        uint32_t vidx = 0u;
+        if (ig_node_resolve(ctx, val_txt, &vidx)) {
+            ig_layout_ext_t *vlx = ig_node_layout_ext_ensure(ctx, vidx);
+            if (vlx) vlx->min_w = ig_rem(3.5f);
+        }
+        ig_builder_pop(ctx);
+    }
+    if (out_val_txt) *out_val_txt = val_txt;
+    return wrap;
+}
+
 static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, bool vertical) {
     bool slim       = (spec && spec->variant == IG_SLIDER_SLIM);
     bool has_label  = (spec && spec->label && spec->label[0] != '\0');
@@ -341,55 +402,8 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
     ig_node_t wrap    = IG_NODE_NULL;
     ig_node_t val_txt = IG_NODE_NULL;
     if (has_header) {
-        if (vertical) {
-            wrap = ig_build_col(ctx, &(ig_col_t){
-                .gap     = ig_rem(0.30f),
-                .align_x = IG_CENTER,
-                .h       = v_fill_h ? root_h : ig_auto(),
-            });
-            if (ig_node_is_null(wrap)) return wrap;
-            ig_builder_push(ctx, wrap);
-            val_txt = ig_build_text(ctx, "", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                .monospace = true, .fixed_box = true,
-            });
-            uint32_t vidx = 0u;
-            if (ig_node_resolve(ctx, val_txt, &vidx)) {
-                ig_layout_ext_t *vlx = ig_node_layout_ext_ensure(ctx, vidx);
-                if (vlx) vlx->min_w = ig_rem(3.0f);
-            }
-        } else {
-            wrap = ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.25f), .w = root_w });
-            if (ig_node_is_null(wrap)) return wrap;
-            ig_builder_push(ctx, wrap);
-            ig_node_t hdr = ig_build_row(ctx, &(ig_row_t){
-                .align_x = has_label ? IG_SPACE_BETWEEN : IG_END,
-                .align_y = IG_CENTER,
-                .gap     = ig_rem(0.50f),
-                .w       = ig_pct(100.0f),
-            });
-            ig_builder_push(ctx, hdr);
-            if (has_label) {
-                ig_node_t lbl = ig_build_text(ctx, spec->label, &(ig_text_t){
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
-                });
-                uint32_t lidx = 0u;
-                if (ig_node_resolve(ctx, lbl, &lidx)) {
-                    ig_lh_set_w(&ctx->nodes.layout_hot[lidx], ig_grow(1.0f));
-                    ctx->nodes.layout_hot[lidx].flex_grow = 1.0f;
-                }
-            }
-            val_txt = ig_build_text(ctx, "", &(ig_text_t){
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                .monospace = true, .no_shrink = true, .fixed_box = true,
-            });
-            uint32_t vidx = 0u;
-            if (ig_node_resolve(ctx, val_txt, &vidx)) {
-                ig_layout_ext_t *vlx = ig_node_layout_ext_ensure(ctx, vidx);
-                if (vlx) vlx->min_w = ig_rem(3.5f);
-            }
-            ig_builder_pop(ctx);
-        }
+        wrap = ig_slider_mount_header_(ctx, spec, vertical, has_label, v_fill_h, root_w, root_h, &val_txt);
+        if (ig_node_is_null(wrap)) return wrap;
     }
 
     /* Full >= 24px WCAG 2.5.8 hit target with transparent background */
@@ -422,6 +436,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
 
     ig_builder_push(ctx, track);
     /* 1. Centered rail with absolute buffered + active fill bars (0 layout passes!) */
+    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
     ig_node_t rail = ig_build_box(ctx, &(ig_box_t){
         .layout = {
             .dir           = vertical ? IG_DIR_COL : IG_DIR_ROW,
@@ -431,7 +446,8 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
             .clip_overflow = true,
         },
         .style = {
-            .bg_tok     = IG_TOK_SURFACE_ELEVATED,
+            .bg_tok     = slim ? IG_TOK_NONE : IG_TOK_SURFACE_ELEVATED,
+            .bg_color   = slim ? ig_slider_slim_rail_color(tok) : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f),
             .border_tok = slim ? IG_TOK_NONE : IG_TOK_BORDER_SUBTLE,
             .border_w   = slim ? 0.0f : 1.0f,
             .radius_rem = rail_rad_rem,
@@ -502,6 +518,7 @@ static ig_node_t ig_build_slider_common(ig_ctx_t *ctx, const ig_slider_t *spec, 
         if (rt) {
             rt->alloc     = ctx->alloc;
             rt->track     = track;
+            rt->rail      = rail;
             rt->fill      = fill;
             rt->buf_fill  = buf_fill;
             rt->thumb     = thumb;
@@ -569,8 +586,7 @@ static void ig_pb_sync(ig_ctx_t *ctx, void *ud) {
     if (ig_node_resolve(ctx, rt->fill, &fidx)) {
         ig_style_t st = *ig_node_get_style(ctx, rt->fill);
         st.bg_kind           = IG_BG_SOLID;
-        st.bg_tok            = IG_TOK_NONE;
-        st.bg_color          = ig_comp_tone_color_resolved(ig_ctx_tokens(ctx), rt->tone);
+        st.bg_tok            = ig_comp_tone_fill_tok(rt->tone);
         st.use_paint_frac    = true;
         st.paint_from_bottom = false;
         st.paint_w_frac      = v;
@@ -641,7 +657,8 @@ static void ig_pring_sync(ig_ctx_t *ctx, void *ud) {
     ig_pring_rt_t *rt = (ig_pring_rt_t *)ud;
     float v = ig_clampf(ig_sig_get_f32(ctx, rt->val_sig), 0.0f, 1.0f);
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
-    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, rt->vec_node, &ltok);
     float sz = rt->size_rem * tok->rem_px;
     float cx = sz * 0.5f, cy = sz * 0.5f;
     float r  = fmaxf(4.0f, sz * 0.5f - rt->stroke_px);
@@ -657,8 +674,16 @@ static void ig_pring_sync(ig_ctx_t *ctx, void *ud) {
         float ang = a0 + sweep * ((float)i / (float)segs);
         ig_path_line_to(&p, cx + r * cosf(ang), cy + r * sinf(ang));
     }
-    ig_rgba_t col = ig_comp_tone_color_resolved(tok, rt->tone);
+    ig_color_tok_t stok = ig_comp_tone_fill_tok(rt->tone);
+    ig_rgba_t col = ig_tok_color(tok, stok);
     ig_node_set_vector(ctx, rt->vec_node, p.cmds, p.count, ig_rgba(0, 0, 0, 0), col, rt->stroke_px);
+    {
+        uint32_t vidx = 0u;
+        if (ig_node_resolve(ctx, rt->vec_node, &vidx)) {
+            ig_node_content_t *vcn = ig_node_content_mut_if(ctx, vidx);
+            if (vcn) vcn->vec_stroke_tok = (uint8_t)stok;
+        }
+    }
     ig_path_free(&p);
     ig_a11y_set_value_range(ctx, rt->vec_node, v, 0.0f, 1.0f);
 }
@@ -731,7 +756,8 @@ static void ig_spark_sync(ig_ctx_t *ctx, void *ud) {
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
     if (!rt->samples || rt->count < 2u) return;
 
-    const ig_tokens_t *tok = ig_ctx_tokens(ctx);
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, rt->vec_node, &ltok);
     const float vb_w = 100.0f;
     const float vb_h = 100.0f;
 

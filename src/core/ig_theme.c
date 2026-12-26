@@ -272,9 +272,13 @@ IG_THEME_NOINLINE void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
 
     /* Whisper-quiet hairlines calibrated for RGBA16F linear-light compositing (~13% sRGB Dark / ~7% Light) */
     tok->border_subtle = ig_rgba_a(th->fg_bright, th->is_dark ? 0.048f : 0.072f);
-    tok->accent        = accent;
+    ig_rgba_t eff_accent = accent;
+    if (accent_override_or_null != NULL && ig_wcag_contrast(eff_accent, ref_bg) < 3.2f) {
+        eff_accent = ig_wcag_adapt_fg(eff_accent, ref_bg, th, 3.2f);
+    }
+    tok->accent        = eff_accent;
     tok->accent_fg     = ig_wcag_adapt_fg(accent, ref_bg, th, th->is_dark ? 6.0f : 5.0f);
-    tok->accent_on     = ig_wcag_on_color(accent);
+    tok->accent_on     = ig_wcag_on_color(eff_accent);
     {
         /* Guarantee WCAG 1.4.11 (>= 3.0:1) non-text contrast for neutral form/control borders */
         ig_rgba_t bd_ref = tok->surface_elevated;

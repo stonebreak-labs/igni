@@ -65,11 +65,14 @@ typedef struct {
     ig_sig_t            bg_sig;          /* optional reactive rgba signal -> paint-only (0 layout!) */
     ig_sig_t            opacity_sig;     /* optional reactive f32 signal  -> paint-only (0 layout!) */
     ig_sig_t            visible_sig;     /* optional reactive bool signal -> toggles DISPLAY_NONE */
+    ig_rgba_t           accent_color;    /* optional subtree accent override when has_accent == true */
+    ig_sig_t            accent_sig;      /* optional reactive rgba signal -> subtree accent (0 layout!) */
     int16_t             z_index;
     ig_pointer_events_t pointer_events;  /* IG_PE_AUTO (0) default, IG_PE_NONE, IG_PE_BOX_ONLY */
     bool                tactile_sheen;   /* subtle vertical studio-light bevel sheen */
     bool                glass_crystal;
     bool                show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
+    bool                has_accent;      /* if true, applies accent_color as scoped subtree accent */
 } ig_box_style_spec_t;
 
 typedef struct {
@@ -353,6 +356,8 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
     bool has_bg_sig  = spec && !ig_sig_is_null(spec->style.bg_sig);
     bool has_op_sig  = spec && !ig_sig_is_null(spec->style.opacity_sig);
     bool has_vis_sig = spec && !ig_sig_is_null(spec->style.visible_sig);
+    bool has_acc_sig = spec && !ig_sig_is_null(spec->style.accent_sig);
+    bool has_acc_col = spec && spec->style.has_accent && !has_acc_sig;
     bool has_inter   = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
                                 spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
                                 spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
@@ -368,6 +373,8 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
     ig_sig_t bg_s    = has_bg_sig  ? spec->style.bg_sig      : IG_SIG_NULL;
     ig_sig_t op_s    = has_op_sig  ? spec->style.opacity_sig : IG_SIG_NULL;
     ig_sig_t vis_s   = has_vis_sig ? spec->style.visible_sig : IG_SIG_NULL;
+    ig_sig_t acc_s   = has_acc_sig ? spec->style.accent_sig  : IG_SIG_NULL;
+    ig_rgba_t acc_c  = has_acc_col ? spec->style.accent_color : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
     ig_node_t node   = ig_build_box_plain_(ctx, spec);
     if (hl >= 1u && hl <= 6u) {
         ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);
@@ -378,6 +385,8 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_(ig_ctx_t *ctx, const ig_box_t
     if (has_bg_sig)    ig_bind_bg_color(ctx, node, bg_s);
     if (has_op_sig)    ig_bind_opacity(ctx, node, op_s);
     if (has_vis_sig)   ig_bind_visible(ctx, node, vis_s);
+    if (has_acc_col)   ig_node_set_accent(ctx, node, &acc_c);
+    if (has_acc_sig)   ig_bind_accent(ctx, node, acc_s);
     if (has_inter)     ig_build_attach_box_inter_(ctx, node, spec);
     if (tip)           ig_build_attach_tooltip_(ctx, node, tip);
     if (mi && mc > 0u) ig_build_attach_menu_(ctx, node, mi, mc);

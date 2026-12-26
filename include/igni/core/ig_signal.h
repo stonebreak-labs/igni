@@ -242,6 +242,7 @@ ig_effect_t ig_bind_width_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t f32_sig);
 ig_effect_t ig_bind_height_rem(ig_ctx_t *ctx, ig_node_t node, ig_sig_t f32_sig);
 ig_effect_t ig_bind_visible(ig_ctx_t *ctx, ig_node_t node, ig_sig_t bool_sig);
 ig_effect_t ig_bind_icon(ig_ctx_t *ctx, ig_node_t node, ig_sig_t i32_sig);
+ig_effect_t ig_bind_accent(ig_ctx_t *ctx, ig_node_t node, ig_sig_t rgba_sig);
 
 /* ==================== Solid-Style Control Flow ==================== */
 

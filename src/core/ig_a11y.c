@@ -491,13 +491,14 @@ static bool ig_audit_is_recessed_ctrl(const ig_ctx_t *ctx, uint32_t idx) {
            (st->bg_tok == (uint8_t)IG_TOK_SURFACE_BASE);
 }
 
-static ig_rgba_t ig_audit_resolve_node_bg(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t eff_bg) {
+static ig_rgba_t ig_audit_resolve_node_bg(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t eff_bg,
+                                          const ig_tokens_t *tok) {
     const ig_style_hot_t *st = &ctx->nodes.style_hot[idx];
     const ig_style_ext_t *sx = ig_node_style_ext_ro(ctx, idx);
     ig_rgba_t cur_bg = eff_bg;
     if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
         ig_rgba_t fill = (st->bg_tok != (uint8_t)IG_TOK_NONE)
-                        ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok) : st->bg_color;
+                        ? ig_tok_color(tok, (ig_color_tok_t)st->bg_tok) : st->bg_color;
         fill.a *= st->opacity;
         if (fill.a > 0.01f) cur_bg = ig_rgba_over(fill, eff_bg);
     } else if ((st->bg_kind == (uint8_t)IG_BG_LINEAR_GRAD || st->bg_kind == (uint8_t)IG_BG_RADIAL_GRAD) &&
@@ -510,43 +511,52 @@ static ig_rgba_t ig_audit_resolve_node_bg(const ig_ctx_t *ctx, uint32_t idx, ig_
     return cur_bg;
 }
 
-static float ig_audit_node_border_contrast(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t against_bg) {
+static float ig_audit_node_border_contrast(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t against_bg,
+                                           const ig_tokens_t *tok) {
     const ig_style_hot_t *st = &ctx->nodes.style_hot[idx];
     if (st->border_w < 0.5f) return 0.0f;
     ig_rgba_t bd = (st->border_tok != (uint8_t)IG_TOK_NONE)
-                  ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->border_tok)
+                  ? ig_tok_color(tok, (ig_color_tok_t)st->border_tok)
                   : ig_node_border_color_raw(ctx, idx);
     bd.a *= st->opacity;
     if (bd.a <= 0.01f) return 0.0f;
     return ig_wcag_contrast(ig_rgba_over(bd, against_bg), against_bg);
 }
 
-static float ig_audit_subtree_max_ui_contrast(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t eff_bg) {
+static float ig_audit_subtree_max_ui_contrast(const ig_ctx_t *ctx, uint32_t idx, ig_rgba_t eff_bg,
+                                              const ig_tokens_t *tok) {
     const ig_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return 0.0f;
     if (ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_HIDDEN) return 0.0f;
     const ig_style_hot_t *st = &n->style_hot[idx];
     if (st->opacity <= 0.01f) return 0.0f;
 
-    ig_rgba_t cur_bg = ig_audit_resolve_node_bg(ctx, idx, eff_bg);
+    const ig_style_ext_t *sx = ig_node_style_ext_ro(ctx, idx);
+    ig_tokens_t local_tok;
+    if (ctx->accent_scope_count > 0u && sx && sx->has_accent_override) {
+        ig_tokens_build(&local_tok, &ctx->theme, &sx->accent_override);
+        tok = &local_tok;
+    }
+
+    ig_rgba_t cur_bg = ig_audit_resolve_node_bg(ctx, idx, eff_bg, tok);
     float best = 0.0f;
 
     if (st->bg_kind == (uint8_t)IG_BG_SOLID) {
         ig_rgba_t fill = (st->bg_tok != (uint8_t)IG_TOK_NONE)
-                        ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok) : st->bg_color;
+                        ? ig_tok_color(tok, (ig_color_tok_t)st->bg_tok) : st->bg_color;
         fill.a *= st->opacity;
         if (fill.a > 0.01f) {
             float cr = ig_wcag_contrast(ig_rgba_over(fill, eff_bg), eff_bg);
             if (cr > best) best = cr;
         }
     }
-    float bcr = ig_audit_node_border_contrast(ctx, idx, eff_bg);
+    float bcr = ig_audit_node_border_contrast(ctx, idx, eff_bg, tok);
     if (bcr > best) best = bcr;
 
     const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
     if (cn && n->kind[idx] == IG_NODE_ICON && cn->icon != IG_ICON_NONE) {
         ig_rgba_t fg = (cn->fg_tok != IG_TOK_NONE)
-                      ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+                      ? ig_tok_color(tok, cn->fg_tok) : cn->fg_color;
         fg.a *= st->opacity;
         if (fg.a > 0.01f) {
             float cr = ig_wcag_contrast(ig_rgba_over(fg, cur_bg), cur_bg);
@@ -554,13 +564,17 @@ static float ig_audit_subtree_max_ui_contrast(const ig_ctx_t *ctx, uint32_t idx,
         }
     }
     if (cn && n->kind[idx] == IG_NODE_VECTOR && cn->path_count > 0u) {
-        if (cn->vec_fill.a > 0.01f) {
-            ig_rgba_t vf = cn->vec_fill; vf.a *= st->opacity;
+        ig_rgba_t vf = (cn->vec_fill_tok != (uint8_t)IG_TOK_NONE && cn->vec_fill.a > 1e-4f)
+                     ? ig_tok_color(tok, (ig_color_tok_t)cn->vec_fill_tok) : cn->vec_fill;
+        if (vf.a > 0.01f) {
+            vf.a *= st->opacity;
             float cr = ig_wcag_contrast(ig_rgba_over(vf, cur_bg), cur_bg);
             if (cr > best) best = cr;
         }
-        if (cn->vec_stroke.a > 0.01f && cn->vec_stroke_w > 0.0f) {
-            ig_rgba_t vs = cn->vec_stroke; vs.a *= st->opacity;
+        ig_rgba_t vs = (cn->vec_stroke_tok != (uint8_t)IG_TOK_NONE && cn->vec_stroke.a > 1e-4f)
+                     ? ig_tok_color(tok, (ig_color_tok_t)cn->vec_stroke_tok) : cn->vec_stroke;
+        if (vs.a > 0.01f && cn->vec_stroke_w > 0.0f) {
+            vs.a *= st->opacity;
             float cr = ig_wcag_contrast(ig_rgba_over(vs, cur_bg), cur_bg);
             if (cr > best) best = cr;
         }
@@ -568,7 +582,7 @@ static float ig_audit_subtree_max_ui_contrast(const ig_ctx_t *ctx, uint32_t idx,
 
     for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
         if (n->kind[c] == IG_NODE_TEXT) continue;
-        float ccr = ig_audit_subtree_max_ui_contrast(ctx, c, cur_bg);
+        float ccr = ig_audit_subtree_max_ui_contrast(ctx, c, cur_bg, tok);
         if (ccr > best) best = ccr;
     }
     return best;
@@ -661,6 +675,7 @@ static bool ig_audit_node_flow_visible(const ig_ctx_t *ctx, uint32_t idx) {
 static bool ig_audit_node_vis_rect(const ig_ctx_t *ctx, uint32_t idx, ig_rect_t vp, ig_rect_t *out_vis);
 
 static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
+                           const ig_tokens_t *tok,
                            float win_w, float clip_r_x, ig_rgba_t eff_bg,
                            bool inside_scroll_x, bool can_scroll_x, bool inside_scroll_y,
                            bool has_portal_bounds, ig_rect_t portal_r,
@@ -681,6 +696,11 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     const ig_style_ext_t    *sx = ig_node_style_ext_ro(ctx, idx);
     const ig_node_content_t *cn = ig_node_content_ro(ctx, idx);
     const ig_node_a11y_t    *ay = ig_node_a11y_ro(ctx, idx);
+    ig_tokens_t local_tok;
+    if (ctx->accent_scope_count > 0u && sx && sx->has_accent_override) {
+        ig_tokens_build(&local_tok, &ctx->theme, &sx->accent_override);
+        tok = &local_tok;
+    }
     ig_a11y_role_t a11y_role = ig_node_a11y_role(ctx, idx);
     bool has_xf = inside_transform || (sx && sx->has_transform);
     bool is_disabled = inside_disabled || ((a11y_st & IG_A11Y_STATE_DISABLED) != 0u);
@@ -694,10 +714,10 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                         (st->bg_tok == (uint8_t)IG_TOK_SURFACE_SCRIM) ||
                         (li->pos == (uint8_t)IG_POS_ANCHORED);
     bool in_overlay = inside_overlay || self_overlay;
-    float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+    float rem_px = tok->rem_px > 1.0f ? tok->rem_px : 14.0f;
 
     /* Composite effective opaque background for WCAG contrast checking */
-    ig_rgba_t cur_bg = ig_audit_resolve_node_bg(ctx, idx, eff_bg);
+    ig_rgba_t cur_bg = ig_audit_resolve_node_bg(ctx, idx, eff_bg, tok);
 
     /* 0a. Surface visual separation check (IG_AUDIT_SURFACE_UNSEPARATED):
      * Any visible, non-transparent IG_NODE_BOX acting as a distinct surface container must
@@ -715,7 +735,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             ig_rgba_t fill = ig_audit_is_recessed_ctrl(ctx, idx)
                            ? ig_rgba_a(ctx->theme.bg_dark, 1.0f)
                            : ((st->bg_tok != (uint8_t)IG_TOK_NONE)
-                              ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
+                              ? ig_tok_color(tok, (ig_color_tok_t)st->bg_tok)
                               : st->bg_color);
             fill.a *= st->opacity;
             fill_a = fill.a;
@@ -772,14 +792,14 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                                  (sx && sx->shadow.enabled && sx->shadow.color.a * st->opacity >= 0.04f);
                 bool has_blur  = (sx && sx->backdrop_blur_px > 0.5f);
                 ig_rgba_t bd = (st->border_tok != (uint8_t)IG_TOK_NONE)
-                             ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->border_tok)
+                             ? ig_tok_color(tok, (ig_color_tok_t)st->border_tok)
                              : ig_node_border_color_raw(ctx, idx);
                 if (st->border_w >= 0.75f && a11y_role == IG_A11Y_ROLE_BUTTON &&
                     st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE) {
-                    bd = ig_rgba_a(ctx->tokens.fg_primary, ctx->tokens.is_dark ? 0.048f : 0.145f);
+                    bd = ig_rgba_a(tok->fg_primary, tok->is_dark ? 0.048f : 0.145f);
                 }
                 bool has_border = (st->border_w >= 0.75f && (bd.a * st->opacity) >= 0.04f);
-                bool has_light_perim = (!ctx->tokens.is_dark && st->inner_rim_q > 0u && st->border_w < 0.01f);
+                bool has_light_perim = (!tok->is_dark && st->inner_rim_q > 0u && st->border_w < 0.01f);
                 if (!has_tonal && !has_elev && !has_border && !has_light_perim && !has_blur) {
                     char tag[32], msg[128];
                     ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
@@ -908,10 +928,10 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     if (n->kind[idx] == IG_NODE_TEXT && cn && cn->text_len > 0u) {
         if (!is_disabled) {
             ig_rgba_t fg = (cn->fg_tok != IG_TOK_NONE)
-                          ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+                          ? ig_tok_color(tok, cn->fg_tok) : cn->fg_color;
             fg.a *= st->opacity;
             ig_rgba_t eff_fg = ig_rgba_over(fg, cur_bg);
-            float fpx = ig_tok_font_px(&ctx->tokens, cn->type_role);
+            float fpx = ig_tok_font_px(tok, cn->type_role);
             float req = (fpx >= 24.0f) ? 3.0f : 4.5f;
             float cr  = ig_wcag_contrast(eff_fg, cur_bg);
             if (cr + 0.02f < req) {
@@ -925,7 +945,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                     ig_rgba_t span_bg = cur_bg;
                     float span_bg_a = 0.0f;
                     if (sp->bg_tok != IG_TOK_NONE) {
-                        ig_rgba_t sbg = ig_tok_color(&ctx->tokens, sp->bg_tok);
+                        ig_rgba_t sbg = ig_tok_color(tok, sp->bg_tok);
                         sbg.a *= st->opacity;
                         span_bg_a = sbg.a;
                         span_bg = ig_rgba_over(sbg, cur_bg);
@@ -947,7 +967,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                     }
                     ig_rgba_t span_fg = fg;
                     if (sp->fg_tok != IG_TOK_NONE) {
-                        span_fg = ig_tok_color(&ctx->tokens, sp->fg_tok);
+                        span_fg = ig_tok_color(tok, sp->fg_tok);
                         span_fg.a *= st->opacity;
                     } else if (sp->fg_color.a > 0.001f) {
                         span_fg = sp->fg_color;
@@ -1065,7 +1085,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
     /* 3c. Graphical icon non-text contrast >= 3.0:1 (WCAG 1.4.11) */
     if (n->kind[idx] == IG_NODE_ICON && cn && cn->icon != IG_ICON_NONE && visible_box && !is_disabled) {
         ig_rgba_t ifg = (cn->fg_tok != IG_TOK_NONE)
-                       ? ig_tok_color(&ctx->tokens, cn->fg_tok) : cn->fg_color;
+                       ? ig_tok_color(tok, cn->fg_tok) : cn->fg_color;
         ifg.a *= st->opacity;
         if (ifg.a > 0.01f) {
             float icr = ig_wcag_contrast(ig_rgba_over(ifg, cur_bg), cur_bg);
@@ -1122,7 +1142,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         if (visible_box) {
             /* Focus-ring contrast >= 3.0:1 against resolved background (WCAG 2.4.13) */
             if ((a11y_st & IG_A11Y_STATE_FOCUSABLE) && (st->flags & IG_SH_FOCUS_RING)) {
-                ig_rgba_t rf = ctx->tokens.focus_ring;
+                ig_rgba_t rf = tok->focus_ring;
                 float rcr = ig_wcag_contrast(ig_rgba_over(rf, eff_bg), eff_bg);
                 if (rcr + 0.02f < 3.0f) {
                     char tag[32], msg[128];
@@ -1134,7 +1154,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             }
             /* Non-text contrast >= 3.0:1 for form controls & explicit bordered/filled controls (WCAG 1.4.11) */
             if (is_form) {
-                float uicr = ig_audit_subtree_max_ui_contrast(ctx, idx, eff_bg);
+                float uicr = ig_audit_subtree_max_ui_contrast(ctx, idx, eff_bg, tok);
                 /* Per W3C WCAG 2.2 Understanding 1.4.11: an explicitly borderless recessed tonal textbox
                  * (border_w == 0) over a distinct tonal container with visible >=4.5:1 text/placeholder
                  * and a >=3.0:1 focus indicator satisfies 1.4.11 without requiring a 4-sided wireframe outline. */
@@ -1144,7 +1164,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                     (st->border_w < 0.5f || st->border_tok == (uint8_t)IG_TOK_BORDER_SUBTLE) &&
                     (st->bg_kind == (uint8_t)IG_BG_SOLID) &&
                     ig_subtree_has_text(ctx, idx) &&
-                    (ig_wcag_contrast(ig_rgba_over(ctx->tokens.focus_ring, cur_bg), cur_bg) >= 3.0f);
+                    (ig_wcag_contrast(ig_rgba_over(tok->focus_ring, cur_bg), cur_bg) >= 3.0f);
                 if (!borderless_recessed_tb && uicr + 0.02f < 3.0f) {
                     char tag[32], msg[128];
                     ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
@@ -1155,7 +1175,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             } else if (a11y_role == IG_A11Y_ROLE_BUTTON || a11y_role == IG_A11Y_ROLE_TAB ||
                        a11y_role == IG_A11Y_ROLE_MENUITEM || a11y_role == IG_A11Y_ROLE_LINK) {
                 ig_rgba_t fl = (st->bg_tok != (uint8_t)IG_TOK_NONE)
-                              ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
+                              ? ig_tok_color(tok, (ig_color_tok_t)st->bg_tok)
                               : st->bg_color;
                 fl.a *= st->opacity;
                 uint8_t eff_bg_tok = st->bg_tok;
@@ -1176,7 +1196,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                         if (fcr > best_cr) best_cr = fcr;
                     }
                     if (explicit_bd) {
-                        float bcr = ig_audit_node_border_contrast(ctx, idx, eff_bg);
+                        float bcr = ig_audit_node_border_contrast(ctx, idx, eff_bg, tok);
                         if (bcr > best_cr) best_cr = bcr;
                     }
                     if (best_cr > 0.0f && best_cr + 0.02f < 3.0f) {
@@ -1359,7 +1379,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
             c_portal_sx = c_rel ? self_sx : false;
             c_portal_sy = c_rel ? self_sy : false;
         }
-        ig_audit_walk(ctx, c, idx, win_w, next_clip_r_x, cur_bg,
+        ig_audit_walk(ctx, c, idx, tok, win_w, next_clip_r_x, cur_bg,
                        next_scroll_x, next_can_sx, next_scroll_y,
                        next_has_portal, next_portal_r, c_portal_sx, c_portal_sy,
                        has_xf, is_disabled, in_overlay, prev_heading_level, rep);
@@ -1464,6 +1484,7 @@ static void ig_audit_collect_abs_and_focusables(const ig_ctx_t *ctx, uint32_t id
 
 static void ig_audit_theme_ladder(const ig_ctx_t *ctx, ig_node_t root_node, ig_audit_report_t *rep) {
     const ig_tokens_t *tok = &ctx->tokens;
+    if (tok->high_contrast) return; /* HC intentionally uses pure #000/#fff surfaces + strong borders */
     float l_base = ig_audit_cie_lstar(tok->surface_base);
     float l_card = ig_audit_cie_lstar(tok->surface_card);
     float l_elev = ig_audit_cie_lstar(tok->surface_elevated);
@@ -1560,7 +1581,7 @@ bool ig_audit_window(const ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) 
     base_bg.a = 1.0f;
     uint8_t prev_heading = 0u;
     ig_rect_t no_portal = { 0.0f, 0.0f, 0.0f, 0.0f };
-    ig_audit_walk(ctx, ridx, IG_INVALID_IDX, ctx->wins.w[widx], ctx->wins.w[widx],
+    ig_audit_walk(ctx, ridx, IG_INVALID_IDX, &ctx->tokens, ctx->wins.w[widx], ctx->wins.w[widx],
                    base_bg, false, false, false, false, no_portal, false, false,
                    false, false, false, &prev_heading, rep);
 

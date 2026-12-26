@@ -294,6 +294,10 @@ void ig_node_style_ext_release(ig_ctx_t *ctx, uint32_t idx) {
     ig_nodes_soa_t *n = &ctx->nodes;
     uint32_t sidx = n->style_ext_idx[idx];
     if (sidx == IG_INVALID_IDX) return;
+    if (n->style_ext_pool[sidx].has_accent_override) {
+        n->style_ext_pool[sidx].has_accent_override = false;
+        if (ctx->accent_scope_count > 0u) ctx->accent_scope_count--;
+    }
     n->style_ext_idx[idx] = IG_INVALID_IDX;
     (void)ig_u32_free_push(&ctx->alloc, &n->style_ext_free, &n->style_ext_free_count,
                             &n->style_ext_free_cap, sidx);
@@ -1207,6 +1211,52 @@ bool ig_node_is_portal_root(const ig_ctx_t *ctx, ig_node_t node) {
     return (ctx->nodes.layout_hot[idx].flags & IG_LH_PORTAL_ROOT) != 0u;
 }
 
+void ig_node_set_accent(ig_ctx_t *ctx, ig_node_t node, const ig_rgba_t *accent_or_null) {
+    uint32_t idx = 0u;
+    if (!ig_node_resolve(ctx, node, &idx)) return;
+    bool enable = (accent_or_null != NULL && accent_or_null->a > 0.001f);
+    ig_style_ext_t *ext = ig_node_style_ext_mut_if(ctx, idx);
+    bool had = (ext != NULL && ext->has_accent_override);
+    if (enable) {
+        ig_rgba_t col = *accent_or_null;
+        col.a = 1.0f;
+        if (had && ig_rgba_eq(ext->accent_override, col)) return;
+        if (!ext) {
+            ext = ig_node_style_ext_ensure(ctx, idx);
+            if (!ext) return;
+        }
+        ext->accent_override = col;
+        if (!ext->has_accent_override) {
+            ext->has_accent_override = true;
+            ctx->accent_scope_count++;
+        }
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE);
+    } else {
+        if (!had) return;
+        ext->has_accent_override = false;
+        ext->accent_override     = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+        if (ctx->accent_scope_count > 0u) ctx->accent_scope_count--;
+        ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE);
+    }
+}
+
+const ig_tokens_t *ig_node_tokens(const ig_ctx_t *ctx, ig_node_t node, ig_tokens_t *scratch) {
+    if (!ctx) return NULL;
+    if (ctx->accent_scope_count == 0u || !scratch) return &ctx->tokens;
+    uint32_t cur = 0u;
+    if (!ig_node_resolve(ctx, node, &cur)) return &ctx->tokens;
+    uint32_t guard = 0u;
+    while (cur != IG_INVALID_IDX && cur < ctx->nodes.count && ctx->nodes.alive[cur] && guard++ < 128u) {
+        const ig_style_ext_t *ext = ig_node_style_ext_ro(ctx, cur);
+        if (ext && ext->has_accent_override) {
+            ig_tokens_build(scratch, &ctx->theme, &ext->accent_override);
+            return scratch;
+        }
+        cur = ctx->nodes.parent[cur];
+    }
+    return &ctx->tokens;
+}
+
 ig_node_t ig_win_root(const ig_ctx_t *ctx, ig_win_t win) {
     uint32_t idx = 0u;
     if (!ig_win_resolve(ctx, win, &idx)) return IG_NODE_NULL;
@@ -1855,7 +1905,9 @@ void ig_node_set_style(ig_ctx_t *ctx, ig_node_t node, const ig_style_t *style) {
                        ? (uint8_t)(ig_clampf(style->inner_rim, 0.0f, 1.0f) * 255.0f + 0.5f)
                        : 0u;
 
-    bool need_ext = (custom_rad || has_bcol ||
+    const ig_style_ext_t *prev_ext = ig_node_style_ext_ro(ctx, idx);
+    bool keep_accent = (prev_ext != NULL && prev_ext->has_accent_override);
+    bool need_ext = (keep_accent || custom_rad || has_bcol ||
                      style->bg_kind == IG_BG_LINEAR_GRAD || style->bg_kind == IG_BG_RADIAL_GRAD ||
                      style->grad_stop_count > 0u || style->shadow.enabled || style->has_transform ||
                      style->backdrop_blur_px > 0.0f || style->glass_crystal || style->glass_bevel_px > 0.0f ||
@@ -2533,6 +2585,8 @@ void ig_node_set_vector(ig_ctx_t *ctx, ig_node_t node, const ig_path_cmd_t *cmds
     c->vec_fill        = fill;
     c->vec_stroke      = stroke;
     c->vec_stroke_w    = stroke_w;
+    c->vec_fill_tok    = (uint8_t)IG_TOK_NONE;
+    c->vec_stroke_tok  = (uint8_t)IG_TOK_NONE;
     c->vec_path_gen++;
     c->vec_cache_valid = false;
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);

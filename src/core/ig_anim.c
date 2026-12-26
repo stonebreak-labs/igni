@@ -509,12 +509,14 @@ ig_anim_t ig_transition_bg_tok(ig_ctx_t *ctx, ig_node_t node,
     uint32_t idx = ig_anim_find_or_alloc(ctx, node, IG_SIG_NULL, IG_ANIM_PROP_BG_COLOR, &reused);
     if (idx == IG_INVALID_IDX) return IG_ANIM_NULL;
 
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, node, &ltok);
     const ig_style_hot_t *st = &ctx->nodes.style_hot[nidx];
     ig_rgba_t start = st->bg_tok != (uint8_t)IG_TOK_NONE
-                    ? ig_tok_color(&ctx->tokens, (ig_color_tok_t)st->bg_tok)
+                    ? ig_tok_color(tok, (ig_color_tok_t)st->bg_tok)
                     : st->bg_color;
     ig_rgba_t target_col = (target_tok != IG_TOK_NONE)
-                         ? ig_tok_color(&ctx->tokens, target_tok)
+                         ? ig_tok_color(tok, target_tok)
                          : fallback_rgba;
 
     ig_anims_soa_t *m = &ctx->anims;
