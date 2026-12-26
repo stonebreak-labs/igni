@@ -140,7 +140,7 @@ Additional repo build targets:
 ```bash
 make -j release       # Stripped native Linux binaries (408 KB Hello, 1.6 MB Site)
 make -j wasm          # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (610 KB)
+make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (638 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -153,7 +153,7 @@ Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-testing](skills/igni-testing/SKILL.md)** — one-command `igni check --stress-text` + Contact-Sheet PNG, `--strict-hygiene`, `verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one unified pure-C11 binary (`bin/igni`, with 14 headless commands in the `610 KB` static zero-dependency `bin/musl/igni` for CI; `workbench` is native Wayland+Vulkan) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
+All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one unified pure-C11 binary (`bin/igni`, with 14 headless commands in the `638 KB` static zero-dependency `bin/musl/igni` for CI; `workbench` is native Wayland+Vulkan) with machine-readable `--json` output — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Golden 3-Command Agent Loop
 
@@ -211,7 +211,7 @@ Measured on **AMD Ryzen 9 8940HX**, `gcc -O2`, Linux `x86_64` via `make update-b
 | **Headless Core WASM** | `72 KB` (`31 KB` Br) | Freestanding `wasm32`, `-nostdlib` |
 | **Hello App (WASM)** | `239 KB` (`99 KB` Br) | `147 KB` Br total incl. lazy WebGPU host JS (`41 KB` Br) + shaders |
 | **Hello App (Native Linux)** | `408 KB` | Stripped Wayland + Vulkan + embedded SPIR-V |
-| **Static `igni` CLI (`musl`)** | `610 KB` | All 14 headless index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps; native `bin/igni` adds `workbench` for 15) |
+| **Static `igni` CLI (`musl`)** | `638 KB` | All 14 headless index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps; native `bin/igni` adds `workbench` for 15) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser host JS + shaders add `48 KB` Brotli on WebGPU or `36 KB` Br JS on WebGL2, with `igni_web_os.js` lazy-loaded on demand).
 

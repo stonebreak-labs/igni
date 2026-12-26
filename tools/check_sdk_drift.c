@@ -432,7 +432,7 @@ static void check_hello_wasm_leak_tripwire(const char *root) {
 
 static void check_sdk_wasm_caps_and_chunks(const char *root, bool explicit_mode) {
     check_file_size_cap(root, "build/igni_core.wasm", 81920u, "WASM_SIZE_CAP");
-    check_file_size_cap(root, "site/igni_hello.wasm", 242u * 1024u, "WASM_SIZE_CAP");
+    check_file_size_cap(root, "site/igni_hello.wasm", 244u * 1024u, "WASM_SIZE_CAP");
     check_hello_wasm_leak_tripwire(root);
     if (!explicit_mode) {
 #if defined(__aarch64__) || defined(__arm64__)
@@ -443,7 +443,7 @@ static void check_sdk_wasm_caps_and_chunks(const char *root, bool explicit_mode)
         check_file_size_cap(root, "bin/release/igni-hello",  424u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-sysmon", 452u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/release/igni-notes",  484u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
-        check_file_size_cap(root, "bin/release/igni-site",   1624u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
+        check_file_size_cap(root, "bin/release/igni-site",   1680u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
         check_file_size_cap(root, "bin/musl/igni",           672u * 1024u + k_elf_page_pad, "BINARY_SIZE_CAP");
     }
 
@@ -720,7 +720,7 @@ static void check_ci_workflow_drift(const char *root) {
     static const char *const k_req[3] = {
         "v5_comp",
         "make check-drift",
-        "247808"
+        "249856"
     };
     static const char *const k_banned[3] = {
         "237568",

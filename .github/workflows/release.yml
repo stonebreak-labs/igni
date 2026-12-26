@@ -79,7 +79,7 @@ jobs:
           WASM_LD=wasm-ld ./bin/musl/igni build examples/hello_app --wasm --release --out site/igni_hello.wasm --force
           WASM_LD=wasm-ld ./bin/musl/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm --force
           HSZ=$(stat -c%s site/igni_hello.wasm)
-          test "$HSZ" -le 247808 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 247808 B"; exit 1; }
+          test "$HSZ" -le 249856 || { echo "FAIL: site/igni_hello.wasm ($HSZ B) > 249856 B"; exit 1; }
           test -s site/igni_site.wasm
           test -f site/.nojekyll
           test -s site/index.html

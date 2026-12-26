@@ -6,7 +6,7 @@
 
 ## Active Focus: `v0.5.0` — Zero-Boilerplate Craft, Motion, 2D Canvas & First-Shot Agent Intuition
 
-> **Status:** `v0.5.0-M1..M4` (`Items 1–30`) are complete; **`v0.5.0-M5` (`Items 31–38` — Anti-Slop Async, Networking, Live GPU Hot-Swap & Chaos Verification)** is **in progress** prior to founder tag/push sign-off.
+> **Status:** `v0.5.0-M1..M5` (`Items 1–38`) are **code-complete and multi-toolchain verified**; clean-slate Swampbox dogfooding in Ogreland is now active prior to founder tag/push sign-off.
 > **Latest Shipped Release:** **`v0.4.1`** ([GitHub Releases](https://github.com/stonebreak-labs/igni/releases) · [Live Site](https://igni.stonebreak.dev/)) under the MIT License (`linux-x86_64` and `linux-arm64`). Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`**. *(Never `git push` without explicit user approval.)*
 
 ### Non-Negotiable `v0.5.0` Guardrails
@@ -30,8 +30,8 @@
 - [x] **34. Frame-Rate-Invariant Stream & Audio Smoother (`ig_smooth.h`):** Pure-C11 continuous-time asymmetric attack/release (`1 - expf(-dt / tau)`), inter-packet slewing (`30 Hz → 360 Hz` without staircases), exact `O(dt)` kinematic peak-hold gravity, and wrap-safe monotonic phase integration (`0 B` when unused).
 - [x] **35. Core Menu Trigger-Toggle, Anchor Survival & Context-Level Toast Deduplication:** Track `open_anchor` in `ig_context_menu_open_at_node` so re-clicking an open trigger closes cleanly without press-close/click-reopen flicker, snapshot anchor bounds if a parent row updates while open, and deduplicate keyed/identical toasts across transient window remounts (`ig_toast_push_keyed`).
 - [x] **36. Live Mid-Session Wayland `main_device` GPU Hot-Swapping:** Keep `zwp_linux_dmabuf_feedback_v1` open across the Wayland session, maintain a compact CPU RGBA8 shadow table for live `ig_image_t` handles, and seamlessly recreate `VkDevice`, pipelines, glyph atlas, textures, and swapchains on mid-session `main_device` changes with zero lost UI state.
-- [ ] **37. Deep Call-Graph & Anti-Demo-Bypass Rules in `igni lint` & `igni shader check`:** Walk 2+ helper call hops and flag widget loops inside `IG_REACTIVE_SLOT`, flag dual-codepath `demo_mode` branches bypassing `ig_channel_t`, flag un-debounced `on_change` RPC spam, and flag raw `u_time_dpi.x * <uniform>` shader phase jumps (`SH011`).
-- [ ] **38. Built-In Async Chaos, Menu-Toggle, Reopen & Shader-Jitter Gate in `igni check`:** Exercise trigger re-click toggling, rapid double-click idempotency + single-toast assertions, `350 ms` latency + `30 Hz` stream updates while menus are open, root unmount/remount toast-replay checks, and 8-frame `30 Hz` step shader temporal-jitter bounds inside `igni check`, synced across all 4 product surfaces.
+- [x] **37. Deep Call-Graph & Anti-Demo-Bypass Rules in `igni lint` & `igni shader check`:** Walk 2+ helper call hops and flag widget loops inside `IG_REACTIVE_SLOT`, flag dual-codepath `demo_mode` branches bypassing `ig_channel_t`, flag un-debounced `on_change` RPC spam, and flag raw `u_time_dpi.x * <uniform>` shader phase jumps (`SH011`).
+- [x] **38. Built-In Async Chaos, Menu-Toggle, Reopen & Shader-Jitter Gate in `igni check`:** Exercise trigger re-click toggling, rapid double-click idempotency + single-toast assertions, `350 ms` latency + `30 Hz` stream updates while menus are open, root unmount/remount toast-replay checks, and 8-frame `30 Hz` step shader temporal-jitter bounds inside `igni check`, synced across all 4 product surfaces.
 
 ### `v0.5.0` Milestone Execution Table
 
@@ -41,7 +41,7 @@
 | **`v0.5.0-M2` — Component, Vector & `CANVAS_2D` Craft** | `[x]` | Items `5–10` | Slim sliders, 65 icons, `LIST_ITEM`, `INLINE_EDIT`, custom-row `DND_LIST`, `CANVAS_2D`, dual-image shaders, and scoped accent verified (`0 B` leak in `igni_hello.wasm`). |
 | **`v0.5.0-M3` — Typography, Subpixel, Emoji & Desktop Pacing** | `[x]` | Items `15–24` | Spacing-locked 4-phase OLED grayscale + auto Wayland 3× LCD subpixel, baseline/tabular/`ARC_TEXT`, Color Emoji, Wayland IME, 360 Hz pacing, and `fit_content_h` verified. |
 | **`v0.5.0-M4` — First-Shot Agent CLI, Motion Gates & Dogfooding** | `[x]` | Items `25–30` | `igni check` live-tick + `--ref` + rendered-pixel audit, anti-off-road lint, 5 blueprints, `--detach` Workbench, `make check-drift` split, and upgraded examples/flagship site. |
-| **`v0.5.0-M5` — Robust Async, Live GPU Hot-Swap & Anti-Slop Gate** | `[ ]` | Items `31–38` | `ig_action_t`, `IG_RESOURCE_VIEW`, `ig_channel_t` + replay/chaos, `ig_smooth.h`, menu toggle/toast fixes, live Wayland `VkDevice` hot-swap, deep lint + `igni check` chaos gate green across all 5 toolchains (`0 B` leak in `igni_hello.wasm`) & proven by clean-slate Swampbox re-port. |
+| **`v0.5.0-M5` — Robust Async, Live GPU Hot-Swap & Anti-Slop Gate** | `[x]` | Items `31–38` | `ig_action_t`, `IG_RESOURCE_VIEW`, `ig_channel_t` + replay/chaos, `ig_smooth.h`, menu toggle/toast fixes, live Wayland `VkDevice` hot-swap, deep lint + `igni check` chaos gate green across all 5 toolchains (`0 B` leak in `igni_hello.wasm`) & entering clean-slate Swampbox dogfooding. |
 
 ---
 
