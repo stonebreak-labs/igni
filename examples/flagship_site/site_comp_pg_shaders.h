@@ -50,7 +50,7 @@ static void cw_dual_tex_swap_b(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_shader_t sh = cw_register_dual_tex_shader(ctx);
     if (ig_shader_is_null(sh)) return;
 
@@ -125,12 +125,13 @@ static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
         });
     }
     ig_effect_create(ctx, cw_dual_tex_sync, rt);
+    }
 }
 #endif
 
 /* ── Page 10 (Shader Canvas) ── */
 static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_sh_modes[3] = { "Spectrum", "Waveform", "Radial" };
     ig_shader_t sh = site_music_viz_register(ctx);
     cw_sh_rt_t *srt = (cw_sh_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_sh_rt_t));
@@ -147,9 +148,9 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
         .gap      = ig_rem(0.75f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.75f, 0.50f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.75f, 0.50f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.45f,
         }) {
             ig_node_t st_host = ig_builder_parent(ctx);
             ig_node_t *st_ud = (ig_node_t *)ig_scope_alloc(ctx, sizeof(ig_node_t));
@@ -167,7 +168,7 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
                 .labels = k_sh_modes, .count = 3u, .active = app->cw_sh_mode,
                 .a11y_label = "Shader Canvas visualizer mode",
             });
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(11.2f), .no_shrink = true } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_rem(11.2f), .no_shrink = true }) {
                 IG_TOGGLE_SWITCH(&(ig_switch_t){
                     .label = "Play / Pause",
                     .checked = app->cw_sh_playing,
@@ -176,9 +177,9 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
         }
 
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_rem(compact ? 11.5f : 14.0f), .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1 },
+            .w = ig_pct(100.0f), .h = ig_rem(compact ? 11.5f : 14.0f), .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
         }) {
             float init_p[IG_SHADER_MAX_PARAMS];
             site_viz_pack_params(srt ? &srt->sim : NULL,
@@ -229,13 +230,14 @@ static void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *app, bool compa
 #else
     (void)compact;
 #endif
+    }
 }
 
 /* ── Page 11 (Shader Playground) ── */
 static void cw_mount_pg_shader_playground(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
 #if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_SHADER_PG)
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_sig_t freq_sig = ig_sig_f32(ctx, 2.20f);
     ig_sig_t glow_sig = ig_sig_f32(ctx, 1.05f);
 
@@ -280,6 +282,7 @@ static void cw_mount_pg_shader_playground(ig_ctx_t *ctx, site_app_t *app, bool c
                 .min_val = 0.30f, .max_val = 1.80f, .step = 0.05f,
             });
         }
+    }
     }
 #else
     (void)ctx; (void)app;

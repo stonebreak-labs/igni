@@ -833,8 +833,8 @@ static void test_divider_fixed_scroll_and_zero_side_effects(void) {
     IG_MOUNT(ctx, droot) {
         IG_TEXT("Compact Popout", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) },
-            .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE }
+            .w = ig_pct(100.0f), .h = ig_px(1.0f),
+            .bg_tok = IG_TOK_BORDER_SUBTLE
         }) {}
         IG_BUTTON(&(ig_btn_t){ .label = "Apply", .variant = IG_BTN_SOLID });
     }

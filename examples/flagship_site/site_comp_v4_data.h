@@ -401,7 +401,7 @@ static void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app_t *app, bool 
                         .kind = IG_SKELETON_CIRCLE, .w = ig_rem(2.75f), .active_sig = rt->anim_sig,
                         .a11y_label = "Avatar skeleton placeholder",
                     });
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f) } }) {
+                    IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f) }) {
                         IG_SKELETON(&(ig_skeleton_t){
                             .kind = IG_SKELETON_TEXT, .lines = 3u, .active_sig = rt->anim_sig,
                             .a11y_label = "Paragraph text skeleton placeholder",

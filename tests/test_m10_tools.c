@@ -1074,18 +1074,21 @@ static void test_lint_cli(void) {
     fp = fopen(card_bad_file, "wb");
     if (fp) {
         fputs(
+            "#include <igni/short.h>\n"
             "static void bad_card_view(ig_ctx_t *ctx) {\n"
             "    IG_BOX(&(ig_box_t){\n"
-            "        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },\n"
+            "        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f,\n"
             "    }) {}\n"
             "    /* Opt-out must pass */\n"
             "    IG_BOX(&(ig_box_t){\n"
-            "        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE }, /* ig-lint-ok: test */\n"
+            "        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE, /* ig-lint-ok: test */\n"
             "    }) {}\n"
             "    /* Clean Stonebreak Core card must pass */\n"
             "    IG_BOX(&(ig_box_t){\n"
-            "        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE, .inner_rim = 0.145f },\n"
+            "        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE, .inner_rim = 0.145f,\n"
             "    }) {}\n"
+            "    /* Flat short.h BOX() must also catch SURFACE_CARD + BORDER_SUBTLE */\n"
+            "    BOX(.bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE) {}\n"
             "}\n", fp);
         fclose(fp);
     }
@@ -1094,9 +1097,10 @@ static void test_lint_cli(void) {
     CHECK(cr.rc == 1 && cr.out && is_valid_json(cr.out) &&
           strstr(cr.out, "\"CARD_RAW_BORDER\"") != NULL &&
           strstr(cr.out, "\"line\":3") != NULL &&
+          strstr(cr.out, "\"line\":15") != NULL &&
           strstr(cr.out, "\"line\":7") == NULL &&
           strstr(cr.out, "\"line\":11") == NULL,
-          "igni lint CARD_RAW_BORDER catches SURFACE_CARD+BORDER_SUBTLE while honoring ig-lint-ok & clean cards");
+          "igni lint CARD_RAW_BORDER catches flat IG_BOX and short.h BOX SURFACE_CARD+BORDER_SUBTLE while honoring ig-lint-ok & clean cards");
     proc_free(&cr);
     unlink(card_bad_file);
 
@@ -1109,7 +1113,7 @@ static void test_lint_cli(void) {
         const char *fake_theme = "/tmp/ig_m10_core_lint/src/core/ig_theme.c";
         FILE *cfp = fopen(fake_comp, "wb");
         if (cfp) {
-            fputs("static void f(void) { ig_box_t b = { .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE } }; (void)th->fg_muted; }\n", cfp);
+            fputs("static void f(void) { ig_box_t b = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_SUBTLE }; (void)th->fg_muted; }\n", cfp);
             fclose(cfp);
         }
         FILE *tfp = fopen(fake_theme, "wb");
@@ -1696,7 +1700,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
               "static void m_mount(ig_ctx_t *ctx, ig_node_t root, void *st) {\n"
               "    (void)st;\n"
               "    IG_MOUNT(ctx, root) {\n"
-              "        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.5f) } }) {\n"
+              "        IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.5f) }) {\n"
               "            IG_BUTTON(&(ig_btn_t){ .label = M12_BANNER_TEXT, .variant = IG_BTN_SOLID });\n"
               "        }\n"
               "    }\n"
@@ -1921,8 +1925,8 @@ static void test_wcag22_mechanical_and_explorer(void) {
 
                     /* Form control missing programmatic a11y_label (A11Y_LABEL_EMPTY) */
                     ig_node_t bad_tb = ig_build_box(ctx, &(ig_box_t){
-                        .layout = { .w = ig_rem(14.0f), .h = ig_rem(2.4f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f },
+                        .w = ig_rem(14.0f), .h = ig_rem(2.4f),
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f,
                         .role   = IG_A11Y_ROLE_TEXTBOX,
                     });
                     ig_a11y_set_states(ctx, bad_tb, IG_A11Y_STATE_FOCUSABLE, true);
@@ -1934,12 +1938,12 @@ static void test_wcag22_mechanical_and_explorer(void) {
                     }
 
                     /* Tall spacer to test reduced-motion smooth scroll snap */
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(60.0f) } }) {}
+                    IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(60.0f) }) {}
                 }
             }
             /* High-z floating sticky bar overlapping the top 280px to obscure btn_cov */
             obs_bar = ig_build_box(ctx, &(ig_box_t){
-                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .z_index = 400 },
+                .bg_tok = IG_TOK_SURFACE_ELEVATED, .z_index = 400,
                 .a11y_label = "Sticky Overlay",
             });
             {
@@ -2066,18 +2070,18 @@ static void test_wcag22_mechanical_and_explorer(void) {
                 "    (void)ud;\n"
                 "    st_t *s = (st_t *)ig_scope_calloc(ctx, 1u, sizeof(st_t));\n"
                 "    IG_MOUNT(ctx, ig_win_root(ctx, win)) {\n"
-                "        IG_BOX(&(ig_box_t){ .layout = { .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(1.5f), .gap = ig_rem(1.0f) }, .style = { .bg_tok = IG_TOK_SURFACE_BASE } }) {\n"
+                "        IG_BOX(&(ig_box_t){ .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(1.5f), .gap = ig_rem(1.0f), .bg_tok = IG_TOK_SURFACE_BASE }) {\n"
                 "            IG_BUTTON(&(ig_btn_t){ .label = \"Covered Top Button\", .variant = IG_BTN_SOLID });\n"
                 "            IG_BUTTON(&(ig_btn_t){ .label = \"Open Popover\", .variant = IG_BTN_SURFACE, .on_click = on_open, .ud = s });\n"
                 "            IG_BUTTON(&(ig_btn_t){ .label = \"Bottom Button\", .variant = IG_BTN_SURFACE });\n"
                 "        }\n"
                 "        ig_node_t obs = ig_build_box(ctx, &(ig_box_t){\n"
-                "            .style = { .bg_tok = IG_TOK_SURFACE_CARD, .z_index = 400 },\n"
+                "            .bg_tok = IG_TOK_SURFACE_CARD, .z_index = 400,\n"
                 "            .a11y_label = \"Obscuring Sticky Header\",\n"
                 "        });\n"
                 "        { ig_layout_in_t li = ig_layout_in_default(); li.pos = IG_POS_ABSOLUTE; li.inset_x = ig_px(0.0f); li.inset_y = ig_px(0.0f); li.width = ig_pct(100.0f); li.height = ig_rem(5.0f); ig_node_set_layout(ctx, obs, &li); }\n"
                 "        s->trap_box = ig_build_box(ctx, &(ig_box_t){\n"
-                "            .style = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f, .z_index = 500 },\n"
+                "            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f, .z_index = 500,\n"
                 "            .role  = IG_A11Y_ROLE_DIALOG, .a11y_label = \"Broken Non-Modal Trap\",\n"
                 "        });\n"
                 "        { ig_layout_in_t li = ig_layout_in_default(); li.display = IG_DISPLAY_NONE; li.pos = IG_POS_ABSOLUTE; li.inset_x = ig_rem(10.0f); li.inset_y = ig_rem(10.0f); li.dir = IG_DIR_COL; li.pad = ig_pad_rem(0.75f); li.gap_y = ig_rem(0.5f); ig_node_set_layout(ctx, s->trap_box, &li); }\n"
@@ -3653,8 +3657,8 @@ static void test_m12_shader_include_order_and_ctl_rclick_parity(void) {
                       "    };\n"
                       "    MOUNT_WIN(ctx, win) {\n"
                       "        COL(.pad = pad_rem(1.0f), .gap = rem(0.75f), .w = pct(100.0f), .h = pct(100.0f)) {\n"
-                      "            BOX(.layout = { .w = rem(14.0f), .h = rem(4.0f), .pad = pad_rem(0.75f) },\n"
-                      "                .style = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f },\n"
+                      "            BOX(.w = rem(14.0f), .h = rem(4.0f), .pad = pad_rem(0.75f),\n"
+                      "                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f,\n"
                       "                .a11y_label = \"Context Target\", .interactive = true,\n"
                       "                .on_right_click = on_rc, .ud = s,\n"
                       "                .menu_items = k_menu, .menu_count = 2u) {\n"

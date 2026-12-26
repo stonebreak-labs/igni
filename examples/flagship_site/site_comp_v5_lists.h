@@ -103,7 +103,7 @@ static void cw_v5_list_on_inspect_btn(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_v5_list_mount_trailing(ig_ctx_t *ctx, void *ud) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     cw_v5_row_ud_t *ru = (cw_v5_row_ud_t *)ud;
     if (!ru || !ru->rt || ru->idx >= CW_V5_LIST_N) return;
     char pin_lbl[64], ins_lbl[64];
@@ -121,6 +121,7 @@ static void cw_v5_list_mount_trailing(ig_ctx_t *ctx, void *ud) {
             .a11y_label = ins_lbl, .tooltip = "Focus item for rename",
             .show_on_parent_hover = true, .on_click = cw_v5_list_on_inspect_btn, .ud = ru,
         });
+    }
     }
 }
 
@@ -164,7 +165,7 @@ static void cw_v5_rename_cancel(ig_ctx_t *ctx, void *ud) {
 
 /* ── Card 1: IG_LIST_ITEM, IG_INLINE_EDIT & Scoped ig_keymap_t ── */
 static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     rt->keymap = ig_keymap_create(ctx, rt->app->win);
     if (rt->keymap) {
         ig_keymap_add(rt->keymap, &(ig_cmd_spec_t){
@@ -194,10 +195,10 @@ static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
         .gap      = ig_rem(0.70f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.55f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                        .pad = ig_pad_xy_rem(0.75f, 0.55f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.50f,
         }) {
             IG_TEXT("Inline Rename (F2 or Double-Click):", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
@@ -242,6 +243,7 @@ static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
         IG_TEXT_BIND(rt->list_status_sig, &(ig_text_t){
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
         });
+    }
     }
 }
 
@@ -312,11 +314,11 @@ static void cw_v5_vgrid_mount_cell(ig_ctx_t *ctx, ig_node_t cell_container,
 
     IG_MOUNT(ctx, cell_container) {
         ig_node_t card = ig_build_box(ctx, &(ig_box_t){
-            .layout     = { .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
+            .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
                             .pad = ig_pad_rem(0.60f), .gap = ig_rem(0.25f),
-                            .w = ig_pct(100.0f), .h = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
-            .style      = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1,
-                            .radius_rem = 0.55f, .inner_rim = 0.14f },
+                            .w = ig_pct(100.0f), .h = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER,
+            .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1,
+                            .radius_rem = 0.55f, .inner_rim = 0.14f,
             .role       = IG_A11Y_ROLE_CELL,
             .a11y_label = a11y_s,
         });
@@ -372,7 +374,7 @@ static void cw_v5_vgrid_on_scroll(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_node_t grid_wrap = IG_NODE_NULL;
     ig_node_t grid_scroll = IG_NODE_NULL;
 
@@ -396,9 +398,9 @@ static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true,
         });
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_rem(18.0f), .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.55f },
+            .w = ig_pct(100.0f), .h = ig_rem(18.0f), .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.55f,
         }) {
             grid_wrap = ig_builder_parent(ctx);
             ig_vgrid_nodes_t vgn = IG_VGRID(&(ig_vgrid_t){
@@ -426,6 +428,7 @@ static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
         ig_node_on(ctx, grid_scroll, IG_EV_SCROLL, false, cw_v5_vgrid_on_scroll, rt);
     }
     ig_effect_create(ctx, cw_v5_grid_sync_effect, rt);
+    }
 }
 
 /* ── Page 16 Entrypoint ── */

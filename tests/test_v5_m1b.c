@@ -51,8 +51,8 @@ static void test_declarative_positioning_and_hot_slab(void) {
     CHECK(sizeof(ig_layout_hot_t) == 64u, "hot_slab: ig_layout_hot_t == 64 B");
     CHECK(sizeof(ig_style_hot_t)  == 40u, "hot_slab: ig_style_hot_t == 40 B");
 
-    ig_box_style_spec_t zero_st = { 0 };
-    CHECK(zero_st.pointer_events == IG_PE_AUTO, "zero-init pointer_events defaults to IG_PE_AUTO");
+    ig_box_t zero_box = { 0 };
+    CHECK(zero_box.pointer_events == IG_PE_AUTO, "zero-init pointer_events defaults to IG_PE_AUTO");
 
     ig_ctx_t *ctx = ig_ctx_create();
     ig_win_t  win = ig_win_create(ctx, "PosTest", 400.0f, 300.0f, 1.0f);
@@ -69,43 +69,39 @@ static void test_declarative_positioning_and_hot_slab(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_pct(100.0f), .dir = IG_DIR_COL },
+            .w = ig_pct(100.0f), .h = ig_pct(100.0f), .dir = IG_DIR_COL,
         }) {
             under_box = ig_builder_parent(ctx);
 
             IG_BOX(&(ig_box_t){
-                .layout = { .pos = IG_POS_ABSOLUTE, .inset = ig_pad_px(0.0f) },
-                .style  = { .pointer_events = IG_PE_NONE },
+                .pos = IG_POS_ABSOLUTE, .inset = ig_pad_px(0.0f),
+                .pointer_events = IG_PE_NONE,
             }) { full_bleed = ig_builder_parent(ctx); }
 
             IG_BOX(&(ig_box_t){
-                .layout = {
-                    .pos   = IG_POS_ABSOLUTE,
+                                    .pos   = IG_POS_ABSOLUTE,
                     .inset = { .top = ig_px(10.0f), .right = ig_px(20.0f), /* ig-lint-ok: exact px geometry assertion */
                                .bottom = ig_px(30.0f), .left = ig_px(40.0f) }, /* ig-lint-ok: exact px geometry assertion */
-                },
-                .style  = { .pointer_events = IG_PE_NONE },
+                .pointer_events = IG_PE_NONE,
             }) { stretched = ig_builder_parent(ctx); }
 
             IG_BOX(&(ig_box_t){
-                .layout = {
-                    .pos   = IG_POS_ABSOLUTE,
+                                    .pos   = IG_POS_ABSOLUTE,
                     .inset = { .right = ig_px(12.0f), .bottom = ig_px(16.0f) }, /* ig-lint-ok: exact px geometry assertion */
                     .w     = ig_px(80.0f), /* ig-lint-ok: exact px geometry assertion */
                     .h     = ig_px(40.0f), /* ig-lint-ok: exact px geometry assertion */
-                },
-                .style  = { .pointer_events = IG_PE_NONE, .z_index = 5 },
+                .pointer_events = IG_PE_NONE, .z_index = 5,
             }) {
                 br_box  = ig_builder_parent(ctx);
                 pe_none = br_box;
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_px(320.0f), .aspect_ratio = 16.0f / 9.0f }, /* ig-lint-ok: exact 16:9 px assertion */
+                .w = ig_px(320.0f), .aspect_ratio = 16.0f / 9.0f, /* ig-lint-ok: exact 16:9 px assertion */
             }) { ar_w_box = ig_builder_parent(ctx); }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .h = ig_px(50.0f), .aspect_ratio = 2.0f }, /* ig-lint-ok: exact 2:1 px assertion */
+                .h = ig_px(50.0f), .aspect_ratio = 2.0f, /* ig-lint-ok: exact 2:1 px assertion */
             }) { ar_h_box = ig_builder_parent(ctx); }
 
             IG_BOX(&(ig_box_t){
@@ -194,9 +190,9 @@ static void test_sticky_scroll_headers(void) {
             sc = ig_builder_parent(ctx);
 
             IG_BOX(&(ig_box_t){
-                .layout   = { .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
-                              .w = ig_pct(100.0f), .h = ig_px(40.0f) }, /* ig-lint-ok: exact sticky row px */
-                .style    = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
+                .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                              .w = ig_pct(100.0f), .h = ig_px(40.0f), /* ig-lint-ok: exact sticky row px */
+                .bg_tok = IG_TOK_SURFACE_ELEVATED,
                 .on_click = on_sticky_hdr_click,
                 .ud       = &cb,
             }) {
@@ -206,8 +202,8 @@ static void test_sticky_scroll_headers(void) {
 
             for (int i = 0; i < 5; i++) {
                 IG_BOX(&(ig_box_t){
-                    .layout   = { .w = ig_pct(100.0f), .h = ig_px(40.0f) }, /* ig-lint-ok: exact sticky row px */
-                    .style    = { .bg_tok = IG_TOK_SURFACE_CARD },
+                    .w = ig_pct(100.0f), .h = ig_px(40.0f), /* ig-lint-ok: exact sticky row px */
+                    .bg_tok = IG_TOK_SURFACE_CARD,
                     .on_click = on_sticky_row_click,
                     .ud       = &cb,
                 }) {
@@ -217,9 +213,9 @@ static void test_sticky_scroll_headers(void) {
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
-                            .w = ig_pct(100.0f), .h = ig_px(40.0f) }, /* ig-lint-ok: exact sticky row px */
-                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
+                .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                            .w = ig_pct(100.0f), .h = ig_px(40.0f), /* ig-lint-ok: exact sticky row px */
+                .bg_tok = IG_TOK_SURFACE_ELEVATED,
             }) {
                 hdr2 = ig_builder_parent(ctx);
                 IG_TEXT("Section B", &(ig_text_t){ .role = IG_TYPE_H3 });
@@ -227,8 +223,8 @@ static void test_sticky_scroll_headers(void) {
 
             for (int i = 0; i < 8; i++) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .h = ig_px(40.0f) }, /* ig-lint-ok: exact sticky row px */
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                    .w = ig_pct(100.0f), .h = ig_px(40.0f), /* ig-lint-ok: exact sticky row px */
+                    .bg_tok = IG_TOK_SURFACE_CARD,
                 }) {
                     IG_TEXT("Section B item", &(ig_text_t){ .role = IG_TYPE_BODY });
                 }
@@ -328,8 +324,8 @@ static void test_interactive_and_hover_reveal(void) {
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_COL(&(ig_col_t){ .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) }) {
             IG_BOX(&(ig_box_t){
-                .layout          = { .w = ig_rem(16.0f), .h = ig_rem(3.0f), .pad = ig_pad_rem(0.5f) },
-                .style           = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.4f },
+                .w = ig_rem(16.0f), .h = ig_rem(3.0f), .pad = ig_pad_rem(0.5f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.4f,
                 .a11y_label      = "Interactive box",
                 .on_click        = inter_on_click,
                 .on_double_click = inter_on_dbl,
@@ -517,8 +513,8 @@ static void flip_mount_row(ig_ctx_t *ctx, ig_node_t row_wrap, uint64_t key, ig_s
     if (key >= 1u && key <= 3u) fl->row_nodes[key - 1u] = row_wrap;
     IG_MOUNT(ctx, row_wrap) {
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_rem(14.0f), .h = ig_rem(2.75f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+            .w = ig_rem(14.0f), .h = ig_rem(2.75f),
+            .bg_tok = IG_TOK_SURFACE_CARD,
         }) {
             IG_TEXT("Keyed row", &(ig_text_t){ .role = IG_TYPE_BODY });
         }
@@ -739,7 +735,7 @@ static void test_m1b_regressions_menu_sticky_aspect(void) {
                         .w = ig_px(64.0f), .h = ig_px(32.0f), .decorative = true, /* ig-lint-ok: test image */
                     });
                 }
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(600.0f) } }) {} /* ig-lint-ok: scroll body */
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_px(600.0f) }) {} /* ig-lint-ok: scroll body */
             }
         }
         ig_layout_solve(ctx, win);
@@ -762,22 +758,22 @@ static void test_m1b_regressions_menu_sticky_aspect(void) {
             IG_SCROLL(&(ig_scroll_t){ .w = ig_pct(100.0f), .h = ig_px(200.0f), .scroll_y = true }) { /* ig-lint-ok: test viewport */
                 sc = ig_builder_parent(ctx);
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
                                 .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
-                                .w = ig_pct(100.0f), .h = ig_px(56.0f), .clip_overflow = true }, /* ig-lint-ok: header height */
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                                .w = ig_pct(100.0f), .h = ig_px(56.0f), .clip_overflow = true, /* ig-lint-ok: header height */
+                    .bg_tok = IG_TOK_SURFACE_CARD,
                 }) {
                     hdr = ig_builder_parent(ctx);
                     btn = IG_BUTTON(&(ig_btn_t){
                         .label = "Pin", .on_click = on_sticky_btn_click, .ud = &btn_hits,
                     });
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f), .min_w = ig_px(0.0f) } }) {
+                    IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f), .min_w = ig_px(0.0f) }) {
                         txt = IG_TEXT("Very long sticky section header title that should ellipsize cleanly", &(ig_text_t){
                             .role = IG_TYPE_BODY, .overflow = IG_TEXT_ELLIPSIS,
                         });
                     }
                 }
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(600.0f) } }) {} /* ig-lint-ok: scroll body */
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_px(600.0f) }) {} /* ig-lint-ok: scroll body */
             }
         }
         ig_layout_solve(ctx, win);
@@ -818,10 +814,10 @@ static void test_m1b_regressions_menu_sticky_aspect(void) {
         ig_node_t b_inf = IG_NODE_NULL, b_nan = IG_NODE_NULL;
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_px(100.0f), .h = ig_px(40.0f), .aspect_ratio = (float)INFINITY }, /* ig-lint-ok: test size */
+                .w = ig_px(100.0f), .h = ig_px(40.0f), .aspect_ratio = (float)INFINITY, /* ig-lint-ok: test size */
             }) { b_inf = ig_builder_parent(ctx); }
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_px(100.0f), .h = ig_px(40.0f), .aspect_ratio = (float)NAN }, /* ig-lint-ok: test size */
+                .w = ig_px(100.0f), .h = ig_px(40.0f), .aspect_ratio = (float)NAN, /* ig-lint-ok: test size */
             }) { b_nan = ig_builder_parent(ctx); }
         }
         ig_layout_solve(ctx, win);
@@ -848,7 +844,7 @@ static void test_m1b_regressions_flip_and_modal_settle(void) {
     ig_node_t modal_dlg = IG_NODE_NULL;
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
-        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f) } }) {
+        IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .w = ig_pct(100.0f) }) {
             ig_for(ctx, ig_builder_parent(ctx), list_sig, flip_count_fn, flip_key_fn, flip_mount_row, &fl);
         }
         IG_MODAL(&(ig_modal_t){ .title = "Settle Test", .open = modal_open }) {
@@ -956,8 +952,8 @@ static void test_bg_transition_token_audit_regression(void) {
                     .labels = k_seg_labels, .count = 3u, .active = seg_sig.sig, .a11y_label = "Mode",
                 });
                 IG_BOX(&(ig_box_t){
-                    .layout      = { .w = ig_rem(18.0f), .h = ig_rem(3.0f), .pad = ig_pad_rem(0.5f) },
-                    .style       = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.4f },
+                    .w = ig_rem(18.0f), .h = ig_rem(3.0f), .pad = ig_pad_rem(0.5f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.4f,
                     .interactive = true,
                     .on_click    = noop_inter_click,
                     .a11y_label  = "Card action row",
@@ -1086,8 +1082,8 @@ static void test_bg_transition_token_audit_regression(void) {
         ig_rgba_t low_cr = ig_rgba_mix(ig_ctx_tokens(ctx)->surface_base, ig_rgba(1.0f, 1.0f, 1.0f, 1.0f), 0.12f);
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
-                .layout     = { .w = ig_rem(10.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.4f) },
-                .style      = { .bg_color = low_cr, .radius_rem = 0.4f },
+                .w = ig_rem(10.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.4f),
+                .bg_color = low_cr, .radius_rem = 0.4f,
                 .role       = IG_A11Y_ROLE_BUTTON,
                 .a11y_label = "Low contrast custom fill",
             }) {

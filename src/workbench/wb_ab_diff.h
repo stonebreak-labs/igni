@@ -368,12 +368,10 @@ static void wb_ab_rebuild_diff_outlines(ig_wb_t *wb) {
             ig_rgba_t tint = tok ? ig_rgba_a(ig_tok_color(tok, btok), fill_alpha)
                                  : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
             ig_node_t box = ig_build_box(wb->ctx, &(ig_box_t){
-                .style = {
-                    .bg_color   = tint,
+                                    .bg_color   = tint,
                     .border_tok = btok,
                     .border_w   = 1.5f,
                     .radius_rem = 0.38f,
-                },
             });
             ig_layout_in_t li = ig_layout_in_default();
             li.display = IG_DISPLAY_NONE;

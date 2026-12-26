@@ -77,8 +77,8 @@ static void m2_on_open_secondary(ig_ev_t *ev, void *ud) {
     ig_node_t root = ig_win_root(ev->ctx, m->secondary_win);
     IG_MOUNT(ev->ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_CARD(&(ig_card_t){
                 .title = "Secondary Window",
@@ -130,9 +130,9 @@ static void m2_on_open_popup(ig_ev_t *ev, void *ud) {
     ig_node_t root = ig_win_root(ev->ctx, m->popup_win);
     IG_MOUNT(ev->ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.45f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_STRONG,
-                        .border_w = 1.0f, .radius_rem = 0.65f, .elev = IG_ELEV_3 },
+            .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.45f),
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_STRONG,
+                        .border_w = 1.0f, .radius_rem = 0.65f, .elev = IG_ELEV_3,
             .role   = IG_A11Y_ROLE_MENU, .a11y_label = "Native Popup Menu",
         }) {
             IG_TEXT("Compositor xdg_popup", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG });
@@ -184,16 +184,16 @@ static void m2_showcase_mount(ig_ctx_t *ctx, ig_win_t win, m2_showcase_t *m) {
     ig_node_t root = ig_win_root(ctx, win);
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .pad = ig_pad_rem(0.85f), .gap = ig_rem(0.75f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .pad = ig_pad_rem(0.85f), .gap = ig_rem(0.75f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni M2 Showcase",
         }) {
             /* ── Top Header Bar (full-width, snug height — zero vertical stretch!) ── */
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.65f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_rem(2.1f), .h = ig_rem(2.1f), .align_x = IG_CENTER, .align_y = IG_CENTER },
-                        .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.55f, .elev = IG_ELEV_1 },
+                        .w = ig_rem(2.1f), .h = ig_rem(2.1f), .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.55f, .elev = IG_ELEV_1,
                     }) {
                         IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){ .size_rem = 1.2f, .fg_tok = IG_TOK_ACCENT_ON });
                     }
@@ -262,16 +262,16 @@ static void m2_showcase_mount(ig_ctx_t *ctx, ig_win_t win, m2_showcase_t *m) {
                 }) {
                     /* Vivid multi-stop gradient backdrop stage */
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_pct(100.0f), .min_h = ig_rem(8.5f),
-                                    .pad = ig_pad_rem(0.75f), .align_x = IG_CENTER, .align_y = IG_CENTER },
+                        .w = ig_pct(100.0f), .min_h = ig_rem(8.5f),
+                                    .pad = ig_pad_rem(0.75f), .align_x = IG_CENTER, .align_y = IG_CENTER,
                     }) {
                         m->blur_stage_node = ig_builder_parent(ctx);
                         /* Translucent frosted-glass card floating over vivid linear gradient */
                         IG_BOX(&(ig_box_t){
-                            .layout = { .w = ig_pct(88.0f), .pad = ig_pad_xy_rem(0.85f, 0.6f), .gap = ig_rem(0.25f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
+                            .w = ig_pct(88.0f), .pad = ig_pad_xy_rem(0.85f, 0.6f), .gap = ig_rem(0.25f),
+                            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
                                         .border_w = 1.0f, .radius_rem = 0.65f, .elev = IG_ELEV_3,
-                                        .backdrop_blur = 18.0f },
+                                        .backdrop_blur = 18.0f,
                         }) {
                             m->blur_card_node = ig_builder_parent(ctx);
                             IG_TEXT("Multi-Pass Dual Kawase Blur",
@@ -333,10 +333,10 @@ static void m2_showcase_mount(ig_ctx_t *ctx, ig_win_t win, m2_showcase_t *m) {
                             };
                             for (uint32_t k = 0u; k < 16u; k++) {
                                 IG_BOX(&(ig_box_t){
-                                    .layout = { .w = ig_rem(1.85f), .h = ig_rem(1.85f),
-                                                .align_x = IG_CENTER, .align_y = IG_CENTER },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                                .border_w = 1.0f, .radius_rem = 0.4f },
+                                    .w = ig_rem(1.85f), .h = ig_rem(1.85f),
+                                                .align_x = IG_CENTER, .align_y = IG_CENTER,
+                                    .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                                .border_w = 1.0f, .radius_rem = 0.4f,
                                 }) {
                                     IG_ICON(k_icons[k], &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IG_TOK_FG_PRIMARY });
                                 }
@@ -354,10 +354,10 @@ static void m2_showcase_mount(ig_ctx_t *ctx, ig_win_t win, m2_showcase_t *m) {
                 }) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.85f), .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .w = ig_rem(12.6f), .h = ig_rem(4.6f),
-                                        .pad = ig_pad_rem(0.75f), .align_x = IG_CENTER, .align_y = IG_CENTER },
-                            .style  = { .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.5f,
-                                        .radius_rem = 0.65f, .elev = IG_ELEV_2 },
+                            .w = ig_rem(12.6f), .h = ig_rem(4.6f),
+                                        .pad = ig_pad_rem(0.75f), .align_x = IG_CENTER, .align_y = IG_CENTER,
+                            .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.5f,
+                                        .radius_rem = 0.65f, .elev = IG_ELEV_2,
                         }) {
                             m->spring_badge_node = ig_builder_parent(ctx);
                             IG_TEXT("Rotated GPU Layer", &(ig_text_t){ .role = IG_TYPE_H3, .fg_color = ig_rgba_hex("#f8fafc", 1.0f) });

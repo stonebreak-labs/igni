@@ -207,8 +207,8 @@ static void ex_swamp_mount_eq_drawer(ig_ctx_t *ctx, site_app_t *app) {
                                    .variant = IG_BTN_SURFACE, .on_click = ex_swamp_eq_club, .ud = app });
         }
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.2f), .pad = ig_pad_xy_rem(0.35f, 0.25f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .w = ig_pct(100.0f), .h = ig_rem(4.2f), .pad = ig_pad_xy_rem(0.35f, 0.25f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
         }) {
             ex_swamp_eq_rt_t *ert = (ex_swamp_eq_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_eq_rt_t));
             if (ert) {
@@ -453,12 +453,12 @@ static void ex_swamp_mount_lyrics_drawer(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
                 char la11y[96];
                 snprintf(la11y, sizeof(la11y), "Seek to lyric line %u", li + 1u);
                 IG_BOX(&(ig_box_t){
-                    .layout = { .pad = ig_pad_xy_rem(0.65f, 0.42f), .w = ig_pct(100.0f),
-                                .min_h = ig_rem(2.15f), .align_y = IG_CENTER },
-                    .style  = { .bg_tok = (li == 2u) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD,
+                    .pad = ig_pad_xy_rem(0.65f, 0.42f), .w = ig_pct(100.0f),
+                                .min_h = ig_rem(2.15f), .align_y = IG_CENTER,
+                    .bg_tok = (li == 2u) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_CARD,
                                 .border_tok = (li == 2u) ? IG_TOK_ACCENT : IG_TOK_NONE,
                                 .border_w = (li == 2u) ? 1.5f : 0.0f, .radius_rem = 0.50f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = la11y,
                     .interactive = true, .on_click = ex_swamp_on_lyric_click, .ud = lu,
                 }) {
@@ -490,7 +490,7 @@ static void ex_swamp_mount_drawer_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f), .w = ig_pct(100.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f), .w = ig_pct(100.0f),
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = k_titles[drw - 1],
         }) {
             IG_TEXT(k_titles[drw - 1], &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });

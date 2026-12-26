@@ -285,7 +285,7 @@ static void home_igni_agents_sync_(ig_ctx_t *ctx, void *ud) {
 static ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, const char *a11y_label,
                                           const char *href, ig_btn_variant_t variant, bool monospace,
                                           ig_ev_fn on_click, void *ud) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_node_t btn = IG_BUTTON(&(ig_btn_t){
         .a11y_label = a11y_label,
         .href       = href,
@@ -314,6 +314,8 @@ static ig_node_t site_home_mount_ext_link(ig_ctx_t *ctx, const char *label, cons
         });
     }
     return btn;
+    }
+    return IG_NODE_NULL;
 }
 
 static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent, bool compact) {
@@ -344,12 +346,12 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
     ig_node_t card_node = IG_NODE_NULL;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.70f),
+            .dir = IG_DIR_COL, .gap = ig_rem(0.70f),
                         .pad = ig_pad_xy_rem(compact ? 0.65f : 1.05f, compact ? 0.75f : 0.95f),
-                        .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
+                        .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.50f,
-                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                        .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "AI coding agents and bundled skills",
         }) {
             card_node = ig_builder_parent(ctx);
@@ -364,11 +366,11 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
-                            .pad = ig_pad_xy_rem(0.80f, 0.62f), .w = ig_pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                            .pad = ig_pad_xy_rem(0.80f, 0.62f), .w = ig_pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.50f,
-                            .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                            .elev = IG_ELEV_1, .inner_rim = 0.14f,
                 .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Copyable AI agent prompt",
             }) {
                 IG_ROW(&(ig_row_t){
@@ -390,7 +392,7 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
                     });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .scroll_x = true },
+                    .dir = IG_DIR_COL, .w = ig_pct(100.0f), .scroll_x = true,
                 }) {
                     IG_TEXT(k_home_agent_prompt, &(ig_text_t){
                         .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY,
@@ -422,24 +424,24 @@ static ig_node_t site_home_mount_igni_agents(ig_ctx_t *ctx, site_app_t *app, ig_
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.55f), .wrap = true,
-                            .align_y = IG_CENTER, .w = ig_pct(100.0f) },
+                .dir = IG_DIR_ROW, .gap = ig_rem(0.55f), .wrap = true,
+                            .align_y = IG_CENTER, .w = ig_pct(100.0f),
                 .role   = IG_A11Y_ROLE_GROUP, .a11y_label = "Supported AI coding agents",
             }) {
                 for (uint32_t i = 0u; i < HOME_IGNI_AGENT_COUNT; i++) {
                     ig_node_t chip = IG_NODE_NULL;
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_rem(2.15f), .h = ig_rem(2.15f),
+                        .w = ig_rem(2.15f), .h = ig_rem(2.15f),
                                     .min_w = ig_rem(2.15f), .min_h = ig_rem(2.15f),
-                                    .no_shrink = true, .align_x = IG_CENTER, .align_y = IG_CENTER },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                    .no_shrink = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                         .role   = IG_A11Y_ROLE_IMAGE, .a11y_label = k_agents[i],
                     }) {
                         chip = ig_builder_parent(ctx);
                         IG_BOX(&(ig_box_t){
-                            .layout = { .w = ig_rem(1.22f), .h = ig_rem(1.22f), .no_shrink = true },
+                            .w = ig_rem(1.22f), .h = ig_rem(1.22f), .no_shrink = true,
                         }) {
                             ig_node_t wrap = ig_builder_parent(ctx);
                             ig_node_set_pointer_events(ctx, wrap, IG_PE_NONE);

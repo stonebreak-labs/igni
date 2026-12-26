@@ -824,8 +824,8 @@ static void test_ui_components_and_wcag_audit_matrix(void) {
     ig_node_t thread_node = IG_NODE_NULL;
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .pad = pad_rem(0.75f), .gap = rem(0.60f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {
+        BOX(.dir = IG_DIR_COL, .fill = true, .pad = pad_rem(0.75f), .gap = rem(0.60f),
+            .bg_tok = IG_TOK_SURFACE_BASE) {
             thread_node = CHAT_THREAD(
                 .agent       = ag,
                 .empty_title = "Start an agent session",

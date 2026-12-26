@@ -149,9 +149,9 @@ static void test_circular_icon_buttons_and_wcag_10px(void) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                        .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                        .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             /* Default-sized circle button directly inside IG_COL (must NOT stretch to wide pill!) */
             col_circle = IG_ICON_BUTTON(&(ig_icon_btn_t){
@@ -276,8 +276,8 @@ static void test_circular_icon_buttons_and_wcag_10px(void) {
     ig_win_t  uwin = ig_win_create(uctx, "Unlabeled IconBtn", 320.0f, 160.0f, 1.0f);
     IG_MOUNT(uctx, ig_win_root(uctx, uwin)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_ICON_BUTTON(&(ig_icon_btn_t){ .icon = IG_ICON_SETTINGS }); /* ig-lint-ok: intentional unlabeled audit test */
         }
@@ -346,9 +346,9 @@ static void test_custom_vec_and_reactive_icon_buttons(void) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                        .align_y = IG_CENTER, .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_ROW, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                        .align_y = IG_CENTER, .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             /* vec_ud == NULL falls back to .ud */
             vec_ibtn = IG_ICON_BUTTON(&(ig_icon_btn_t){
@@ -477,7 +477,7 @@ static void test_click_scope_disposal_asan(void) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.0f) },
+            .dir = IG_DIR_ROW, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.0f),
         }) {
             d_plain.scope = ig_scope_create(ctx, ig_scope_current(ctx));
             ig_scope_push(ctx, d_plain.scope);

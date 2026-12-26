@@ -319,7 +319,7 @@ static void test_context_menu_toggle_and_anchor_survival(void) {
 
             /* Spacer pushes row2 well away from (0, 0) for anchor survival verification */
             ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_rem(8.0f) },
+                .w = ig_pct(100.0f), .h = ig_rem(8.0f),
             });
 
             row2 = ig_build_row(ctx, &(ig_row_t){
@@ -523,14 +523,14 @@ static void test_context_menu_right_click_and_menu_items_toggle(void) {
         ig_builder_push(ctx, col);
         {
             u_rc.btn = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_rem(16.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.5f) },
+                .w = ig_rem(16.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.5f),
                 .interactive    = true,
                 .on_right_click = on_box_right_click,
                 .ud             = &u_rc,
                 .a11y_label     = "Custom right-click row",
             });
             u_mi.btn = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_rem(16.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.5f) },
+                .w = ig_rem(16.0f), .h = ig_rem(2.5f), .pad = ig_pad_rem(0.5f),
                 .interactive = true,
                 .menu_items  = decl_items,
                 .menu_count  = 2u,

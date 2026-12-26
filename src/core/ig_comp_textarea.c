@@ -402,8 +402,7 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
     float pad_y  = ceilf(rem * 0.45f);
 
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir           = IG_DIR_COL,
+                    .dir           = IG_DIR_COL,
             .pad           = ig_pad_xy_rem(0.65f, 0.45f),
             .w             = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .min_h         = ig_px((float)min_rows * line_h + pad_y * 2.0f),
@@ -411,14 +410,11 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
             .scroll_y      = true,
             .clip_overflow = true,
             .auto_gutter   = true,
-        },
-        .style = {
-            .bg_tok     = IG_TOK_SURFACE_BASE,
+                    .bg_tok     = IG_TOK_SURFACE_BASE,
             .border_tok = IG_TOK_BORDER_SUBTLE,
             .border_w   = 1.0f,
             .radius_rem = 0.40f,
             .opacity    = (spec && spec->disabled) ? 0.55f : 1.0f,
-        },
         .role       = IG_A11Y_ROLE_TEXTBOX,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label
                     : ((spec && spec->placeholder) ? spec->placeholder : "Multiline text input"),
@@ -467,7 +463,7 @@ ig_node_t ig_build_textarea(ig_ctx_t *ctx, const ig_textarea_t *spec) {
     ig_builder_push(ctx, box);
 
     rt->canvas_box = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .h = ig_px((float)min_rows * line_h), .no_shrink = true },
+        .w = ig_pct(100.0f), .h = ig_px((float)min_rows * line_h), .no_shrink = true,
     });
     ig_node_set_pointer_events(ctx, rt->canvas_box, IG_PE_NONE);
 

@@ -57,8 +57,8 @@ static void demo_mount(ig_ctx_t *ctx, ig_node_t root, void *st_raw) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER, .pad = ig_pad_rem(1.25f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER, .pad = ig_pad_rem(1.25f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Hot-Reload Demo Stage",
         }) {
             IG_CARD(&(ig_card_t){

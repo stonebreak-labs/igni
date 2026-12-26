@@ -508,8 +508,8 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .code_title   = "components/layout_nav_example.c",
         .code_snippet =
             "SCROLL(.scroll_y = true, .h = rem(12.0f)) {\n"
-            "    BOX(.layout = { .pos = IG_POS_STICKY, .inset = { .top = px(0.0f) }, .w = pct(100.0f) },\n"
-            "        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED }) {\n"
+            "    BOX(.pos = IG_POS_STICKY, .inset = { .top = px(0.0f) }, .w = pct(100.0f),\n"
+            "        .bg_tok = IG_TOK_SURFACE_ELEVATED) {\n"
             "        TEXT(\"Pinned Section Header\", .role = IG_TYPE_H3);\n"
             "    }\n"
             "}\n"
@@ -629,8 +629,8 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "static void mount_hero_drawer(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
             "    app_t *app = (app_t *)ud;\n"
             "    MOUNT(ctx, parent) {\n"
-            "        BOX(.layout = { .dir = IG_DIR_COL, .w = rem(28.0f), .h = pct(100.0f), .pad = pad_rem(0.75f) },\n"
-            "            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .backdrop_blur = 20.0f, .elev = IG_ELEV_3 }) {\n"
+            "        BOX(.dir = IG_DIR_COL, .w = rem(28.0f), .h = pct(100.0f), .pad = pad_rem(0.75f),\n"
+            "            .bg_tok = IG_TOK_SURFACE_POPOVER, .backdrop_blur = 20.0f, .elev = IG_ELEV_3) {\n"
             "            SHADER_PLAYGROUND_EDITOR(\n"
             "                .shader_name               = \"app.hero\",      /* auto-suffixed .live for safe Reset */\n"
             "                .initial_src               = k_hero_glsl,\n"

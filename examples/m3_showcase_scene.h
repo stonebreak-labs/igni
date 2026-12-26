@@ -242,10 +242,10 @@ static void m3_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t 
     snprintf(buf, sizeof(buf), "Row #%06u  -  DOD Virtual Slot", index);
     IG_MOUNT(ctx, row_container) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                         .gap = ig_rem(0.5f), .pad = ig_pad_xy_rem(0.65f, 0.25f),
-                        .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                        .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f,
             .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = buf,
         }) {
             ig_node_t rt = IG_TEXT(buf, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY });
@@ -342,8 +342,8 @@ static void m3_showcase_mount(ig_ctx_t *ctx, ig_win_t win, m3_showcase_t *s) {
     ig_node_t root = ig_win_root(ctx, win);
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.65f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.65f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni M3 Showcase",
         }) {
             /* ── Sticky Responsive Header Toolbar ── */

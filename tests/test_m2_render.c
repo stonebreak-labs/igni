@@ -297,10 +297,10 @@ static void test_oled_calibration_strip(ig_wl_backend_t *be, ig_ctx_t *ctx) {
         IG_ROW(&(ig_row_t){ .fill = true, .gap = ig_px(0.0f) }) {
             /* Left pane: Carbon Dark (#111113) */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_px(600.0f), .h = ig_px(820.0f),
+                .dir = IG_DIR_COL, .w = ig_px(600.0f), .h = ig_px(820.0f),
                             .pad = { ig_px(20.0f), ig_px(20.0f), ig_px(20.0f), ig_px(20.0f) },
-                            .gap = ig_px(8.0f) },
-                .style  = { .bg_color = bg_dark },
+                            .gap = ig_px(8.0f),
+                .bg_color = bg_dark,
             }) {
                 for (size_t i = 0u; i < 8u; i++) {
                     char line[128];
@@ -326,10 +326,10 @@ static void test_oled_calibration_strip(ig_wl_backend_t *be, ig_ctx_t *ctx) {
 
             /* Right pane: Alabaster Light (#f5f5f7) */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_px(600.0f), .h = ig_px(820.0f),
+                .dir = IG_DIR_COL, .w = ig_px(600.0f), .h = ig_px(820.0f),
                             .pad = { ig_px(20.0f), ig_px(20.0f), ig_px(20.0f), ig_px(20.0f) },
-                            .gap = ig_px(8.0f) },
-                .style  = { .bg_color = bg_light },
+                            .gap = ig_px(8.0f),
+                .bg_color = bg_light,
             }) {
                 for (size_t i = 0u; i < 4u; i++) {
                     char line[128];
@@ -449,8 +449,8 @@ static void test_rounded_clip_border_corner(ig_wl_backend_t *be, ig_ctx_t *ctx) 
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL },
-            .style  = { .bg_color = bg_col },
+            .fill = true, .dir = IG_DIR_COL,
+            .bg_color = bg_col,
         }) {
             /* Bright orange box sitting directly above the rounded frame */
             ig_node_t ob = ig_node_create(ctx, IG_NODE_BOX);
@@ -615,8 +615,8 @@ static void test_hidpi_125_caret_precision(ig_wl_backend_t *be, ig_ctx_t *ctx) {
     ig_node_t root = ig_win_root(ctx, win);
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(0.5f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(0.5f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             ed = IG_CODE_EDITOR(&(ig_editor_t){
                 .doc = doc, .lang = IG_LANG_NONE, .line_numbers = true,
@@ -745,12 +745,12 @@ static void test_hidpi_scale_render_and_glyphs(ig_wl_backend_t *be, ig_ctx_t *ct
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(0.5f), .gap = ig_rem(0.35f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .pad = ig_pad_rem(0.5f), .gap = ig_rem(0.35f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.45f, 0.20f) },
-                .style  = { .bg_color = bg_dark, .radius_rem = 0.25f },
+                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.45f, 0.20f),
+                .bg_color = bg_dark, .radius_rem = 0.25f,
             }) {
                 txt_node = IG_TEXT("HiDPI OLED Glyph Alignment 0123456789 iliili", &(ig_text_t){
                     .role = IG_TYPE_BODY, .fg_color = fg_white,
@@ -893,8 +893,8 @@ static void test_custom_gpu_shader_canvas(ig_wl_backend_t *be, ig_ctx_t *ctx) {
     ig_node_t cv = IG_NODE_NULL;
     IG_MOUNT(ctx, sroot) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .fill = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .fill = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
                 .shader              = sh,
@@ -994,9 +994,9 @@ static void test_carved_crystal_glass(ig_wl_backend_t *be, ig_ctx_t *ctx) {
     ig_node_t root = ig_win_root(ctx, cwin);
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(2.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_rem(2.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             noc_cv = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
                 .shader     = noc_sh,
@@ -1009,12 +1009,12 @@ static void test_carved_crystal_glass(ig_wl_backend_t *be, ig_ctx_t *ctx) {
                 .decorative = true,
             });
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_px(340.0f), .h = ig_px(200.0f),
-                            .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.5f) },
-                .style  = { .bg_color = ig_rgba(0.075f, 0.082f, 0.114f, 0.58f),
+                .dir = IG_DIR_COL, .w = ig_px(340.0f), .h = ig_px(200.0f),
+                            .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.5f),
+                .bg_color = ig_rgba(0.075f, 0.082f, 0.114f, 0.58f),
                             .radius_rem = 0.85f, .elev = IG_ELEV_3,
                             .backdrop_blur = 24.0f, .glass_crystal = true,
-                            .glass_bevel_px = 10.0f, .z_index = 1 },
+                            .glass_bevel_px = 10.0f, .z_index = 1,
             }) {
                 crystal_card = ig_builder_parent(ctx);
                 IG_TEXT("Carved Thick-Crystal Glass", &(ig_text_t){
@@ -1194,8 +1194,8 @@ static void test_inline_code_pill_rendering_and_roundtrip(ig_wl_backend_t *be, i
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.75f), .gap = ig_rem(1.0f), .fill = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.75f), .gap = ig_rem(1.0f), .fill = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_CARD(&(ig_card_t){
                 .title = "Inline Code Chips & Clickable API Links",
@@ -1317,8 +1317,8 @@ static void test_pin5_multiline_wrapped_prose_link_clicks(ig_wl_backend_t *be, i
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.25f), .w = ig_pct(100.0f), .fill = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.25f), .w = ig_pct(100.0f), .fill = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             pn = IG_PROSE(&(ig_prose_t){
                 .text = "Inside `on_mount()`, allocate your app state with `ig_scope_alloc()`, create typed signals like `ig_tsig_i32()` and `ig_tsig_f32()`, and build your widgets inside `IG_MOUNT`. Those nodes stay alive in memory; later clicks only write to signals via `ig_set()`.",
@@ -1532,10 +1532,10 @@ static void test_mid_frame_atlas_wipe_guard(ig_wl_backend_t *be, ig_ctx_t *ctx) 
     ig_node_t late_node  = IG_NODE_NULL;
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
                         .pad = { ig_px(16.0f), ig_px(16.0f), ig_px(16.0f), ig_px(16.0f) },
-                        .gap = ig_px(20.0f) },
-            .style  = { .bg_color = hex_rgba(0x0b0e14u) },
+                        .gap = ig_px(20.0f),
+            .bg_color = hex_rgba(0x0b0e14u),
         }) {
             early_node = IG_TEXT("EARLY FRAME TEXT SURVIVES", &(ig_text_t){
                 .role     = IG_TYPE_SMALL,

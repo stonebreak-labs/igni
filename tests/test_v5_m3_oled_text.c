@@ -160,9 +160,9 @@ static void test_spacing_layout_and_centroid_invariance(void) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.25f),
-                        .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_color = neutral_gray(0.063f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.25f),
+                        .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_color = neutral_gray(0.063f),
         }) {
             txt_node = IG_TEXT(k_word, &(ig_text_t){
                 .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.933f), .wrap = true,
@@ -294,9 +294,9 @@ static void test_oled_lcd_mirror_arc_transparent_and_roundtrip(void) {
 
     IG_MOUNT(ctx, root) {
         bg_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.25f),
-                        .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_color = neutral_gray(0.063f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.25f),
+                        .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_color = neutral_gray(0.063f),
         });
         IG_INTO(bg_box) {
             body_node = IG_TEXT("Illumination HMN EFG 0123456789 ig_scope_alloc()", &(ig_text_t){
@@ -477,17 +477,17 @@ static void test_translated_layer_snapping(void) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.25f),
-                        .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_color = neutral_gray(0.063f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.25f),
+                        .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_color = neutral_gray(0.063f),
         }) {
-            layer_a = ig_build_box(ctx, &(ig_box_t){ .layout = { .dir = IG_DIR_ROW } });
+            layer_a = ig_build_box(ctx, &(ig_box_t){ .dir = IG_DIR_ROW });
             IG_INTO(layer_a) {
                 txt_a = IG_TEXT("HHHHH EEEEE FFFFF ZZZZZ", &(ig_text_t){
                     .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.941f), .wrap = true,
                 });
             }
-            layer_b = ig_build_box(ctx, &(ig_box_t){ .layout = { .dir = IG_DIR_ROW } });
+            layer_b = ig_build_box(ctx, &(ig_box_t){ .dir = IG_DIR_ROW });
             IG_INTO(layer_b) {
                 txt_b = IG_TEXT("HHHHH EEEEE FFFFF ZZZZZ", &(ig_text_t){
                     .role = IG_TYPE_BODY, .fg_color = neutral_gray(0.941f), .wrap = true,

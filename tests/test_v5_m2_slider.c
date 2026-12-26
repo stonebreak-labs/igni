@@ -630,7 +630,7 @@ static void test_small_font_wcag_and_pct_height_vertical(void) {
         ig_node_t v_track = IG_NODE_NULL;
 
         MOUNT(ctx, ig_win_root(ctx, win)) {
-            BOX(.layout = { .w = rem(8.0f), .h = rem(16.0f), .dir = IG_DIR_COL }) {
+            BOX(.w = rem(8.0f), .h = rem(16.0f), .dir = IG_DIR_COL) {
                 v_track = SLIDER_V(.label = "EQ", .value = sv.sig, .h = pct(100.0f));
             }
         }
@@ -700,9 +700,9 @@ static void test_scoped_subtree_accent_and_slim_rail(void) {
         COL(.pad = pad_rem(1.0f), .gap = rem(0.75f), .w = pct(100.0f)) {
             /* Subtree A: reactive scoped accent via .style.accent_sig */
             ig_scope_push(ctx, dyn_scope);
-            BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.60f), .pad = pad_rem(0.75f), .w = pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f,
-                            .inner_rim = 0.145f, .accent_sig = acc_sig.sig }) {
+            BOX(.dir = IG_DIR_COL, .gap = rem(0.60f), .pad = pad_rem(0.75f), .w = pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f,
+                            .inner_rim = 0.145f, .accent_sig = acc_sig.sig) {
                 scope_box = ig_builder_parent(ctx);
                 sl_in = SLIDER(.a11y_label = "Scoped Seek", .value = s_in_v.sig, .variant = IG_SLIDER_SLIM);
                 ROW(.gap = rem(0.50f)) {
@@ -720,8 +720,8 @@ static void test_scoped_subtree_accent_and_slim_rail(void) {
             ig_scope_pop(ctx);
 
             /* Subtree B: sibling outside accent scope MUST keep global ctx->tokens.accent */
-            BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(0.60f), .pad = pad_rem(0.75f), .w = pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f, .inner_rim = 0.145f }) {
+            BOX(.dir = IG_DIR_COL, .gap = rem(0.60f), .pad = pad_rem(0.75f), .w = pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f, .inner_rim = 0.145f) {
                 sl_out = SLIDER(.a11y_label = "Global Seek", .value = s_out_v.sig, .variant = IG_SLIDER_SLIM);
                 ROW(.gap = rem(0.50f)) {
                     ib_builtin_out = ICON_BUTTON(.icon = IG_ICON_PLAY, .a11y_label = "Global Play",

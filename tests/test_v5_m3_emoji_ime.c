@@ -268,7 +268,7 @@ static void test_zero_idle_vram_and_color_emoji_vulkan(void) {
         if (ok) {
             ig_win_t win = ig_win_create(ctx, "ascii-only", 360.0f, 100.0f, 1.0f);
             IG_MOUNT(ctx, ig_win_root(ctx, win)) {
-                IG_BOX(&(ig_box_t){ .layout = { .pad = ig_pad_rem(1.0f) } }) {
+                IG_BOX(&(ig_box_t){ .pad = ig_pad_rem(1.0f) }) {
                     IG_TEXT("Hello Igni Pure ASCII 2026", &(ig_text_t){ .role = IG_TYPE_H2 });
                 }
             }
@@ -398,7 +398,7 @@ static void test_core_ime_rect_and_surrounding(void) {
             ed     = IG_CODE_EDITOR(&(ig_editor_t){ .doc = ed_doc, .h = ig_rem(6.0f) });
             ed_ro  = IG_CODE_EDITOR(&(ig_editor_t){ .doc = ro_doc, .read_only = true, .h = ig_rem(5.0f) });
             ie     = IG_INLINE_EDIT(&(ig_inline_edit_t){ .value_sig = ie_sig.sig, .a11y_label = "Inline" });
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f) }) {
                 xform_box = ig_builder_parent(_ig_ctx);
                 tf_xform  = IG_TEXTFIELD(&(ig_textfield_t){ .placeholder = "Transformed" });
             }

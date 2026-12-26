@@ -171,7 +171,7 @@ ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec) 
     ig_len_t gap = (spec && ig_len_unit(spec->gap) != IG_LEN_AUTO) ? spec->gap : ig_rem(0.50f);
 
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .w = w, .h = h, .gap = gap },
+        .dir = IG_DIR_COL, .w = w, .h = h, .gap = gap,
     });
     if (ig_node_is_null(root) || !spec || !spec->resource) { ctx->build_last = root; return root; }
 

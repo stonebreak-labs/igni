@@ -529,13 +529,14 @@ static void mount_note_row_actions(ig_ctx_t *ctx, void *ud) {
     note_row_ud_t *ru = (note_row_ud_t *)ud;
     note_item_t *it = find_note_by_id(ru->st, ru->note_id, NULL);
     if (!it) return;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ru->pin_btn = ICON_BUTTON(.icon = IG_ICON_PIN, .variant = IG_BTN_GHOST, .size_rem = 2.0f, .icon_rem = 0.82f,
                               .a11y_label = it->pin_a11y, .tooltip = "Pin or unpin note",
                               .on_click = on_row_pin_click, .ud = ru);
     ru->del_btn = ICON_BUTTON(.icon = IG_ICON_CLOSE, .variant = IG_BTN_GHOST, .size_rem = 2.0f, .icon_rem = 0.82f,
                               .a11y_label = it->del_a11y, .tooltip = "Delete note",
                               .on_click = on_row_del_click, .ud = ru);
+    }
 }
 
 static void mount_note_slice_item(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
@@ -554,7 +555,7 @@ static void mount_note_slice_item(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_si
     ig_menu_item_t row_menu[4];
     uint32_t menu_n = ig_keymap_build_menu(s->keymap, k_menu_ids, 4u, row_menu, 4u);
 
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ru->row_node = LIST_ITEM(
         .leading_icon_sig  = it->icon_sig.sig,
         .title_sig         = it->title_sig.sig,
@@ -576,6 +577,7 @@ static void mount_note_slice_item(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_si
     );
     ig_node_on(ctx, ru->row_node, IG_EV_KEY_DOWN, false, on_row_key_nav, ru);
     (void)ig_effect_create(ctx, on_row_a11y_sync, ru);
+    }
 }
 
 static void mount_no_matches(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
@@ -586,7 +588,7 @@ static void mount_no_matches(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 }
 
 static void mount_notes_list_pane(ig_ctx_t *ctx, notes_state_t *s, const char *search_a11y) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     TEXTFIELD(.doc = s->search_doc, .value_sig = s->search_str.sig,
               .placeholder = "Search notes...", .a11y_label = search_a11y, .w = pct(100.0f));
     SCROLL(.scroll_y = true, .fill = true, .pad = pad_trbl_rem(0.10f, 0.25f, 0.25f, 0.0f)) {
@@ -601,6 +603,7 @@ static void mount_notes_list_pane(ig_ctx_t *ctx, notes_state_t *s, const char *s
             .dir         = IG_DIR_COL,
         );
         SHOW(s->vis_empty.sig, mount_no_matches, NULL, s);
+    }
     }
 }
 
@@ -659,7 +662,7 @@ static void register_notes_keymap(ig_ctx_t *ctx, notes_state_t *s) {
 }
 
 static void mount_toolbar(ig_ctx_t *ctx, notes_state_t *s) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_tooltip_mgr_t *tips = ig_win_tooltips(ctx, s->win);
     char tip_new[96], tip_save[96], tip_copy[96], tip_del[96], tip_theme[96];
     ig_keymap_format_tooltip(s->keymap, CMD_NEW_NOTE,    tip_new,   sizeof(tip_new));
@@ -668,10 +671,10 @@ static void mount_toolbar(ig_ctx_t *ctx, notes_state_t *s) {
     ig_keymap_format_tooltip(s->keymap, CMD_DELETE_NOTE, tip_del,   sizeof(tip_del));
     ig_keymap_format_tooltip(s->keymap, CMD_TOGGLE_DARK, tip_theme, sizeof(tip_theme));
 
-    BOX(.layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+    BOX(.dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                     .wrap = true, .gap = rem(0.45f), .pad = pad_xy_rem(0.85f, 0.50f),
-                    .w = pct(100.0f), .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
+                    .w = pct(100.0f), .no_shrink = true,
+        .bg_tok = IG_TOK_SURFACE_ELEVATED,
         .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Notes toolbar") {
         ROW(.gap = rem(0.50f), .align_y = IG_CENTER, .wrap = true) {
             BUTTON(.label = "Notes", .icon = IG_ICON_MENU, .variant = IG_BTN_TINTED,
@@ -695,6 +698,7 @@ static void mount_toolbar(ig_ctx_t *ctx, notes_state_t *s) {
             ig_tooltip_attach(tips, b_copy, tip_copy);
             ig_tooltip_attach(tips, b_del,  tip_del);
         }
+    }
     }
 }
 
@@ -745,28 +749,28 @@ static void mount_notes(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     (void)ig_win_inspector(ctx, win);
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = { .dir = IG_DIR_COL, .fill = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        BOX(.dir = IG_DIR_COL, .fill = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Notes") {
             mount_toolbar(ctx, s);
 
-            BOX(.layout = { .dir = IG_DIR_ROW, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
-                            .pad = pad_rem(0.65f), .gap = rem(0.75f) }) {
+            BOX(.dir = IG_DIR_ROW, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
+                            .pad = pad_rem(0.65f), .gap = rem(0.75f)) {
                 /* Docked Desktop Sidebar (>= IG_BP_MD) */
-                BOX(.layout = { .dir = IG_DIR_COL, .w = rem(18.5f), .h = pct(100.0f),
+                BOX(.dir = IG_DIR_COL, .w = rem(18.5f), .h = pct(100.0f),
                                 .pad = pad_rem(0.65f), .gap = rem(0.55f), .no_shrink = true,
-                                .show_from_bp = FROM_BP(IG_BP_MD) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.60f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.145f },
+                                .show_from_bp = FROM_BP(IG_BP_MD),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.60f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.145f,
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Note list sidebar") {
                     mount_notes_list_pane(ctx, s, "Search notes");
                 }
 
                 /* Full-Width Editor Workspace */
-                BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .w = grow(1.0f), .min_w = px(0.0f),
-                                .h = pct(100.0f), .pad = pad_rem(0.65f), .gap = rem(0.55f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.60f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.145f },
+                BOX(.dir = IG_DIR_COL, .fill = true, .w = grow(1.0f), .min_w = px(0.0f),
+                                .h = pct(100.0f), .pad = pad_rem(0.65f), .gap = rem(0.55f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.60f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.145f,
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Note editor workspace") {
                     s->title_edit_node = INLINE_EDIT(
                         .value_sig                = s->active_title.sig,
@@ -778,7 +782,7 @@ static void mount_notes(ig_ctx_t *ctx, ig_win_t win, void *ud) {
                         .on_commit                = on_title_commit,
                         .ud                       = s,
                     );
-                    BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f) }) {
+                    BOX(.dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f)) {
                         ig_node_t ed_slot = REACTIVE_SLOT(s->active_id.sig, mount_active_editor, s);
                         if (!ig_node_is_null(ed_slot)) {
                             ig_layout_in_t esli = *ig_node_get_layout(ctx, ed_slot);
@@ -795,10 +799,10 @@ static void mount_notes(ig_ctx_t *ctx, ig_win_t win, void *ud) {
 
             /* Collapsible Mobile Notes Drawer (<= IG_BP_SM) */
             DRAWER(.title = "Notes", .open = s->drawer_open.sig, .from_left = true, .width = rem(18.5f)) {
-                BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
-                                .pad = pad_rem(0.55f), .gap = rem(0.50f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.55f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.145f }) {
+                BOX(.dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
+                                .pad = pad_rem(0.55f), .gap = rem(0.50f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.55f,
+                                .elev = IG_ELEV_1, .inner_rim = 0.145f) {
                     mount_notes_list_pane(ctx, s, "Search notes drawer");
                 }
             }

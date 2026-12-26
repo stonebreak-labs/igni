@@ -2206,7 +2206,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .header = "<igni/short.h>",
         .chapter_slug = "short-syntax",
         .signature = "#define BOX(ig_box_t fields)",
-        .summary = "Struct-free IG_BOX container scope wrapping ig_box_t; accepts 0 args or layout/style fields.",
+        .summary = "Struct-free flat IG_BOX container scope wrapping ig_box_t; accepts 0 args or flat layout/style fields directly.",
         .param_count = 1u,
         .params = {
             { "fields", "ig_box_t", "Optional C11 designated initializers wrapped automatically into a compound literal." },
@@ -2309,7 +2309,7 @@ static const site_api_sym_t k_site_api_syms[SITE_API_SYM_COUNT] = {
         .header = "<igni/core/ig_builder.h>",
         .chapter_slug = "layout",
         .signature = "#define IG_BOX(const ig_box_t *spec)",
-        .summary = "Generic container scope accepting full layout, style, scroll, responsive breakpoint, and ARIA specs.",
+        .summary = "Generic flat container scope accepting layout, style, scroll, responsive breakpoint, and ARIA fields directly.",
         .param_count = 1u,
         .params = {
             { "spec", "const ig_box_t *", "Designated-initializer configuration struct." },

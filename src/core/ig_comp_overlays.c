@@ -153,24 +153,20 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
 
     ig_builder_push(ctx, scrim);
     ig_node_t dlg = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir   = IG_DIR_COL,
+                    .dir   = IG_DIR_COL,
             .pad   = ig_pad_rem(1.25f),
             .gap   = ig_rem(0.75f),
             .w     = is_drawer ? width_len : ig_pct(100.0f),
             .max_w = is_drawer ? ig_pct(90.0f) : width_len,
             .h     = is_drawer ? ig_pct(100.0f) : ig_auto(),
             .max_h = ig_pct(100.0f),
-        },
-        .style = {
-            .bg_tok        = IG_TOK_SURFACE_POPOVER,
+                    .bg_tok        = IG_TOK_SURFACE_POPOVER,
             .border_tok    = IG_TOK_BORDER_SUBTLE,
             .border_w      = 1.0f,
             .radius_rem    = is_drawer ? 0.0f : 0.85f,
             .elev          = IG_ELEV_3,
             .inner_rim     = is_drawer ? 0.12f : 0.155f,
             .backdrop_blur = 20.0f,
-        },
         .role = IG_A11Y_ROLE_DIALOG,
         .a11y_label = title ? title : (is_drawer ? "Side drawer" : "Modal dialog"),
     });
@@ -201,7 +197,7 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
     }
     ig_builder_push(ctx, hdr);
     ig_node_t title_wrap = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_px(0.0f) },
+        .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
     });
     ig_builder_push(ctx, title_wrap);
     ig_build_text(ctx, title ? title : "Dialog", &(ig_text_t){
@@ -221,8 +217,7 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
     ig_builder_pop(ctx);
 
     ig_node_t body = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir             = IG_DIR_COL,
+                    .dir             = IG_DIR_COL,
             .gap             = ig_rem(0.65f),
             .w               = ig_pct(100.0f),
             .h               = is_drawer ? ig_grow(1.0f) : ig_auto(),
@@ -232,7 +227,6 @@ static ig_node_t build_modal_or_drawer(ig_ctx_t *ctx, const char *title, ig_sig_
             .scroll_y        = true,
             .clip_overflow   = true,
             .auto_gutter     = true,
-        },
     });
     ig_builder_pop(ctx);
     ig_builder_pop(ctx);
@@ -767,11 +761,11 @@ static bool toast_push_internal(ig_toast_mgr_t *mgr, uint64_t event_key, const c
     float max_card_w = fminf(rem * 22.0f, fmaxf(rem * 10.0f, bounds.w - rem * 2.0f));
     IG_MOUNT(ctx, mgr->stack) {
         it->card = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.6f),
-                        .pad = ig_pad_xy_rem(0.85f, 0.55f), .max_w = ig_px(max_card_w) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.6f),
+                        .pad = ig_pad_xy_rem(0.85f, 0.55f), .max_w = ig_px(max_card_w),
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.60f, .elev = IG_ELEV_3,
-                        .inner_rim = 0.15f, .backdrop_blur = 18.0f },
+                        .inner_rim = 0.15f, .backdrop_blur = 18.0f,
             .role   = IG_A11Y_ROLE_ALERT, .a11y_label = message,
         });
         ig_builder_push(ctx, it->card);

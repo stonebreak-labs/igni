@@ -147,7 +147,7 @@ static void cw_chart_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 }
 
 static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_fit_labels[3]    = { "Contain", "Cover", "Fill" };
     static const char *const k_status_labels[5] = { "None", "Online", "Busy", "Away", "Offline" };
 
@@ -172,8 +172,8 @@ static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_rem(7.5f), .clip_overflow = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.55f },
+                .w = ig_pct(100.0f), .h = ig_rem(7.5f), .clip_overflow = true,
+                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.55f,
             }) {
                 rt->img_preview_node = IG_IMAGE(rt->art_img, &(ig_image_spec_t){
                     .w          = ig_pct(100.0f),
@@ -185,10 +185,10 @@ static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
                             .w = ig_pct(100.0f), .h = ig_rem(6.2f), .pad = ig_pad_rem(0.75f),
-                            .clip_overflow = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.65f },
+                            .clip_overflow = true,
+                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.65f,
             }) {
                 rt->img_backdrop_node = IG_IMAGE(rt->art_img, &(ig_image_spec_t){
                     .w              = ig_pct(100.0f),
@@ -205,8 +205,8 @@ static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
                     .alt            = "Blurred GPU image backdrop",
                 });
                 IG_BOX(&(ig_box_t){
-                    .layout = { .pad = ig_pad_xy_rem(0.85f, 0.45f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1 },
+                    .pad = ig_pad_xy_rem(0.85f, 0.45f),
+                    .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1,
                 }) {
                     IG_TEXT("Hardware Mip-Blur + Tint Backdrop", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -274,6 +274,7 @@ static void cw_mount_v4_image_avatar_grid(ig_ctx_t *ctx, cw_v4_media_rt_t *rt) {
                 }
             }
         }
+    }
     }
 }
 

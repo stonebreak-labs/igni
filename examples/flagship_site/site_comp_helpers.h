@@ -407,13 +407,13 @@ static void cw_dv_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
     snprintf(line, sizeof(line), "#%06u  %s", index, k_m[k]);
     IG_MOUNT(ctx, row_container) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+            .dir = IG_DIR_COL, .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f),
             .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = line,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                             .gap = ig_rem(0.45f), .pad = ig_pad_trbl_rem(0.16f, 1.15f, 0.16f, 0.60f),
-                            .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_grow(1.0f) },
+                            .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_grow(1.0f),
             }) {
                 ig_node_t lt = IG_TEXT(line, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS });
                 ig_layout_in_t ltli = *ig_node_get_layout(ctx, lt);
@@ -423,8 +423,8 @@ static void cw_dv_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
                 IG_BADGE(&(ig_badge_t){ .text = k_t[k], .tone = tone });
             }
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+                .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_BORDER_SUBTLE,
             }) {}
         }
     }
@@ -628,12 +628,12 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                     char open_a11y[64];
                     snprintf(open_a11y, sizeof(open_a11y), "Open %s playground", it->name);
                     ig_node_t ccard = ig_build_box(ctx, &(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
+                        .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
                                     .pad = ig_pad_rem(0.95f), .gap = ig_rem(0.50f),
-                                    .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                    .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER,
+                        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                    .inner_rim = 0.145f },
+                                    .inner_rim = 0.145f,
                         .role   = IG_A11Y_ROLE_LINK, .a11y_label = open_a11y,
                     });
                     {
@@ -660,11 +660,11 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
             }
             if (matched == 0u) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.65f),
-                                .align_x = IG_CENTER, .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_COL, .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.65f),
+                                .align_x = IG_CENTER, .w = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     IG_TEXT("No components matched your filter.", &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
                     IG_BUTTON(&(ig_btn_t){

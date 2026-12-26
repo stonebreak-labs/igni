@@ -461,10 +461,10 @@ static void doc_mount_demo_platform_apis(ig_ctx_t *ctx, site_app_t *app) {
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
                 });
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                    .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                 .w = ig_pct(100.0f), .h = ig_rem(6.8f), .pad = ig_pad_rem(0.75f),
-                                .clip_overflow = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f },
+                                .clip_overflow = true,
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.60f,
                 }) {
                     rt->img_node = IG_IMAGE(rt->art_img, &(ig_image_spec_t){
                         .w              = ig_pct(100.0f),
@@ -486,8 +486,8 @@ static void doc_mount_demo_platform_apis(ig_ctx_t *ctx, site_app_t *app) {
                         ig_node_set_pointer_events(ctx, rt->img_node, IG_PE_NONE);
                     }
                     IG_BOX(&(ig_box_t){
-                        .layout = { .pad = ig_pad_xy_rem(0.75f, 0.40f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1 },
+                        .pad = ig_pad_xy_rem(0.75f, 0.40f),
+                        .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.45f, .elev = IG_ELEV_1,
                     }) {
                         IG_TEXT("GPU Mip-Blur — 0 layout passes", &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,

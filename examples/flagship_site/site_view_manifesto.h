@@ -8,7 +8,7 @@
 
 /* ── Breakout Visual (Ch 06): Sleek 5-Row Monospace `igni` Command Strip (56rem) ── */
 static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     typedef struct {
         const char *cmd;
         const char *desc;
@@ -34,17 +34,17 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
     };
 
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+        .dir = IG_DIR_COL, .w = ig_pct(100.0f), .clip_overflow = true,
+        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                    .inner_rim = 0.14f, .backdrop_blur = 20.0f },
+                    .inner_rim = 0.14f, .backdrop_blur = 20.0f,
     }) {
         /* Header strip */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                         .gap = ig_rem(0.50f), .wrap = true, .w = ig_pct(100.0f),
-                        .pad = ig_pad_xy_rem(0.95f, 0.65f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
+                        .pad = ig_pad_xy_rem(0.95f, 0.65f),
+            .bg_tok = IG_TOK_SURFACE_ELEVATED,
         }) {
             IG_TEXT("IGNI CLI", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
@@ -57,12 +57,12 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
             manifesto_build_divider(ctx);
             /* Desktop & tablet (>= MD): sleek 3-column single row */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.85f),
+                .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.85f),
                             .pad = ig_pad_xy_rem(0.95f, 0.65f), .w = ig_pct(100.0f),
-                            .show_from_bp = IG_FROM_BP(IG_BP_MD) },
+                            .show_from_bp = IG_FROM_BP(IG_BP_MD),
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_rem(9.6f), .no_shrink = true },
+                    .w = ig_rem(9.6f), .no_shrink = true,
                 }) {
                     IG_TEXT(k_rows[r].cmd, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,
@@ -70,7 +70,7 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                     });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_grow(1.0f) },
+                    .w = ig_grow(1.0f),
                 }) {
                     IG_TEXT(k_rows[r].desc, &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
@@ -78,9 +78,9 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                     });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                .min_w = ig_rem(4.8f), .pad = ig_pad_xy_rem(0.50f, 0.16f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.40f },
+                    .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                                .min_w = ig_rem(4.8f), .pad = ig_pad_xy_rem(0.50f, 0.16f), .no_shrink = true,
+                    .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.40f,
                 }) {
                     IG_TEXT(k_rows[r].timing, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
@@ -90,9 +90,9 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
             }
             /* Compact & mobile (<= SM): 2-line stacked row, live on font zoom & resize */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.28f),
+                .dir = IG_DIR_COL, .gap = ig_rem(0.28f),
                             .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f),
-                            .show_until_bp = IG_UNTIL_BP(IG_BP_SM) },
+                            .show_until_bp = IG_UNTIL_BP(IG_BP_SM),
             }) {
                 IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                       .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
@@ -101,8 +101,8 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
                         .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .selectable = true,
                     });
                     IG_BOX(&(ig_box_t){
-                        .layout = { .pad = ig_pad_xy_rem(0.45f, 0.14f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.40f },
+                        .pad = ig_pad_xy_rem(0.45f, 0.14f), .no_shrink = true,
+                        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.40f,
                     }) {
                         IG_TEXT(k_rows[r].timing, &(ig_text_t){
                             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG,
@@ -117,11 +117,12 @@ static void manifesto_build_igni_strip(ig_ctx_t *ctx) {
             }
         }
     }
+    }
 }
 
 /* ── Breakout Visual (Ch 07): Shipping in current release vs. Next in v0.4.0+ Strip (56rem) ── */
 static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_shipped[5] = {
         "Linux Wayland + Vulkan and freestanding WebAssembly (WebGPU + WebGL2)",
         "Direct-to-metal GPU images, single-source shaders, and lazy WebAssembly route chunks",
@@ -142,15 +143,15 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
     }) {
         /* Left card: Shipping in current release */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.90f),
-                        .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+            .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.90f),
+                        .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH,
+            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                        .inner_rim = 0.14f },
+                        .inner_rim = 0.14f,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_px(3.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f },
+                .w = ig_px(3.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f,
             }) {}
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.50f), .w = ig_grow(1.0f) }) {
                 IG_TEXT("Shipping in " IGNI_VERSION_TAG, &(ig_text_t){
@@ -161,7 +162,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
                         IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){
                             .size_rem = 0.82f, .fg_tok = IG_TOK_SUCCESS_FG,
                         });
-                        IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f) } }) {
+                        IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f) }) {
                             IG_TEXT(k_shipped[si], &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                                 .wrap = true, .selectable = true,
@@ -174,11 +175,11 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
 
         /* Right card: Next release status */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.90f),
-                        .gap = ig_rem(0.50f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.90f),
+                        .gap = ig_rem(0.50f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                        .inner_rim = 0.14f },
+                        .inner_rim = 0.14f,
         }) {
             IG_TEXT("Next in v0.5.0+", &(ig_text_t){
                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -188,7 +189,7 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
                     IG_ICON(IG_ICON_ARROW_RIGHT, &(ig_icon_spec_t){
                         .size_rem = 0.82f, .fg_tok = IG_TOK_FG_TERTIARY,
                     });
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f) } }) {
+                    IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f) }) {
                         IG_TEXT(k_next[ni], &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                             .wrap = true, .selectable = true,
@@ -198,12 +199,13 @@ static void manifesto_build_status_strip(ig_ctx_t *ctx, ig_bp_t bp) {
             }
         }
     }
+    }
 }
 
 /* ── Compact Responsive 2-Column Sources Cited Grid (56rem, collapses to 1-col on narrow mobile) ── */
 static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                                          manifesto_cite_rt_t *cite_rt, ig_bp_t bp) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_COL(&(ig_col_t){ .gap = ig_rem(0.85f), .w = ig_pct(100.0f) }) {
         IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
             IG_TEXT("REFERENCES \xC2\xB7 CITATIONS", &(ig_text_t){
@@ -231,22 +233,22 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
                     su->url   = k_manifesto_refs[r].url;
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
-                                .pad = ig_pad_xy_rem(0.85f, 0.72f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.40f),
+                                .pad = ig_pad_xy_rem(0.85f, 0.72f), .w = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     if (cite_rt) cite_rt->ref_cards[r] = ig_builder_parent(ctx);
 
                     IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                           .gap = ig_rem(0.40f), .wrap = true, .w = ig_pct(100.0f) }) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                        .pad = ig_pad_xy_rem(0.44f, 0.14f), .no_shrink = true },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_TINTED,
+                            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                                        .pad = ig_pad_xy_rem(0.44f, 0.14f), .no_shrink = true,
+                            .bg_tok = IG_TOK_SURFACE_TINTED,
                                         .border_tok = IG_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.75f },
+                                        .border_w = 0.0f, .radius_rem = 0.75f,
                         }) {
                             if (cite_rt) cite_rt->ref_badges[r] = ig_builder_parent(ctx);
                             ig_node_t bt = IG_TEXT(k_manifesto_refs[r].sym, &(ig_text_t){
@@ -306,6 +308,7 @@ static void manifesto_build_sources_grid(ig_ctx_t *ctx, site_app_t *app,
             ig_effect_create(ctx, manifesto_cite_sync, cite_rt);
         }
     }
+    }
 }
 
 static void manifesto_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
@@ -327,11 +330,11 @@ static void manifesto_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
 }
 
 static void manifesto_mount_hero_and_ch1(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_rt_t *cite_rt) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     /* ── HERO & STONEBREAK LABS PULL-QUOTE (44rem editorial track) ── */
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
-                    .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+        .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
+                    .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
     }) {
         IG_TEXT("MANIFESTO \xC2\xB7 STONEBREAK LABS",
                  &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
@@ -352,15 +355,15 @@ static void manifesto_mount_hero_and_ch1(ig_ctx_t *ctx, site_app_t *app, manifes
 
         /* Crisp Pull-Quote Callout with 3px left accent stripe */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .gap = ig_rem(0.95f),
-                        .pad = ig_pad_xy_rem(1.05f, 0.95f), .align_y = IG_STRETCH },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+            .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .gap = ig_rem(0.95f),
+                        .pad = ig_pad_xy_rem(1.05f, 0.95f), .align_y = IG_STRETCH,
+            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                        .inner_rim = 0.14f, .backdrop_blur = 20.0f },
+                        .inner_rim = 0.14f, .backdrop_blur = 20.0f,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_px(3.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f },
+                .w = ig_px(3.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f,
             }) {}
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_grow(1.0f) }) {
                 IG_TEXT(
@@ -377,8 +380,8 @@ static void manifesto_mount_hero_and_ch1(ig_ctx_t *ctx, site_app_t *app, manifes
 
     /* ── CHAPTER 01: STACK COLLAPSE & WHY NATIVE WINS ── */
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f),
-                    .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+        .dir = IG_DIR_COL, .gap = ig_rem(0.75f),
+                    .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
     }) {
         manifesto_build_chapter_head(ctx, app, "stack-collapse",
             "01 \xC2\xB7 STACK COLLAPSE & WHY NATIVE WINS",
@@ -403,20 +406,20 @@ static void manifesto_mount_hero_and_ch1(ig_ctx_t *ctx, site_app_t *app, manifes
             "Native GPU-accelerated tools like Ghostty \xC2\xA7" "5 consistently beat Electron on input latency, memory usage, and frame pacing.",
         };
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
-                        .pad = ig_pad_xy_rem(0.95f, 0.85f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+            .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
+                        .pad = ig_pad_xy_rem(0.95f, 0.85f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                        .inner_rim = 0.14f },
+                        .inner_rim = 0.14f,
         }) {
             for (int bi = 0; bi < 4; bi++) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
-                                .gap = ig_rem(0.65f), .w = ig_pct(100.0f) },
+                    .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
+                                .gap = ig_rem(0.65f), .w = ig_pct(100.0f),
                 }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.1f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f },
+                        .w = ig_px(2.0f), .min_h = ig_rem(1.1f), .no_shrink = true,
+                        .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f,
                     }) {}
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.14f), .w = ig_grow(1.0f) }) {
                         IG_TEXT(k_sc_titles[bi], &(ig_text_t){
@@ -435,16 +438,17 @@ static void manifesto_mount_hero_and_ch1(ig_ctx_t *ctx, site_app_t *app, manifes
             "renders at 144 Hz on Vulkan and ships over HTTP in kilobytes of WebAssembly and WebGPU, "
             "the heavy JavaScript stack in between is no longer necessary.");
     }
+    }
 }
 
 static void manifesto_mount_ch2_ch3(ig_ctx_t *ctx, site_app_t *app, manifesto_pipe_rt_t *pipe_rt,
                                     manifesto_cite_rt_t *cite_rt, ig_bp_t bp, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     /* ── CHAPTER 02: REACTIVITY & MEMORY (+ Interactive Pipeline Diagram Breakout) ── */
     IG_COL(&(ig_col_t){ .gap = ig_rem(1.25f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             manifesto_build_chapter_head(ctx, app, "reactivity-memory",
                 "02 \xC2\xB7 REACTIVITY & MEMORY",
@@ -467,8 +471,8 @@ static void manifesto_mount_ch2_ch3(ig_ctx_t *ctx, site_app_t *app, manifesto_pi
     /* ── CHAPTER 03: C11 VS. RUST & GPUI (+ 2-Col Comparison Breakout) ── */
     IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             manifesto_build_chapter_head(ctx, app, "c11-vs-rust-gpui",
                 "03 \xC2\xB7 C11 VS. RUST & GPUI",
@@ -490,11 +494,11 @@ static void manifesto_mount_ch2_ch3(ig_ctx_t *ctx, site_app_t *app, manifesto_pi
                 .gap  = ig_rem(0.75f),
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
-                                .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                .gap = ig_rem(0.35f), .w = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     IG_TEXT("Where GPUI leads today", &(ig_text_t){
                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -504,15 +508,15 @@ static void manifesto_mount_ch2_ch3(ig_ctx_t *ctx, site_app_t *app, manifesto_pi
                         &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
-                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_px(3.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f },
+                        .w = ig_px(3.0f), .no_shrink = true,
+                        .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.15f,
                     }) {}
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_grow(1.0f) }) {
                         IG_TEXT("Why Igni bets on C11", &(ig_text_t){
@@ -546,11 +550,11 @@ static void manifesto_mount_ch2_ch3(ig_ctx_t *ctx, site_app_t *app, manifesto_pi
                 }) {
                     for (uint32_t xi = 0u; xi < 3u; xi++) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
-                                        .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                        .gap = ig_rem(0.35f), .w = ig_pct(100.0f),
+                            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                        .inner_rim = 0.14f },
+                                        .inner_rim = 0.14f,
                         }) {
                             IG_TEXT(k_c11_xp[xi].title, &(ig_text_t){
                                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -575,15 +579,16 @@ static void manifesto_mount_ch2_ch3(ig_ctx_t *ctx, site_app_t *app, manifesto_pi
             }
         }
     }
+    }
 }
 
 static void manifesto_mount_ch4(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_rt_t *cite_rt, ig_bp_t bp) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     /* ── CHAPTER 04: PLAIN .C OVER UI LANGUAGES (+ Distinct GPU Math Beat) ── */
     IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             manifesto_build_chapter_head(ctx, app, "plain-c",
                 "04 \xC2\xB7 PLAIN .C OVER UI LANGUAGES",
@@ -600,8 +605,8 @@ static void manifesto_mount_ch4(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_r
         /* Distinct visual sub-beat: Direct Math over Heavy Rendering Stacks (56rem) */
         IG_COL(&(ig_col_t){ .gap = ig_rem(0.75f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f),
-                            .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+                .dir = IG_DIR_COL, .gap = ig_rem(0.25f),
+                            .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
             }) {
                 IG_TEXT("DIRECT MATH OVER HEAVY RENDERING STACKS", &(ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
@@ -616,15 +621,15 @@ static void manifesto_mount_ch4(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_r
                 .gap  = ig_rem(0.75f),
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
-                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_px(2.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f },
+                        .w = ig_px(2.0f), .no_shrink = true,
+                        .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f,
                     }) {}
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
                         IG_TEXT("Single-Quad Analytical Shadows", &(ig_text_t){
@@ -637,15 +642,15 @@ static void manifesto_mount_ch4(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_r
                 }
 
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
-                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(1.00f, 0.85f),
+                                .gap = ig_rem(0.75f), .w = ig_pct(100.0f), .align_y = IG_STRETCH,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_px(2.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f },
+                        .w = ig_px(2.0f), .no_shrink = true,
+                        .bg_tok = IG_TOK_ACCENT_FG, .radius_rem = 0.10f,
                     }) {}
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
                         IG_TEXT("OLED-Safe Grayscale Text", &(ig_text_t){
@@ -659,16 +664,17 @@ static void manifesto_mount_ch4(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_r
             }
         }
     }
+    }
 }
 
 static void manifesto_mount_ch5_to_footer(ig_ctx_t *ctx, site_app_t *app, manifesto_cite_rt_t *cite_rt,
                                           ig_bp_t bp, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     /* ── CHAPTER 05: BUILT-IN VERIFICATION (+ Live Self-Auditor & verify_window.c) ── */
     IG_COL(&(ig_col_t){ .gap = ig_rem(1.25f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             manifesto_build_chapter_head(ctx, app, "verification",
                 "05 \xC2\xB7 BUILT-IN VERIFICATION",
@@ -692,8 +698,8 @@ static void manifesto_mount_ch5_to_footer(ig_ctx_t *ctx, site_app_t *app, manife
     IG_COL(&(ig_col_t){ .gap = ig_rem(1.20f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
         ig_router_set_anchor(ctx, ig_builder_parent(ctx), "agent-tooling");
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             manifesto_build_chapter_head(ctx, app, "agent-tooling",
                 "06 \xC2\xB7 AGENT-NATIVE CLI TOOLING",
@@ -722,8 +728,8 @@ static void manifesto_mount_ch5_to_footer(ig_ctx_t *ctx, site_app_t *app, manife
     /* ── CHAPTER 07: HONEST RELEASE STATUS & CLOSING SIGN-OFF ── */
     IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             manifesto_build_chapter_head(ctx, app, "status",
                 "07 \xC2\xB7 WHERE " IGNI_VERSION_TAG " STANDS",
@@ -734,8 +740,8 @@ static void manifesto_mount_ch5_to_footer(ig_ctx_t *ctx, site_app_t *app, manife
 
         /* Crisp 2-sentence closing manifesto sign-off (44rem editorial track) */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(44.0f),
         }) {
             IG_TEXT(
                 "Fast, readable, accessible software does not need hundreds of megabytes of runtime overhead. Plain C11, direct GPU rendering, and build-time checks are enough to ship native desktop and web apps from one codebase.",
@@ -775,6 +781,7 @@ static void manifesto_mount_ch5_to_footer(ig_ctx_t *ctx, site_app_t *app, manife
             .variant = IG_BTN_SURFACE, .on_click = manifesto_on_go_bench, .ud = app,
         });
     }
+    }
 }
 
 static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
@@ -808,8 +815,8 @@ static void manifesto_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.5f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 /* 56rem visual breakout stage with centered 44rem editorial prose tracks inside */
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ch_gap, .align_x = IG_CENTER,
-                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f) },
+                    .dir = IG_DIR_COL, .gap = ch_gap, .align_x = IG_CENTER,
+                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f),
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Manifesto",
                 }) {
                     manifesto_mount_hero_and_ch1(ctx, app, cite_rt);

@@ -80,9 +80,9 @@ static void doc_mm_mount_extra(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f },
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
+                        .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.40f,
         }) {
             IG_ICON(IG_ICON_LAYERS, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_WARNING_FG });
             IG_TEXT("Extra row mounted -> parent box grew -> dirty-subtree layout solved.",
@@ -205,11 +205,11 @@ static void doc2_for_mount_row(ig_ctx_t *ctx, ig_node_t parent, uint64_t key, ig
     snprintf(kbuf, sizeof(kbuf), "key #%llu", (unsigned long long)key);
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                         .wrap = true, .gap = ig_rem(0.45f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f },
+                        .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT(lbl, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
             IG_BADGE(&(ig_badge_t){ .text = kbuf, .tone = IG_TONE_ACCENT });
@@ -220,10 +220,10 @@ static void doc2_show_branch(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
-                        .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
+                        .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.45f,
         }) {
             IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IG_TOK_SUCCESS_FG });
             IG_TEXT("SHOW branch mounted in its own owned scope (auto-disposed when hidden).",
@@ -489,7 +489,7 @@ static void doc6_mount_progress_tab(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         IG_ROW(&(ig_row_t){ .gap = ig_rem(0.95f), .align_y = IG_CENTER, .wrap = true, .w = ig_pct(100.0f) }) {
             IG_PROGRESS_RING(&(ig_progress_ring_t){ .label = "Health", .value = app->doc6_prog, .tone = IG_TONE_ACCENT });
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f), .w = ig_grow(1.0f), .min_w = ig_rem(8.0f) },
+                .dir = IG_DIR_COL, .gap = ig_rem(0.50f), .w = ig_grow(1.0f), .min_w = ig_rem(8.0f),
             }) {
                 IG_PROGRESS_BAR(&(ig_progress_t){ .label = "Coverage", .value = app->doc6_prog, .tone = IG_TONE_SUCCESS, .w = ig_pct(100.0f) });
                 IG_SLIDER(&(ig_slider_t){ .label = "Shared Signal Value", .value = app->doc6_prog });

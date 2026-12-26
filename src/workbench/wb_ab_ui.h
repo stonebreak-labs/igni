@@ -256,13 +256,14 @@ static void wb_sync_ab_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *_ig_ctx, int32_t ai,
+static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *ctx, int32_t ai,
                                            const ig_ab_item_info_t *info) {
+    IG_VIEW(ctx) {
     if (info->selected_idx > 0) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                        .pad = ig_pad_xy_rem(0.68f, 0.55f), .gap = ig_rem(0.38f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f },
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                        .pad = ig_pad_xy_rem(0.68f, 0.55f), .gap = ig_rem(0.38f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.55f,
         }) {
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
                 IG_TEXT("Diff vs Original", &(ig_text_t){
@@ -352,9 +353,9 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *_ig_ctx, int32
                 snprintf(r_a11y, sizeof(r_a11y), "%s option pin #%u", c->resolved ? "Reopen" : "Resolve", c->id);
 
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                                .pad = ig_pad_xy_rem(0.60f, 0.48f), .gap = ig_rem(0.28f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f },
+                    .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                                .pad = ig_pad_xy_rem(0.60f, 0.48f), .gap = ig_rem(0.28f),
+                    .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.50f,
                 }) {
                     IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
                         IG_BADGE(&(ig_badge_t){
@@ -403,6 +404,7 @@ static void wb_render_review_diff_and_pins(ig_wb_t *wb, ig_ctx_t *_ig_ctx, int32
             }
         }
     }
+    }
 }
 
 static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
@@ -427,10 +429,10 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                 char ready_txt[96];
                 snprintf(ready_txt, sizeof(ready_txt), "All %u picked \xE2\x80\x94 ready for agent", n);
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
-                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.45f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_SUCCESS_FG,
-                                .border_w = 1.0f, .radius_rem = 0.55f },
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.45f),
+                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.45f),
+                    .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_SUCCESS_FG,
+                                .border_w = 1.0f, .radius_rem = 0.55f,
                 }) {
                     IG_ICON(IG_ICON_CHECK, &(ig_icon_spec_t){ .size_rem = 0.95f, .fg_tok = IG_TOK_SUCCESS_FG });
                     IG_TEXT(ready_txt, &(ig_text_t){
@@ -451,11 +453,11 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                     wb->ctx, sizeof(wb_ab_opt_cb_ud_t));
                 if (iu) { iu->wb = wb; iu->item_idx = (uint32_t)ai; iu->option_idx = -1; }
                 ig_node_t item_hdr = ig_build_box(wb->ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_h = ig_rem(2.1f),
+                    .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_h = ig_rem(2.1f),
                                 .pad = ig_pad_xy_rem(0.35f, 0.25f), .gap = ig_rem(0.18f),
                                 .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                .cursor = IG_CURSOR_POINTER },
-                    .style  = { .radius_rem = 0.45f },
+                                .cursor = IG_CURSOR_POINTER,
+                    .radius_rem = 0.45f,
                     .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Jump to active review item",
                 });
                 ig_a11y_set_states(wb->ctx, item_hdr, IG_A11Y_STATE_FOCUSABLE, true);
@@ -494,13 +496,13 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                              oi + 1u, info.options[oi], is_picked ? " (picked)" : "");
 
                     ig_node_t card = ig_build_box(wb->ctx, &(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_h = ig_rem(2.3f),
-                                    .pad = ig_pad_xy_rem(0.68f, 0.52f), .gap = ig_rem(0.22f) },
-                        .style  = { .bg_tok = is_sel ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_BASE,
+                        .dir = IG_DIR_COL, .w = ig_pct(100.0f), .min_h = ig_rem(2.3f),
+                                    .pad = ig_pad_xy_rem(0.68f, 0.52f), .gap = ig_rem(0.22f),
+                        .bg_tok = is_sel ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_BASE,
                                     .border_tok = is_sel ? IG_TOK_ACCENT_FG : IG_TOK_NONE,
                                     .border_w = is_sel ? 1.5f : 0.0f,
                                     .inner_rim = is_sel ? 0.12f : 0.0f,
-                                    .radius_rem = 0.55f },
+                                    .radius_rem = 0.55f,
                         .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = opt_a11y,
                     });
                     {
@@ -570,7 +572,7 @@ static void wb_render_review_tab(ig_wb_t *wb, float list_max_h) {
                 });
             }
 
-            wb_render_review_diff_and_pins(wb, _ig_ctx, ai, &info);
+            wb_render_review_diff_and_pins(wb, wb->ctx, ai, &info);
         }
     }
 }

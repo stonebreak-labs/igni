@@ -66,8 +66,8 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             scroll_node = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.00f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
-                                .w = ig_pct(100.0f), .max_w = ig_rem(68.0f) },
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.95f),
+                                .w = ig_pct(100.0f), .max_w = ig_rem(68.0f),
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = pg->title,
                 }) {
                     /* Breadcrumbs + Sidebar Toggle (shown only when sidebar is collapsed) */
@@ -119,12 +119,12 @@ static void cw_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 { "Default",     0.95f, false },
                                 { "Description", 2.10f, false },
                             };
-                            ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+                            ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
                             ig_layout_in_t tli = *ig_node_get_layout(ctx, tsc);
                             tli.scroll_x = true; tli.clip_overflow = true;
                             ig_node_set_layout(ctx, tsc, &tli);
                             IG_INTO(tsc) {
-                                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(38.0f) } }) {
+                                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(38.0f) }) {
                                     IG_TABLE(&(ig_table_t){
                                         .cols = k_ac, .col_count = 4u, .cells = cells, .row_count = rc,
                                         .a11y_label = "Component API options table",
@@ -255,20 +255,20 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
 
                 if (!prev_cat || strcmp(prev_cat, pg->category) != 0) {
                     prev_cat = pg->category;
-                    IG_BOX(&(ig_box_t){ .layout = { .pad = ig_pad_trbl_rem(0.50f, 0.20f, 0.14f, 0.30f) } }) {
+                    IG_BOX(&(ig_box_t){ .pad = ig_pad_trbl_rem(0.50f, 0.20f, 0.14f, 0.30f) }) {
                         IG_TEXT(pg->category, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS });
                     }
                 }
                 bool sel = ((int32_t)i == active);
                 ig_node_t b = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                    .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                 .gap = ig_rem(0.35f),
                                 .pad = ig_pad_trbl_rem(0.36f, 0.50f, 0.36f, 0.28f),
                                 .w = ig_pct(100.0f), .min_h = ig_rem(2.15f),
-                                .cursor = IG_CURSOR_POINTER },
-                    .style  = { .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE,
+                                .cursor = IG_CURSOR_POINTER,
+                    .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE,
                                 .border_tok = IG_TOK_NONE, .border_w = 0.0f,
-                                .radius_rem = 0.38f },
+                                .radius_rem = 0.38f,
                     .role   = IG_A11Y_ROLE_LINK, .a11y_label = pg->title,
                 });
                 {
@@ -281,8 +281,8 @@ static void cw_sidebar_list_sync(ig_ctx_t *ctx, void *ud) {
                 IG_INTO(b) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.42f), .align_y = IG_CENTER, .w = ig_grow(1.0f) }) {
                         ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_px(2.0f), .h = ig_rem(1.10f), .no_shrink = true },
-                            .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.10f },
+                            .w = ig_px(2.0f), .h = ig_rem(1.10f), .no_shrink = true,
+                            .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.10f,
                         });
                         ig_node_set_opacity(ctx, bar, sel ? 1.0f : 0.0f);
                         ig_node_set_pointer_events(ctx, bar, IG_PE_NONE);
@@ -356,28 +356,28 @@ static void cw_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL,
+            .dir = IG_DIR_COL,
                         .w = narrow ? ig_pct(100.0f) : ig_auto(),
                         .h = narrow ? ig_auto() : ig_pct(100.0f),
-                        .pad = narrow ? ig_pad_xy_rem(0.55f, 0.55f) : ig_pad_rem(0.0f) },
+                        .pad = narrow ? ig_pad_xy_rem(0.55f, 0.55f) : ig_pad_rem(0.0f),
         }) {
             sb_wrap = ig_builder_parent(ctx);
             /* Floating Frosted Rounded Card Sidebar (1:1 Stonebreak Core) */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL,
+                .dir = IG_DIR_COL,
                             .w = narrow ? ig_pct(100.0f) : ig_rem(16.0f),
                             .h = narrow ? ig_auto() : ig_pct(100.0f),
-                            .pad = ig_pad_xy_rem(0.85f, 0.90f), .gap = ig_rem(0.45f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .pad = ig_pad_xy_rem(0.85f, 0.90f), .gap = ig_rem(0.45f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
                             .inner_rim = 0.145f,
-                            .backdrop_blur = 20.0f },
+                            .backdrop_blur = 20.0f,
                 .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Component Wiki Navigation",
             }) {
                 sb_box = ig_builder_parent(ctx);
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                                .w = ig_pct(100.0f), .no_shrink = true },
+                    .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .w = ig_pct(100.0f), .no_shrink = true,
                 }) {
                     IG_TEXT("COMPONENTS (" IG_BENCH_COMPONENT_COUNT_STR ")", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true,
@@ -583,10 +583,10 @@ static void components_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
     ig_node_t sb_host = IG_NODE_NULL;
     IG_MOUNT(ctx, parent) {
         outer = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = narrow ? IG_DIR_COL : IG_DIR_ROW, .fill = true,
+            .dir = narrow ? IG_DIR_COL : IG_DIR_ROW, .fill = true,
                         .w = ig_pct(100.0f), .h = ig_pct(100.0f),
                         .pad = narrow ? ig_pad_rem(0.0f) : ig_pad_trbl_rem(1.35f, 1.75f, 1.25f, 1.75f),
-                        .gap = narrow ? ig_rem(0.0f) : ig_rem(1.75f) },
+                        .gap = narrow ? ig_rem(0.0f) : ig_rem(1.75f),
         });
         IG_INTO(outer) {
             sb_host = IG_SHOW(app->comp_sidebar_sig, cw_mount_sidebar, NULL, app);
@@ -596,7 +596,7 @@ static void components_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
                 ig_node_set_layout(ctx, sb_host, &sli);
             }
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_grow(1.0f), .h = ig_grow(1.0f) },
+                .dir = IG_DIR_COL, .fill = true, .w = ig_grow(1.0f), .h = ig_grow(1.0f),
             }) {
                 IG_SWITCH(app->comp_idx_sig) {
                     for (int32_t c = 0; c < (int32_t)SITE_COMP_COUNT; c++) {

@@ -79,11 +79,11 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
     bool show_copy    = (spec && (spec->copy_button || spec->show_copy_toast));
 
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.0f), .gap = ig_px(0.0f),
-                    .w = ig_pct(100.0f), .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+        .dir = IG_DIR_COL, .pad = ig_pad_rem(0.0f), .gap = ig_px(0.0f),
+                    .w = ig_pct(100.0f), .clip_overflow = true,
+        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                    .inner_rim = 0.14f },
+                    .inner_rim = 0.14f,
         .role   = IG_A11Y_ROLE_REGION, .a11y_label = a11y,
     });
     if (ig_node_is_null(box)) return box;
@@ -104,10 +104,10 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
 
     ig_builder_push(ctx, box);
     ig_node_t hdr = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+        .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                     .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f),
-                    .pad = ig_pad_xy_rem(0.85f, 0.42f) },
-        .style  = { .bg_tok = IG_TOK_NONE },
+                    .pad = ig_pad_xy_rem(0.85f, 0.42f),
+        .bg_tok = IG_TOK_NONE,
     });
     ig_builder_push(ctx, hdr);
     ig_build_text(ctx, hdr_title, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .monospace = true, .overflow = IG_TEXT_ELLIPSIS });
@@ -133,14 +133,14 @@ ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
 
     /* Crisp single bottom hairline separating code header from recessed buffer */
     (void)ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) },
-        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+        .w = ig_pct(100.0f), .h = ig_px(1.0f),
+        .bg_tok = IG_TOK_BORDER_SUBTLE,
     });
 
     ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.60f, 0.75f, 0.85f, 0.75f),
-                    .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
-        .style  = { .bg_tok = ctx->tokens.is_dark ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_POPOVER },
+        .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.60f, 0.75f, 0.85f, 0.75f),
+                    .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
+        .bg_tok = ctx->tokens.is_dark ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_POPOVER,
     });
     rt->scroll_box = sc;
     ig_builder_push(ctx, sc);
@@ -261,11 +261,11 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
     ig_node_t outer = IG_NODE_NULL;
     if (desc) {
         outer = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
-                        .pad = ig_pad_xy_rem(0.75f, 0.60f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+            .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                        .pad = ig_pad_xy_rem(0.75f, 0.60f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                        .inner_rim = 0.14f },
+                        .inner_rim = 0.14f,
         });
         if (ig_node_is_null(outer)) {
             ig_shell_cmd_free(rt);
@@ -277,14 +277,14 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
     ig_color_tok_t bar_bg = desc ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD;
     ig_color_tok_t bar_bd = desc ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
     ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
-                    .pad = ig_pad_trbl_rem(0.22f, 0.30f, 0.22f, 0.65f), .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = bar_bg,
+        .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.40f),
+                    .pad = ig_pad_trbl_rem(0.22f, 0.30f, 0.22f, 0.65f), .w = ig_pct(100.0f),
+        .bg_tok = bar_bg,
                     .border_tok = bar_bd,
                     .border_w = desc ? 1.0f : 0.0f,
                     .radius_rem = desc ? 0.35f : 0.65f,
                     .elev = desc ? IG_ELEV_0 : IG_ELEV_1,
-                    .inner_rim = desc ? 0.0f : 0.14f },
+                    .inner_rim = desc ? 0.0f : 0.14f,
         .role   = IG_A11Y_ROLE_REGION, .a11y_label = cmd[0] ? cmd : "Shell command",
     });
     if (ig_node_is_null(bar)) {
@@ -302,9 +302,9 @@ ig_node_t ig_build_shell_cmd(ig_ctx_t *ctx, const ig_shell_cmd_t *spec) {
     ig_node_set_pointer_events(ctx, p_node, IG_PE_NONE);
 
     ig_node_t sc = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
+        .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
                     .pad = ig_pad_xy_rem(0.0f, 0.62f),
-                    .scroll_x = true, .clip_overflow = true },
+                    .scroll_x = true, .clip_overflow = true,
     });
     ig_builder_push(ctx, sc);
     rt->text_node = ig_build_text(ctx, rt->cmd ? rt->cmd : "", &(ig_text_t){

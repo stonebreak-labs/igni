@@ -116,11 +116,8 @@ static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     a->level = ig_tsig_f32(ctx, 0.65f);
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = {
-                .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                .pad = pad_rem(1.5f),
-            },
-            .style = { .bg_tok = IG_TOK_SURFACE_BASE }) {
+        BOX(.fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+            .pad = pad_rem(1.5f), .bg_tok = IG_TOK_SURFACE_BASE) {
             COL(.w = rem(22.0f), .gap = rem(0.75f)) {
                 SLIDER(.label = "Target Level", .value = a->level.sig, .step = 0.05f);
                 PROGRESS_BAR(.label = "Output", .value = a->level.sig, .tone = IG_TONE_ACCENT);

@@ -181,9 +181,9 @@ static void studio_mount_demo_ctx_bar(ig_ctx_t *ctx, ig_node_t parent, void *ud)
 
 static void studio_mount_demo_footer(ig_ctx_t *ctx, studio_wb_t *st) {
     if (!ctx || !st) return;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true },
+        .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .w = ig_pct(100.0f), .no_shrink = true,
     }) {
         ig_node_t cb = IG_SHOW(st->ctx_visible_sig, studio_mount_demo_ctx_bar, NULL, st);
         if (!ig_node_is_null(cb)) {
@@ -221,6 +221,7 @@ static void studio_mount_demo_footer(ig_ctx_t *ctx, studio_wb_t *st) {
             }
             (void)IG_SHOW(st->telemetry_visible_sig, studio_mount_telemetry_pill, NULL, st);
         }
+    }
     }
 }
 

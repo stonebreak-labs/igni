@@ -11,9 +11,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
     ex_mc_rt_t *rt = ws->rt;
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
-                        .w = ig_pct(100.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
+                        .w = ig_pct(100.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect Core Group 1 CPU domain",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 1, 0),
         }) {
@@ -29,9 +29,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
         ex_mc_wire_drop_target(ctx, ws, ws->card_ccd1, 2, 0);
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
-                        .w = ig_pct(100.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
+                        .w = ig_pct(100.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect Core Group 2 CPU domain",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 1, 1),
         }) {
@@ -47,9 +47,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
         ex_mc_wire_drop_target(ctx, ws, ws->card_ccd2, 2, 1);
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
-                        .w = ig_pct(100.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.36f), .pad = ig_pad_xy_rem(0.72f, 0.62f),
+                        .w = ig_pct(100.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect System RAM usage",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 2, 0),
         }) {
@@ -68,9 +68,9 @@ static void ex_mc_mount_proc_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *w
 static void ex_mc_mount_proc_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, bool stretch_center, bool horizontal_cards) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f), .w = ig_pct(100.0f),
+            .dir = IG_DIR_COL, .gap = ig_rem(0.55f), .w = ig_pct(100.0f),
                         .min_h = stretch_center ? ig_pct(100.0f) : ig_auto(),
-                        .align_y = stretch_center ? IG_CENTER : IG_START },
+                        .align_y = stretch_center ? IG_CENTER : IG_START,
         }) {
             IG_TEXT("PROCESSOR & MEMORY", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true, .no_shrink = true });
             if (horizontal_cards) {
@@ -88,8 +88,8 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
     static const char *const k_filters[3] = { "All", "Games", "Cross-GPU" };
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.48f), .w = ig_pct(100.0f),
-                        .min_h = keep_min_h ? ig_rem(25.5f) : ig_auto() },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.48f), .w = ig_pct(100.0f),
+                        .min_h = keep_min_h ? ig_rem(25.5f) : ig_auto(),
         }) {
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_TEXT("OPEN APPS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
@@ -107,10 +107,10 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
                 char a11y[96];
                 snprintf(a11y, sizeof(a11y), "Select %s for GPU and CPU routing", k_mc_apps[i].name);
                 ig_node_t card = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.38f),
                                 .pad = ig_pad_xy_rem(0.75f, 0.58f), .w = ig_pct(100.0f),
-                                .min_h = ig_rem(4.0f), .cursor = IG_CURSOR_GRAB },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                .min_h = ig_rem(4.0f), .cursor = IG_CURSOR_GRAB,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = a11y,
                     .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 0, (int32_t)i),
                 });
@@ -118,8 +118,8 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
                     IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                         .gap = ig_rem(0.40f), .w = ig_pct(100.0f) }) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.40f), .align_y = IG_CENTER,
-                                        .w = ig_grow(1.0f), .min_w = ig_px(0.0f) },
+                            .dir = IG_DIR_ROW, .gap = ig_rem(0.40f), .align_y = IG_CENTER,
+                                        .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
                         }) {
                             IG_ICON(k_mc_apps[i].icon, &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_ACCENT_FG });
                             IG_TEXT(k_mc_apps[i].name, &(ig_text_t){
@@ -150,8 +150,8 @@ static void ex_mc_mount_apps_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws,
 static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.76f, 0.68f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.76f, 0.68f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect RTX 5060 Gaming GPU",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 3, 0),
         }) {
@@ -171,8 +171,8 @@ static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
         ex_mc_wire_drop_target(ctx, ws, ws->card_rtx, 1, 0);
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.76f, 0.68f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.42f), .pad = ig_pad_xy_rem(0.76f, 0.68f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect Radeon 610M Integrated GPU",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 3, 1),
         }) {
@@ -196,9 +196,9 @@ static void ex_mc_mount_gpu_cards(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws
 static void ex_mc_mount_gpu_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, bool stretch_center, bool horizontal_cards) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
+            .dir = IG_DIR_COL, .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
                         .min_h = stretch_center ? ig_pct(100.0f) : ig_auto(),
-                        .align_y = stretch_center ? IG_CENTER : IG_START },
+                        .align_y = stretch_center ? IG_CENTER : IG_START,
         }) {
             IG_TEXT("GRAPHICS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
             if (horizontal_cards) {
@@ -213,8 +213,8 @@ static void ex_mc_mount_gpu_col(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, 
 static void ex_mc_mount_monitor_cards(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.34f), .pad = ig_pad_xy_rem(0.72f, 0.62f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.34f), .pad = ig_pad_xy_rem(0.72f, 0.62f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect DISP-EXT-1 External Monitor",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 4, 0),
         }) {
@@ -230,8 +230,8 @@ static void ex_mc_mount_monitor_cards(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
         ex_mc_wire_card(ctx, ws, ws->card_ext, 4, 0);
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.34f), .pad = ig_pad_xy_rem(0.72f, 0.62f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.34f), .pad = ig_pad_xy_rem(0.72f, 0.62f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = "Inspect DISP-INT-1 Internal Display",
             .interactive = true, .on_click = ex_mc_on_node_click, .ud = ex_mc_make_sel_ud(ctx, ws, 4, 1),
         }) {
@@ -250,9 +250,9 @@ static void ex_mc_mount_monitor_cards(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
 static void ex_mc_mount_monitors_col(ig_ctx_t *ctx, ex_mc_ws_t *ws, bool stretch_center, bool horizontal_cards) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
+            .dir = IG_DIR_COL, .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
                         .min_h = stretch_center ? ig_pct(100.0f) : ig_auto(),
-                        .align_y = stretch_center ? IG_CENTER : IG_START },
+                        .align_y = stretch_center ? IG_CENTER : IG_START,
         }) {
             IG_TEXT("MONITORS", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY });
             if (horizontal_cards) {
@@ -444,28 +444,28 @@ static void ex_mc_mount_inspector_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud
 static void ex_mc_mount_overview_and_smooth(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, bool docked_rail) {
     (void)docked_rail;
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
-        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .align_y = IG_START, .gap = ig_rem(0.90f), .w = ig_pct(100.0f) } }) {
+        IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .align_y = IG_START, .gap = ig_rem(0.90f), .w = ig_pct(100.0f) }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.62f), .w = ig_pct(100.0f) }) {
                 IG_TEXT("SYSTEM OVERVIEW", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.75f, 0.65f), .w = ig_pct(100.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.75f, 0.65f), .w = ig_pct(100.0f), .no_shrink = true,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
                 }) {
                     ws->ov_bypass_box = ig_builder_parent(ctx);
                     ws->ov_bypass_title = IG_TEXT_BIND(app->ex_mc_bypass_title, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
                     IG_TEXT_BIND(app->ex_mc_bypass_desc, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.75f, 0.65f), .w = ig_pct(100.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.75f, 0.65f), .w = ig_pct(100.0f), .no_shrink = true,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
                 }) {
                     ws->ov_saving_box = ig_builder_parent(ctx);
                     ws->ov_saving_title = IG_TEXT_BIND(app->ex_mc_saving_title, &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
                     IG_TEXT_BIND(app->ex_mc_saving_desc, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.75f, 0.68f), .w = ig_pct(100.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.75f, 0.68f), .w = ig_pct(100.0f), .no_shrink = true,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Selected hardware and app routing inspector",
                 }) {
                     IG_TEXT_BIND(app->ex_mc_insp_kicker, &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
@@ -501,19 +501,19 @@ static void ex_mc_mount_legend(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_ROW(&(ig_row_t){ .gap = ig_rem(1.10f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(0.46f), .h = ig_rem(0.46f), .no_shrink = true }, .style = { .bg_tok = IG_TOK_DANGER_FG, .radius_rem = 0.25f } }) { ws->leg_dot_bypass = ig_builder_parent(ctx); }
+                IG_BOX(&(ig_box_t){ .w = ig_rem(0.46f), .h = ig_rem(0.46f), .no_shrink = true, .bg_tok = IG_TOK_DANGER_FG, .radius_rem = 0.25f }) { ws->leg_dot_bypass = ig_builder_parent(ctx); }
                 IG_TEXT("Game / Direct Bypass", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
             }
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(0.46f), .h = ig_rem(0.46f), .no_shrink = true }, .style = { .bg_tok = IG_TOK_SUCCESS_FG, .radius_rem = 0.25f } }) { ws->leg_dot_dgpu = ig_builder_parent(ctx); }
+                IG_BOX(&(ig_box_t){ .w = ig_rem(0.46f), .h = ig_rem(0.46f), .no_shrink = true, .bg_tok = IG_TOK_SUCCESS_FG, .radius_rem = 0.25f }) { ws->leg_dot_dgpu = ig_builder_parent(ctx); }
                 IG_TEXT("Gaming GPU", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
             }
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(0.46f), .h = ig_rem(0.46f), .no_shrink = true }, .style = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f } }) { ws->leg_dot_apu = ig_builder_parent(ctx); }
+                IG_BOX(&(ig_box_t){ .w = ig_rem(0.46f), .h = ig_rem(0.46f), .no_shrink = true, .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f }) { ws->leg_dot_apu = ig_builder_parent(ctx); }
                 IG_TEXT("Integrated GPU", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
             }
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.35f), .align_y = IG_CENTER }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(0.75f), .h = ig_rem(0.18f), .no_shrink = true }, .style = { .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f } }) { ws->leg_dot_cross = ig_builder_parent(ctx); }
+                IG_BOX(&(ig_box_t){ .w = ig_rem(0.75f), .h = ig_rem(0.18f), .no_shrink = true, .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f }) { ws->leg_dot_cross = ig_builder_parent(ctx); }
                 IG_TEXT("Cross-GPU Offload", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY });
             }
         }

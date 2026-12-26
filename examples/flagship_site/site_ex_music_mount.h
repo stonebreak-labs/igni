@@ -33,17 +33,17 @@ static void ex_swamp_mount_topbar(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
     site_app_t *app = rt->app;
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                         .w = ig_pct(100.0f), .wrap = true, .gap = ig_rem(0.45f),
-                        .pad = ig_pad_xy_rem(0.85f, 0.48f), .no_shrink = true },
+                        .pad = ig_pad_xy_rem(0.85f, 0.48f), .no_shrink = true,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
-                            .w = ig_grow(1.0f), .min_w = ig_px(0.0f) },
+                .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
+                            .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_rem(0.50f), .h = ig_rem(0.50f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f },
+                    .w = ig_rem(0.50f), .h = ig_rem(0.50f), .no_shrink = true,
+                    .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f,
                 }) {}
                 IG_TEXT("MUSIC PLAYER", &(ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
@@ -55,8 +55,8 @@ static void ex_swamp_mount_topbar(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
                     .show_from_bp = IG_FROM_BP(IG_BP_SM),
                 });
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .max_w = ig_rem(16.0f),
-                                .show_from_bp = IG_FROM_BP(IG_BP_MD) },
+                    .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .max_w = ig_rem(16.0f),
+                                .show_from_bp = IG_FROM_BP(IG_BP_MD),
                 }) {
                     IG_TEXT_BIND(rt->radio_status_sig, &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
@@ -102,14 +102,14 @@ static void ex_swamp_mount_cd_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t in
 
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
-                        .gap = ig_rem(0.62f), .w = ig_pct(100.0f) },
+            .dir = IG_DIR_COL, .align_x = IG_CENTER,
+                        .gap = ig_rem(0.62f), .w = ig_pct(100.0f),
         }) {
             rt->cd_stage = ig_builder_parent(ctx);
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_rem(9.4f), .h = ig_rem(9.4f), .clip_overflow = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f,
-                            .elev = IG_ELEV_3, .inner_rim = 0.14f },
+                .w = ig_rem(9.4f), .h = ig_rem(9.4f), .clip_overflow = true,
+                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f,
+                            .elev = IG_ELEV_3, .inner_rim = 0.14f,
                 .menu_items = art_menu, .menu_count = 3u,
                 .tooltip = "Right-click for Play, Track Radio & Favorite",
                 .a11y_label = "Active track album artwork",
@@ -147,9 +147,9 @@ static void ex_swamp_mount_cd_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t in
                     su->idx = (int32_t)d;
                     float drem = (d == 2u) ? 2.85f : ((d == 1u || d == 3u) ? 2.35f : 2.05f);
                     ig_node_t db = ig_build_box(ctx, &(ig_box_t){
-                        .layout = { .w = ig_rem(drem), .h = ig_rem(drem), .clip_overflow = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 1.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                        .w = ig_rem(drem), .h = ig_rem(drem), .clip_overflow = true,
+                        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 1.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                         .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = k_slot_a11y[d],
                         .interactive = true, .on_click = ex_swamp_on_wheel_slot_click, .ud = su,
                     });
@@ -166,11 +166,11 @@ static void ex_swamp_mount_cd_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t in
 static void ex_swamp_mount_showcase_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t init_ti) {
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
+            .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .w = ig_pct(100.0f), .max_w = ig_rem(34.0f),
-                        .h = ig_rem(12.5f), .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_2,
-                        .inner_rim = 0.14f, .backdrop_blur = 14.0f },
+                        .h = ig_rem(12.5f), .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_2,
+                        .inner_rim = 0.14f, .backdrop_blur = 14.0f,
         }) {
             rt->showcase_stage = ig_builder_parent(ctx);
             rt->showcase_shader = IG_SHADER_CANVAS(&(ig_shader_canvas_spec_t){
@@ -186,10 +186,10 @@ static void ex_swamp_mount_showcase_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int3
                 .on_click_ud = rt,
             });
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_rem(5.4f), .h = ig_rem(5.4f), .clip_overflow = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
+                .w = ig_rem(5.4f), .h = ig_rem(5.4f), .clip_overflow = true,
+                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
                             .border_w = 1.5f, .radius_rem = 2.7f, .elev = IG_ELEV_3,
-                            .pointer_events = IG_PE_NONE },
+                            .pointer_events = IG_PE_NONE,
             }) {
                 rt->radial_disc = ig_builder_parent(ctx);
                 rt->radial_img_node = IG_IMAGE(rt->album_imgs[init_ti], &(ig_image_spec_t){
@@ -220,8 +220,8 @@ static void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
 
         /* Sleek IG_SLIDER_SLIM Seek Bar with .buffered_sig + .on_input / .on_commit */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.24f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(34.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.24f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(34.0f),
         }) {
             IG_SLIDER(&(ig_slider_t){
                 .a11y_label   = "Playback seek scrubber",
@@ -242,9 +242,9 @@ static void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
                 });
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.32f), .align_y = IG_CENTER }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .pad = ig_pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                        .pad = ig_pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER,
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     }) {
                         rt->codec_pill = ig_builder_parent(ctx);
                         rt->codec_txt  = IG_TEXT_BIND(app->ex_swamp_codec_txt, &(ig_text_t){
@@ -253,9 +253,9 @@ static void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
                         });
                     }
                     IG_BOX(&(ig_box_t){
-                        .layout = { .pad = ig_pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                        .pad = ig_pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER,
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     }) {
                         rt->offline_pill = ig_builder_parent(ctx);
                         rt->offline_txt  = IG_TEXT("OFFLINE", &(ig_text_t){
@@ -304,8 +304,8 @@ static void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
 
         /* Slim Volume Slider + Mute, Track Radio & Favorite Circle Buttons */
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.50f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(34.0f) },
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.50f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(34.0f),
         }) {
             IG_ICON_BUTTON(&(ig_icon_btn_t){
                 .icon_sig = rt->vol_icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = 2.0f,
@@ -358,13 +358,13 @@ static void ex_swamp_mount_dock(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
 
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
+            .dir = IG_DIR_COL, .align_x = IG_CENTER,
                         .w = ig_pct(100.0f), .no_shrink = true,
-                        .pad = ig_pad_xy_rem(0.65f, 0.45f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                        .pad = ig_pad_xy_rem(0.65f, 0.45f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.14f,
             .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Music player utility drawers",
         }) {
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .max_w = ig_rem(35.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .max_w = ig_rem(35.0f) }) {
                 IG_GRID(&(ig_grid_t){ .cols = "repeat(auto-fit, minmax(6.2rem, 1fr))", .gap = ig_rem(0.38f) }) {
                     for (uint32_t k = 0u; k < 5u; k++) {
                         ex_swamp_slot_ud_t *ku = (ex_swamp_slot_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_slot_ud_t));
@@ -372,19 +372,19 @@ static void ex_swamp_mount_dock(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
                         ku->rt  = rt;
                         ku->idx = (int32_t)(k + 1u);
                         ig_node_t db = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                         .gap = ig_rem(0.32f), .pad = ig_pad_xy_rem(0.50f, 0.40f),
-                                        .w = ig_pct(100.0f), .min_h = ig_rem(2.15f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.50f,
-                                        .elev = IG_ELEV_1, .inner_rim = 0.14f, .backdrop_blur = 14.0f },
+                                        .w = ig_pct(100.0f), .min_h = ig_rem(2.15f),
+                            .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.50f,
+                                        .elev = IG_ELEV_1, .inner_rim = 0.14f, .backdrop_blur = 14.0f,
                             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = k_dock_a11y[k],
                             .tooltip = dock_tips[k], .interactive = true,
                             .on_click = ex_swamp_on_drawer_toggle, .ud = ku,
                         });
                         IG_INTO(db) {
                             IG_BOX(&(ig_box_t){
-                                .layout = { .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true,
-                                            .show_from_bp = IG_FROM_BP(IG_BP_SM) },
+                                .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true,
+                                            .show_from_bp = IG_FROM_BP(IG_BP_SM),
                             }) {
                                 IG_ICON(k_dock_icons[k], &(ig_icon_spec_t){ .size_rem = 0.85f, .fg_tok = IG_TOK_FG_SECONDARY });
                             }
@@ -453,9 +453,9 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                        .clip_overflow = true, .portal_root = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+                        .clip_overflow = true, .portal_root = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Full-Bleed Desktop Music Player",
         }) {
             rt->canvas = ig_builder_parent(ctx);
@@ -481,14 +481,14 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             ex_swamp_mount_topbar(ctx, rt);
 
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
+                .dir = IG_DIR_COL, .align_x = IG_CENTER,
                             .w = ig_pct(100.0f), .h = ig_grow(1.0f), .min_h = ig_px(0.0f),
                             .pad = ig_pad_xy_rem(0.75f, 0.35f),
-                            .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
+                            .scroll_y = true, .clip_overflow = true, .auto_gutter = true,
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .gap = ig_rem(0.62f),
-                                .w = ig_pct(100.0f), .max_w = ig_rem(38.0f), .pad = ig_pad_xy_rem(0.20f, 0.30f) },
+                    .dir = IG_DIR_COL, .align_x = IG_CENTER, .gap = ig_rem(0.62f),
+                                .w = ig_pct(100.0f), .max_w = ig_rem(38.0f), .pad = ig_pad_xy_rem(0.20f, 0.30f),
                 }) {
                     static const char *const k_stage_lbls[2]  = { "CD Wheel", "Visualizer" };
                     static const char *const k_viz_wide[4]    = { "Spectrum", "Waveform", "Radial", "Off" };
@@ -498,13 +498,13 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             .labels = k_stage_lbls, .count = 2u, .active = app->ex_swamp_stage_mode,
                             .a11y_label = "Switch player stage between CD Wheel and GPU Visualizer",
                         });
-                        IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
+                        IG_BOX(&(ig_box_t){ .show_from_bp = IG_FROM_BP(IG_BP_MD) }) {
                             IG_SEGMENTED(&(ig_segmented_t){
                                 .labels = k_viz_wide, .count = 4u, .active = app->ex_swamp_viz_mode,
                                 .a11y_label = "Select GPU visualizer mode (Spectrum, Waveform, Radial, Off)",
                             });
                         }
-                        IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
+                        IG_BOX(&(ig_box_t){ .show_until_bp = IG_UNTIL_BP(IG_BP_SM) }) {
                             IG_SEGMENTED(&(ig_segmented_t){
                                 .labels = k_viz_compact, .count = 4u, .active = app->ex_swamp_viz_mode,
                                 .a11y_label = "Select GPU visualizer mode compact",

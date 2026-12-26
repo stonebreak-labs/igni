@@ -361,11 +361,11 @@ static void site_bh_on_stage_key(ig_ev_t *ev, void *ud) {
 }
 
 static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_node_t content_col = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(compact ? 0.42f : 1.15f),
-                    .w = ig_pct(100.0f), .max_w = ig_rem(64.0f) },
-        .style  = { .z_index = 2 },
+        .dir = IG_DIR_COL, .gap = ig_rem(compact ? 0.42f : 1.15f),
+                    .w = ig_pct(100.0f), .max_w = ig_rem(64.0f),
+        .z_index = 2,
     });
     if (brt) brt->content_col = content_col;
     IG_INTO(content_col) {
@@ -399,11 +399,11 @@ static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool com
             }
 
             ig_node_t sp = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
+                .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                             .pad = ig_pad_xy_rem(0.75f, 0.36f),
-                            .max_w = ig_pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                            .radius_rem = 0.50f, .elev = IG_ELEV_1 },
+                            .max_w = ig_pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
+                            .radius_rem = 0.50f, .elev = IG_ELEV_1,
             });
             if (brt) brt->hdr_stat_pill = sp;
             IG_INTO(sp) {
@@ -432,7 +432,7 @@ static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool com
             }
 
             ig_node_t rbox = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_rem(0.55f) },
+                .w = ig_pct(100.0f), .h = ig_rem(0.55f),
             });
             ig_node_t rvec = site_bh_add_vec_layer(ctx, rbox);
             if (brt) brt->ruler_vec = rvec;
@@ -451,21 +451,21 @@ static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool com
             for (int bi = 0; bi < SITE_BH_ROW_COUNT; bi++) {
                 if (bi == 4) {
                     ig_node_t dn = ig_build_box(ctx, &(ig_box_t){
-                        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+                        .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                        .bg_tok = IG_TOK_BORDER_SUBTLE,
                     });
                     if (brt) brt->divider_nat = dn;
                 }
                 if (bi == 6) {
                     ig_node_t de = ig_build_box(ctx, &(ig_box_t){
-                        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+                        .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                        .bg_tok = IG_TOK_BORDER_SUBTLE,
                     });
                     if (brt) brt->divider_elec = de;
                 }
 
                 ig_node_t rnode = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(compact ? 0.14f : 0.24f), .w = ig_pct(100.0f) },
+                    .dir = IG_DIR_COL, .gap = ig_rem(compact ? 0.14f : 0.24f), .w = ig_pct(100.0f),
                 });
                 if (brt) brt->row_nodes[bi] = rnode;
                 IG_INTO(rnode) {
@@ -480,11 +480,11 @@ static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool com
                                 .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
                             });
                             IG_BOX(&(ig_box_t){
-                                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
+                                .dir = IG_DIR_ROW, .align_y = IG_CENTER,
                                             .pad = ig_pad_xy_rem(0.42f, 0.12f),
-                                            .show_from_bp = IG_FROM_BP(IG_BP_MD) },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f,
-                                            .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                            .show_from_bp = IG_FROM_BP(IG_BP_MD),
+                                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f,
+                                            .elev = IG_ELEV_1, .inner_rim = 0.14f,
                             }) {
                                 const char *badge_txt = (bi == 5) ? qt_badge_buf
                                                       : ((bi == 6) ? elec_badge_buf : k_bh_fp_badges[bi]);
@@ -505,9 +505,9 @@ static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool com
                     }
 
                     ig_node_t track = ig_build_box(ctx, &(ig_box_t){
-                        .layout = { .w = ig_pct(100.0f), .h = ig_rem(compact ? 0.48f : 0.78f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                        .w = ig_pct(100.0f), .h = ig_rem(compact ? 0.48f : 0.78f),
+                        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.28f,
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     });
                     ig_node_t bvec = site_bh_add_vec_layer(ctx, track);
                     ig_node_t hvec = site_bh_add_vec_layer(ctx, track);
@@ -523,21 +523,22 @@ static void site_bh_mount_content_col(ig_ctx_t *ctx, site_bh_rt_t *brt, bool com
             }
         }
     }
+    }
 }
 
 static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_END,
+        .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_END,
                     .gap = ig_rem(0.65f), .wrap = true,
-                    .w = ig_pct(100.0f), .max_w = ig_rem(64.0f) },
-        .style  = { .z_index = 6 },
+                    .w = ig_pct(100.0f), .max_w = ig_rem(64.0f),
+        .z_index = 6,
     }) {
         ig_node_t epi = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.22f),
-                        .pad = ig_pad_xy_rem(0.85f, 0.58f), .max_w = ig_rem(28.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                        .radius_rem = 0.65f, .elev = IG_ELEV_2 },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.22f),
+                        .pad = ig_pad_xy_rem(0.85f, 0.58f), .max_w = ig_rem(28.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
+                        .radius_rem = 0.65f, .elev = IG_ELEV_2,
         });
         ig_node_set_pointer_events(ctx, epi, IG_PE_NONE);
         ig_node_set_display(ctx, epi, IG_DISPLAY_NONE);
@@ -555,17 +556,17 @@ static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool co
         }
 
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_grow(1.0f), .h = ig_px(1.0f),
-                        .show_from_bp = IG_FROM_BP(IG_BP_MD) },
+            .w = ig_grow(1.0f), .h = ig_px(1.0f),
+                        .show_from_bp = IG_FROM_BP(IG_BP_MD),
         }) {}
 
         ig_node_t dock = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .align_x = IG_STRETCH,
+            .dir = IG_DIR_COL, .align_x = IG_STRETCH,
                         .gap = ig_rem(0.32f),
                         .w = compact ? ig_pct(100.0f) : ig_rem(29.8f),
-                        .pad = ig_pad_xy_rem(0.50f, 0.36f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                        .radius_rem = 0.65f, .elev = IG_ELEV_2 },
+                        .pad = ig_pad_xy_rem(0.50f, 0.36f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
+                        .radius_rem = 0.65f, .elev = IG_ELEV_2,
             .role   = IG_A11Y_ROLE_TOOLBAR,
             .a11y_label = "App size scale progression controls",
         });
@@ -591,10 +592,10 @@ static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool co
                 }
 
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .wrap = true,
-                                .gap = ig_rem(0.18f), .pad = ig_pad_rem(0.18f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.45f },
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .wrap = true,
+                                .gap = ig_rem(0.18f), .pad = ig_pad_rem(0.18f),
+                    .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .radius_rem = 0.45f,
                     .role   = IG_A11Y_ROLE_TABLIST,
                     .a11y_label = "Celestial scale progression stages",
                 }) {
@@ -606,13 +607,13 @@ static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool co
                             suds[si].idx = si;
                         }
                         ig_node_t sb = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                         .pad = compact ? ig_pad_xy_rem(0.38f, 0.22f)
                                                        : ig_pad_xy_rem(0.55f, 0.32f),
                                         .min_w = ig_rem(2.05f), .min_h = ig_rem(2.05f),
-                                        .no_shrink = true, .cursor = IG_CURSOR_POINTER },
-                            .style  = { .bg_tok = (si == 0) ? IG_TOK_ACCENT : IG_TOK_NONE,
-                                        .radius_rem = 0.36f },
+                                        .no_shrink = true, .cursor = IG_CURSOR_POINTER,
+                            .bg_tok = (si == 0) ? IG_TOK_ACCENT : IG_TOK_NONE,
+                                        .radius_rem = 0.36f,
                             .role       = IG_A11Y_ROLE_TAB,
                             .a11y_label = k_bh_stage_lbls[si],
                         });
@@ -634,9 +635,9 @@ static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool co
                 }
 
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_END, .align_y = IG_CENTER,
+                    .dir = IG_DIR_ROW, .align_x = IG_END, .align_y = IG_CENTER,
                                 .w = ig_rem(2.6f), .no_shrink = true,
-                                .show_from_bp = IG_FROM_BP(IG_BP_MD) },
+                                .show_from_bp = IG_FROM_BP(IG_BP_MD),
                 }) {
                     ig_node_t pt = IG_TEXT("  0%", &(ig_text_t){
                         .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY,
@@ -649,7 +650,7 @@ static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool co
             }
 
             ig_node_t prog_track = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_px(5.0f), .no_shrink = true },
+                .w = ig_pct(100.0f), .h = ig_px(5.0f), .no_shrink = true,
             });
             ig_node_t prail = site_bh_add_vec_layer(ctx, prog_track);
             ig_node_t pfill = site_bh_add_vec_layer(ctx, prog_track);
@@ -660,21 +661,22 @@ static void site_bh_mount_controls_row(ig_ctx_t *ctx, site_bh_rt_t *brt, bool co
             }
         }
     }
+    }
 }
 
 static void site_bh_mount_debris_and_refuge(ig_ctx_t *ctx, site_bh_rt_t *brt, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const float k_dx_desk[SITE_BH_DEBRIS_COUNT] = { 0.72f, 0.20f, 0.70f, 0.24f, 0.40f, 0.28f, 0.66f, 0.72f };
     static const float k_dy_desk[SITE_BH_DEBRIS_COUNT] = { 0.20f, 0.68f, 0.70f, 0.52f, 0.76f, 0.26f, 0.34f, 0.50f };
     static const float k_dx_comp[SITE_BH_DEBRIS_COUNT] = { 0.44f, 0.08f, 0.42f, 0.10f, 0.30f, 0.12f, 0.40f, 0.44f };
     static const float k_dy_comp[SITE_BH_DEBRIS_COUNT] = { 0.20f, 0.58f, 0.62f, 0.34f, 0.66f, 0.24f, 0.30f, 0.44f };
     for (int di = 0; di < SITE_BH_DEBRIS_COUNT; di++) {
         ig_node_t chip = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.32f),
-                        .pad = ig_pad_xy_rem(0.62f, 0.32f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.32f),
+                        .pad = ig_pad_xy_rem(0.62f, 0.32f),
+            .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.50f,
-                        .elev = IG_ELEV_2, .inner_rim = 0.14f, .z_index = 3 },
+                        .elev = IG_ELEV_2, .inner_rim = 0.14f, .z_index = 3,
         });
         ig_layout_in_t cli = *ig_node_get_layout(ctx, chip);
         cli.pos     = IG_POS_ABSOLUTE;
@@ -687,9 +689,9 @@ static void site_bh_mount_debris_and_refuge(ig_ctx_t *ctx, site_bh_rt_t *brt, bo
         if (brt) brt->debris_nodes[di] = chip;
         IG_INTO(chip) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_rem(0.38f), .h = ig_rem(0.38f), .no_shrink = true },
-                .style  = { .bg_tok = (di < 2) ? IG_TOK_WARNING_FG : IG_TOK_FG_TERTIARY,
-                            .radius_rem = 0.19f },
+                .w = ig_rem(0.38f), .h = ig_rem(0.38f), .no_shrink = true,
+                .bg_tok = (di < 2) ? IG_TOK_WARNING_FG : IG_TOK_FG_TERTIARY,
+                            .radius_rem = 0.19f,
             }) {}
             IG_TEXT(k_bh_debris_lbls[di], &(ig_text_t){
                 .role = IG_TYPE_CODE_SM,
@@ -700,10 +702,10 @@ static void site_bh_mount_debris_and_refuge(ig_ctx_t *ctx, site_bh_rt_t *brt, bo
     }
 
     ig_node_t ref_pill = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.50f),
-                    .pad = ig_pad_xy_rem(0.75f, 0.44f) },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
-                    .radius_rem = 0.50f, .elev = IG_ELEV_2, .z_index = 6 },
+        .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.50f),
+                    .pad = ig_pad_xy_rem(0.75f, 0.44f),
+        .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
+                    .radius_rem = 0.50f, .elev = IG_ELEV_2, .z_index = 6,
     });
     {
         ig_layout_in_t pli = *ig_node_get_layout(ctx, ref_pill);
@@ -718,19 +720,20 @@ static void site_bh_mount_debris_and_refuge(ig_ctx_t *ctx, site_bh_rt_t *brt, bo
     if (brt) brt->refuge_pill = ref_pill;
     IG_INTO(ref_pill) {
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_rem(0.50f), .h = ig_rem(0.50f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f },
+            .w = ig_rem(0.50f), .h = ig_rem(0.50f), .no_shrink = true,
+            .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f,
         }) {}
         IG_TEXT("Igni  \xC2\xB7  " IG_BENCH_HELLO_WASM_RAW_STR "  \xC2\xB7  0 deps", &(ig_text_t){
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_PRIMARY,
             .monospace = true, .non_selectable = true,
         });
     }
+    }
 }
 
 static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
                                         ig_node_t scroll_node, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     float win_w = 1280.0f, win_h = 800.0f;
     ig_win_size(ctx, app->win, &win_w, &win_h);
@@ -744,15 +747,15 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
 
     /* Anticipation Lead-In Cue Strip right above the Full-Bleed Sticky Scale Runway */
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+        .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                     .gap = ig_rem(compact ? 0.45f : 0.75f),
                     .w = ig_pct(100.0f), .max_w = ig_rem(66.0f),
                     .pad = compact ? ig_pad_trbl_rem(0.35f, 0.55f, 0.10f, 0.55f)
-                                   : ig_pad_trbl_rem(0.45f, 1.50f, 0.10f, 1.50f) },
+                                   : ig_pad_trbl_rem(0.45f, 1.50f, 0.10f, 1.50f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_grow(1.0f), .h = ig_px(1.0f) },
-            .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+            .w = ig_grow(1.0f), .h = ig_px(1.0f),
+            .bg_tok = IG_TOK_BORDER_SUBTLE,
         }) {}
         IG_TEXT(compact ? "SCROLL FOR SCALE  \xE2\x86\x93" : "SCROLL TO EXPLORE SCALE  \xE2\x86\x93", &(ig_text_t){
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG,
@@ -760,17 +763,17 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
             .non_selectable = true,
         });
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_grow(1.0f), .h = ig_px(1.0f) },
-            .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+            .w = ig_grow(1.0f), .h = ig_px(1.0f),
+            .bg_tok = IG_TOK_BORDER_SUBTLE,
         }) {}
     }
 
     site_bh_rt_t *brt = (site_bh_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(site_bh_rt_t));
     ig_node_t runway_box = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+        .dir = IG_DIR_COL, .w = ig_pct(100.0f),
                     .h = ig_rem(runway_h_rem), .min_h = ig_rem(runway_h_rem),
-                    .clip_overflow = true, .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_NONE },
+                    .clip_overflow = true, .no_shrink = true,
+        .bg_tok = IG_TOK_NONE,
         .role   = IG_A11Y_ROLE_REGION,
         .a11y_label = "App Size To Scale sticky scroll visualization",
     });
@@ -812,10 +815,10 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
 
     IG_INTO(runway_box) {
         ig_node_t stage_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL,
+            .dir = IG_DIR_COL,
                         .w = ig_pct(100.0f), .h = ig_rem(stage_h_rem), .min_h = ig_rem(stage_h_rem),
-                        .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_NONE },
+                        .no_shrink = true,
+            .bg_tok = IG_TOK_NONE,
         });
         {
             ig_layout_in_t sli = *ig_node_get_layout(ctx, stage_box);
@@ -831,12 +834,12 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
 
         IG_INTO(stage_box) {
             ig_node_t stage_inner = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_SPACE_BETWEEN,
+                .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_SPACE_BETWEEN,
                             .w = ig_pct(100.0f), .h = ig_pct(100.0f),
                             .pad = compact ? ig_pad_trbl_rem(0.75f, 0.85f, 0.75f, 0.55f)
                                            : ig_pad_trbl_rem(1.85f, 1.85f, 1.50f, 1.85f),
-                            .clip_overflow = true, .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_NONE },
+                            .clip_overflow = true, .no_shrink = true,
+                .bg_tok = IG_TOK_NONE,
             });
             if (brt) brt->stage_inner = stage_inner;
 
@@ -880,6 +883,7 @@ static void site_mount_blackhole_runway(ig_ctx_t *ctx, site_app_t *app,
             ig_node_on(ctx, scroll_node, IG_EV_SCROLL, false, site_bh_on_scroll, brt);
             ig_node_on_layout(ctx, scroll_node, site_bh_on_scroll_layout, brt);
         }
+    }
     }
 }
 

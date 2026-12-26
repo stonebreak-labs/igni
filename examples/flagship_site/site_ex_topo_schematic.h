@@ -191,7 +191,7 @@ static void ex_mc_mount_schematic_stage(ig_ctx_t *ctx, ex_mc_rt_t *rt) {
     rt->schematic_auto_fitted = false;
     IG_MOUNT(ctx, ig_builder_parent(ctx)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .w = ig_pct(100.0f), .h = ig_grow(1.0f), .min_h = ig_rem(24.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .w = ig_pct(100.0f), .h = ig_grow(1.0f), .min_h = ig_rem(24.0f),
         }) {
             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.45f), .wrap = true, .w = ig_pct(100.0f) }) {
                 IG_TEXT("INTERACTIVE PAN & ZOOM SCHEMATIC (Wheel zoom · Drag pan · Click nodes)", &(ig_text_t){

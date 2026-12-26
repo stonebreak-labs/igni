@@ -92,9 +92,9 @@ static void test_search_types_and_navigation(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                        .scroll_y = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                        .scroll_y = true, .auto_gutter = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             btn_before = IG_BUTTON(&(ig_btn_t){ .label = "Start Action", .variant = IG_BTN_SOLID });
             plain_txt  = IG_TEXT("Hello Igni world — cafe\xC3\xA9 igni!", &(ig_text_t){ .role = IG_TYPE_H2 });
@@ -297,8 +297,8 @@ static void test_live_mutation_and_uaf_safety(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.5f), .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.5f), .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_TEXT("Static needle one", &(ig_text_t){ .role = IG_TYPE_BODY });
             dynamic_node = IG_TEXT("Dynamic needle two", &(ig_text_t){ .role = IG_TYPE_BODY });
@@ -367,16 +367,16 @@ static void test_nested_scroll_into_view(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.0f),
-                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(1.0f), .pad = ig_pad_rem(1.0f),
+                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             outer_scroll = ig_builder_parent(ctx);
             /* Tall top spacer pushing everything below fold */
             for (int i = 0; i < 16; i++) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .h = ig_rem(2.5f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                    .w = ig_pct(100.0f), .h = ig_rem(2.5f), .no_shrink = true,
+                    .bg_tok = IG_TOK_SURFACE_CARD,
                 }) {
                     IG_TEXT("Filler row above fold", &(ig_text_t){ .role = IG_TYPE_BODY });
                 }
@@ -384,9 +384,9 @@ static void test_nested_scroll_into_view(void) {
 
             /* Nested inner vertical scroll container */
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_rem(10.0f), .dir = IG_DIR_COL, .gap = ig_rem(0.5f),
-                            .scroll_y = true, .clip_overflow = true, .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                .w = ig_pct(100.0f), .h = ig_rem(10.0f), .dir = IG_DIR_COL, .gap = ig_rem(0.5f),
+                            .scroll_y = true, .clip_overflow = true, .no_shrink = true,
+                .bg_tok = IG_TOK_SURFACE_CARD,
             }) {
                 inner_vscroll = ig_builder_parent(ctx);
                 for (int i = 0; i < 14; i++) {
@@ -397,12 +397,12 @@ static void test_nested_scroll_into_view(void) {
 
             /* Nested horizontal scroll container */
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f), .dir = IG_DIR_ROW, .gap = ig_rem(1.0f),
-                            .scroll_x = true, .clip_overflow = true, .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                .w = ig_pct(100.0f), .h = ig_rem(4.0f), .dir = IG_DIR_ROW, .gap = ig_rem(1.0f),
+                            .scroll_x = true, .clip_overflow = true, .no_shrink = true,
+                .bg_tok = IG_TOK_SURFACE_CARD,
             }) {
                 inner_hscroll = ig_builder_parent(ctx);
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(70.0f), .h = ig_rem(2.0f), .no_shrink = true } }) {
+                IG_BOX(&(ig_box_t){ .w = ig_rem(70.0f), .h = ig_rem(2.0f), .no_shrink = true }) {
                     IG_TEXT("Wide left spacer", &(ig_text_t){ .role = IG_TYPE_BODY });
                 }
                 deep_h_target = IG_TEXT("nested_horizontal_beacon", &(ig_text_t){ .role = IG_TYPE_BODY, .no_shrink = true });
@@ -500,8 +500,8 @@ static void test_virtual_source_hook(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             host = ig_builder_parent(ctx);
             IG_TEXT("Header item zero", &(ig_text_t){ .role = IG_TYPE_BODY });
@@ -553,9 +553,9 @@ static void test_portal_containment_and_wcag_matrix(void) {
 
                 IG_MOUNT(ctx, ig_win_root(ctx, win)) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                                    .scroll_y = true, .auto_gutter = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                        .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                                    .scroll_y = true, .auto_gutter = true,
+                        .bg_tok = IG_TOK_SURFACE_BASE,
                     }) {
                         IG_TEXT("Igni Find Bar Audit Page", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });
                         IG_PROSE(&(ig_prose_t){
@@ -615,16 +615,16 @@ static void test_portal_containment_and_wcag_matrix(void) {
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_ROW(&(ig_row_t){ .fill = true }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_rem(16.0f), .h = ig_pct(100.0f), .pad = ig_pad_rem(0.75f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.14f },
+                    .w = ig_rem(16.0f), .h = ig_pct(100.0f), .pad = ig_pad_rem(0.75f), .no_shrink = true,
+                    .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.14f,
                 }) {
                     IG_TEXT("Workbench chrome portal_token should NOT be searched",
                             &(ig_text_t){ .role = IG_TYPE_BODY, .wrap = true });
                 }
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_rem(28.0f), .h = ig_rem(32.0f), .pad = ig_pad_rem(1.0f),
-                                .clip_overflow = true, .portal_root = true },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                    .w = ig_rem(28.0f), .h = ig_rem(32.0f), .pad = ig_pad_rem(1.0f),
+                                .clip_overflow = true, .portal_root = true,
+                    .bg_tok = IG_TOK_SURFACE_BASE,
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Preview Stage",
                 }) {
                     stage = ig_builder_parent(ctx);
@@ -699,15 +699,15 @@ static void test_workbench_stage_containment_and_siblings(void) {
 
     IG_MOUNT(ctx, wroot) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             /* Workbench top toolbar at y = 0..48 */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_rem(3.0f),
+                .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_rem(3.0f),
                             .pad = ig_pad_xy_rem(0.75f, 0.25f), .gap = ig_rem(0.5f),
-                            .align_y = IG_CENTER, .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                            .align_y = IG_CENTER, .no_shrink = true,
+                .bg_tok = IG_TOK_SURFACE_CARD,
                 .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
             }) {
                 toolbar = ig_builder_parent(ctx);
@@ -717,18 +717,18 @@ static void test_workbench_stage_containment_and_siblings(void) {
 
             /* Hosted application preview stage (portal_root = true) below toolbar */
             stage_node = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .fill = true, .dir = IG_DIR_COL,
+                .fill = true, .dir = IG_DIR_COL,
                             .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                            .clip_overflow = true, .portal_root = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                            .clip_overflow = true, .portal_root = true,
+                .bg_tok = IG_TOK_SURFACE_BASE,
                 .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Hosted application preview",
             });
             ig_node_set_portal_root(ctx, stage_node, true);
             IG_INTO(stage_node) {
                 stage_content = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .fill = true, .dir = IG_DIR_COL,
+                    .fill = true, .dir = IG_DIR_COL,
                                 .w = ig_pct(100.0f), .h = ig_pct(100.0f),
-                                .clip_overflow = true },
+                                .clip_overflow = true,
                 });
             }
         }
@@ -751,8 +751,8 @@ static void test_workbench_stage_containment_and_siblings(void) {
         hnt  = ig_win_hints(ctx, win);
 
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_TEXT("Hosted page stage_probe content", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });
             stage_btn = IG_BUTTON(&(ig_btn_t){ .label = "Hosted Action", .variant = IG_BTN_SOLID });
@@ -801,8 +801,8 @@ static void test_workbench_stage_containment_and_siblings(void) {
     IG_MOUNT(ctx, stage_content) {
         CHECK(ig_win_find(ctx, win) == f);
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_TEXT("Reloaded page reloaded_probe content", &(ig_text_t){ .role = IG_TYPE_H2, .wrap = true });
             stage_btn = IG_BUTTON(&(ig_btn_t){ .label = "Reloaded Action", .variant = IG_BTN_SOLID });
@@ -882,8 +882,8 @@ static void test_prose_code_chip_highlight_zorder(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             prose = IG_PROSE(&(ig_prose_t){
                 .text = "Run `igni build` and `igni check` for plain igni apps.",

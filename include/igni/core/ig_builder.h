@@ -21,79 +21,71 @@ struct ig_menu_item;
 struct ig_action;
 
 typedef struct {
-    ig_edges_t    pad;
-    ig_edges_t    margin;
-    ig_edges_t    inset;            /* top/right/bottom/left insets for ABSOLUTE & STICKY */
-    ig_len_t      w;
-    ig_len_t      h;
-    ig_len_t      min_w;
-    ig_len_t      max_w;
-    ig_len_t      min_h;
-    ig_len_t      max_h;
-    ig_len_t      gap;
-    float         aspect_ratio;     /* optional width/height ratio (0 = off) */
-    float         flex_shrink;      /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
-    ig_pos_mode_t pos;              /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
-    ig_align_t    align_x;
-    ig_align_t    align_y;
-    ig_flex_dir_t dir;
-    ig_cursor_t   cursor;
-    ig_bp_rule_t  show_from_bp;     /* IG_FROM_BP(bp): visible when cur_bp >= bp */
-    ig_bp_rule_t  show_until_bp;    /* IG_UNTIL_BP(bp): visible when cur_bp <= bp */
-    ig_bp_rule_t  stack_below_bp;   /* IG_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
-    bool          fill;
-    bool          wrap;
-    bool          scroll_x;
-    bool          scroll_y;
-    bool          clip_overflow;
-    bool          auto_gutter;
-    bool          portal_root;      /* if true, marks node as overlay portal containment boundary */
-    bool          no_shrink;        /* if true, flex_shrink = 0.0f */
-    bool          flex_shrink_set;  /* if true, honors flex_shrink even when 0.0f */
-} ig_box_layout_spec_t;
-
-typedef struct {
-    ig_rgba_t           bg_color;
-    ig_rgba_t           accent_color;    /* optional subtree accent override when has_accent == true */
-    float               border_w;
-    float               radius_rem;
-    float               inner_rim;       /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
-    float               backdrop_blur;
-    float               glass_bevel_px;
-    float               opacity;         /* 0 = default 1.0f */
-    ig_sig_t            bg_sig;          /* optional reactive rgba signal -> paint-only (0 layout!) */
-    ig_sig_t            opacity_sig;     /* optional reactive f32 signal  -> paint-only (0 layout!) */
-    ig_sig_t            visible_sig;     /* optional reactive bool signal -> toggles DISPLAY_NONE */
-    ig_sig_t            accent_sig;      /* optional reactive rgba signal -> subtree accent (0 layout!) */
-    int16_t             z_index;
-    ig_color_tok_t      bg_tok;
-    ig_color_tok_t      border_tok;
-    ig_elev_t           elev;
-    ig_pointer_events_t pointer_events;  /* IG_PE_AUTO (0) default, IG_PE_NONE, IG_PE_BOX_ONLY */
-    bool                tactile_sheen;   /* subtle vertical studio-light bevel sheen */
-    bool                glass_crystal;
-    bool                show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
-    bool                has_accent;      /* if true, applies accent_color as scoped subtree accent */
-} ig_box_style_spec_t;
-
-typedef struct {
-    const char                *a11y_label;
     uint64_t                   user_id;
+    const char                *a11y_label;
     ig_ev_fn                   on_click;
     ig_ev_fn                   on_double_click;
     ig_ev_fn                   on_right_click;
     void                      *ud;
     const char                *tooltip;
     const struct ig_menu_item *menu_items;
-    ig_box_layout_spec_t       layout;
-    ig_box_style_spec_t        style;
+    ig_edges_t                 pad;
+    ig_edges_t                 margin;
+    ig_edges_t                 inset;                /* top/right/bottom/left insets for ABSOLUTE & STICKY */
+    ig_rgba_t                  bg_color;
+    ig_rgba_t                  accent_color;         /* optional subtree accent override when has_accent == true */
+    ig_len_t                   w;
+    ig_len_t                   h;
+    ig_len_t                   min_w;
+    ig_len_t                   max_w;
+    ig_len_t                   min_h;
+    ig_len_t                   max_h;
+    ig_len_t                   gap;
+    float                      aspect_ratio;         /* optional width/height ratio (0 = off) */
+    float                      flex_shrink;          /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
+    float                      border_w;
+    float                      radius_rem;
+    float                      inner_rim;            /* 0 = off; >0 = analytical curved 1px inner top specular rim (0..1) */
+    float                      backdrop_blur;
+    float                      glass_bevel_px;
+    float                      opacity;              /* 0 = default 1.0f */
+    ig_sig_t                   bg_sig;               /* optional reactive rgba signal -> paint-only (0 layout!) */
+    ig_sig_t                   opacity_sig;          /* optional reactive f32 signal  -> paint-only (0 layout!) */
+    ig_sig_t                   visible_sig;          /* optional reactive bool signal -> toggles DISPLAY_NONE */
+    ig_sig_t                   accent_sig;           /* optional reactive rgba signal -> subtree accent (0 layout!) */
+    ig_sig_t                   active_sig;           /* optional bool signal marking selected/active state */
     uint32_t                   menu_count;
-    ig_sig_t                   active_sig;    /* optional bool signal marking selected/active state */
+    int16_t                    z_index;
+    ig_pos_mode_t              pos;                  /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
+    ig_align_t                 align_x;
+    ig_align_t                 align_y;
+    ig_flex_dir_t              dir;
+    ig_cursor_t                cursor;
+    ig_bp_rule_t               show_from_bp;         /* IG_FROM_BP(bp): visible when cur_bp >= bp */
+    ig_bp_rule_t               show_until_bp;        /* IG_UNTIL_BP(bp): visible when cur_bp <= bp */
+    ig_bp_rule_t               stack_below_bp;       /* IG_BELOW_BP(bp): switch ROW->COL when cur_bp < bp */
+    ig_color_tok_t             bg_tok;
+    ig_color_tok_t             border_tok;
+    ig_elev_t                  elev;
+    ig_pointer_events_t        pointer_events;       /* IG_PE_AUTO (0) default, IG_PE_NONE, IG_PE_BOX_ONLY */
     ig_a11y_role_t             role;
-    uint8_t                    heading_level; /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
-    ig_color_tok_t             hover_bg_tok;  /* IG_TOK_NONE -> IG_TOK_SURFACE_HOVER when interactive */
-    ig_color_tok_t             press_bg_tok;  /* IG_TOK_NONE -> IG_TOK_SURFACE_HIGHEST when interactive */
-    bool                       interactive;   /* auto-implied when on_click/on_double_click/menu_items set */
+    uint8_t                    heading_level;        /* 1..6 (0 = none): auto-sets ROLE_HEADING + level */
+    ig_color_tok_t             hover_bg_tok;         /* IG_TOK_NONE -> IG_TOK_SURFACE_HOVER when interactive */
+    ig_color_tok_t             press_bg_tok;         /* IG_TOK_NONE -> IG_TOK_SURFACE_HIGHEST when interactive */
+    bool                       fill;
+    bool                       wrap;
+    bool                       scroll_x;
+    bool                       scroll_y;
+    bool                       clip_overflow;
+    bool                       auto_gutter;
+    bool                       portal_root;          /* if true, marks node as overlay portal containment boundary */
+    bool                       no_shrink;            /* if true, flex_shrink = 0.0f */
+    bool                       flex_shrink_set;      /* if true, honors flex_shrink even when 0.0f */
+    bool                       tactile_sheen;        /* subtle vertical studio-light bevel sheen */
+    bool                       glass_crystal;
+    bool                       show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
+    bool                       has_accent;           /* if true, applies accent_color as scoped subtree accent */
+    bool                       interactive;          /* auto-implied when on_click/on_double_click/menu_items set */
 } ig_box_t;
 
 typedef struct {
@@ -387,11 +379,11 @@ void      ig_node_set_hover_reveal(ig_ctx_t *ctx, ig_node_t node, bool enabled);
 #endif
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_ex_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
-    bool has_bg_sig  = spec && !ig_sig_is_null(spec->style.bg_sig);
-    bool has_op_sig  = spec && !ig_sig_is_null(spec->style.opacity_sig);
-    bool has_vis_sig = spec && !ig_sig_is_null(spec->style.visible_sig);
-    bool has_acc_sig = spec && !ig_sig_is_null(spec->style.accent_sig);
-    bool has_acc_col = spec && spec->style.has_accent && !has_acc_sig;
+    bool has_bg_sig  = spec && !ig_sig_is_null(spec->bg_sig);
+    bool has_op_sig  = spec && !ig_sig_is_null(spec->opacity_sig);
+    bool has_vis_sig = spec && !ig_sig_is_null(spec->visible_sig);
+    bool has_acc_sig = spec && !ig_sig_is_null(spec->accent_sig);
+    bool has_acc_col = spec && spec->has_accent && !has_acc_sig;
     bool has_inter   = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
                                 spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
                                 spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
@@ -399,16 +391,16 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_ex_(ig_ctx_t *ctx, const ig_bo
     const char *tip  = spec ? spec->tooltip : NULL;
     const struct ig_menu_item *mi = spec ? spec->menu_items : NULL;
     uint32_t mc      = spec ? spec->menu_count : 0u;
-    bool has_rev     = spec && spec->style.show_on_parent_hover;
-    bool is_sticky   = spec && spec->layout.pos == IG_POS_STICKY;
-    bool is_baseline = spec && (spec->layout.align_x == IG_ALIGN_BASELINE ||
-                                spec->layout.align_y == IG_ALIGN_BASELINE);
+    bool has_rev     = spec && spec->show_on_parent_hover;
+    bool is_sticky   = spec && spec->pos == IG_POS_STICKY;
+    bool is_baseline = spec && (spec->align_x == IG_ALIGN_BASELINE ||
+                                spec->align_y == IG_ALIGN_BASELINE);
     uint8_t hl       = spec ? spec->heading_level : 0u;
-    ig_sig_t bg_s    = has_bg_sig  ? spec->style.bg_sig      : IG_SIG_NULL;
-    ig_sig_t op_s    = has_op_sig  ? spec->style.opacity_sig : IG_SIG_NULL;
-    ig_sig_t vis_s   = has_vis_sig ? spec->style.visible_sig : IG_SIG_NULL;
-    ig_sig_t acc_s   = has_acc_sig ? spec->style.accent_sig  : IG_SIG_NULL;
-    ig_rgba_t acc_c  = has_acc_col ? spec->style.accent_color : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    ig_sig_t bg_s    = has_bg_sig  ? spec->bg_sig      : IG_SIG_NULL;
+    ig_sig_t op_s    = has_op_sig  ? spec->opacity_sig : IG_SIG_NULL;
+    ig_sig_t vis_s   = has_vis_sig ? spec->visible_sig : IG_SIG_NULL;
+    ig_sig_t acc_s   = has_acc_sig ? spec->accent_sig  : IG_SIG_NULL;
+    ig_rgba_t acc_c  = has_acc_col ? spec->accent_color : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
     ig_node_t node   = push ? ig_build_box_push_(ctx, spec) : ig_build_box_plain_(ctx, spec);
     if (hl >= 1u && hl <= 6u) {
         ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);

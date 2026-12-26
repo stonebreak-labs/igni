@@ -12,7 +12,7 @@
 
 /* ── Page 0 (Overview) ── */
 static void cw_mount_pg_overview(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_CARD(&(ig_card_t){
         .title    = "Interactive Component Catalog",
         .subtitle = "Filter all " IG_BENCH_COMPONENT_COUNT_STR " retained components by keyword or category, then click any card for live playgrounds and C11 API docs.",
@@ -51,12 +51,13 @@ static void cw_mount_pg_overview(ig_ctx_t *ctx, site_app_t *app, bool compact) {
         ig_on_cleanup(ctx, cw_slot_free, rt);
         ig_effect_create(ctx, cw_overview_catalog_sync, rt);
     }
+    }
 }
 
 /* ── Page 1 (Buttons) ── */
 static void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Live Button Playground",
@@ -74,10 +75,10 @@ static void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bool compact) {
             IG_TOGGLE_SWITCH(&(ig_switch_t){ .label = "Disabled",  .checked = app->cw_btn_disabled });
         }
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_xy_rem(0.95f, 0.80f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 0.50f },
+            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_xy_rem(0.95f, 0.80f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 0.50f,
         }) {
             ig_node_t prev_host = ig_builder_parent(ctx);
             ig_node_t *bg_ud = (ig_node_t *)ig_scope_alloc(ctx, sizeof(ig_node_t));
@@ -132,12 +133,13 @@ static void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     }
 
     cw_mount_pg_buttons_m2(ctx, app);
+    }
 }
 
 /* ── Page 2 (Selection Controls) ── */
 static void cw_mount_pg_selection(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     app->cw_sel_layout_base = ig_layout_stats(ctx).layout_pass_count;
 
     IG_CARD(&(ig_card_t){
@@ -147,9 +149,9 @@ static void cw_mount_pg_selection(ig_ctx_t *ctx, site_app_t *app, bool compact) 
         .gap      = ig_rem(0.85f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT_BIND(app->cw_sel_readout, &(ig_text_t){
                 .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true, .fixed_box = true,
@@ -189,6 +191,7 @@ static void cw_mount_pg_selection(ig_ctx_t *ctx, site_app_t *app, bool compact) 
                 });
             }
         }
+    }
     }
 }
 
@@ -246,7 +249,7 @@ static void cw_slim_buf_reset(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_mount_pg_sliders_slim(ig_ctx_t *ctx) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     cw_slim_rt_t *rt = (cw_slim_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_slim_rt_t));
     if (!rt) return;
     rt->pos_sig     = ig_sig_f32(ctx, 74.0f);
@@ -298,12 +301,13 @@ static void cw_mount_pg_sliders_slim(ig_ctx_t *ctx) {
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
         });
     }
+    }
 }
 
 /* ── Page 3 (Sliders & Progress) ── */
 static void cw_mount_pg_sliders(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Synchronized Float Signal Playground",
@@ -312,9 +316,9 @@ static void cw_mount_pg_sliders(ig_ctx_t *ctx, site_app_t *app, bool compact) {
         .gap      = ig_rem(0.85f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT_BIND(app->cw_sl_readout, &(ig_text_t){
                 .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
@@ -384,6 +388,7 @@ static void cw_mount_pg_sliders(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     }
 
     cw_mount_pg_sliders_slim(ctx);
+    }
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_COMP_PG_CONTROLS_H */

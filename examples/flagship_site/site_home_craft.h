@@ -250,10 +250,10 @@ static const char k_home_hero_body[] =
     "and WCAG 2.2 AA auditing \xE2\x80\x94 shipping native desktop and WebAssembly with zero runtime.";
 
 static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.10f),
-                    .w = ig_pct(100.0f), .max_w = ig_rem(66.0f) },
+        .dir = IG_DIR_COL, .gap = ig_rem(1.10f),
+                    .w = ig_pct(100.0f), .max_w = ig_rem(66.0f),
     }) {
         IG_COL(&(ig_col_t){ .gap = ig_rem(0.28f), .w = ig_pct(100.0f) }) {
             IG_TEXT("CRAFT & ARCHITECTURE", &(ig_text_t){
@@ -284,11 +284,11 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                 ig_node_t stg = IG_NODE_NULL, gls = IG_NODE_NULL;
                 ig_node_t vgrid = IG_NODE_NULL, vacc = IG_NODE_NULL, vchr = IG_NODE_NULL;
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .min_h = ig_rem(10.5f),
+                    .w = ig_pct(100.0f), .min_h = ig_rem(10.5f),
                                 .pad = ig_pad_xy_rem(1.05f, 1.40f),
                                 .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                .clip_overflow = true },
-                    .style  = { .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f },
+                                .clip_overflow = true,
+                    .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f,
                 }) {
                     stg   = ig_builder_parent(ctx);
                     vgrid = site_bh_add_vec_layer(ctx, stg);
@@ -296,13 +296,13 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                     vchr  = site_bh_add_vec_layer(ctx, stg);
 
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .w = ig_pct(86.0f),
+                        .dir = IG_DIR_COL, .w = ig_pct(86.0f),
                                     .pad = ig_pad_xy_rem(0.95f, 0.72f),
-                                    .gap = ig_rem(0.22f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                    .gap = ig_rem(0.22f),
+                        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.60f, .elev = IG_ELEV_2,
                                     .inner_rim = 0.16f,
-                                    .backdrop_blur = 20.0f },
+                                    .backdrop_blur = 20.0f,
                     }) {
                         gls = ig_builder_parent(ctx);
                         IG_TEXT("Frosted Glass",
@@ -335,11 +335,11 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                 .gap   = ig_rem(0.70f),
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
-                                .gap = ig_rem(0.28f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
+                    .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
+                                .gap = ig_rem(0.28f), .w = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_BASE,
                                 .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                                .border_w = 1.0f, .radius_rem = 0.50f,
                 }) {
                     IG_TEXT("The quick brown fox jumps over 0123456789.",
                              &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
@@ -362,11 +362,11 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                 .gap   = ig_rem(0.70f),
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
-                                .gap = ig_rem(0.50f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
+                    .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.90f, 0.75f),
+                                .gap = ig_rem(0.50f), .w = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_BASE,
                                 .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .radius_rem = 0.50f },
+                                .border_w = 1.0f, .radius_rem = 0.50f,
                 }) {
                     IG_ROW(&(ig_row_t){
                         .gap = ig_rem(0.24f), .wrap = true, .align_y = IG_CENTER, .w = ig_pct(100.0f),
@@ -385,9 +385,9 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                                 });
                             }
                             IG_BOX(&(ig_box_t){
-                                .layout = { .pad = ig_pad_xy_rem(0.38f, 0.22f) },
-                                .style  = { .bg_tok = k_sig_steps[si].bg, .radius_rem = 0.35f,
-                                            .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                .pad = ig_pad_xy_rem(0.38f, 0.22f),
+                                .bg_tok = k_sig_steps[si].bg, .radius_rem = 0.35f,
+                                            .elev = IG_ELEV_1, .inner_rim = 0.14f,
                             }) {
                                 IG_TEXT(k_sig_steps[si].txt, &(ig_text_t){
                                     .role = IG_TYPE_CODE_SM, .fg_tok = k_sig_steps[si].fg,
@@ -413,6 +413,7 @@ static void home_mount_craft_section(ig_ctx_t *ctx, home_bp_rt_t *bp_rt, bool co
                     &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
             }
         }
+    }
     }
 }
 

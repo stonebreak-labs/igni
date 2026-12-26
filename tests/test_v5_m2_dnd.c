@@ -217,16 +217,16 @@ static void mount_custom_card(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
     uint32_t kslot = (uint32_t)(key - 1001u);
 
     ig_node_t card = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
-                    .pad = ig_pad_xy_rem(0.5f, 0.35f), .w = ig_pct(100.0f), .h = ig_rem(h_rem) },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.50f, .inner_rim = 0.14f },
+        .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
+                    .pad = ig_pad_xy_rem(0.5f, 0.35f), .w = ig_pct(100.0f), .h = ig_rem(h_rem),
+        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.50f, .inner_rim = 0.14f,
     });
     IG_MOUNT(ctx, card) {
         if (app->attach_handle) {
             ig_node_append(ctx, card, drag_handle);
             if (kslot < 4u) app->handles[kslot] = drag_handle;
         }
-        IG_BOX(&(ig_box_t){ .layout = { .w = ig_grow(1.0f), .min_w = ig_px(0.0f) } }) {
+        IG_BOX(&(ig_box_t){ .w = ig_grow(1.0f), .min_w = ig_px(0.0f) }) {
             IG_TEXT(lbl, &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
                 .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
@@ -311,14 +311,14 @@ static void test_custom_variable_height_portal_and_cancel(void) {
     ig_node_t dnd   = IG_NODE_NULL;
 
     MOUNT(ctx, ig_win_root(ctx, win)) {
-        BOX(.layout = { .dir = IG_DIR_COL, .pad = ig_pad_trbl_rem(3.0f, 0.0f, 0.0f, 6.0f),
-                        .w = pct(100.0f), .h = pct(100.0f) }) {
+        BOX(.dir = IG_DIR_COL, .pad = ig_pad_trbl_rem(3.0f, 0.0f, 0.0f, 6.0f),
+                        .w = pct(100.0f), .h = pct(100.0f)) {
             /* Enclosing 320x400 (20rem x 25rem @ 16px) portal_root stage */
             stage = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.5f),
+                .dir = IG_DIR_COL, .pad = ig_pad_rem(0.5f),
                             .w = ig_rem(20.0f), .h = ig_rem(25.0f),
-                            .clip_overflow = true, .portal_root = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                            .clip_overflow = true, .portal_root = true,
+                .bg_tok = IG_TOK_SURFACE_BASE,
                 .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Portal Stage",
             });
             IG_INTO(stage) {
@@ -765,9 +765,9 @@ static void mount_zero_key_card(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
     custom_dnd_app_t *app = (custom_dnd_app_t *)ud;
     const char *lbl = (key < app->count) ? app->items[key].label : "Row";
     ig_node_t card = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
-                    .pad = ig_pad_xy_rem(0.5f, 0.35f), .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.50f, .inner_rim = 0.14f },
+        .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
+                    .pad = ig_pad_xy_rem(0.5f, 0.35f), .w = ig_pct(100.0f),
+        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.50f, .inner_rim = 0.14f,
     });
     IG_MOUNT(ctx, card) {
         ig_node_append(ctx, card, drag_handle);
@@ -793,7 +793,7 @@ static void test_wcag_10px_and_zero_key_focus(void) {
     ig_node_t leg_dnd = IG_NODE_NULL, cust_dnd = IG_NODE_NULL;
     MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f) },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f),
         }) {
             leg_dnd  = IG_DND_LIST(&(ig_dnd_list_t){ .items = leg_items, .count = 2u });
             cust_dnd = IG_DND_LIST(&(ig_dnd_list_t){

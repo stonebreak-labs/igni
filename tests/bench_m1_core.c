@@ -272,10 +272,10 @@ int main(int argc, char **argv) {
             }) {
                 for (uint32_t c = 0u; c < CARDS; c++) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                                    .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f,
-                                    .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f },
+                        .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                                    .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f),
+                        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.5f,
+                                    .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f,
                     }) {
                         IG_TEXT("Telemetry Node Metric", &(ig_text_t){
                             .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -316,10 +316,10 @@ int main(int argc, char **argv) {
                 }) {
                     for (uint32_t c = 0u; c < 48u; c++) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                                        .pad = ig_pad_rem(0.85f), .w = ig_pct(100.0f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f,
-                                        .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                            .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                                        .pad = ig_pad_rem(0.85f), .w = ig_pct(100.0f),
+                            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.6f,
+                                        .elev = IG_ELEV_1, .inner_rim = 0.14f,
                         }) {
                             IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                                   .gap = ig_rem(0.4f), .w = ig_pct(100.0f) }) {

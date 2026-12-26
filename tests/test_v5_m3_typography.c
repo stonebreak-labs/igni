@@ -144,8 +144,8 @@ static void test_hot_slab_and_baseline_alignment(void) {
                 ig_node_set_layout(_ig_ctx, e_txt, &etl);
 
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_rem(1.1f), .h = ig_rem(1.1f) },
-                    .style  = { .bg_tok = IG_TOK_ACCENT },
+                    .w = ig_rem(1.1f), .h = ig_rem(1.1f),
+                    .bg_tok = IG_TOK_ACCENT,
                 }) {
                     e_box = ig_builder_parent(_ig_ctx);
                 }
@@ -407,13 +407,13 @@ static void test_weight_letter_spacing_and_tabular_core(void) {
             t_1c0       = IG_TEXT("A",     &(ig_text_t){ .role = IG_TYPE_BODY });
             t_1c25      = IG_TEXT("A",     &(ig_text_t){ .role = IG_TYPE_BODY, .letter_spacing_em = 0.25f });
 
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(16.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_rem(16.0f) }) {
                 t_center_ls = IG_TEXT("TRACKED", &(ig_text_t){
                     .role = IG_TYPE_SMALL, .align = IG_TEXT_CENTER, .letter_spacing_em = 0.12f,
                 });
             }
 
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(10.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_rem(10.0f) }) {
                 t_wrap_ls = IG_TEXT("TRACKED WRAPPING HEADLINE WORDS", &(ig_text_t){
                     .role = IG_TYPE_BODY, .wrap = true, .letter_spacing_em = 0.10f, .weight = IG_WEIGHT_SEMIBOLD,
                 });
@@ -765,7 +765,7 @@ static void test_real_harfbuzz_typography(void) {
             n_hdr  = IG_TEXT("TRACKED HEADER", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_BOLD, .letter_spacing_em = 0.12f,
             });
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_rem(12.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_rem(12.0f) }) {
                 n_wrap_hb = IG_TEXT("TRACKED HARFBUZZ MULTI LINE WRAP PARAGRAPH", &(ig_text_t){
                     .role = IG_TYPE_BODY, .wrap = true, .letter_spacing_em = 0.08f, .weight = IG_WEIGHT_MEDIUM,
                 });

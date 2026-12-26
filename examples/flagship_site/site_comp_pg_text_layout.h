@@ -9,7 +9,7 @@
  */
 
 static void cw_mount_pg_text_inputs(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Single-Line TextField (UTF-8 Gap Buffer)",
@@ -73,7 +73,7 @@ static void cw_mount_pg_text_inputs(ig_ctx_t *ctx, site_app_t *app, bool compact
         .elev     = IG_ELEV_1,
         .gap      = ig_rem(0.55f),
     }) {
-        ig_node_t cb_sc = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+        ig_node_t cb_sc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
         ig_layout_in_t cbli = *ig_node_get_layout(ctx, cb_sc);
         cbli.scroll_x = true;
         cbli.clip_overflow = true;
@@ -87,11 +87,12 @@ static void cw_mount_pg_text_inputs(ig_ctx_t *ctx, site_app_t *app, bool compact
                 IG_LANG_C11, "Read-only C11 code block");
         }
     }
+    }
 }
 
 #if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_V5_COMP)
 static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Curved & Arched Text (IG_ARC_TEXT / ARC_TEXT)",
@@ -100,13 +101,13 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
         .gap      = ig_rem(0.75f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
+            .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(compact ? 0.55f : 1.15f, 1.35f),
-                        .w = ig_pct(100.0f), .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.55f },
+                        .w = ig_pct(100.0f), .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.55f,
         }) {
-            IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
+            IG_BOX(&(ig_box_t){ .show_from_bp = IG_FROM_BP(IG_BP_MD) }) {
                 IG_ARC_TEXT(&(ig_arc_text_t){
                     .text              = "STONEBREAK EDITORIAL",
                     .rise_rem_sig      = app->cw_arc_rise,
@@ -116,7 +117,7 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
                     .a11y_label        = "Interactive arched headline preview",
                 });
             }
-            IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
+            IG_BOX(&(ig_box_t){ .show_until_bp = IG_UNTIL_BP(IG_BP_SM) }) {
                 IG_ARC_TEXT(&(ig_arc_text_t){
                     .text              = "IGNI ARC",
                     .rise_rem_sig      = app->cw_arc_rise,
@@ -153,9 +154,9 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
         .gap      = ig_rem(0.75f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.65f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT("IG_ALIGN_BASELINE MIXED-SCALE HERO ROW", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
@@ -187,9 +188,9 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
             });
         }
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_SHOW(app->cw_tnum_enabled, cw_tnum_mount_on, cw_tnum_mount_off, app);
         }
@@ -206,9 +207,9 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
         }
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.25f), .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT("Multi-Font Script Fallback & RGBA8 Color Emoji Atlas", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
@@ -219,9 +220,9 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
         }
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.60f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.45f), .pad = ig_pad_xy_rem(0.85f, 0.60f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT("Per-Monitor Subpixel Policy (ig_theme_set_subpixel_policy — 0 layout passes, spacing-locked)", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
@@ -232,7 +233,7 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
             static const char *const k_clarity_short[4] = {
                 "Auto", "Gray", "RGB", "BGR"
             };
-            IG_BOX(&(ig_box_t){ .layout = { .show_from_bp = IG_FROM_BP(IG_BP_MD) } }) {
+            IG_BOX(&(ig_box_t){ .show_from_bp = IG_FROM_BP(IG_BP_MD) }) {
                 IG_SEGMENTED(&(ig_segmented_t){
                     .labels     = k_clarity_full,
                     .count      = 4u,
@@ -242,7 +243,7 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
                     .ud         = app,
                 });
             }
-            IG_BOX(&(ig_box_t){ .layout = { .show_until_bp = IG_UNTIL_BP(IG_BP_SM) } }) {
+            IG_BOX(&(ig_box_t){ .show_until_bp = IG_UNTIL_BP(IG_BP_SM) }) {
                 IG_SEGMENTED(&(ig_segmented_t){
                     .labels     = k_clarity_short,
                     .count      = 4u,
@@ -257,10 +258,11 @@ static void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_app_t *app, boo
             });
         }
     }
+    }
 }
 
 static void cw_mount_pg_prose(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Live Inline Code-Chip Prose",
@@ -279,9 +281,9 @@ static void cw_mount_pg_prose(ig_ctx_t *ctx, site_app_t *app, bool compact) {
             .ud            = app,
         });
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.55f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT_BIND(app->cw_prose_status, &(ig_text_t){
                 .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true, .selectable = true,
@@ -290,12 +292,13 @@ static void cw_mount_pg_prose(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     }
 
     cw_mount_pg_editorial_typography(ctx, app, compact);
+    }
 }
 #endif /* !IG_WASM_CHUNK || IG_WASM_CHUNK_V5_COMP */
 
 static void cw_mount_pg_textarea(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Live Multi-Line Soft-Wrapping TextArea",
@@ -322,11 +325,12 @@ static void cw_mount_pg_textarea(ig_ctx_t *ctx, site_app_t *app, bool compact) {
             .ud          = app,
         });
     }
+    }
 }
 
 /* ── Page 7 Helper: IG_POS_STICKY Pinned Section Headers ── */
 static void cw_mount_pg_sticky_demo(ig_ctx_t *ctx) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_sec_titles[3] = {
         "Section A — Retained Core Engine",
         "Section B — Linear GPU Pipeline",
@@ -355,20 +359,20 @@ static void cw_mount_pg_sticky_demo(ig_ctx_t *ctx) {
         .gap      = ig_rem(0.60f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_rem(11.5f), .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.50f },
+            .w = ig_pct(100.0f), .h = ig_rem(11.5f), .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.50f,
         }) {
             IG_SCROLL(&(ig_scroll_t){
                 .scroll_y = true, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
             }) {
                 for (uint32_t s = 0u; s < 3u; s++) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
+                        .pos = IG_POS_STICKY, .inset = { .top = ig_px(0.0f) },
                                     .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                     .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.75f, 0.45f),
-                                    .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .elev = IG_ELEV_1, .z_index = 2 },
+                                    .w = ig_pct(100.0f),
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED, .elev = IG_ELEV_1, .z_index = 2,
                     }) {
                         IG_TEXT(k_sec_titles[s], &(ig_text_t){
                             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS,
@@ -377,7 +381,7 @@ static void cw_mount_pg_sticky_demo(ig_ctx_t *ctx) {
                     }
                     for (uint32_t r = 0u; r < 4u; r++) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f) },
+                            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.45f), .w = ig_pct(100.0f),
                         }) {
                             IG_TEXT(k_sec_items[s][r], &(ig_text_t){
                                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
@@ -388,11 +392,12 @@ static void cw_mount_pg_sticky_demo(ig_ctx_t *ctx) {
             }
         }
     }
+    }
 }
 
 /* ── Page 7 Helper: Split Panes Card ── */
 static void cw_mount_pg_split_panes(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_CARD(&(ig_card_t){
         .title    = "Resizable Split Panes (Horizontal & Vertical)",
         .subtitle = "Drag dividers to resize or double-click any handle to snap back to its default ratio.",
@@ -427,8 +432,8 @@ static void cw_mount_pg_split_panes(ig_ctx_t *ctx, site_app_t *app, bool compact
             });
             IG_INTO(hsp.pane_a) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.30f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
+                    .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.30f),
+                    .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f,
                 }) {
                     IG_TEXT("Left Pane (H-Split)", &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
                     IG_TEXT("Drag the divider horizontally or double-click to reset.", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
@@ -442,16 +447,16 @@ static void cw_mount_pg_split_panes(ig_ctx_t *ctx, site_app_t *app, bool compact
                 });
                 IG_INTO(vsp.pane_a) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.65f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
+                        .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.65f),
+                        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f,
                     }) {
                         IG_TEXT("Top-Right Pane (V-Split)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
                     }
                 }
                 IG_INTO(vsp.pane_b) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.65f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f },
+                        .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.65f),
+                        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f,
                     }) {
                         IG_TEXT("Bottom-Right Pane (V-Split)", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                     }
@@ -459,11 +464,12 @@ static void cw_mount_pg_split_panes(ig_ctx_t *ctx, site_app_t *app, bool compact
             }
         }
     }
+    }
 }
 
 /* ── Page 7 (Layout & Nav) ── */
 static void cw_mount_pg_layout_nav(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_ltabs[3]  = { "Overview", "Constraints", "Scroll" };
     static const char *const k_lbc[4]    = { "Workspace", "src", "core", "ig_layout.c" };
     static const char *const k_lchips[6] = { "Flexbox", "Flex-Wrap", "CSS Grid", "rem Units", "Sticky", "Zero-Overflow" };
@@ -480,10 +486,10 @@ static void cw_mount_pg_layout_nav(ig_ctx_t *ctx, site_app_t *app, bool compact)
         .gap      = ig_rem(0.75f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .wrap = true, .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.60f, 0.45f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                        .wrap = true, .gap = ig_rem(0.50f), .pad = ig_pad_xy_rem(0.60f, 0.45f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_NAV_MENU(&(ig_nav_menu_spec_t){
                 .items            = demo_nav_items,
@@ -531,6 +537,7 @@ static void cw_mount_pg_layout_nav(ig_ctx_t *ctx, site_app_t *app, bool compact)
 
     cw_mount_pg_sticky_demo(ctx);
     cw_mount_pg_split_panes(ctx, app, compact);
+    }
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_COMP_PG_TEXT_LAYOUT_H */

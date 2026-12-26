@@ -28,8 +28,8 @@ static void studio_on_start_demo_click(ig_ev_t *ev, void *ud);
 
 static void studio_hairline(ig_ctx_t *ctx) {
     (void)ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+        .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+        .bg_tok = IG_TOK_BORDER_SUBTLE,
     });
 }
 
@@ -348,19 +348,19 @@ static void studio_init_signals(ig_ctx_t *ctx, site_app_t *app, ig_node_t parent
 static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t *st) {
     IG_MOUNT(ctx, pane_a) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
                         .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.50f),
-                        .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.75f,
-                        .elev = IG_ELEV_1, .inner_rim = 0.145f },
+                        .scroll_y = true, .auto_gutter = true, .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.75f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.145f,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Guided Workbench Demo",
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .align_y = IG_CENTER,
-                            .gap = ig_rem(0.28f), .no_shrink = true },
+                .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .align_y = IG_CENTER,
+                            .gap = ig_rem(0.28f), .no_shrink = true,
             }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_rem(5.0f) },
+                    .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_rem(5.0f),
                 }) {
                     ig_node_t sel = IG_SELECT(&(ig_select_t){
                         .options = k_studio_thread_labels, .count = STUDIO_SESSION_COUNT,
@@ -411,10 +411,10 @@ static void studio_mount_left_pane(ig_ctx_t *ctx, ig_node_t pane_a, studio_wb_t 
 static void studio_mount_right_workbench(ig_ctx_t *ctx, site_app_t *app, ig_node_t pane_b, studio_wb_t *st) {
     IG_MOUNT(ctx, pane_b) {
         ig_node_t wb_host = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                        .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.75f,
-                        .elev = IG_ELEV_1, .inner_rim = 0.145f },
+            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+                        .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_BASE, .radius_rem = 0.75f,
+                        .elev = IG_ELEV_1, .inner_rim = 0.145f,
         });
 
         ig_wb_config_t wb_cfg;
@@ -477,15 +477,15 @@ static void studio_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+            .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
                         .pad = ig_pad_xy_rem(0.65f, 0.45f), .gap = ig_rem(0.45f),
-                        .clip_overflow = true },
+                        .clip_overflow = true,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Agentic UI Studio",
         }) {
             st->studio_root = ig_builder_parent(ctx);
 
             st->mobile_bar = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .no_shrink = true },
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .no_shrink = true,
                 .role   = IG_A11Y_ROLE_TABLIST, .a11y_label = "Studio pane switcher",
             });
             IG_INTO(st->mobile_bar) {

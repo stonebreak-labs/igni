@@ -59,17 +59,17 @@ ig_wb_t *ig_wb_create(const ig_wb_config_t *cfg) {
     return wb;
 }
 
-static void wb_mount_toolbar_and_stage(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const char *badge_txt) {
-    ig_ctx_t *ctx = _ig_ctx;
+static void wb_mount_toolbar_and_stage(ig_wb_t *wb, ig_ctx_t *ctx, const char *badge_txt) {
     static const char *const k_bp_labels[5]   = { "Full", "XS", "SM", "MD", "LG" };
     static const char *const k_zoom_labels[3] = { "100%", "125%", "150%" };
 
+    IG_VIEW(ctx) {
     /* Top Workbench Toolbar */
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .wrap = true, .align_x = IG_SPACE_BETWEEN,
+        .dir = IG_DIR_ROW, .wrap = true, .align_x = IG_SPACE_BETWEEN,
                     .align_y = IG_CENTER, .gap = ig_rem(0.32f),
-                    .pad = ig_pad_xy_rem(0.60f, 0.22f), .w = ig_pct(100.0f), .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f },
+                    .pad = ig_pad_xy_rem(0.60f, 0.22f), .w = ig_pct(100.0f), .no_shrink = true,
+        .bg_tok = IG_TOK_SURFACE_CARD, .inner_rim = 0.145f,
         .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Workbench toolbar",
     }) {
         wb->toolbar_node = ig_builder_parent(ctx);
@@ -148,9 +148,9 @@ static void wb_mount_toolbar_and_stage(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const cha
 
     /* Inline Compiler / Reload Error Banner */
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .w = ig_pct(100.0f),
-                    .pad = ig_pad_xy_rem(0.85f, 0.50f), .gap = ig_rem(0.5f), .align_y = IG_CENTER },
-        .style  = { .bg_tok = IG_TOK_DANGER_BG, .visible_sig = wb->has_err_sig },
+        .dir = IG_DIR_ROW, .w = ig_pct(100.0f),
+                    .pad = ig_pad_xy_rem(0.85f, 0.50f), .gap = ig_rem(0.5f), .align_y = IG_CENTER,
+        .bg_tok = IG_TOK_DANGER_BG, .visible_sig = wb->has_err_sig,
         .role   = IG_A11Y_ROLE_ALERT, .a11y_label = "Build error banner",
     }) {
         IG_TEXT_BIND(wb->err_txt_sig, &(ig_text_t){
@@ -160,33 +160,34 @@ static void wb_mount_toolbar_and_stage(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const cha
 
     /* Outer Stage Container + Centered Portal-Root Preview Frame */
     IG_BOX(&(ig_box_t){
-        .layout = { .fill = true, .dir = IG_DIR_COL, .align_x = IG_CENTER, .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        .fill = true, .dir = IG_DIR_COL, .align_x = IG_CENTER, .clip_overflow = true,
+        .bg_tok = IG_TOK_SURFACE_BASE,
     }) {
         wb->stage_wrap = ig_builder_parent(ctx);
         wb->stage_node = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL,
+            .fill = true, .dir = IG_DIR_COL,
                         .w = ig_pct(100.0f), .h = ig_grow(1.0f),
-                        .clip_overflow = true, .portal_root = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                        .clip_overflow = true, .portal_root = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Hosted application preview",
         });
         ig_node_set_portal_root(ctx, wb->stage_node, true);
         IG_INTO(wb->stage_node) {
             wb->stage_content = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .fill = true, .dir = IG_DIR_COL,
+                .fill = true, .dir = IG_DIR_COL,
                             .w = ig_pct(100.0f), .h = ig_pct(100.0f),
-                            .clip_overflow = true },
+                            .clip_overflow = true,
             });
         }
     }
+    }
 }
 
-static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tokens_t *tok) {
-    ig_ctx_t *ctx = _ig_ctx;
+static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *ctx, const ig_tokens_t *tok) {
+    IG_VIEW(ctx) {
     /* Visual Review Comments & Diff Overlay Layer (z_index = 955, child of root_box) */
     wb->comment_overlay = ig_build_box(ctx, &(ig_box_t){
-        .style = { .z_index = 955 },
+        .z_index = 955,
     });
     {
         ig_layout_in_t oli = ig_layout_in_default();
@@ -201,12 +202,10 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
 
     IG_INTO(wb->comment_overlay) {
         wb->comment_hl_box = ig_build_box(ctx, &(ig_box_t){
-            .style = {
-                .bg_color   = tok ? ig_rgba_a(tok->warning_fg, 0.14f) : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f),
+                            .bg_color   = tok ? ig_rgba_a(tok->warning_fg, 0.14f) : ig_rgba(0.0f, 0.0f, 0.0f, 0.0f),
                 .border_tok = IG_TOK_WARNING_FG,
                 .border_w   = 2.0f,
                 .radius_rem = 0.30f,
-            },
         });
         {
             ig_layout_in_t hli = ig_layout_in_default();
@@ -217,10 +216,10 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
         }
 
         wb->comment_hl_tag = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .pad = ig_pad_xy_rem(0.45f, 0.20f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
+            .pad = ig_pad_xy_rem(0.45f, 0.20f),
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.35f, .elev = IG_ELEV_3,
-                        .inner_rim = 0.14f, .backdrop_blur = 16.0f },
+                        .inner_rim = 0.14f, .backdrop_blur = 16.0f,
         });
         {
             ig_layout_in_t tli = ig_layout_in_default();
@@ -239,10 +238,10 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
         }
 
         wb->draft_pin = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .min_w = ig_rem(1.9f), .min_h = ig_rem(1.9f) },
-            .style  = { .bg_tok = IG_TOK_WARNING_BG, .border_tok = IG_TOK_SURFACE_BASE,
-                        .border_w = 1.5f, .radius_rem = 999.0f, .elev = IG_ELEV_2 },
+            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .min_w = ig_rem(1.9f), .min_h = ig_rem(1.9f),
+            .bg_tok = IG_TOK_WARNING_BG, .border_tok = IG_TOK_SURFACE_BASE,
+                        .border_w = 1.5f, .radius_rem = 999.0f, .elev = IG_ELEV_2,
         });
         {
             ig_layout_in_t dli = *ig_node_get_layout(ctx, wb->draft_pin);
@@ -284,11 +283,11 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
         }
 
         wb->composer_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.85f), .gap = ig_rem(0.55f),
-                        .w = ig_rem(25.0f), .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(0.85f), .gap = ig_rem(0.55f),
+                        .w = ig_rem(25.0f), .scroll_y = true, .clip_overflow = true, .auto_gutter = true,
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.85f,
-                        .elev = IG_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f },
+                        .elev = IG_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f,
             .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = "New review comment",
         });
         {
@@ -315,10 +314,10 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
             ig_node_set_display(ctx, wb->composer_ab_row, IG_DISPLAY_NONE);
             IG_INTO(wb->composer_ab_row) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
-                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.55f, 0.25f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                .border_w = 1.0f, .inner_rim = 0.08f, .radius_rem = 0.45f },
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER,
+                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.55f, 0.25f),
+                    .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                .border_w = 1.0f, .inner_rim = 0.08f, .radius_rem = 0.45f,
                 }) {
                     IG_TEXT_BIND(wb->composer_ab_sig, &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
@@ -357,11 +356,11 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
         }
 
         wb->thread_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.85f), .w = ig_rem(24.0f),
-                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(0.85f), .w = ig_rem(24.0f),
+                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true,
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.85f,
-                        .elev = IG_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f },
+                        .elev = IG_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f,
             .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = "Review comment thread",
         });
         {
@@ -376,10 +375,10 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
         }
 
         wb->drawer_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.85f), .w = ig_rem(26.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(0.85f), .w = ig_rem(26.0f),
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.85f,
-                        .elev = IG_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f },
+                        .elev = IG_ELEV_3, .inner_rim = 0.155f, .backdrop_blur = 20.0f,
             .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = "Review comments list",
         });
         {
@@ -392,6 +391,7 @@ static void wb_mount_overlay_layers(ig_wb_t *wb, ig_ctx_t *_ig_ctx, const ig_tok
         IG_INTO(wb->drawer_box) {
             wb->drawer_body = ig_build_col(ctx, &(ig_col_t){ .gap = ig_rem(0.55f), .w = ig_pct(100.0f) });
         }
+    }
     }
 }
 
@@ -452,14 +452,14 @@ bool ig_wb_mount_into(ig_wb_t *wb, ig_ctx_t *ctx, ig_win_t win, ig_node_t parent
 
     IG_MOUNT(ctx, parent) {
         wb->root_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Workbench",
         });
 
         IG_INTO(wb->root_box) {
-            wb_mount_toolbar_and_stage(wb, _ig_ctx, badge_txt);
-            wb_mount_overlay_layers(wb, _ig_ctx, tok);
+            wb_mount_toolbar_and_stage(wb, ctx, badge_txt);
+            wb_mount_overlay_layers(wb, ctx, tok);
         }
     }
 

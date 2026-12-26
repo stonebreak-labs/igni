@@ -554,19 +554,19 @@ static void mount_empty_procs(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 }
 
 static void mount_sysmon_header(ig_ctx_t *ctx, sysmon_state_t *s) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_tooltip_mgr_t *tips = ig_win_tooltips(ctx, s->win);
     char tip_pause[96], tip_ref[96], tip_theme[96];
     ig_keymap_format_tooltip(s->keymap, CMD_PAUSE,   tip_pause, sizeof(tip_pause));
     ig_keymap_format_tooltip(s->keymap, CMD_REFRESH, tip_ref,   sizeof(tip_ref));
     ig_keymap_format_tooltip(s->keymap, CMD_THEME,   tip_theme, sizeof(tip_theme));
 
-    BOX(.layout = { .dir = IG_DIR_COL, .align_x = IG_CENTER,
-                    .pad = pad_xy_rem(1.0f, 0.60f), .w = pct(100.0f), .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED },
+    BOX(.dir = IG_DIR_COL, .align_x = IG_CENTER,
+                    .pad = pad_xy_rem(1.0f, 0.60f), .w = pct(100.0f), .no_shrink = true,
+        .bg_tok = IG_TOK_SURFACE_ELEVATED,
         .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "System monitor toolbar") {
-        BOX(.layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .wrap = true, .gap = rem(0.55f), .w = pct(100.0f), .max_w = rem(68.0f) }) {
+        BOX(.dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                        .wrap = true, .gap = rem(0.55f), .w = pct(100.0f), .max_w = rem(68.0f)) {
             COL(.gap = rem(0.10f)) {
                 TEXT("System Monitor", .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
                 TEXT_BIND(s->load_label.sig, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
@@ -595,10 +595,11 @@ static void mount_sysmon_header(ig_ctx_t *ctx, sysmon_state_t *s) {
             }
         }
     }
+    }
 }
 
 static void mount_telemetry_cards(ig_ctx_t *ctx, sysmon_state_t *s) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     GRID(.cols = "repeat(auto-fit, minmax(16rem, 1fr))", .gap = rem(0.85f)) {
         CARD(.title = "Processor", .elev = IG_ELEV_1, .gap = rem(0.55f)) {
             TEXT_BIND(s->cpu_label.sig, .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG,
@@ -623,10 +624,11 @@ static void mount_telemetry_cards(ig_ctx_t *ctx, sysmon_state_t *s) {
                       .a11y_label = "Memory usage history sparkline");
         }
     }
+    }
 }
 
 static void mount_process_card(ig_ctx_t *ctx, sysmon_state_t *s) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_sort_labels[4] = { "Memory", "CPU", "PID", "Name" };
     static const ig_table_col_t k_cols[SYSMON_COLS] = {
         { "PID",     0.65f, false },
@@ -642,7 +644,7 @@ static void mount_process_card(ig_ctx_t *ctx, sysmon_state_t *s) {
          .gap      = rem(0.65f)) {
         ROW(.gap = rem(0.55f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
             .wrap = true, .stack_below_bp = BELOW_BP(IG_BP_MD), .w = pct(100.0f)) {
-            BOX(.layout = { .w = pct(100.0f), .max_w = rem(18.0f) }) {
+            BOX(.w = pct(100.0f), .max_w = rem(18.0f)) {
                 TEXTFIELD(.doc = s->filter_doc, .value_sig = s->filter_str.sig,
                           .placeholder = "Filter name or PID...",
                           .a11y_label = "Filter processes by name or PID", .w = pct(100.0f));
@@ -651,10 +653,10 @@ static void mount_process_card(ig_ctx_t *ctx, sysmon_state_t *s) {
                       .a11y_label = "Sort processes by");
         }
 
-        BOX(.layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER,
-                        .pad = pad_xy_rem(0.75f, 0.45f), .w = pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+        BOX(.dir = IG_DIR_ROW, .align_y = IG_CENTER,
+                        .pad = pad_xy_rem(0.75f, 0.45f), .w = pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Selected process inspector") {
             TEXT_BIND(s->proc_detail.sig, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                       .monospace = true, .wrap = true, .fixed_box = true);
@@ -663,10 +665,10 @@ static void mount_process_card(ig_ctx_t *ctx, sysmon_state_t *s) {
         SHOW(s->no_matches.sig, mount_empty_procs, NULL, s);
 
         s->table_wrap = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = pct(100.0f), .scroll_x = true, .clip_overflow = true },
+            .w = pct(100.0f), .scroll_x = true, .clip_overflow = true,
         });
         INTO(s->table_wrap) {
-            BOX(.layout = { .w = pct(100.0f), .min_w = rem(30.0f) }) {
+            BOX(.w = pct(100.0f), .min_w = rem(30.0f)) {
                 s->table_node = TABLE(
                     .cols         = k_cols,
                     .col_count    = SYSMON_COLS,
@@ -680,6 +682,7 @@ static void mount_process_card(ig_ctx_t *ctx, sysmon_state_t *s) {
                 cache_table_row_handles(ctx, s);
             }
         }
+    }
     }
 }
 
@@ -731,14 +734,14 @@ static void mount_sysmon(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     (void)ig_win_inspector(ctx, win);
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = { .dir = IG_DIR_COL, .fill = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+        BOX(.dir = IG_DIR_COL, .fill = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni System Monitor") {
             mount_sysmon_header(ctx, s);
             SCROLL(.scroll_y = true, .fill = true, .pad = pad_trbl_rem(0.85f, 1.0f, 1.50f, 0.85f)) {
                 COL(.gap = rem(1.0f), .align_x = IG_CENTER, .w = pct(100.0f)) {
-                    BOX(.layout = { .dir = IG_DIR_COL, .gap = rem(1.0f),
-                                    .w = pct(100.0f), .max_w = rem(68.0f) }) {
+                    BOX(.dir = IG_DIR_COL, .gap = rem(1.0f),
+                                    .w = pct(100.0f), .max_w = rem(68.0f)) {
                         mount_telemetry_cards(ctx, s);
                         mount_process_card(ctx, s);
                     }

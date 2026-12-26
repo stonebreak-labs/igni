@@ -154,8 +154,8 @@ static void test_break_word_wrapping(void) {
     ig_node_t box = IG_NODE_NULL, url_node = IG_NODE_NULL, utf8_node = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_px(180.0f), .gap = ig_rem(0.5f) }, /* ig-lint-ok: exact 180px wrap test fixture */
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .w = ig_px(180.0f), .gap = ig_rem(0.5f), /* ig-lint-ok: exact 180px wrap test fixture */
+            .bg_tok = IG_TOK_SURFACE_BASE,
         });
         IG_INTO(box) {
             url_node = IG_TEXT(url, &(ig_text_t){
@@ -248,8 +248,8 @@ static void test_max_lines_clamp_and_tooltip(void) {
     ig_node_t short_n = IG_NODE_NULL, long_n = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_px(180.0f), .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.5f) }, /* ig-lint-ok: exact 180px clamp test fixture */
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .w = ig_px(180.0f), .gap = ig_rem(0.75f), .pad = ig_pad_rem(0.5f), /* ig-lint-ok: exact 180px clamp test fixture */
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             short_n = IG_TEXT(short_str, &(ig_text_t){
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .max_lines = 2u,
@@ -325,8 +325,8 @@ static void test_icon_button_visual_tooltip(void) {
     ig_node_t ibtn = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             ibtn = IG_ICON_BUTTON(&(ig_icon_btn_t){
                 .icon       = IG_ICON_EYE,
@@ -372,8 +372,8 @@ static void test_stress_text_auditor(void) {
         ig_node_t tnode = IG_NODE_NULL;
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f),
+                .bg_tok = IG_TOK_SURFACE_BASE,
             }) {
                 tnode = IG_TEXT_BIND(sig.sig, &(ig_text_t){ /* ig-lint-ok: intentional negative stress-text fixture */
                     .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
@@ -406,8 +406,8 @@ static void test_stress_text_auditor(void) {
         ig_node_t tnode = IG_NODE_NULL;
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f),
+                .bg_tok = IG_TOK_SURFACE_BASE,
             }) {
                 tnode = IG_TEXT("Init", &(ig_text_t){
                     .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
@@ -481,9 +481,9 @@ static void test_stress_text_auditor(void) {
 
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.5f),
-                            .scroll_y = true, .auto_gutter = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.5f),
+                            .scroll_y = true, .auto_gutter = true,
+                .bg_tok = IG_TOK_SURFACE_BASE,
             }) {
                 IG_TEXT_BIND(sig_wrap.sig, &(ig_text_t){
                     .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -798,9 +798,9 @@ static void test_prewrap_layout_cache_and_hover_url_bsearch(void) {
         ig_node_t scroller = IG_NODE_NULL, para = IG_NODE_NULL, fits_ml = IG_NODE_NULL;
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             scroller = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
-                            .scroll_y = true, .gap = ig_rem(0.5f), .pad = ig_pad_rem(0.5f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                            .scroll_y = true, .gap = ig_rem(0.5f), .pad = ig_pad_rem(0.5f),
+                .bg_tok = IG_TOK_SURFACE_BASE,
             });
             IG_INTO(scroller) {
                 para = IG_TEXT("Normal wrapped paragraphs have spaces between every word and should never "
@@ -810,7 +810,7 @@ static void test_prewrap_layout_cache_and_hover_url_bsearch(void) {
                                   &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,
                                                 .wrap = true, .max_lines = 2u });
                 /* Spacer so scroller actually scrolls */
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(40.0f) } }) {}
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(40.0f) }) {}
             }
         }
 
@@ -868,8 +868,8 @@ static void test_prewrap_layout_cache_and_hover_url_bsearch(void) {
         ig_node_t hostile = IG_NODE_NULL, clamped = IG_NODE_NULL;
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_px(160.0f), .gap = ig_rem(0.5f) }, /* ig-lint-ok: exact 160px fixture */
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .dir = IG_DIR_COL, .w = ig_px(160.0f), .gap = ig_rem(0.5f), /* ig-lint-ok: exact 160px fixture */
+                .bg_tok = IG_TOK_SURFACE_BASE,
             }) {
                 hostile = IG_TEXT("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
                                   &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
@@ -912,7 +912,7 @@ static void test_prewrap_layout_cache_and_hover_url_bsearch(void) {
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
         ig_node_t lnk = IG_NODE_NULL;
         IG_MOUNT(ctx, ig_win_root(ctx, win)) {
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_pct(100.0f), .pad = ig_pad_rem(1.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_pct(100.0f), .pad = ig_pad_rem(1.0f) }) {
                 lnk = IG_BUTTON(&(ig_btn_t){ .label = "Docs", .href = long_url });
             }
         }

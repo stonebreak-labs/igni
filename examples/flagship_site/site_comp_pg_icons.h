@@ -179,7 +179,7 @@ static void cw_btn_m2_pick_icon(ig_ev_t *ev, void *ud) {
 }
 
 static void cw_mount_pg_buttons_m2(ig_ctx_t *ctx, site_app_t *app) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     cw_btn_m2_rt_t *rt = (cw_btn_m2_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_btn_m2_rt_t));
     if (!rt) return;
     rt->app              = app;
@@ -270,6 +270,7 @@ static void cw_mount_pg_buttons_m2(ig_ctx_t *ctx, site_app_t *app) {
                 });
             }
         }
+    }
     }
 }
 

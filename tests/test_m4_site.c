@@ -162,18 +162,18 @@ static void test_smooth_scroll_and_latching(void) {
             outer = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.5f), .w = ig_pct(100.0f) }) {
                 for (int i = 0; i < 10; i++) {
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f) } }) {}
+                    IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(4.0f) }) {}
                 }
                 IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .w = ig_pct(100.0f), .h = ig_rem(10.0f) }) {
                     inner = ig_builder_parent(ctx);
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.35f), .w = ig_pct(100.0f) }) {
                         for (int j = 0; j < 20; j++) {
-                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(2.0f) } }) {}
+                            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(2.0f) }) {}
                         }
                     }
                 }
                 for (int i = 0; i < 20; i++) {
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(4.0f) } }) {}
+                    IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(4.0f) }) {}
                 }
             }
         }
@@ -2469,8 +2469,8 @@ static void test_flagship_loading_fallback_audit(void) {
                 };
                 IG_MOUNT(ctx, ig_win_root(ctx, win)) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .fill = true },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                        .dir = IG_DIR_COL, .fill = true,
+                        .bg_tok = IG_TOK_SURFACE_BASE,
                     }) {
                         IG_ROUTER(&(ig_router_t){
                             .routes       = routes,

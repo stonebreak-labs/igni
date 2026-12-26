@@ -479,8 +479,8 @@ static void ig_router_default_loading(ig_ctx_t *ctx, ig_node_t parent, void *ud)
     (void)ud;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(2.0f), .gap = ig_rem(0.5f) },
+            .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_rem(2.0f), .gap = ig_rem(0.5f),
             .role   = IG_A11Y_ROLE_REGION,
             .a11y_label = "Loading route",
         }) {
@@ -495,8 +495,8 @@ static void ig_router_default_fallback(ig_ctx_t *ctx, ig_node_t parent, void *ud
     (void)ud;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(2.0f), .gap = ig_rem(0.5f) },
+            .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_rem(2.0f), .gap = ig_rem(0.5f),
             .role   = IG_A11Y_ROLE_REGION,
             .a11y_label = "Page not found",
         }) {

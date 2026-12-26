@@ -259,12 +259,12 @@ static void cw_mount_playground_forms_pickers(ig_ctx_t *ctx, site_app_t *app, bo
                 .gap      = ig_rem(0.65f),
             }) {
                 {
-                    ig_node_t dsc1 = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+                    ig_node_t dsc1 = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
                     ig_layout_in_t dli1 = *ig_node_get_layout(ctx, dsc1);
                     dli1.scroll_x = true; dli1.clip_overflow = true;
                     ig_node_set_layout(ctx, dsc1, &dli1);
                     IG_INTO(dsc1) {
-                        IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(14.5f) } }) {
+                        IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(14.5f) }) {
                             IG_DATE_PICKER(&(ig_date_picker_t){
                                 .label              = "Deploy Timestamp (Date + Time)",
                                 .iso_sig            = rt->date_single_iso,
@@ -279,12 +279,12 @@ static void cw_mount_playground_forms_pickers(ig_ctx_t *ctx, site_app_t *app, bo
                     }
                 }
                 {
-                    ig_node_t dsc = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+                    ig_node_t dsc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
                     ig_layout_in_t dli = *ig_node_get_layout(ctx, dsc);
                     dli.scroll_x = true; dli.clip_overflow = true;
                     ig_node_set_layout(ctx, dsc, &dli);
                     IG_INTO(dsc) {
-                        IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(19.0f) } }) {
+                        IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(19.0f) }) {
                             IG_DATE_PICKER(&(ig_date_picker_t){
                                 .label           = "Release Window (Range Mode)",
                                 .iso_sig         = rt->date_range_iso,
@@ -315,13 +315,13 @@ static void cw_mount_playground_forms_pickers(ig_ctx_t *ctx, site_app_t *app, bo
                     .a11y_label = "Accent color picker playground",
                 });
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
-                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.50f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f },
+                    .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
+                                .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.65f, 0.50f),
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f,
                 }) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .w = ig_rem(1.75f), .h = ig_rem(1.75f), .no_shrink = true },
-                        .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.35f },
+                        .w = ig_rem(1.75f), .h = ig_rem(1.75f), .no_shrink = true,
+                        .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.35f,
                     }) { rt->swatch_box = ig_builder_parent(ctx); }
                     rt->swatch_txt = IG_TEXT_BIND(rt->color_status, &(ig_text_t){
                         .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,

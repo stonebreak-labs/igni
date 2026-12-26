@@ -589,7 +589,7 @@ static inline void site_crest_add_layer(ig_ctx_t *ctx, ig_node_t host,
 static inline ig_node_t site_build_brand_emblem(ig_ctx_t *ctx, float size_rem, bool on_accent) {
     (void)on_accent;
     ig_node_t host = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_rem(size_rem), .h = ig_rem(size_rem), .no_shrink = true },
+        .w = ig_rem(size_rem), .h = ig_rem(size_rem), .no_shrink = true,
     });
     if (ig_node_is_null(host)) return host;
     ig_node_set_pointer_events(ctx, host, IG_PE_NONE);

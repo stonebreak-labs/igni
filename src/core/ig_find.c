@@ -1075,17 +1075,14 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
     IG_MOUNT(ctx, f->overlay_root) {
         /* Stonebreak Core frosted crystal-glass floating card (responsive down to 310px tiles) */
         f->card = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir     = IG_DIR_ROW,
+                            .dir     = IG_DIR_ROW,
                 .wrap    = true,
                 .align_y = IG_CENTER,
                 .gap     = ig_rem(0.30f),
                 .pad     = ig_pad_xy_rem(0.55f, 0.40f),
                 .w       = ig_pct(100.0f),
                 .max_w   = ig_rem(27.5f),
-            },
-            .style = {
-                .bg_tok        = IG_TOK_SURFACE_POPOVER,
+                            .bg_tok        = IG_TOK_SURFACE_POPOVER,
                 .border_tok    = IG_TOK_NONE,
                 .border_w      = 0.0f,
                 .radius_rem    = 0.65f,
@@ -1093,7 +1090,6 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
                 .inner_rim     = 0.155f,
                 .backdrop_blur = 20.0f,
                 .glass_crystal = true,
-            },
             .role       = IG_A11Y_ROLE_REGION,
             .a11y_label = "Find in page",
         });
@@ -1102,14 +1098,12 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
 
         /* Search icon + query TextField group */
         ig_node_t input_group = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir     = IG_DIR_ROW,
+                            .dir     = IG_DIR_ROW,
                 .align_y = IG_CENTER,
                 .gap     = ig_rem(0.35f),
                 .w       = ig_grow(1.0f),
                 .min_w   = ig_rem(8.0f),
                 .max_w   = ig_pct(100.0f),
-            },
         });
         {
             uint32_t gidx = 0u;
@@ -1168,8 +1162,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
 
         /* Case-sensitive ("Aa") toggle button (>= 24x24px at 12px+ font!) */
         f->case_btn = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir       = IG_DIR_ROW,
+                            .dir       = IG_DIR_ROW,
                 .align_x   = IG_CENTER,
                 .align_y   = IG_CENTER,
                 .pad       = ig_pad_xy_rem(0.35f, 0.25f),
@@ -1177,10 +1170,7 @@ static void find_build_overlay(ig_find_t *f, ig_node_t proot) {
                 .min_h     = ig_rem(2.05f),
                 .no_shrink = true,
                 .cursor    = IG_CURSOR_POINTER,
-            },
-            .style = {
-                .radius_rem = 0.35f,
-            },
+                            .radius_rem = 0.35f,
             .role       = IG_A11Y_ROLE_BUTTON,
             .a11y_label = "Match case",
         });

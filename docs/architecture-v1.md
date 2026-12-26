@@ -145,8 +145,8 @@ static void mount_ui(ig_ctx_t *ctx, ig_node_t root, void *ud) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .align_x = IG_CENTER, .align_y = IG_CENTER, .pad = ig_pad_rem(1.5f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .align_x = IG_CENTER, .align_y = IG_CENTER, .pad = ig_pad_rem(1.5f),
+            .bg_tok  = IG_TOK_SURFACE_BASE,
         }) {
             IG_CARD(&(ig_card_t){
                 .title = "Igni v1.0", .badge = "Pure C11 DOD",

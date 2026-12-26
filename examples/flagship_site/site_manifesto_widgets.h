@@ -506,14 +506,14 @@ static void manifesto_on_go_bench(ig_ev_t *ev, void *ud) { (void)ev; site_naviga
 
 static void manifesto_build_divider(ig_ctx_t *ctx) {
     (void)ig_build_box(ctx, &(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) },
-        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+        .w = ig_pct(100.0f), .h = ig_px(1.0f),
+        .bg_tok = IG_TOK_BORDER_SUBTLE,
     });
 }
 
 static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
                                          const char *anchor, const char *eyebrow, const char *title) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     (void)app;
     if (anchor && anchor[0]) {
         ig_router_set_anchor(ctx, ig_builder_parent(ctx), anchor);
@@ -534,12 +534,13 @@ static void manifesto_build_chapter_head(ig_ctx_t *ctx, site_app_t *app,
         ig_a11y_set_role(ctx, ch, IG_A11Y_ROLE_HEADING);
         ig_a11y_set_heading_level(ctx, ch, 2u);
     }
+    }
 }
 
 /* ── Breakout Visual (Ch 02): Interactive Signal Pipeline Diagram (56rem) ── */
 static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
                                           manifesto_pipe_rt_t *pipe_rt, ig_bp_t bp, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const char *const k_pipe_modes[2]    = { "Paint-Only Signal", "Layout-Affecting Change" };
     static const char *const k_pipe_modes_sm[2] = { "Paint-Only", "Layout Change" };
 
@@ -609,13 +610,13 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
                         });
                     }
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.60f, 0.55f),
+                        .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.60f, 0.55f),
                                     .gap = ig_rem(0.18f), .w = ig_grow(1.0f), .min_h = ig_rem(4.3f),
-                                    .align_y = IG_CENTER },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
+                                    .align_y = IG_CENTER,
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     }) {
                         stage_cards[i] = ig_builder_parent(ctx);
                         IG_TEXT(k_stage_titles[i], &(ig_text_t){
@@ -635,12 +636,12 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
             }) {
                 for (int i = 0; i < 5; i++) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.60f),
-                                    .gap = ig_rem(0.15f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
+                        .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.60f),
+                                    .gap = ig_rem(0.15f), .w = ig_pct(100.0f),
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     }) {
                         stage_cards[i] = ig_builder_parent(ctx);
                         IG_TEXT(k_stage_titles[i], &(ig_text_t){
@@ -663,11 +664,12 @@ static void manifesto_build_pipeline_card(ig_ctx_t *ctx, site_app_t *app,
             ig_effect_create(ctx, manifesto_pipe_sync, pipe_rt);
         }
     }
+    }
 }
 
 /* ── Breakout Visual (Ch 05): Live Interactive Self-Auditor + verify_window.c (56rem) ── */
 static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_t bp) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_COL(&(ig_col_t){ .gap = ig_rem(0.95f), .w = ig_pct(100.0f) }) {
         IG_CARD(&(ig_card_t){
             .title    = "Run the Built-In Auditor on This Window",
@@ -714,12 +716,12 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
                 };
                 for (int m = 0; m < 6; m++) {
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.55f),
-                                    .gap = ig_rem(0.15f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,
+                        .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.75f, 0.55f),
+                                    .gap = ig_rem(0.15f),
+                        .bg_tok = IG_TOK_SURFACE_ELEVATED,
                                     .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     }) {
                         IG_TEXT_BIND(k_sigs[m], &(ig_text_t){
                             .role = IG_TYPE_H2,
@@ -732,14 +734,14 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
             }
 
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                            .pad = ig_pad_xy_rem(0.85f, 0.65f), .gap = ig_rem(0.25f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f, .radius_rem = 0.45f },
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                            .pad = ig_pad_xy_rem(0.85f, 0.65f), .gap = ig_rem(0.25f),
+                .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                            .border_w = 1.0f, .radius_rem = 0.45f,
             }) {
                 IG_TEXT("LIVE AUDIT JSON", &(ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true });
                 ig_node_t jsc = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f) },
+                    .w = ig_pct(100.0f), .pad = ig_pad_trbl_rem(0.0f, 0.0f, 0.75f, 0.0f),
                 });
                 ig_layout_in_t jli = *ig_node_get_layout(ctx, jsc);
                 jli.scroll_x = true;
@@ -765,6 +767,7 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
             "    ig_audit_report_free(&rep);\n"
             "    return clean;\n"
             "}");
+    }
     }
 }
 

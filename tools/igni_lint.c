@@ -521,9 +521,8 @@ static void check_hygiene_limits(const char *path, const lex_result_t *lr) {
     }
 }
 
-static void check_card_raw_border_brace(const char *path, const lex_result_t *lr,
-                                        int report_line, size_t brace_idx) {
-    size_t close_idx = find_matching_brace(lr, brace_idx);
+static void check_card_raw_border_range(const char *path, const lex_result_t *lr,
+                                        int report_line, size_t open_idx, size_t close_idx) {
     if (close_idx >= lr->count) return;
     if (range_has_ok(lr, report_line, lr->items[close_idx].line)) return;
 
@@ -531,7 +530,7 @@ static void check_card_raw_border_brace(const char *path, const lex_result_t *lr
     bool has_subtle_bd = false;
     int depth = 0;
     int field = 0; /* 0 = other, 1 = .bg_tok = ..., 2 = .border_tok = ... */
-    for (size_t j = brace_idx + 1u; j < close_idx; j++) {
+    for (size_t j = open_idx + 1u; j < close_idx; j++) {
         const token_t *tj = &lr->items[j];
         if (tj->kind == TOK_PUNCT) {
             if (tok_eq(tj, "{") || tok_eq(tj, "(")) { depth++; continue; }
@@ -556,6 +555,11 @@ static void check_card_raw_border_brace(const char *path, const lex_result_t *lr
                     "SURFACE_CARD container paired with boxy 4-sided BORDER_SUBTLE stroke",
                     "Use stepped tonal elevation + .inner_rim = 0.145f (omit BORDER_SUBTLE on cards), or add /* ig-lint-ok: <reason> */.");
     }
+}
+
+static void check_card_raw_border_brace(const char *path, const lex_result_t *lr,
+                                        int report_line, size_t brace_idx) {
+    check_card_raw_border_range(path, lr, report_line, brace_idx, find_matching_brace(lr, brace_idx));
 }
 
 static double parse_tok_double(const token_t *t) {
@@ -664,10 +668,22 @@ static void lint_file(const char *path, bool inherited_short_names) {
 
         if (internal_file && !component_file) continue;
 
-        /* 2b. CARD_RAW_BORDER: .style = { ... } / (ig_style_t){ ... } pairing SURFACE_CARD + BORDER_SUBTLE
-         * Checked across both user views AND core component files (ig_components.c, ig_doc.c, ig_builder.c, ig_shader_playground.c). */
-        if (i >= 1u && tok_eq(&lr.items[i - 1u], ".") && tok_eq(t, "style") &&
-            i + 2u < lr.count && tok_eq(&lr.items[i + 1u], "=")) {
+        /* 2b. CARD_RAW_BORDER: flat BOX(...) / (ig_box_t){ ... } / (ig_style_t){ ... } / .style = { ... }
+         * pairing SURFACE_CARD + BORDER_SUBTLE. Checked across both user views AND core component files. */
+        if (has_short_names && tok_eq(t, "BOX") &&
+            i + 1u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            check_card_raw_border_range(path, &lr, t->line, i + 1u, find_matching_paren(&lr, i + 1u));
+        } else if (tok_eq(t, "ig_box_t")) {
+            if (i >= 1u && tok_eq(&lr.items[i - 1u], "(") &&
+                i + 2u < lr.count && tok_eq(&lr.items[i + 1u], ")") &&
+                tok_eq(&lr.items[i + 2u], "{")) {
+                check_card_raw_border_brace(path, &lr, t->line, i + 2u);
+            } else if (i + 3u < lr.count && lr.items[i + 1u].kind == TOK_IDENT &&
+                       tok_eq(&lr.items[i + 2u], "=") && tok_eq(&lr.items[i + 3u], "{")) {
+                check_card_raw_border_brace(path, &lr, t->line, i + 3u);
+            }
+        } else if (i >= 1u && tok_eq(&lr.items[i - 1u], ".") && tok_eq(t, "style") &&
+                   i + 2u < lr.count && tok_eq(&lr.items[i + 1u], "=")) {
             size_t brace_idx = i + 2u;
             if (brace_idx < lr.count && tok_eq(&lr.items[brace_idx], "(")) {
                 size_t cp = find_matching_paren(&lr, brace_idx);

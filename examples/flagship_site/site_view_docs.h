@@ -95,8 +95,8 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.15f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.10f),
-                                .w = ig_pct(100.0f), .max_w = ig_rem(64.0f) },
+                    .dir = IG_DIR_COL, .gap = ig_rem(1.10f),
+                                .w = ig_pct(100.0f), .max_w = ig_rem(64.0f),
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = pg->title,
                 }) {
                     /* Breadcrumbs + Symbol Count + Topics Toggle */
@@ -146,8 +146,8 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
                             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.50f), .align_y = IG_CENTER,
                                                   .wrap = true, .w = ig_pct(100.0f) }) {
                                 IG_BOX(&(ig_box_t){
-                                    .layout = { .w = compact ? ig_pct(100.0f) : ig_grow(1.0f),
-                                                .min_w = compact ? ig_auto() : ig_rem(10.0f) },
+                                    .w = compact ? ig_pct(100.0f) : ig_grow(1.0f),
+                                                .min_w = compact ? ig_auto() : ig_rem(10.0f),
                                 }) {
                                     IG_TEXTFIELD(&(ig_textfield_t){
                                         .doc         = drt->api_search_doc,
@@ -192,7 +192,7 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
 static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                                     const site_doc_page_t *pg, const site_doc_guide_t *guide,
                                     bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     /* 2. Chapter Title, Subtitle & Clickable-Symbol Editorial Lead */
     IG_COL(&(ig_col_t){ .gap = ig_rem(0.60f), .w = ig_pct(100.0f) }) {
@@ -249,8 +249,8 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
             const site_doc_step_t *st = &guide->steps[si];
             if (si > 0u) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.42f },
+                    .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                    .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.42f,
                 }) {}
             }
             char step_anchor[64];
@@ -307,8 +307,8 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
 
     /* Hairline divider before full example */
     IG_BOX(&(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.45f },
+        .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+        .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.45f,
     }) {}
 
     /* 4. Complete Copyable Pure-C11 Example */
@@ -334,17 +334,17 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
     /* 5. Warm-Amber "Watch Out For" Gotcha Callout Strip */
     if (guide->gotcha_title && guide->gotcha_body) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
+            .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
                         .gap = ig_rem(compact ? 0.45f : 0.75f), .w = ig_pct(100.0f),
                         .pad = compact ? ig_pad_xy_rem(0.45f, 0.65f)
-                                       : ig_pad_xy_rem(1.05f, 0.85f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                       : ig_pad_xy_rem(1.05f, 0.85f),
+            .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                         .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                        .inner_rim = 0.14f },
+                        .inner_rim = 0.14f,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.5f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f },
+                .w = ig_px(2.0f), .min_h = ig_rem(1.5f), .no_shrink = true,
+                .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f,
             }) {}
             IG_COL(&(ig_col_t){ .gap = ig_rem(0.32f), .w = ig_grow(1.0f) }) {
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_y = IG_CENTER, .wrap = true }) {
@@ -364,6 +364,7 @@ static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx
 
     /* 6. Contextual Live Interactive Demo */
     docs_mount_embedded_demo_ex(ctx, app, idx, pg);
+    }
 }
 
 static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
@@ -395,8 +396,8 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.35f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.35f),
-                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f) },
+                    .dir = IG_DIR_COL, .gap = ig_rem(1.35f),
+                                .w = ig_pct(100.0f), .max_w = ig_rem(56.0f),
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = pg->title,
                 }) {
                     /* 1. Breadcrumbs + Chapter Progress + API Reference Jump + Sidebar Toggle */

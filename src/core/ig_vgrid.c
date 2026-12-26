@@ -538,21 +538,17 @@ ig_vgrid_nodes_t ig_build_vgrid(ig_ctx_t *ctx, const ig_vgrid_t *spec) {
     if (!ctx || !spec) return out;
 
     out.scroll_box = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .fill = spec->fill,
+                    .fill = spec->fill,
             .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h    = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : (spec->fill ? ig_grow(1.0f) : ig_rem(22.0f)),
             .pad  = ig_pad_rem(0.5f),
-        },
-        .style = {
-            .bg_tok     = IG_TOK_SURFACE_CARD,
+                    .bg_tok     = IG_TOK_SURFACE_CARD,
             .border_tok = IG_TOK_NONE,
             .border_w   = 0.0f,
             .radius_rem = 0.55f,
             .elev       = IG_ELEV_1,
             .inner_rim  = 0.14f,
-        },
         .role       = IG_A11Y_ROLE_LIST,
         .a11y_label = spec->a11y_label ? spec->a11y_label : "Virtual grid",
     });

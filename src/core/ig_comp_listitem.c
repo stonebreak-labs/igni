@@ -171,7 +171,7 @@ static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
     if (!spec) return;
     if (spec->mount_leading) {
         ig_node_t slot = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .no_shrink = true },
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .no_shrink = true,
         });
         if (!ig_node_is_null(slot)) {
             ig_builder_push(ctx, slot);
@@ -215,12 +215,10 @@ static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
 
 static void ig_li_mount_body(ig_ctx_t *ctx, const ig_list_item_t *spec) {
     ig_node_t body = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir   = IG_DIR_COL,
+                    .dir   = IG_DIR_COL,
             .w     = ig_grow(1.0f),
             .min_w = ig_px(0.0f),
             .gap   = ig_rem(0.10f),
-        },
     });
     if (ig_node_is_null(body)) return;
 
@@ -270,18 +268,14 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
 
     ig_len_t min_target_px = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum target */
     ig_node_t row = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir     = IG_DIR_ROW,
+                    .dir     = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w       = ig_pct(100.0f),
             .min_w   = ig_px(0.0f),
             .min_h   = compact ? min_target_px : ig_rem(2.50f),
             .pad     = compact ? ig_pad_xy_rem(0.55f, 0.22f) : ig_pad_xy_rem(0.75f, 0.42f),
             .gap     = compact ? ig_rem(0.50f) : ig_rem(0.65f),
-        },
-        .style = {
-            .radius_rem = 0.45f,
-        },
+                    .radius_rem = 0.45f,
         .role       = (spec && spec->role != IG_A11Y_ROLE_NONE) ? spec->role : IG_A11Y_ROLE_LISTITEM,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label
                     : ((spec && spec->title) ? spec->title : NULL),
@@ -382,15 +376,11 @@ ig_node_t ig_build_list_item(ig_ctx_t *ctx, const ig_list_item_t *spec) {
 
     if (spec && spec->mount_trailing) {
         ig_node_t trail = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir       = IG_DIR_ROW,
+                            .dir       = IG_DIR_ROW,
                 .align_y   = IG_CENTER,
                 .gap       = ig_rem(0.25f),
                 .no_shrink = true,
-            },
-            .style = {
-                .show_on_parent_hover = spec->trailing_on_hover,
-            },
+                            .show_on_parent_hover = spec->trailing_on_hover,
         });
         if (!ig_node_is_null(trail)) {
             ig_builder_push(ctx, trail);
@@ -730,12 +720,10 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
     ig_len_t min_target_px = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum target */
 
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir   = IG_DIR_ROW,
+                    .dir   = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w     = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .min_w = ig_px(0.0f),
-        },
     });
     if (ig_node_is_null(root)) return root;
 
@@ -780,17 +768,13 @@ ig_node_t ig_build_inline_edit(ig_ctx_t *ctx, const ig_inline_edit_t *spec) {
     ig_builder_push(ctx, root);
 
     rt->display_node = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir     = IG_DIR_ROW,
+                    .dir     = IG_DIR_ROW,
             .align_y = IG_CENTER,
             .w       = ig_pct(100.0f),
             .min_w   = min_target_px,
             .min_h   = min_target_px,
             .pad     = ig_pad_xy_rem(0.35f, 0.20f),
-        },
-        .style = {
-            .radius_rem = 0.35f,
-        },
+                    .radius_rem = 0.35f,
         .role       = IG_A11Y_ROLE_BUTTON,
         .a11y_label = a11y,
     });

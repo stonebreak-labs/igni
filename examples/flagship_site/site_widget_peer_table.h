@@ -261,18 +261,18 @@ static const char *const k_site_peer_rows[SITE_PEER_COUNT][7 * 3] = {
 };
 
 static void site_peer_mount_mobile_cards(ig_ctx_t *ctx, int32_t peer, const char *const *cells) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     IG_COL(&(ig_col_t){
         .gap = ig_rem(0.55f), .w = ig_pct(100.0f),
         .show_until_bp = IG_UNTIL_BP(IG_BP_SM),
     }) {
         for (uint32_t r = 0u; r < 7u; r++) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
-                            .pad = ig_pad_xy_rem(0.95f, 0.75f), .w = ig_pct(100.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                .dir = IG_DIR_COL, .gap = ig_rem(0.35f),
+                            .pad = ig_pad_xy_rem(0.95f, 0.75f), .w = ig_pct(100.0f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                            .inner_rim = 0.145f },
+                            .inner_rim = 0.145f,
             }) {
                 IG_TEXT(cells[r * 3u + 0u], &(ig_text_t){
                     .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -296,6 +296,7 @@ static void site_peer_mount_mobile_cards(ig_ctx_t *ctx, int32_t peer, const char
             }
         }
     }
+    }
 }
 
 static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
@@ -315,11 +316,11 @@ static void site_peer_mount_table(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         /* Declarative breakpoint swap: stacked cards on XS/SM (<= 34rem), 3-column table on MD+ */
         site_peer_mount_mobile_cards(ctx, peer, cells);
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
-                        .show_from_bp = IG_FROM_BP(IG_BP_MD) },
+            .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
+                        .show_from_bp = IG_FROM_BP(IG_BP_MD),
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(28.0f) },
+                .w = ig_pct(100.0f), .min_w = ig_rem(28.0f),
             }) {
                 ig_node_t tbl = IG_TABLE(&(ig_table_t){
                     .cols       = cols,
@@ -450,7 +451,7 @@ static void site_peer_pill_on_leave(ig_ev_t *ev, void *ud) {
 
 static void site_mount_peer_comparison(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     site_peer_bar_rt_t *rt = (site_peer_bar_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(site_peer_bar_rt_t));
     if (rt) {
@@ -479,12 +480,12 @@ static void site_mount_peer_comparison(ig_ctx_t *ctx, site_app_t *app, bool comp
             ig_a11y_set_label(ctx, bar, "Compare Igni against peer framework");
             for (uint32_t i = 0u; i < SITE_PEER_COUNT; i++) {
                 ig_node_t pill = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                    .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                                 .pad = ig_pad_xy_rem(0.75f, 0.34f),
                                 .min_w = ig_rem(2.35f), .min_h = ig_rem(2.15f),
-                                .cursor = IG_CURSOR_POINTER },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 9.0f, .inner_rim = 0.095f },
+                                .cursor = IG_CURSOR_POINTER,
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                .border_w = 0.0f, .radius_rem = 9.0f, .inner_rim = 0.095f,
                     .role   = IG_A11Y_ROLE_TAB,
                     .a11y_label = k_site_peer_meta[i].a11y_label,
                 });
@@ -512,6 +513,7 @@ static void site_mount_peer_comparison(ig_ctx_t *ctx, site_app_t *app, bool comp
             ig_effect_create(ctx, site_peer_bar_sync, rt);
         }
         IG_REACTIVE_SLOT(app->bench_peer_idx, site_peer_mount_table, app);
+    }
     }
 }
 

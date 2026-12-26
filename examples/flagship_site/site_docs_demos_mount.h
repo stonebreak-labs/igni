@@ -2,7 +2,7 @@
 #define IGNI_FLAGSHIP_SITE_DOCS_DEMOS_MOUNT_H
 /* ── Mount Embedded Demos for Chapters 01–07 (indices 0..6) ── */
 static void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app, uint32_t idx, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     switch (idx) {
             case 0u: /* Ch. 01: quick-start */
                 IG_TEXT_BIND(app->doc0_summary, &(ig_text_t){ .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .fixed_box = true });
@@ -29,10 +29,10 @@ static void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                     });
                     IG_REACTIVE_SLOT(rt->style_sig.sig, doc_short_mount_code, rt);
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
-                                    .pad = ig_pad_xy_rem(0.90f, 0.75f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                        .dir = IG_DIR_COL, .gap = ig_rem(0.55f),
+                                    .pad = ig_pad_xy_rem(0.90f, 0.75f), .w = ig_pct(100.0f),
+                        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.50f,
                     }) {
                         IG_TEXT_BIND(rt->status_sig.sig, &(ig_text_t){
                             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true, .fixed_box = true,
@@ -74,10 +74,10 @@ static void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                         });
                     }
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
-                                    .pad = ig_pad_xy_rem(0.90f, 0.70f), .w = ig_pct(100.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.50f },
+                        .dir = IG_DIR_COL, .gap = ig_rem(0.45f),
+                                    .pad = ig_pad_xy_rem(0.90f, 0.70f), .w = ig_pct(100.0f),
+                        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                    .border_w = 1.0f, .radius_rem = 0.50f,
                     }) {
                         rt->preview_box = ig_builder_parent(ctx);
                         IG_TEXT("Target Node (Mounted Once)", &(ig_text_t){
@@ -167,9 +167,9 @@ static void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                     static const char *const k_cells[4] = { "Track A", "Track B", "Track C", "Track D" };
                     for (int c = 0; c < 4; c++) {
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.8f, 0.6f), .gap = ig_rem(0.15f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                                        .border_w = 0.0f, .radius_rem = 0.45f },
+                            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.8f, 0.6f), .gap = ig_rem(0.15f),
+                            .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                                        .border_w = 0.0f, .radius_rem = 0.45f,
                         }) {
                             IG_TEXT(k_cells[c], &(ig_text_t){
                                 .role = IG_TYPE_H3, .fg_tok = IG_TOK_ACCENT_FG, .overflow = IG_TEXT_ELLIPSIS,
@@ -194,12 +194,13 @@ static void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
             default:
                 break;
         }
+    }
 }
 
 /* ── Mount Embedded Demos for Chapters 08–16 (indices 7..15) ── */
 static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                                    float win_w, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     switch (idx) {
             case 7u: { /* Ch. 08: rendering */
                 static const char *const k_el[4] = { "Elev 0", "Elev 1", "Elev 2", "Elev 3" };
@@ -211,11 +212,11 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                 ig_node_t stg = IG_NODE_NULL, crd = IG_NODE_NULL, stxt = IG_NODE_NULL;
                 ig_node_t vgrid = IG_NODE_NULL, vacc = IG_NODE_NULL, vchr = IG_NODE_NULL;
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .min_h = ig_rem(14.0f),
+                    .w = ig_pct(100.0f), .min_h = ig_rem(14.0f),
                                 .pad = compact ? ig_pad_xy_rem(0.75f, 1.35f) : ig_pad_xy_rem(2.0f, 2.25f),
                                 .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                .clip_overflow = true },
-                    .style  = { .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.65f },
+                                .clip_overflow = true,
+                    .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.65f,
                 }) {
                     stg = ig_builder_parent(ctx);
 
@@ -243,13 +244,13 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
 
                     bool narrow_stage = (ig_breakpoint(ig_ctx_tokens(ctx), win_w) <= IG_BP_MD);
                     IG_BOX(&(ig_box_t){
-                        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
+                        .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
                                     .pad = narrow_stage ? ig_pad_xy_rem(0.75f, 0.70f) : ig_pad_xy_rem(1.25f, 1.00f),
                                     .w = narrow_stage ? ig_pct(100.0f) : ig_pct(74.0f),
-                                    .max_w = ig_rem(32.0f) },
-                        .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                    .max_w = ig_rem(32.0f),
+                        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                     .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
-                                    .inner_rim = 0.14f, .backdrop_blur = 18.0f },
+                                    .inner_rim = 0.14f, .backdrop_blur = 18.0f,
                     }) {
                         crd = ig_builder_parent(ctx);
                         IG_ICON(IG_ICON_SPARKLES, &(ig_icon_spec_t){ .size_rem = 1.45f, .fg_tok = IG_TOK_ACCENT_FG });
@@ -344,7 +345,7 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
             }
 
             case 11u: /* Ch. 12: wcag */
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f) } }) {
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f) }) {
                     IG_TEXT_BIND(app->doc7_wcag_txt, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
                 }
                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .wrap = true }) {
@@ -358,12 +359,12 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                 break;
 
             case 12u: { /* Ch. 13: backends — Clear Plain-English Footprint Table */
-                ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+                ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
                 ig_layout_in_t tli = *ig_node_get_layout(ctx, tsc);
                 tli.scroll_x = true; tli.clip_overflow = true;
                 ig_node_set_layout(ctx, tsc, &tli);
                 IG_INTO(tsc) {
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(32.0f) } }) {
+                    IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(32.0f) }) {
                         static const ig_table_col_t k_bc[4] = {
                             { "Target", 1.15f, false }, { "Graphics & Windows", 1.35f, false },
                             { "Fonts", 1.05f, false }, { "Measured Size", 1.25f, false }
@@ -409,12 +410,13 @@ static void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                 break;
             }
         }
+    }
 }
 
 /* ── Mount the Contextual Live Demo for Doc Chapter `idx` ── */
 static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                                         const site_doc_page_t *pg_override) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     const site_doc_page_t *pg = pg_override ? pg_override : site_get_doc_page(idx);
     float win_w = 1280.0f, win_h = 800.0f;
     ig_win_size(ctx, app->win, &win_w, &win_h);
@@ -431,6 +433,7 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
         } else {
             docs_mount_demo_part_b(ctx, app, idx, win_w, compact);
         }
+    }
     }
 }
 
@@ -527,11 +530,11 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
             if (match_count == 0u) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
-                                .pad = ig_pad_xy_rem(1.15f, 1.00f), .w = ig_pct(100.0f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                    .dir = IG_DIR_COL, .gap = ig_rem(0.60f),
+                                .pad = ig_pad_xy_rem(1.15f, 1.00f), .w = ig_pct(100.0f),
+                    .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                .inner_rim = 0.14f },
+                                .inner_rim = 0.14f,
                 }) {
                     IG_TEXT("No symbols matched your filter.", &(ig_text_t){
                         .role = IG_TYPE_H3, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -579,20 +582,20 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             if (!docs_api_sym_matches(sym, q, cat_idx)) continue;
 
                             IG_BOX(&(ig_box_t){
-                                .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
+                                .dir = IG_DIR_COL, .gap = ig_rem(0.50f),
                                             .w = ig_pct(100.0f),
                                             .pad = compact ? ig_pad_xy_rem(0.85f, 0.75f)
-                                                           : ig_pad_xy_rem(1.10f, 0.85f) },
-                                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                                                           : ig_pad_xy_rem(1.10f, 0.85f),
+                                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                                             .border_w = 0.0f, .radius_rem = 0.65f,
-                                            .elev = IG_ELEV_1, .inner_rim = 0.145f },
+                                            .elev = IG_ELEV_1, .inner_rim = 0.145f,
                             }) {
                                 /* Card header: Name + Kind badge on line 1, subtle Header path on line 2 */
                                 IG_COL(&(ig_col_t){ .gap = ig_rem(0.18f), .w = ig_pct(100.0f) }) {
                                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.45f), .align_x = IG_SPACE_BETWEEN,
                                                           .align_y = IG_CENTER, .w = ig_pct(100.0f) }) {
                                         IG_BOX(&(ig_box_t){
-                                            .layout = { .w = ig_grow(1.0f), .min_w = ig_px(0.0f) },
+                                            .w = ig_grow(1.0f), .min_w = ig_px(0.0f),
                                         }) {
                                             IG_TEXT(sym->name, &(ig_text_t){
                                                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY,

@@ -100,10 +100,10 @@ static void bench_mount_spark_empty(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     (void)ud;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_xy_rem(0.85f, 1.15f), .w = ig_pct(100.0f), .min_h = ig_rem(4.2f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_xy_rem(0.85f, 1.15f), .w = ig_pct(100.0f), .min_h = ig_rem(4.2f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT("Click 'Run 10,000-Signal Reactive Flush' above to plot live ns/op timings", &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true,
@@ -158,21 +158,21 @@ static void bench_vlist_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32
     snprintf(line, sizeof(line), "Row #%06u / 100,000  -  Virtual slot mounted only while visible", index);
     IG_MOUNT(ctx, row_container) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
             .role   = IG_A11Y_ROLE_LISTITEM, .a11y_label = line,
         }) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                             .gap = ig_rem(0.5f), .pad = ig_pad_trbl_rem(0.16f, 1.15f, 0.16f, 0.65f),
-                            .w = ig_pct(100.0f), .h = ig_grow(1.0f) },
+                            .w = ig_pct(100.0f), .h = ig_grow(1.0f),
             }) {
                 IG_TEXT(line, &(ig_text_t){
                     .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS,
                 });
             }
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+                .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_BORDER_SUBTLE,
             }) {}
         }
     }
@@ -215,40 +215,40 @@ static void bench_on_link_leave(ig_ev_t *ev, void *ud) {
 static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool on_card, bool compact,
                                            const char *link_label, const char *link_a11y,
                                            const char *link_path) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_color_tok_t fn_bg = on_card ? IG_TOK_SURFACE_BASE : IG_TOK_SURFACE_CARD;
     ig_color_tok_t fn_bd = on_card ? IG_TOK_BORDER_SUBTLE : IG_TOK_NONE;
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
+        .dir = IG_DIR_ROW, .align_y = IG_STRETCH,
                     .gap = ig_rem(compact ? 0.35f : 0.55f),
                     .pad = compact ? ig_pad_xy_rem(0.45f, 0.45f) : ig_pad_xy_rem(0.75f, 0.55f),
-                    .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = fn_bg, .border_tok = fn_bd,
+                    .w = ig_pct(100.0f),
+        .bg_tok = fn_bg, .border_tok = fn_bd,
                     .border_w = on_card ? 1.0f : 0.0f, .radius_rem = 0.35f,
                     .elev = on_card ? IG_ELEV_0 : IG_ELEV_1,
-                    .inner_rim = on_card ? 0.0f : 0.14f },
+                    .inner_rim = on_card ? 0.0f : 0.14f,
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_px(2.0f), .min_h = ig_rem(1.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f },
+            .w = ig_px(2.0f), .min_h = ig_rem(1.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_WARNING_FG, .radius_rem = 0.10f,
         }) {}
         IG_TEXT("*", &(ig_text_t){
             .role = IG_TYPE_BODY, .fg_tok = IG_TOK_WARNING_FG, .no_shrink = true,
         });
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .align_x = IG_START, .gap = ig_rem(0.25f), .w = ig_grow(1.0f) },
+            .dir = IG_DIR_COL, .align_x = IG_START, .gap = ig_rem(0.25f), .w = ig_grow(1.0f),
         }) {
             IG_TEXT(text, &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true,
             });
             if (link_label && link_label[0] && link_path && link_path[0]) {
                 ig_node_t lnk = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .align_x = IG_START, .align_y = IG_CENTER,
+                    .dir = IG_DIR_COL, .align_x = IG_START, .align_y = IG_CENTER,
                                 .gap = ig_rem(0.10f),
                                 .pad = ig_pad_xy_rem(0.35f, 0.25f),
                                 .max_w = ig_pct(100.0f),
-                                .min_h = ig_rem(2.0f), .cursor = IG_CURSOR_POINTER },
-                    .style  = { .radius_rem = 0.32f },
+                                .min_h = ig_rem(2.0f), .cursor = IG_CURSOR_POINTER,
+                    .radius_rem = 0.32f,
                     .role   = IG_A11Y_ROLE_LINK,
                     .a11y_label = link_a11y ? link_a11y : link_label,
                 });
@@ -275,6 +275,7 @@ static void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool
             }
         }
     }
+    }
 }
 
 static void bench_mount_footnote(ig_ctx_t *ctx, const char *text, bool on_card, bool compact) {
@@ -282,7 +283,7 @@ static void bench_mount_footnote(ig_ctx_t *ctx, const char *text, bool on_card, 
 }
 
 static void bench_mount_suite_table(ig_ctx_t *ctx) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     static const ig_table_col_t k_mc[3] = {
         { "Benchmark",        1.35f, false },
         { "Measured",         0.75f, false },
@@ -306,6 +307,7 @@ static void bench_mount_suite_table(ig_ctx_t *ctx) {
         .cols = k_mc, .col_count = 3u, .cells = k_mr, .row_count = 12u,
         .a11y_label = "Verified core benchmark results",
     });
+    }
 }
 
 static void bench_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
@@ -332,7 +334,7 @@ static void bench_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
 }
 
 static void bench_mount_toolchain_and_codebase(ig_ctx_t *ctx, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
                     /* 5. Toolchain & CI Speed */
                     IG_COL(&(ig_col_t){ .gap = ig_rem(0.80f), .w = ig_pct(100.0f) }) {
                         IG_COL(&(ig_col_t){ .gap = ig_rem(0.30f), .w = ig_pct(100.0f) }) {
@@ -351,10 +353,10 @@ static void bench_mount_toolchain_and_codebase(ig_ctx_t *ctx, bool compact) {
                                 &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                         }
                         ig_node_t ttsc = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                            .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
                         });
                         IG_INTO(ttsc) {
-                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(44.0f) } }) {
+                            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(44.0f) }) {
                                 static const ig_table_col_t k_tc[4] = {
                                     { "Workflow",        1.30f, false },
                                     { "igni (Measured)", 1.25f, false },
@@ -422,10 +424,10 @@ static void bench_mount_toolchain_and_codebase(ig_ctx_t *ctx, bool compact) {
                                 &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
                         }
                         ig_node_t csc = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                            .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
                         });
                         IG_INTO(csc) {
-                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(42.0f) } }) {
+                            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(42.0f) }) {
                                 static const ig_table_col_t k_cc[4] = {
                                     { "Subsystem",        1.25f, false },
                                     { "What It Contains", 2.15f, false },
@@ -480,6 +482,7 @@ static void bench_mount_toolchain_and_codebase(ig_ctx_t *ctx, bool compact) {
                             "Measured " IG_BENCH_DATE_UTC ".",
                             false, compact);
                     }
+    }
 }
 
 static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
@@ -506,8 +509,8 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         }) {
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.65f), .align_x = IG_CENTER, .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_COL, .gap = ig_rem(1.85f),
-                                .w = ig_pct(100.0f), .max_w = ig_rem(66.0f) },
+                    .dir = IG_DIR_COL, .gap = ig_rem(1.85f),
+                                .w = ig_pct(100.0f), .max_w = ig_rem(66.0f),
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Benchmarks",
                 }) {
                     /* Header */
@@ -544,17 +547,17 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                                 .variant = IG_BTN_TINTED, .on_click = bench_on_run_nodes, .ud = app,
                             });
                             IG_BOX(&(ig_box_t){
-                                .layout = { .w = ig_rem(0.55f), .h = ig_rem(0.55f), .no_shrink = true },
-                                .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.30f },
+                                .w = ig_rem(0.55f), .h = ig_rem(0.55f), .no_shrink = true,
+                                .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.30f,
                             }) {
                                 if (live_rt) live_rt->target_node = ig_builder_parent(ctx);
                             }
                         }
                         IG_BOX(&(ig_box_t){
-                            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.9f, 0.7f),
-                                        .gap = ig_rem(0.35f), .w = ig_pct(100.0f) },
-                            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                        .border_w = 1.0f, .radius_rem = 0.45f },
+                            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.9f, 0.7f),
+                                        .gap = ig_rem(0.35f), .w = ig_pct(100.0f),
+                            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                                        .border_w = 1.0f, .radius_rem = 0.45f,
                         }) {
                             IG_TEXT_BIND(app->bench_sig_status,  &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true });
                             IG_TEXT_BIND(app->bench_node_status, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG,  .wrap = true });
@@ -607,10 +610,10 @@ static void bench_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             });
                         }
                         ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true },
+                            .w = ig_pct(100.0f), .scroll_x = true, .clip_overflow = true, .auto_gutter = true,
                         });
                         IG_INTO(tsc) {
-                            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(34.0f) } }) {
+                            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(34.0f) }) {
                                 bench_mount_suite_table(ctx);
                             }
                         }

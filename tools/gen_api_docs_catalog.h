@@ -202,7 +202,7 @@ static const curated_meta_t k_curated[] = {
     /* ---- Layout ---- */
     { "ig_layout_stats_t", "Layout", "layout",
       "Deterministic layout instrumentation counters: pass count, recent node visits, total visits, and O(1) cache hits." },
-    { "IG_BOX",    "Layout", "layout", "Generic container scope accepting full layout, style, scroll, responsive breakpoint, and ARIA specs." },
+    { "IG_BOX",    "Layout", "layout", "Generic flat container scope accepting layout, style, scroll, responsive breakpoint, and ARIA fields directly." },
     { "IG_ROW",    "Layout", "layout", "Horizontal flex container with gap, alignment, wrap, and optional .stack_below_bp responsive stacking." },
     { "IG_COL",    "Layout", "layout", "Vertical flex container with gap, padding, fill, and breakpoint visibility rules." },
     { "IG_GRID",   "Layout", "layout", "CSS Grid container supporting px, rem, fr, minmax(), and repeat(auto-fit, ...) track strings." },
@@ -403,7 +403,7 @@ static const curated_meta_t k_curated[] = {
     { "DIVIDER",          "Components",  "short-syntax", "Mounts a 1px full-width semantic hairline divider box; statement-safe in if/else." },
     { "SPACER",           "Layout",      "short-syntax", "Short alias for IG_SPACER: flexible empty spacer pushing siblings apart inside a row or column." },
     { "APP_MAIN",         "App & Events","short-syntax", "Generates main(argc, argv) wrapping ig_app_run with ig_app_desc_t designated initializers." },
-    { "BOX",              "Layout",      "short-syntax", "Struct-free IG_BOX container scope wrapping ig_box_t; accepts 0 args or layout/style fields." },
+    { "BOX",              "Layout",      "short-syntax", "Struct-free flat IG_BOX container scope wrapping ig_box_t; accepts 0 args or flat layout/style fields directly." },
     { "ROW",              "Layout",      "short-syntax", "Struct-free IG_ROW horizontal flex container wrapping ig_row_t; accepts 0 args or fields." },
     { "COL",              "Layout",      "short-syntax", "Struct-free IG_COL vertical flex container wrapping ig_col_t; accepts 0 args or fields." },
     { "GRID",             "Layout",      "short-syntax", "Struct-free IG_GRID CSS Grid container wrapping ig_grid_t with rem, fr, and auto-fit tracks." },

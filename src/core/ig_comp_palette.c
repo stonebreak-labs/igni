@@ -397,11 +397,11 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
 
     IG_MOUNT(ctx, p->scrim) {
         p->card = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.45f),
-                        .w = ig_pct(100.0f), .max_w = ig_rem(34.0f), .max_h = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.45f),
+                        .w = ig_pct(100.0f), .max_w = ig_rem(34.0f), .max_h = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .border_tok = IG_TOK_BORDER_SUBTLE,
                         .border_w = 1.0f, .radius_rem = 0.85f, .elev = IG_ELEV_3,
-                        .inner_rim = 0.155f, .backdrop_blur = 20.0f },
+                        .inner_rim = 0.155f, .backdrop_blur = 20.0f,
             .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = "Command Palette",
         });
         ig_a11y_set_states(ctx, p->card, IG_A11Y_STATE_MODAL, true);
@@ -409,9 +409,9 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
 
         /* Recessed search bar row at top */
         ig_node_t search_bar = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
-                        .pad = ig_pad_xy_rem(0.25f, 0.0f), .w = ig_pct(100.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE, .border_w = 0.0f },
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
+                        .pad = ig_pad_xy_rem(0.25f, 0.0f), .w = ig_pct(100.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE, .border_w = 0.0f,
         });
         ig_builder_push(ctx, search_bar);
         ig_build_icon(ctx, IG_ICON_SEARCH, &(ig_icon_spec_t){
@@ -436,23 +436,23 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
         ig_builder_pop(ctx);
 
         ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+            .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_BORDER_SUBTLE,
         });
 
         p->results_list = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.18f), .w = ig_pct(100.0f),
+            .dir = IG_DIR_COL, .gap = ig_rem(0.18f), .w = ig_pct(100.0f),
                         .h = ig_auto(), .min_h = ig_px(0.0f), .max_h = ig_rem(22.0f),
                         .flex_shrink = 1.0f, .flex_shrink_set = true,
-                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true },
+                        .scroll_y = true, .clip_overflow = true, .auto_gutter = true,
         });
         ig_builder_push(ctx, p->results_list);
         for (uint32_t r = 0u; r < IG_PAL_MAX_ROWS; r++) {
             p->row_nodes[r] = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
+                .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.65f),
                             .pad = ig_pad_xy_rem(0.70f, 0.42f), .w = ig_pct(100.0f),
-                            .min_h = ig_rem(2.35f), .no_shrink = true },
-                .style  = { .radius_rem = 0.48f },
+                            .min_h = ig_rem(2.35f), .no_shrink = true,
+                .radius_rem = 0.48f,
                 .role   = IG_A11Y_ROLE_MENUITEM, .a11y_label = "Command",
             });
             uint32_t ridx = 0u;
@@ -484,8 +484,8 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
             }
         }
         p->empty_row = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_xy_rem(0.75f, 0.85f), .w = ig_pct(100.0f), .no_shrink = true },
+            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_xy_rem(0.75f, 0.85f), .w = ig_pct(100.0f), .no_shrink = true,
         });
         ig_builder_push(ctx, p->empty_row);
         ig_build_text(ctx, "No matching commands", &(ig_text_t){

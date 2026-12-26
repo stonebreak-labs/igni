@@ -242,7 +242,7 @@ static void cw_cv_reset_view(ig_ev_t *ev, void *ud) {
 
 /* ── Page 17 Entrypoint ── */
 static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     cw_v5_canvas_rt_t *rt = (cw_v5_canvas_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_v5_canvas_rt_t));
     if (!rt) return;
     rt->app         = app;
@@ -299,6 +299,7 @@ static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool c
         });
     }
     ig_effect_create(ctx, cw_cv_status_effect, rt);
+    }
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_COMP_V5_CANVAS_H */

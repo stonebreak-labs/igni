@@ -172,8 +172,8 @@ static void test_form_field_and_audit(void) {
     ig_scope_push(ctx, sc1);
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_TEXTFIELD(&(ig_textfield_t){ .w = ig_rem(18.0f) }); /* generic "Text input" fallback */
         }
@@ -193,8 +193,8 @@ static void test_form_field_and_audit(void) {
     ig_node_t tf_node = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_FORM_FIELD(&(ig_form_field_t){
                 .label     = "Work Email",
@@ -269,16 +269,16 @@ static void test_combobox(void) {
     ig_node_t stage = IG_NODE_NULL, cb_single = IG_NODE_NULL, cb_multi = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             stage = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
-                            .w = ig_pct(100.0f), .h = ig_rem(24.0f), .portal_root = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.5f },
+                .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
+                            .w = ig_pct(100.0f), .h = ig_rem(24.0f), .portal_root = true,
+                .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.145f, .radius_rem = 0.5f,
             });
             IG_INTO(stage) {
-                IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .w = ig_rem(20.0f) } }) {
+                IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .w = ig_rem(20.0f) }) {
                     cb_single = IG_COMBOBOX(&(ig_combobox_t){
                         .label = "Backend", .options = k_opts, .count = 5u,
                         .selected = sel, .on_change = on_cb_single, .ud = &tr,
@@ -353,8 +353,8 @@ static void test_number_input(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_rem(20.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_rem(20.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             n_f = IG_NUMBER_INPUT(&(ig_number_input_t){
                 .label = "Font Size", .unit = "px", .value = f_sig,
@@ -429,9 +429,9 @@ static void test_date_picker(void) {
     ig_node_t dp1 = IG_NODE_NULL, dp_rng = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
-                        .w = ig_rem(24.0f), .h = ig_rem(32.0f), .portal_root = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
+                        .w = ig_rem(24.0f), .h = ig_rem(32.0f), .portal_root = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             dp1 = IG_DATE_PICKER(&(ig_date_picker_t){
                 .label = "Launch Date", .date_sig = d_sig, .iso_sig = iso_sig,
@@ -552,9 +552,9 @@ static void test_menu_bar(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f), .h = ig_pct(100.0f),
-                        .portal_root = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(0.75f), .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                        .portal_root = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_MENU_BAR(&(ig_menubar_t){ .menus = menus, .menu_count = 2u });
         }
@@ -628,8 +628,8 @@ static void test_color_picker(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .w = ig_rem(20.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .w = ig_rem(20.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_COLOR_PICKER(&(ig_color_picker_t){
                 .label = "Accent Color", .color = col_sig, .show_alpha = true,
@@ -687,8 +687,8 @@ static void test_image_and_avatar(void) {
     ig_node_t n_img = IG_NODE_NULL, n_av_img = IG_NODE_NULL, n_av_init = IG_NODE_NULL, n_av_icon = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .wrap = true, .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_ROW, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .wrap = true, .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             n_img = IG_IMAGE(IG_IMAGE_NULL, &(ig_image_spec_t){
                 .image_sig = img_sig, .w = ig_rem(16.0f), .aspect_ratio = 16.0f / 9.0f,
@@ -791,8 +791,8 @@ static void test_chart(void) {
     ig_node_t ch_area = IG_NODE_NULL, ch_bar = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             ch_area = IG_CHART(&(ig_chart_t){
                 .title = "Frame Telemetry", .series = ser, .series_count = 2u,
@@ -1122,8 +1122,8 @@ static void test_code_editor_resize_scroll_clamp(void) {
     ig_node_t ed = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             ed = IG_CODE_EDITOR(&(ig_editor_t){
                 .doc = doc, .w = ig_pct(100.0f), .h = ig_pct(100.0f), .line_numbers = true,

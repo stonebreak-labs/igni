@@ -229,14 +229,14 @@ static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     s_menus[2] = (ig_menubar_menu_t){ .label = "View", .items = s_view_items, .item_count = 2u };
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = { .dir = IG_DIR_COL, .w = pct(100.0f), .h = pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {
+        BOX(.dir = IG_DIR_COL, .w = pct(100.0f), .h = pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE) {
             /* 1. IG_MENU_BAR */
             MENU_BAR(.menus = s_menus, .menu_count = 3u, .a11y_label = "Workspace menu bar");
 
             SCROLL(.w = pct(100.0f), .h = grow(1.0f), .scroll_y = true) {
-                BOX(.layout = { .dir = IG_DIR_COL, .w = pct(100.0f), .max_w = rem(72.0f),
-                                .pad = pad_rem(1.25f), .gap = rem(1.0f) }) {
+                BOX(.dir = IG_DIR_COL, .w = pct(100.0f), .max_w = rem(72.0f),
+                                .pad = pad_rem(1.25f), .gap = rem(1.0f)) {
                     /* Header strip */
                     ROW(.w = pct(100.0f), .gap = rem(0.75f), .wrap = true,
                         .stack_below_bp = BELOW_BP(IG_BP_MD),

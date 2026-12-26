@@ -278,12 +278,12 @@ static void cw_ai_mount_playground_card(ig_ctx_t *ctx, cw_ai_rt_t *rt) {
             });
 
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_rem(18.0f),
-                            .clip_overflow = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_rem(18.0f),
+                            .clip_overflow = true,
+                .bg_tok = IG_TOK_SURFACE_BASE,
                             .border_tok = IG_TOK_BORDER_SUBTLE,
                             .border_w = 1.0f,
-                            .radius_rem = 0.55f },
+                            .radius_rem = 0.55f,
             }) {
                 IG_CHAT_THREAD(&(ig_chat_thread_t){
                     .agent           = rt->agent,
@@ -353,7 +353,7 @@ static void cw_ai_mount_tool_step_card(ig_ctx_t *ctx, cw_ai_rt_t *rt) {
 /* ── 3. Per-Component API Props Tables & Copyable Snippets ── */
 static void cw_ai_mount_prop_table(ig_ctx_t *ctx, const site_comp_prop_t *props, uint32_t count,
                                    const char *a11y_label) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     const char *cells[48];
     uint32_t rc = count > 12u ? 12u : count;
     for (uint32_t r = 0u; r < rc; r++) {
@@ -368,17 +368,18 @@ static void cw_ai_mount_prop_table(ig_ctx_t *ctx, const site_comp_prop_t *props,
         { "Default",     0.90f, false },
         { "Description", 2.15f, false },
     };
-    ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+    ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
     ig_layout_in_t tli = *ig_node_get_layout(ctx, tsc);
     tli.scroll_x = true; tli.clip_overflow = true;
     ig_node_set_layout(ctx, tsc, &tli);
     IG_INTO(tsc) {
-        IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(38.0f) } }) {
+        IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(38.0f) }) {
             IG_TABLE(&(ig_table_t){
                 .cols = k_cols, .col_count = 4u, .cells = cells, .row_count = rc,
                 .a11y_label = a11y_label,
             });
         }
+    }
     }
 }
 

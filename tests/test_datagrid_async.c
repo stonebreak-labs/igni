@@ -89,8 +89,8 @@ static void test_core_dx_ergonomics(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             IG_ROW(&(ig_row_t){ .gap = ig_rem(0.5f), .align_y = IG_CENTER }) {
                 btn = IG_BUTTON(&(ig_btn_t){
@@ -188,8 +188,8 @@ static void test_reactive_table_zero_churn(void) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .fill = true, .pad = ig_pad_rem(1.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             tbl = IG_TABLE(&(ig_table_t){
                 .cols       = cols,
@@ -328,8 +328,8 @@ static void test_datagrid_100k(void) {
     ig_data_grid_nodes_t dg_nodes = { IG_NODE_NULL, IG_NODE_NULL, NULL };
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.0f), .gap = rem(0.5f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {
+        BOX(.dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.0f), .gap = rem(0.5f),
+            .bg_tok = IG_TOK_SURFACE_BASE) {
             dg_nodes = DATA_GRID(
                 .cols           = cols,
                 .col_count      = 4u,
@@ -662,9 +662,9 @@ static void test_loading_status_widgets_audit(void) {
     ig_node_t empty_box = IG_NODE_NULL;
 
     MOUNT_WIN(ctx, win) {
-        BOX(.layout = { .dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.0f), .gap = rem(0.85f),
-                        .scroll_y = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE }) {
+        BOX(.dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.0f), .gap = rem(0.85f),
+                        .scroll_y = true, .auto_gutter = true,
+            .bg_tok = IG_TOK_SURFACE_BASE) {
             ROW(.gap = rem(0.75f), .align_y = IG_CENTER, .wrap = true) {
                 SKELETON(.kind = IG_SKELETON_CIRCLE, .w = rem(2.5f), .a11y_label = "Avatar placeholder");
                 spinner = SPINNER(.size_rem = 1.75f, .tone = IG_TONE_ACCENT, .label = "Syncing telemetry...");

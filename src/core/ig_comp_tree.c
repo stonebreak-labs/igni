@@ -200,10 +200,10 @@ static void tree_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t inde
 
     IG_MOUNT(ctx, row_container) {
         ig_node_t r = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
+            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.4f),
                         .pad = ig_pad_trbl_rem(0.15f, 1.10f, 0.15f, 0.45f + (float)depth * 1.1f),
-                        .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f), .min_h = ig_rem(2.15f) },
-            .style  = { .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE, .radius_rem = 0.35f },
+                        .w = ig_auto(), .min_w = ig_pct(100.0f), .h = ig_pct(100.0f), .min_h = ig_rem(2.15f),
+            .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE, .radius_rem = 0.35f,
             .role   = IG_A11Y_ROLE_TREEITEM, .a11y_label = it->label ? it->label : "Item",
         });
         uint32_t ridx = 0u;
@@ -221,7 +221,7 @@ static void tree_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t inde
         ig_builder_push(ctx, r);
         if (it->has_children) {
             ig_node_t ch = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_rem(1.3f), .h = ig_rem(1.3f), .align_x = IG_CENTER, .align_y = IG_CENTER },
+                .w = ig_rem(1.3f), .h = ig_rem(1.3f), .align_x = IG_CENTER, .align_y = IG_CENTER,
             });
             ig_builder_push(ctx, ch);
             ig_build_icon(ctx, it->expanded ? IG_ICON_CHEVRON_DOWN : IG_ICON_CHEVRON_RIGHT,
@@ -229,7 +229,7 @@ static void tree_mount_row(ig_ctx_t *ctx, ig_node_t row_container, uint32_t inde
             ig_builder_pop(ctx);
             if (ru) ig_node_on(ctx, ch, IG_EV_CLICK, false, tree_on_chev_click, ru);
         } else {
-            ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_rem(1.3f), .h = ig_rem(1.0f) } });
+            ig_build_box(ctx, &(ig_box_t){ .w = ig_rem(1.3f), .h = ig_rem(1.0f) });
         }
         if (it->icon != IG_ICON_NONE) {
             ig_build_icon(ctx, it->icon, &(ig_icon_spec_t){
@@ -325,15 +325,13 @@ static void tree_on_key(ig_ev_t *ev, void *ud) {
 
 ig_node_t ig_build_tree(ig_ctx_t *ctx, const ig_tree_t *spec) {
     ig_node_t box = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .fill = spec ? spec->fill : false,
+                    .fill = spec ? spec->fill : false,
             .w    = (spec && ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h    = (spec && ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : ((spec && spec->fill) ? ig_grow(1.0f) : ig_rem(14.0f)),
-        },
-        .style = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                    .border_w = 0.0f, .radius_rem = 0.55f, .elev = IG_ELEV_1,
-                   .inner_rim = 0.14f },
+                   .inner_rim = 0.14f,
         .role  = IG_A11Y_ROLE_TREE,
         .a11y_label = (spec && spec->a11y_label) ? spec->a11y_label : "Tree view",
     });

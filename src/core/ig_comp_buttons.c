@@ -163,13 +163,13 @@ ig_node_t ig_build_badge(ig_ctx_t *ctx, const ig_badge_t *spec) {
     else if (spec && !ig_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
     bool dyn_label = !ig_sig_is_null(lbl_sig);
     ig_node_t pill = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+        .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                     .pad = ig_pad_xy_rem(0.26f, 0.12f),
                     .max_w = dyn_label ? ig_pct(100.0f) : ig_auto(), .no_shrink = true,
                     .show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY,
-                    .show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY },
-        .style  = { .bg_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED,
-                    .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f },
+                    .show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY,
+        .bg_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED,
+                    .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f,
     });
     if (ig_node_is_null(pill)) return pill;
     ig_color_tok_t ftok = ig_comp_tone_fg_tok(tone);
@@ -287,11 +287,11 @@ ig_node_t ig_build_chip_flow(ig_ctx_t *ctx, const ig_chip_flow_t *spec) {
     for (uint32_t i = 0u; i < spec->count; i++) {
         const char *lbl = spec->labels[i] ? spec->labels[i] : "Chip";
         ig_node_t c = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.75f, 0.35f), .min_w = ig_rem(2.2f),
-                        .max_w = ig_pct(100.0f), .min_h = ig_rem(2.15f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 1.0f, .inner_rim = 0.095f },
+                        .max_w = ig_pct(100.0f), .min_h = ig_rem(2.15f),
+            .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 1.0f, .inner_rim = 0.095f,
             .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = lbl,
         });
         uint32_t cidx = 0u;

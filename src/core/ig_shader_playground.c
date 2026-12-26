@@ -579,19 +579,15 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
     }
 
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir           = IG_DIR_COL,
+                    .dir           = IG_DIR_COL,
             .gap           = ig_rem(0.65f),
             .pad           = frameless ? ig_pad_rem(0.0f) : ig_pad_rem(0.85f),
             .w             = root_w,
             .h             = root_h,
             .clip_overflow = !frameless,
-        },
-        .style = {
-            .bg_tok     = frameless ? IG_TOK_NONE : IG_TOK_SURFACE_CARD,
+                    .bg_tok     = frameless ? IG_TOK_NONE : IG_TOK_SURFACE_CARD,
             .radius_rem = frameless ? 0.0f : rad_rem,
             .inner_rim  = frameless ? 0.0f : 0.145f,
-        },
         .role       = IG_A11Y_ROLE_REGION,
         .a11y_label = a11y,
     });
@@ -702,18 +698,14 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
 
     /* 2. Inline Line:Col Diagnostic Banner (visible only on compile error) */
     ig_node_t diag_box = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir = IG_DIR_COL,
+                    .dir = IG_DIR_COL,
             .gap = ig_rem(0.25f),
             .pad = ig_pad_xy_rem(0.65f, 0.50f),
             .w   = ig_pct(100.0f),
-        },
-        .style = {
-            .bg_tok      = IG_TOK_SURFACE_ELEVATED,
+                    .bg_tok      = IG_TOK_SURFACE_ELEVATED,
             .radius_rem  = 0.45f,
             .inner_rim   = 0.08f,
             .visible_sig = st->has_error_sig,
-        },
         .role        = IG_A11Y_ROLE_ALERT,
         .a11y_label  = "Shader compilation diagnostics",
     });
@@ -739,8 +731,8 @@ static ig_pg_state_t *pg_begin_build(ig_ctx_t *ctx, ig_node_t parent,
             ig_builder_pop(ctx);
         }
         ig_node_t hint_wrap = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f) },
-            .style  = { .visible_sig = st->has_hint_sig },
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+            .visible_sig = st->has_hint_sig,
         });
         if (!ig_node_is_null(hint_wrap)) {
             ig_builder_push(ctx, hint_wrap);
@@ -763,20 +755,16 @@ static void pg_mount_editor_body(ig_ctx_t *ctx, ig_pg_state_t *st,
                                  const ig_shader_playground_t *spec,
                                  bool has_explicit_h) {
     ig_node_t ed_wrap = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir           = IG_DIR_COL,
+                    .dir           = IG_DIR_COL,
             .w             = ig_pct(100.0f),
             .h             = has_explicit_h ? ig_grow(1.0f) : ig_rem(16.0f),
             .min_h         = ig_rem(8.0f),
             .clip_overflow = true,
-        },
-        .style = {
-            .bg_tok     = IG_TOK_SURFACE_BASE,
+                    .bg_tok     = IG_TOK_SURFACE_BASE,
             .border_tok = IG_TOK_BORDER_SUBTLE,
             .border_w   = 1.0f,
             .radius_rem = 0.45f,
             .inner_rim  = 0.06f,
-        },
     });
     if (!ig_node_is_null(ed_wrap)) {
         ig_builder_push(ctx, ed_wrap);
@@ -857,13 +845,11 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
         if (!stacked) {
             /* Wide viewports (>= IG_BP_LG): draggable horizontal IG_SPLIT_PANE */
             ig_node_t wide_wrap = ig_build_box(ctx, &(ig_box_t){
-                .layout = {
-                    .dir          = IG_DIR_COL,
+                                    .dir          = IG_DIR_COL,
                     .w            = ig_pct(100.0f),
                     .h            = has_explicit_h ? ig_grow(1.0f) : ig_rem(20.0f),
                     .min_h        = ig_rem(10.0f),
                     .show_from_bp = IG_FROM_BP(IG_BP_LG),
-                },
             });
             if (!ig_node_is_null(wide_wrap)) {
                 ig_builder_push(ctx, wide_wrap);
@@ -882,19 +868,15 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                 if (!ig_node_is_null(sp.pane_a)) {
                     ig_builder_push(ctx, sp.pane_a);
                     ig_node_t ed_card = ig_build_box(ctx, &(ig_box_t){
-                        .layout = {
-                            .dir           = IG_DIR_COL,
+                                                    .dir           = IG_DIR_COL,
                             .w             = ig_pct(100.0f),
                             .h             = ig_pct(100.0f),
                             .clip_overflow = true,
-                        },
-                        .style = {
-                            .bg_tok     = IG_TOK_SURFACE_BASE,
+                                                    .bg_tok     = IG_TOK_SURFACE_BASE,
                             .border_tok = IG_TOK_BORDER_SUBTLE,
                             .border_w   = 1.0f,
                             .radius_rem = 0.45f,
                             .inner_rim  = 0.06f,
-                        },
                     });
                     if (!ig_node_is_null(ed_card)) {
                         ig_builder_push(ctx, ed_card);
@@ -906,19 +888,15 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
                 if (!ig_node_is_null(sp.pane_b)) {
                     ig_builder_push(ctx, sp.pane_b);
                     ig_node_t cv_card = ig_build_box(ctx, &(ig_box_t){
-                        .layout = {
-                            .dir           = IG_DIR_COL,
+                                                    .dir           = IG_DIR_COL,
                             .w             = ig_pct(100.0f),
                             .h             = ig_pct(100.0f),
                             .clip_overflow = true,
-                        },
-                        .style = {
-                            .bg_tok     = IG_TOK_SURFACE_BASE,
+                                                    .bg_tok     = IG_TOK_SURFACE_BASE,
                             .border_tok = IG_TOK_BORDER_SUBTLE,
                             .border_w   = 1.0f,
                             .radius_rem = 0.45f,
                             .inner_rim  = 0.06f,
-                        },
                     });
                     if (!ig_node_is_null(cv_card)) {
                         st->canvas_wide = ig_build_shader_canvas(ctx, cv_card, &(ig_shader_canvas_spec_t){
@@ -938,34 +916,28 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
 
         /* Compact viewports (<= IG_BP_MD, incl. 310x620) OR forced stacked mode: cleanly stacked column */
         ig_node_t narrow_wrap = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir           = IG_DIR_COL,
+                            .dir           = IG_DIR_COL,
                 .gap           = ig_rem(0.60f),
                 .w             = ig_pct(100.0f),
                 .h             = has_explicit_h ? ig_grow(1.0f) : ig_fit(),
                 .scroll_y      = has_explicit_h,
                 .auto_gutter   = has_explicit_h,
                 .show_until_bp = stacked ? IG_BP_ANY : IG_UNTIL_BP(IG_BP_MD),
-            },
         });
         if (!ig_node_is_null(narrow_wrap)) {
             ig_builder_push(ctx, narrow_wrap);
 
             ig_node_t cv_card = ig_build_box(ctx, &(ig_box_t){
-                .layout = {
-                    .dir           = IG_DIR_COL,
+                                    .dir           = IG_DIR_COL,
                     .w             = ig_pct(100.0f),
                     .h             = has_explicit_h ? ig_grow(0.42f) : ig_rem(10.0f),
                     .min_h         = ig_rem(5.0f),
                     .clip_overflow = true,
-                },
-                .style = {
-                    .bg_tok     = IG_TOK_SURFACE_BASE,
+                                    .bg_tok     = IG_TOK_SURFACE_BASE,
                     .border_tok = IG_TOK_BORDER_SUBTLE,
                     .border_w   = 1.0f,
                     .radius_rem = 0.45f,
                     .inner_rim  = 0.06f,
-                },
             });
             if (!ig_node_is_null(cv_card)) {
                 st->canvas_narrow = ig_build_shader_canvas(ctx, cv_card, &(ig_shader_canvas_spec_t){
@@ -979,20 +951,16 @@ ig_node_t ig_build_shader_playground(ig_ctx_t *ctx, ig_node_t parent,
             }
 
             ig_node_t ed_card = ig_build_box(ctx, &(ig_box_t){
-                .layout = {
-                    .dir           = IG_DIR_COL,
+                                    .dir           = IG_DIR_COL,
                     .w             = ig_pct(100.0f),
                     .h             = has_explicit_h ? ig_grow(0.58f) : ig_rem(13.0f),
                     .min_h         = ig_rem(6.0f),
                     .clip_overflow = true,
-                },
-                .style = {
-                    .bg_tok     = IG_TOK_SURFACE_BASE,
+                                    .bg_tok     = IG_TOK_SURFACE_BASE,
                     .border_tok = IG_TOK_BORDER_SUBTLE,
                     .border_w   = 1.0f,
                     .radius_rem = 0.45f,
                     .inner_rim  = 0.06f,
-                },
             });
             if (!ig_node_is_null(ed_card)) {
                 ig_builder_push(ctx, ed_card);

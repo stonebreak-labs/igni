@@ -113,28 +113,28 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL,
+            .dir = IG_DIR_COL,
                         .w = compact ? ig_pct(100.0f) : ig_auto(),
                         .h = compact ? ig_auto() : ig_pct(100.0f),
-                        .pad = compact ? ig_pad_xy_rem(0.55f, 0.55f) : ig_pad_rem(0.0f) },
+                        .pad = compact ? ig_pad_xy_rem(0.55f, 0.55f) : ig_pad_rem(0.0f),
         }) {
             sb_wrap = ig_builder_parent(ctx);
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL,
+                .dir = IG_DIR_COL,
                             .w = compact ? ig_pct(100.0f) : ig_rem(16.5f),
                             .h = compact ? ig_auto() : ig_pct(100.0f),
                             .max_h = compact ? ig_auto() : ig_rem(44.0f),
-                            .pad = ig_pad_xy_rem(0.85f, 0.90f), .gap = ig_rem(0.45f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
+                            .pad = ig_pad_xy_rem(0.85f, 0.90f), .gap = ig_rem(0.45f),
+                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
                             .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_2,
                             .inner_rim = 0.145f,
-                            .backdrop_blur = 20.0f },
+                            .backdrop_blur = 20.0f,
                 .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Documentation Navigation",
             }) {
                 sb_box = ig_builder_parent(ctx);
                 IG_BOX(&(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                                .w = ig_pct(100.0f), .no_shrink = true },
+                    .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .w = ig_pct(100.0f), .no_shrink = true,
                 }) {
                     IG_TEXT("HANDBOOK & API", &(ig_text_t){
                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .non_selectable = true,
@@ -170,7 +170,7 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             g_doc_nav_uds[i].doc_idx = i;
                             if (!prev_sec || strcmp(prev_sec, pg->section) != 0) {
                                 prev_sec = pg->section;
-                                IG_BOX(&(ig_box_t){ .layout = { .pad = ig_pad_trbl_rem(0.55f, 0.2f, 0.14f, 0.35f) } }) {
+                                IG_BOX(&(ig_box_t){ .pad = ig_pad_trbl_rem(0.55f, 0.2f, 0.14f, 0.35f) }) {
                                     IG_TEXT(pg->section, &(ig_text_t){
                                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
                                         .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
@@ -179,14 +179,14 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             }
                             bool sel = ((int32_t)i == active);
                             ig_node_t b = ig_build_box(ctx, &(ig_box_t){
-                                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                                .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                             .gap = ig_rem(0.35f),
                                             .pad = ig_pad_trbl_rem(0.36f, 0.50f, 0.36f, 0.28f),
                                             .w = ig_pct(100.0f), .min_h = ig_rem(2.15f),
-                                            .cursor = IG_CURSOR_POINTER },
-                                .style  = { .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE,
+                                            .cursor = IG_CURSOR_POINTER,
+                                .bg_tok = sel ? IG_TOK_SURFACE_TINTED : IG_TOK_NONE,
                                             .border_tok = IG_TOK_NONE, .border_w = 0.0f,
-                                            .radius_rem = 0.38f },
+                                            .radius_rem = 0.38f,
                                 .role   = IG_A11Y_ROLE_LINK, .a11y_label = pg->title,
                             });
                             {
@@ -199,9 +199,9 @@ static void docs_mount_sidebar(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             IG_INTO(b) {
                                 IG_ROW(&(ig_row_t){ .gap = ig_rem(0.42f), .align_y = IG_CENTER, .w = ig_grow(1.0f) }) {
                                     ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
-                                        .layout = { .w = ig_px(2.0f), .h = ig_rem(1.10f), .no_shrink = true },
-                                        .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.10f,
-                                                    .opacity = sel ? 1.0f : 0.0f },
+                                        .w = ig_px(2.0f), .h = ig_rem(1.10f), .no_shrink = true,
+                                        .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.10f,
+                                                    .opacity = sel ? 1.0f : 0.0f,
                                     });
                                     ig_node_set_pointer_events(ctx, bar, IG_PE_NONE);
                                     ig_node_t lbl = IG_TEXT(guide->sidebar_label, &(ig_text_t){
@@ -394,10 +394,10 @@ static void docs_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     ig_node_t sb_host = IG_NODE_NULL;
     IG_MOUNT(ctx, parent) {
         outer = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = compact ? IG_DIR_COL : IG_DIR_ROW, .fill = true,
+            .dir = compact ? IG_DIR_COL : IG_DIR_ROW, .fill = true,
                         .w = ig_pct(100.0f), .h = ig_pct(100.0f),
                         .pad = compact ? ig_pad_rem(0.0f) : ig_pad_trbl_rem(1.35f, 1.75f, 1.25f, 1.75f),
-                        .gap = compact ? ig_rem(0.0f) : ig_rem(1.75f) },
+                        .gap = compact ? ig_rem(0.0f) : ig_rem(1.75f),
         });
         IG_INTO(outer) {
             sb_host = IG_SHOW(app->docs_sidebar_sig, docs_mount_sidebar, NULL, app);
@@ -407,7 +407,7 @@ static void docs_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 ig_node_set_layout(ctx, sb_host, &sli);
             }
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_grow(1.0f), .h = ig_grow(1.0f) },
+                .dir = IG_DIR_COL, .fill = true, .w = ig_grow(1.0f), .h = ig_grow(1.0f),
             }) {
                 IG_SWITCH(app->doc_idx_sig) {
                     for (int32_t d = 0; d < (int32_t)SITE_DOC_COUNT; d++) {

@@ -57,71 +57,71 @@ ig_node_t ig_build_box_plain_(ig_ctx_t *ctx, const ig_box_t *spec) {
     if (!spec || ig_node_is_null(node)) return node;
 
     ig_layout_in_t li = ig_layout_in_default();
-    li.dir   = spec->layout.dir ? spec->layout.dir : IG_DIR_COL;
-    li.wrap  = spec->layout.wrap;
-    li.pad   = spec->layout.pad;
-    li.margin = spec->layout.margin;
-    li.pos    = spec->layout.pos;
-    li.inset  = spec->layout.inset;
-    li.aspect_ratio = spec->layout.aspect_ratio;
-    li.gap_x = spec->layout.gap;
-    li.gap_y = spec->layout.gap;
+    li.dir   = spec->dir ? spec->dir : IG_DIR_COL;
+    li.wrap  = spec->wrap;
+    li.pad   = spec->pad;
+    li.margin = spec->margin;
+    li.pos    = spec->pos;
+    li.inset  = spec->inset;
+    li.aspect_ratio = spec->aspect_ratio;
+    li.gap_x = spec->gap;
+    li.gap_y = spec->gap;
     if (li.dir == IG_DIR_ROW || li.dir == IG_DIR_ROW_REV) {
-        if (spec->layout.align_x) li.justify     = spec->layout.align_x;
-        if (spec->layout.align_y) li.align_items = spec->layout.align_y;
+        if (spec->align_x) li.justify     = spec->align_x;
+        if (spec->align_y) li.align_items = spec->align_y;
     } else {
-        if (spec->layout.align_y) li.justify     = spec->layout.align_y;
-        if (spec->layout.align_x) li.align_items = spec->layout.align_x;
+        if (spec->align_y) li.justify     = spec->align_y;
+        if (spec->align_x) li.align_items = spec->align_x;
     }
-    if (spec->layout.fill) {
+    if (spec->fill) {
         li.width     = ig_grow(1.0f);
         li.height    = ig_grow(1.0f);
         li.flex_grow = 1.0f;
     }
-    if (ig_len_unit(spec->layout.w) != IG_LEN_AUTO) li.width  = spec->layout.w;
-    if (ig_len_unit(spec->layout.h) != IG_LEN_AUTO) li.height = spec->layout.h;
-    li.min_w = spec->layout.min_w;
-    li.max_w = spec->layout.max_w;
-    li.min_h = spec->layout.min_h;
-    li.max_h = spec->layout.max_h;
-    li.scroll_x       = spec->layout.scroll_x;
-    li.scroll_y       = spec->layout.scroll_y;
-    li.clip_overflow  = spec->layout.clip_overflow;
-    li.auto_gutter    = spec->layout.auto_gutter;
-    li.show_from_bp   = spec->layout.show_from_bp;
-    li.show_until_bp  = spec->layout.show_until_bp;
-    li.stack_below_bp = spec->layout.stack_below_bp;
-    if (spec->layout.no_shrink) {
+    if (ig_len_unit(spec->w) != IG_LEN_AUTO) li.width  = spec->w;
+    if (ig_len_unit(spec->h) != IG_LEN_AUTO) li.height = spec->h;
+    li.min_w = spec->min_w;
+    li.max_w = spec->max_w;
+    li.min_h = spec->min_h;
+    li.max_h = spec->max_h;
+    li.scroll_x       = spec->scroll_x;
+    li.scroll_y       = spec->scroll_y;
+    li.clip_overflow  = spec->clip_overflow;
+    li.auto_gutter    = spec->auto_gutter;
+    li.show_from_bp   = spec->show_from_bp;
+    li.show_until_bp  = spec->show_until_bp;
+    li.stack_below_bp = spec->stack_below_bp;
+    if (spec->no_shrink) {
         li.flex_shrink = 0.0f;
-    } else if (spec->layout.flex_shrink_set || spec->layout.flex_shrink > 0.0f) {
-        li.flex_shrink = spec->layout.flex_shrink;
+    } else if (spec->flex_shrink_set || spec->flex_shrink > 0.0f) {
+        li.flex_shrink = spec->flex_shrink;
     }
     ig_node_set_layout_core_(ctx, node, &li);
-    if (spec->layout.portal_root) ig_node_set_portal_root(ctx, node, true);
+    if (spec->portal_root) ig_node_set_portal_root(ctx, node, true);
 
     ig_style_t st = ig_style_default();
-    if (spec->style.bg_tok != IG_TOK_NONE) {
+    if (spec->bg_tok != IG_TOK_NONE) {
         st.bg_kind = IG_BG_SOLID;
-        st.bg_tok  = spec->style.bg_tok;
-    } else if (spec->style.bg_color.a > 0.0f) {
+        st.bg_tok  = spec->bg_tok;
+    } else if (spec->bg_color.a > 0.0f) {
         st.bg_kind  = IG_BG_SOLID;
-        st.bg_color = spec->style.bg_color;
+        st.bg_color = spec->bg_color;
     }
-    st.border_tok       = spec->style.border_tok;
-    st.border_w         = spec->style.border_w;
-    if (spec->style.radius_rem > 0.0f) {
-        st.radius = ig_radii_all(spec->style.radius_rem * ctx->tokens.rem_px);
+    st.border_tok       = spec->border_tok;
+    st.border_w         = spec->border_w;
+    if (spec->radius_rem > 0.0f) {
+        st.radius = ig_radii_all(spec->radius_rem * ctx->tokens.rem_px);
     }
-    st.elev             = spec->style.elev;
-    st.inner_rim        = spec->style.inner_rim;
-    st.tactile_sheen    = spec->style.tactile_sheen;
-    st.backdrop_blur_px = spec->style.backdrop_blur;
-    st.glass_crystal    = spec->style.glass_crystal;
-    st.glass_bevel_px   = spec->style.glass_bevel_px;
-    if (spec->style.opacity > 0.0f) st.opacity = spec->style.opacity;
-    st.z_index          = spec->style.z_index;
-    st.pointer_events   = spec->style.pointer_events;
-    if (spec->layout.cursor != IG_CURSOR_INHERIT) st.cursor = spec->layout.cursor;
+    st.elev             = spec->elev;
+    st.inner_rim        = spec->inner_rim;
+    st.tactile_sheen    = spec->tactile_sheen;
+    st.backdrop_blur_px = spec->backdrop_blur;
+    st.glass_crystal    = spec->glass_crystal;
+    st.glass_bevel_px   = spec->glass_bevel_px;
+    if (spec->opacity > 0.0f) st.opacity = spec->opacity;
+    st.z_index          = spec->z_index;
+    st.pointer_events   = spec->pointer_events;
+    if (spec->cursor != IG_CURSOR_INHERIT) st.cursor = spec->cursor;
     ig_node_set_style(ctx, node, &st);
 
     if (spec->role != IG_A11Y_ROLE_NONE)  ig_a11y_set_role(ctx, node, spec->role);
@@ -142,8 +142,8 @@ ig_node_t ig_build_box_push_(ig_ctx_t *ctx, const ig_box_t *spec) {
 
 ig_node_t ig_build_divider(ig_ctx_t *ctx) {
     static const ig_box_t k_div = {
-        .layout = { .w = IG_PCT_CONST(100.0f), .h = IG_PX_CONST(1.0f) },
-        .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.70f },
+        .w = IG_PCT_CONST(100.0f), .h = IG_PX_CONST(1.0f),
+        .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.70f,
     };
     return ig_build_box_plain_(ctx, &k_div);
 }
@@ -341,10 +341,10 @@ ig_node_t ig_build_card_plain_(ig_ctx_t *ctx, const ig_card_t *spec) {
         }
         if (spec->badge) {
             ig_node_t b = ig_build_box_plain_(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.26f, 0.12f),
-                            .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
-                            .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f }
+                .dir = IG_DIR_ROW, .pad = ig_pad_xy_rem(0.26f, 0.12f),
+                .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true,
+                .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_BORDER_SUBTLE,
+                .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f
             });
             ig_builder_push(ctx, b);
             ig_build_text_plain_(ctx, spec->badge, &(ig_text_t){

@@ -100,9 +100,9 @@ static const char k_home_play_grid_src[] =
     "    TOGGLE(.label = \"Highlight Active\", .checked = s->hi.sig);\n"
     "    GRID(.cols = \"1fr 1fr\", .gap = rem(0.55f)) {\n"
     "      for (int i = 0; i < 4; i++) {\n"
-    "        BOX(.layout = { .pad = pad_xy_rem(0.7f, 0.5f) },\n"
-    "            .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED,\n"
-    "                        .radius_rem = 0.45f }) {\n"
+    "        BOX(.pad = pad_xy_rem(0.7f, 0.5f),\n"
+    "            .bg_tok = IG_TOK_SURFACE_ELEVATED,\n"
+    "                        .radius_rem = 0.45f) {\n"
     "          s->cards[i] = ig_builder_parent(ctx);\n"
     "          TEXT(k[i], .role = IG_TYPE_SMALL,\n"
     "            .monospace = true, .fg_tok = IG_TOK_FG_SECONDARY);\n"
@@ -169,8 +169,8 @@ static void home_play_default_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root,
             .label = "Target Load", .value = s->load, .min_val = 0.0f, .max_val = 1.0f, .step = 0.05f,
         });
         IG_BOX(&(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f) },
-            .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+            .w = ig_pct(100.0f), .h = ig_px(1.0f),
+            .bg_tok = IG_TOK_BORDER_SUBTLE,
         }) {}
         IG_ROW(&(ig_row_t){
             .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
@@ -290,10 +290,10 @@ static void home_play_grid_mount(ig_ctx_t *ctx, ig_win_t win, ig_node_t root, vo
         IG_GRID(&(ig_grid_t){ .cols = "1fr 1fr", .gap = ig_rem(0.55f) }) {
             for (int i = 0; i < 4; i++) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .pad = ig_pad_xy_rem(0.70f, 0.50f) },
-                    .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                    .pad = ig_pad_xy_rem(0.70f, 0.50f),
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 0.50f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.14f },
+                                .elev = IG_ELEV_1, .inner_rim = 0.14f,
                 }) {
                     s->cards[i] = ig_builder_parent(ctx);
                     IG_TEXT(k_lbl[i], &(ig_text_t){

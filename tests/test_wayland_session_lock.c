@@ -878,11 +878,9 @@ static void mount_lock_surface_ui(ig_ctx_t *ctx, ig_win_t win, lock_log_t *log) 
     ig_node_on(ctx, root, IG_EV_TEXT_INPUT, true, on_lock_key_evt, log);
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = {
-                .w   = ig_pct(100.0f),
-                .h   = ig_pct(100.0f),
-                .pad = ig_pad_rem(2.0f),
-            },
+            .w   = ig_pct(100.0f),
+            .h   = ig_pct(100.0f),
+            .pad = ig_pad_rem(2.0f),
         }) {
             IG_BUTTON(&(ig_btn_t){
                 .label    = "Unlock Session",

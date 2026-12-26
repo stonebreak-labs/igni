@@ -845,23 +845,19 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     const char *label = (spec->a11y_label && spec->a11y_label[0]) ? spec->a11y_label : "Data grid";
 
     ig_node_t root = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir  = IG_DIR_COL,
+                    .dir  = IG_DIR_COL,
             .fill = spec->fill,
             .w    = (ig_len_unit(spec->w) != IG_LEN_AUTO) ? spec->w : ig_pct(100.0f),
             .h    = (ig_len_unit(spec->h) != IG_LEN_AUTO) ? spec->h
                   : (spec->fill ? ig_grow(1.0f) : ig_rem(18.0f)),
             .scroll_x      = true,
             .clip_overflow = true,
-        },
-        .style = {
-            .bg_tok     = IG_TOK_SURFACE_CARD,
+                    .bg_tok     = IG_TOK_SURFACE_CARD,
             .border_tok = IG_TOK_NONE,
             .border_w   = 0.0f,
             .radius_rem = 0.70f,
             .elev       = IG_ELEV_1,
             .inner_rim  = 0.14f,
-        },
         .role       = IG_A11Y_ROLE_TABLE,
         .a11y_label = label,
     });
@@ -916,25 +912,21 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
 
     /* Inner column canvas (guarantees header + virtual body scroll horizontally in 1:1 lockstep) */
     dg->inner = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir   = IG_DIR_COL,
+                    .dir   = IG_DIR_COL,
             .w     = ig_pct(100.0f),
             .h     = ig_pct(100.0f),
             .min_w = ig_rem(ig_dg_total_min_w_rem(dg)),
-        },
     });
     ig_builder_push(ctx, dg->inner);
 
     /* Sticky Header Row */
     dg->header_row = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir       = IG_DIR_ROW,
+                    .dir       = IG_DIR_ROW,
             .align_y   = IG_CENTER,
             .w         = ig_pct(100.0f),
             .min_h     = ig_rem(2.45f),
             .pad       = ig_pad_xy_rem(0.35f, 0.25f),
             .no_shrink = true,
-        },
         .role = IG_A11Y_ROLE_ROW,
     });
     ig_builder_push(ctx, dg->header_row);
@@ -942,14 +934,12 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     for (uint32_t c = 0u; c < spec->col_count; c++) {
         const char *title = (spec->cols[c].title && spec->cols[c].title[0]) ? spec->cols[c].title : "Column";
         ig_node_t hc = ig_build_box(ctx, &(ig_box_t){
-            .layout = {
-                .dir           = IG_DIR_ROW,
+                            .dir           = IG_DIR_ROW,
                 .align_y       = IG_CENTER,
                 .gap           = ig_rem(0.30f),
                 .pad           = ig_pad_xy_rem(0.65f, 0.20f),
                 .min_h         = ig_rem(2.30f),
                 .clip_overflow = true,
-            },
             .role       = dg->cols[c].sortable ? IG_A11Y_ROLE_BUTTON : IG_A11Y_ROLE_CELL,
             .a11y_label = title,
         });
@@ -993,22 +983,20 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
             char rlbl[96];
             snprintf(rlbl, sizeof(rlbl), "Resize %.64s column", title);
             ig_node_t rh = ig_build_box(ctx, &(ig_box_t){
-                .layout = {
-                    .dir       = IG_DIR_ROW,
+                                    .dir       = IG_DIR_ROW,
                     .align_x   = IG_CENTER,
                     .align_y   = IG_CENTER,
                     .w         = ig_rem(0.40f),
                     .h         = ig_rem(1.85f),
                     .no_shrink = true,
                     .cursor    = IG_CURSOR_EW_RESIZE,
-                },
                 .role       = IG_A11Y_ROLE_SEPARATOR,
                 .a11y_label = rlbl,
             });
             ig_builder_push(ctx, rh);
             ig_node_t bar = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .w = ig_px(1.0f), .h = ig_rem(1.15f) },
-                .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+                .w = ig_px(1.0f), .h = ig_rem(1.15f),
+                .bg_tok = IG_TOK_BORDER_SUBTLE,
             });
             ig_node_set_pointer_events(ctx, bar, IG_PE_NONE);
             ig_builder_pop(ctx);
@@ -1034,8 +1022,8 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     /* Subtle 1px horizontal hairline separating header from scrolling rows */
     {
         ig_node_t hdiv = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+            .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+            .bg_tok = IG_TOK_BORDER_SUBTLE,
         });
         ig_node_set_pointer_events(ctx, hdiv, IG_PE_NONE);
     }
@@ -1044,14 +1032,12 @@ ig_data_grid_nodes_t ig_build_data_grid(ig_ctx_t *ctx, const ig_data_grid_spec_t
     char vlbl[96];
     snprintf(vlbl, sizeof(vlbl), "%.72s rows", label);
     dg->viewport = ig_build_box(ctx, &(ig_box_t){
-        .layout = {
-            .dir           = IG_DIR_COL,
+                    .dir           = IG_DIR_COL,
             .w             = ig_pct(100.0f),
             .h             = ig_grow(1.0f),
             .scroll_y      = true,
             .clip_overflow = true,
             .auto_gutter   = true,
-        },
         .role       = IG_A11Y_ROLE_LIST,
         .a11y_label = vlbl,
     });

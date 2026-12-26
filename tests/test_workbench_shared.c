@@ -152,9 +152,9 @@ static void mount_guest_into_stage(ig_ctx_t *ctx, ig_node_t stage, bool inject_s
 
     IG_MOUNT(ctx, stage) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
-                        .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .gap = ig_rem(0.75f), .pad = ig_pad_rem(1.0f),
+                        .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             ig_node_t h = IG_TEXT_BIND(g->headline.sig, &(ig_text_t){
                 .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -170,8 +170,8 @@ static void mount_guest_into_stage(ig_ctx_t *ctx, ig_node_t stage, bool inject_s
             if (inject_stage_defect) {
                 /* Deliberate WCAG defect strictly inside stage (empty a11y label on icon button) */
                 ig_node_t bad = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .w = ig_rem(1.0f), .h = ig_rem(1.0f) },
-                    .style  = { .bg_tok = IG_TOK_ACCENT },
+                    .w = ig_rem(1.0f), .h = ig_rem(1.0f),
+                    .bg_tok = IG_TOK_ACCENT,
                     .role   = IG_A11Y_ROLE_BUTTON,
                     .a11y_label = "",
                 });
@@ -196,22 +196,22 @@ static void test_embedded_workbench_full_journey(void) {
 
     IG_MOUNT(ctx, root) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE,
         }) {
             /* Outer host navbar (with an intentional tiny non-stage button to test stage-scoped audit) */
             navbar = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .pad = ig_pad_xy_rem(1.0f, 0.5f),
-                            .w = ig_pct(100.0f), .h = ig_rem(3.5f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_SURFACE_CARD },
+                .dir = IG_DIR_ROW, .align_y = IG_CENTER, .pad = ig_pad_xy_rem(1.0f, 0.5f),
+                            .w = ig_pct(100.0f), .h = ig_rem(3.5f), .no_shrink = true,
+                .bg_tok = IG_TOK_SURFACE_CARD,
                 .role   = IG_A11Y_ROLE_BANNER, .a11y_label = "Host Navbar",
             });
             IG_INTO(navbar) {
                 IG_TEXT("Igni Site Host", &(ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY });
                 /* Intentional outer defect outside stage: must NOT show up in stage-scoped audit */
                 ig_node_t outer_bad = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .w = ig_rem(0.75f), .h = ig_rem(0.75f) },
-                    .style  = { .bg_tok = IG_TOK_ACCENT },
+                    .w = ig_rem(0.75f), .h = ig_rem(0.75f),
+                    .bg_tok = IG_TOK_ACCENT,
                     .role   = IG_A11Y_ROLE_BUTTON,
                     .a11y_label = "",
                 });
@@ -219,8 +219,8 @@ static void test_embedded_workbench_full_journey(void) {
             }
 
             wb_slot = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .fill = true, .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_grow(1.0f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+                .fill = true, .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+                .bg_tok = IG_TOK_SURFACE_BASE,
             });
         }
     }

@@ -71,8 +71,8 @@ static void mount_narrow_trailing(ig_ctx_t *ctx, void *ud) {
 static void mount_custom_leading_dot(ig_ctx_t *ctx, void *ud) {
     (void)ud;
     MOUNT(ctx, ig_builder_parent(ctx)) {
-        BOX(.layout = { .w = rem(0.6f), .h = rem(0.6f), .no_shrink = true },
-            .style  = { .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.3f }) {}
+        BOX(.w = rem(0.6f), .h = rem(0.6f), .no_shrink = true,
+            .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.3f) {}
     }
 }
 
@@ -103,7 +103,7 @@ static void test_list_item_narrow_ellipsis_and_slots(void) {
     ig_image_t thumb = ig_image_create_rgba8(ctx, px4, 2u, 2u, IG_IMAGE_NONE);
 
     MOUNT(ctx, ig_win_root(ctx, win)) {
-        BOX(.layout = { .dir = IG_DIR_COL, .w = px(260.0f), /* ig-lint-ok: 260px narrow sidebar test */ .pad = pad_rem(0.5f), .gap = rem(0.35f) }) {
+        BOX(.dir = IG_DIR_COL, .w = px(260.0f), /* ig-lint-ok: 260px narrow sidebar test */ .pad = pad_rem(0.5f), .gap = rem(0.35f)) {
             sidebar = ig_builder_parent(ctx);
             row1 = LIST_ITEM(
                 .leading_icon   = IG_ICON_PLAY,
@@ -886,8 +886,8 @@ static void test_reg_narrow_stress_and_mid_edit_sig(void) {
         ig_node_t ie22   = IG_NODE_NULL;
 
         MOUNT(ctx, ig_win_root(ctx, win)) {
-            BOX(.layout = { .dir = IG_DIR_COL, .w = px(240.0f), /* ig-lint-ok: 240px stress test */
-                            .pad = pad_rem(0.35f), .gap = rem(0.4f) }) {
+            BOX(.dir = IG_DIR_COL, .w = px(240.0f), /* ig-lint-ok: 240px stress test */
+                            .pad = pad_rem(0.35f), .gap = rem(0.4f)) {
                 box240 = ig_builder_parent(ctx);
                 (void)LIST_ITEM(
                     .leading_icon   = IG_ICON_PLAY,

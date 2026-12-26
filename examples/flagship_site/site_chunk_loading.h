@@ -11,8 +11,8 @@ static inline void site_mount_chunk_loading(ig_ctx_t *ctx, ig_node_t parent, voi
     (void)ud;
     IG_MOUNT(ctx, parent) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.50f) },
+            .dir = IG_DIR_COL, .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_rem(1.25f), .gap = ig_rem(0.50f),
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Loading route module",
         }) {
             IG_CARD(&(ig_card_t){

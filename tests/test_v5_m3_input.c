@@ -73,7 +73,7 @@ static void test_wheel_v120_and_stepper(void) {
     ig_node_t box = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_pct(100.0f), .h = ig_pct(100.0f) }
+            .w = ig_pct(100.0f), .h = ig_pct(100.0f)
         });
     }
     ig_layout_solve(ctx, win);
@@ -497,7 +497,7 @@ static void test_universal_multiclick(void) {
     ig_node_t card = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         card = ig_build_box(ctx, &(ig_box_t){
-            .layout          = { .w = ig_rem(14.0f), .h = ig_rem(5.5f) },
+            .w = ig_rem(14.0f), .h = ig_rem(5.5f),
             .interactive     = true,
             .on_double_click = on_mc_decl_dbl,
             .ud              = &cp,
@@ -749,7 +749,7 @@ static void test_multi_window_scoped_cancel(void) {
     ig_node_t parent_box = IG_NODE_NULL, parent_child = IG_NODE_NULL, popup_box = IG_NODE_NULL;
     IG_MOUNT(ctx, ig_win_root(ctx, parent_win)) {
         parent_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_rem(14.0f), .h = ig_rem(6.0f), .pad = ig_pad_rem(0.5f) },
+            .w = ig_rem(14.0f), .h = ig_rem(6.0f), .pad = ig_pad_rem(0.5f),
             .interactive = true,
             .on_click    = on_parent_btn_click,
             .ud          = &mp,
@@ -757,12 +757,12 @@ static void test_multi_window_scoped_cancel(void) {
     }
     IG_MOUNT(ctx, parent_box) {
         parent_child = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_rem(8.0f), .h = ig_rem(3.0f) },
+            .w = ig_rem(8.0f), .h = ig_rem(3.0f),
         });
     }
     IG_MOUNT(ctx, ig_win_root(ctx, popup_win)) {
         popup_box = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .w = ig_rem(10.0f), .h = ig_rem(4.0f) },
+            .w = ig_rem(10.0f), .h = ig_rem(4.0f),
         });
     }
     (void)popup_box;

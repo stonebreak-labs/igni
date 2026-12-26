@@ -83,9 +83,9 @@ static void mount_hello(ig_ctx_t *ctx, ig_win_t win, void *ud) {
 
     IG_MOUNT(ctx, ig_win_root(ctx, win)) {
         IG_BOX(&(ig_box_t){
-            .layout = { .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .pad = ig_pad_rem(1.0f), .scroll_y = true, .auto_gutter = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .fill = true, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                        .pad = ig_pad_rem(1.0f), .scroll_y = true, .auto_gutter = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Hello App",
         }) {
             IG_CARD(&(ig_card_t){

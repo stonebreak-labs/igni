@@ -112,14 +112,14 @@ static void docs_c11_sig_sync(ig_ctx_t *ctx, void *ud) {
 }
 
 static void docs_mount_c11_sig(ig_ctx_t *ctx, const char *sig) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     if (!sig || !sig[0]) return;
     ig_node_t tnode = IG_NODE_NULL;
     IG_BOX(&(ig_box_t){
-        .layout = { .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.75f, 0.52f),
-                    .scroll_x = true, .clip_overflow = true },
-        .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                    .border_w = 1.0f, .radius_rem = 0.45f },
+        .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.75f, 0.52f),
+                    .scroll_x = true, .clip_overflow = true,
+        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                    .border_w = 1.0f, .radius_rem = 0.45f,
     }) {
         tnode = IG_TEXT(sig, &(ig_text_t){ /* ig-lint-ok: horizontal scroll_x signature box */
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_PRIMARY,
@@ -131,6 +131,7 @@ static void docs_mount_c11_sig(ig_ctx_t *ctx, const char *sig) {
         srt->text_node = tnode;
         srt->code      = sig;
         (void)ig_effect_create(ctx, docs_c11_sig_sync, srt);
+    }
     }
 }
 
@@ -150,7 +151,7 @@ static uint32_t docs_resolve_api_link(const char *sym, uint32_t len, void *ud) {
 
 static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
                                    ig_type_role_t role, ig_color_tok_t fg_tok) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     if (!text) return IG_NODE_NULL;
     docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
     return IG_PROSE(&(ig_prose_t){
@@ -161,6 +162,8 @@ static ig_node_t docs_mount_prose(ig_ctx_t *ctx, const char *text,
         .on_link_click = drt ? docs_on_api_span_click : NULL,
         .ud            = drt,
     });
+    }
+    return IG_NODE_NULL;
 }
 
 /* ── Quick-Doc Frosted Popover Actions & Renderer ── */
@@ -473,17 +476,17 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
 
     IG_MOUNT(ctx, parent) {
         ig_node_t card = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
+            .dir = IG_DIR_COL, .gap = ig_rem(0.65f),
                         .pad = ig_pad_xy_rem(1.05f, 0.90f),
                         .w = ig_rem(w_rem),
                         .max_w = ig_rem(w_rem),
                         .max_h = ig_rem(h_rem),
-                        .scroll_y = true, .auto_gutter = true, .clip_overflow = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_POPOVER,
+                        .scroll_y = true, .auto_gutter = true, .clip_overflow = true,
+            .bg_tok = IG_TOK_SURFACE_POPOVER,
                         .border_tok = IG_TOK_NONE, .border_w = 0.0f,
                         .radius_rem = 0.65f, .elev = IG_ELEV_3,
                         .inner_rim = 0.155f, .backdrop_blur = 20.0f,
-                        .z_index = 580 },
+                        .z_index = 580,
             .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = "Quick API Documentation",
         });
         if (!ig_node_is_null(card)) {
@@ -595,8 +598,8 @@ static void docs_mount_quickdoc_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) 
 
             /* Hairline separator */
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.55f },
+                .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_BORDER_SUBTLE, .opacity = 0.55f,
             }) {}
 
             /* 6. Footer Actions: Open in API Reference + Read Chapter */

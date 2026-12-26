@@ -450,16 +450,16 @@ static void site_register_palette_cmds(site_app_t *app) {
 }
 
 static void site_mount_topbar(ig_ctx_t *ctx, site_app_t *app, const ig_nav_item_t *nav_items) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     /* ── Ultra-Clean Frosted Translucent Header (1:1 Stonebreak Core Stitch) ── */
     IG_BOX(&(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+        .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                     .gap = ig_rem(0.22f),
                     .pad = ig_pad_xy_rem(0.42f, 0.36f),
-                    .w = ig_pct(100.0f), .no_shrink = true },
-        .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
+                    .w = ig_pct(100.0f), .no_shrink = true,
+        .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
                     .border_w = 0.0f, .elev = IG_ELEV_0, .backdrop_blur = 20.0f,
-                    .glass_crystal = false, .z_index = 20 },
+                    .glass_crystal = false, .z_index = 20,
         .role   = IG_A11Y_ROLE_BANNER, .a11y_label = "Primary Navigation",
     }) {
         app->topbar_node = ig_builder_parent(ctx);
@@ -468,10 +468,10 @@ static void site_mount_topbar(ig_ctx_t *ctx, site_app_t *app, const ig_nav_item_
 
         /* Left: Clickable Unboxed Stonebreak Crest + Igni + Quiet Cyan version tag (Navigates Home) */
         ig_node_t brand_link = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.35f, 0.22f), .min_w = ig_px(0.0f), .min_h = ig_rem(2.05f),
-                        .cursor = IG_CURSOR_POINTER },
-            .style  = { .radius_rem = 0.40f },
+                        .cursor = IG_CURSOR_POINTER,
+            .radius_rem = 0.40f,
             .role   = IG_A11Y_ROLE_LINK, .a11y_label = "Igni Home",
         });
         IG_INTO(brand_link) {
@@ -573,10 +573,11 @@ static void site_mount_topbar(ig_ctx_t *ctx, site_app_t *app, const ig_nav_item_
             ig_tooltip_attach(app->tooltips, gh, "Open stonebreak-labs/igni on GitHub");
         }
     }
+    }
 }
 
 static void site_mount_theme_popover(ig_ctx_t *ctx, site_app_t *app) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     /* ── Live Theme Preset Picker Popover (4 Curated Palettes, 0 Layout Passes!) ── */
     IG_POPOVER(&(ig_popover_t){
         .open       = app->theme_popover_open,
@@ -599,26 +600,26 @@ static void site_mount_theme_popover(ig_ctx_t *ctx, site_app_t *app) {
                 g_nav_preset_uds[p].preset = (ig_theme_preset_t)p;
 
                 ig_node_t pr_row = ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                    .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                                 .gap = ig_rem(0.55f), .pad = ig_pad_xy_rem(0.55f, 0.40f),
-                                .w = ig_pct(100.0f), .min_h = ig_rem(2.50f) },
-                    .style  = { .radius_rem = 0.35f },
+                                .w = ig_pct(100.0f), .min_h = ig_rem(2.50f),
+                    .radius_rem = 0.35f,
                     .role   = IG_A11Y_ROLE_MENUITEM, .a11y_label = pr_name,
                 });
                 IG_INTO(pr_row) {
                     IG_ROW(&(ig_row_t){ .gap = ig_rem(0.55f), .align_y = IG_CENTER }) {
                         /* Single-source-of-truth preview swatch derived from ig_theme_init_preset() */
                         ig_node_t sw = ig_build_box(ctx, &(ig_box_t){
-                            .layout = { .w = ig_rem(1.45f), .h = ig_rem(1.45f),
-                                        .align_x = IG_CENTER, .align_y = IG_CENTER },
-                            .style  = { .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f,
-                                        .radius_rem = 0.28f },
+                            .w = ig_rem(1.45f), .h = ig_rem(1.45f),
+                                        .align_x = IG_CENTER, .align_y = IG_CENTER,
+                            .border_tok = IG_TOK_BORDER_STRONG, .border_w = 1.0f,
+                                        .radius_rem = 0.28f,
                         });
                         ig_node_set_bg_color(ctx, sw, pth.bg_card);
                         IG_INTO(sw) {
                             ig_node_t dot = ig_build_box(ctx, &(ig_box_t){
-                                .layout = { .w = ig_rem(0.65f), .h = ig_rem(0.65f) },
-                                .style  = { .radius_rem = 0.35f },
+                                .w = ig_rem(0.65f), .h = ig_rem(0.65f),
+                                .radius_rem = 0.35f,
                             });
                             ig_node_set_bg_color(ctx, dot, pth.accent);
                         }
@@ -640,6 +641,7 @@ static void site_mount_theme_popover(ig_ctx_t *ctx, site_app_t *app) {
                 app->theme_preset_rows[p] = pr_row;
             }
         }
+    }
     }
 }
 
@@ -740,8 +742,8 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         site_register_palette_cmds(app);
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .fill = true },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE },
+            .dir = IG_DIR_COL, .fill = true,
+            .bg_tok = IG_TOK_SURFACE_BASE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Flagship Site",
         }) {
             /* ── Whole-Page Stonebreak Atmospheric Ambient GPU Backdrop (0% idle CPU/GPU at rest!) ── */
@@ -770,16 +772,16 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
 
             /* Single whisper-quiet 1px bottom hairline beneath the frosted header */
             IG_BOX(&(ig_box_t){
-                .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true },
-                .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE, .z_index = 20 },
+                .w = ig_pct(100.0f), .h = ig_px(1.0f), .no_shrink = true,
+                .bg_tok = IG_TOK_BORDER_SUBTLE, .z_index = 20,
             }) {}
 
             site_mount_theme_popover(ctx, app);
 
             /* ── Main Routed Content Viewport (First-Class IG_ROUTER + Lazy WASM Chunks) ── */
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f) },
-                .style  = { .bg_tok = IG_TOK_NONE, .z_index = 2 },
+                .dir = IG_DIR_COL, .fill = true, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+                .bg_tok = IG_TOK_NONE, .z_index = 2,
                 .role   = IG_A11Y_ROLE_MAIN, .a11y_label = "Main Content",
             }) {
                 IG_ROUTER(&(ig_router_t){

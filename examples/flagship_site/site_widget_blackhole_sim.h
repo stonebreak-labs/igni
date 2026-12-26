@@ -259,9 +259,9 @@ static ig_node_t site_bh_add_vec_layer(ig_ctx_t *ctx, ig_node_t parent) {
 static ig_node_t site_bh_mount_ruler_lbl(ig_ctx_t *ctx, float w_pct,
                                          ig_align_t align_x, ig_text_align_t ta,
                                          const char *txt) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     ig_node_t out = IG_NODE_NULL;
-    IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_ROW, .align_x = align_x, .w = ig_pct(w_pct) } }) {
+    IG_BOX(&(ig_box_t){ .dir = IG_DIR_ROW, .align_x = align_x, .w = ig_pct(w_pct) }) {
         out = IG_TEXT(txt, &(ig_text_t){
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_FG_TERTIARY,
             .monospace = true, .fixed_box = true, .non_selectable = true,
@@ -270,6 +270,8 @@ static ig_node_t site_bh_mount_ruler_lbl(ig_ctx_t *ctx, float w_pct,
         site_bh_fill_text_box(ctx, out);
     }
     return out;
+    }
+    return IG_NODE_NULL;
 }
 
 static bool site_bh_runway_metrics(ig_ctx_t *ctx, site_bh_rt_t *rt,

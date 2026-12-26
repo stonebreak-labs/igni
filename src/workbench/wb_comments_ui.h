@@ -414,8 +414,8 @@ static void wb_comments_open_thread(ig_wb_t *wb, uint32_t id) {
         }
 
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.35f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f },
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.35f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f,
         }) {
             IG_TEXT(c->text, &(ig_text_t){
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true,
@@ -424,8 +424,8 @@ static void wb_comments_open_thread(ig_wb_t *wb, uint32_t id) {
 
         if (c->reply[0]) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.25f) },
-                .style  = { .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f },
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .pad = ig_pad_xy_rem(0.70f, 0.55f), .gap = ig_rem(0.25f),
+                .bg_tok = IG_TOK_SURFACE_TINTED, .border_tok = IG_TOK_NONE, .border_w = 0.0f, .radius_rem = 0.55f,
             }) {
                 IG_TEXT("Agent Reply", &(ig_text_t){
                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG, .non_selectable = true,
@@ -553,8 +553,8 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
     IG_MOUNT(wb->ctx, wb->drawer_body) {
         if (wb->drawer_tab_count > 1u) {
             IG_BOX(&(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                            .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true, .no_shrink = true },
+                .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+                            .gap = ig_rem(0.4f), .w = ig_pct(100.0f), .wrap = true, .no_shrink = true,
             }) {
                 IG_SEGMENTED(&(ig_segmented_t){
                     .labels = tab_labels, .count = wb->drawer_tab_count,
@@ -629,11 +629,11 @@ static void wb_comments_rebuild_drawer(ig_wb_t *wb) {
                                 snprintf(d_a11y, sizeof(d_a11y), "Delete comment #%u", c->id);
 
                                 IG_BOX(&(ig_box_t){
-                                    .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f),
-                                                .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.32f) },
-                                    .style  = { .bg_tok = IG_TOK_SURFACE_BASE,
+                                    .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+                                                .pad = ig_pad_xy_rem(0.70f, 0.58f), .gap = ig_rem(0.32f),
+                                    .bg_tok = IG_TOK_SURFACE_BASE,
                                                 .border_tok = IG_TOK_NONE, .border_w = 0.0f,
-                                                .radius_rem = 0.55f },
+                                                .radius_rem = 0.55f,
                                 }) {
                                     IG_ROW(&(ig_row_t){ .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .gap = ig_rem(0.35f), .w = ig_pct(100.0f), .wrap = true }) {
                                         IG_BADGE(&(ig_badge_t){
@@ -815,14 +815,14 @@ static void wb_comments_rebuild_pins(ig_wb_t *wb) {
             snprintf(albl, sizeof(albl), "Comment #%u: %s", c->id, preview[0] ? preview : "Review pin");
 
             ig_node_t pin = ig_build_box(wb->ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+                .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                             .min_w = ig_rem(2.05f), .min_h = ig_rem(1.85f),
-                            .pad = ig_pad_xy_rem(0.38f, 0.15f) },
-                .style  = { .bg_tok = c->resolved ? IG_TOK_SURFACE_POPOVER : IG_TOK_WARNING_BG,
+                            .pad = ig_pad_xy_rem(0.38f, 0.15f),
+                .bg_tok = c->resolved ? IG_TOK_SURFACE_POPOVER : IG_TOK_WARNING_BG,
                             .border_tok = c->resolved ? IG_TOK_SUCCESS_FG : IG_TOK_SURFACE_BASE,
                             .border_w = 1.5f,
                             .radius_rem = 999.0f,
-                            .elev = IG_ELEV_2 },
+                            .elev = IG_ELEV_2,
                 .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = albl,
             });
             {

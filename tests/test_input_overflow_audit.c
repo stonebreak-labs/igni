@@ -403,7 +403,7 @@ static void test_textarea_placeholder_overflow(void) {
         IG_MOUNT(ctx, root) {
             IG_SCROLL(&(ig_scroll_t){ .w = ig_pct(100.0f), .h = ig_pct(100.0f) }) {
                 IG_COL(&(ig_col_t){ .pad = ig_pad_rem(1.0f), .gap = ig_rem(0.75f), .w = ig_pct(100.0f) }) {
-                    IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(25.0f), .no_shrink = true } }) {}
+                    IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(25.0f), .no_shrink = true }) {}
                     IG_TEXTAREA(&(ig_textarea_t){
                         .placeholder = "Write a note...",
                         .a11y_label  = "Note",
@@ -653,7 +653,7 @@ static void test_zero_width_collapsed_and_nonscroll_clip(void) {
         IG_MOUNT(ctx, root) {
             IG_COL(&(ig_col_t){ .pad = ig_pad_rem(1.0f), .w = ig_pct(100.0f) }) {
                 IG_BOX(&(ig_box_t){
-                    .layout = { .w = ig_rem(8.0f), .clip_overflow = true },
+                    .w = ig_rem(8.0f), .clip_overflow = true,
                 }) {
                     IG_TEXTFIELD(&(ig_textfield_t){
                         .placeholder = "Search symbols...",
@@ -927,7 +927,7 @@ static void test_cli_igni_check_reproducer(void) {
         "    (void)ud;\n"
         "    MOUNT_WIN(ctx, win) {\n"
         "        COL(.pad = pad_rem(1.0f), .gap = rem(0.75f), .w = pct(100.0f)) {\n"
-        "            BOX(.layout = { .w = pct(100.0f), .max_w = rem(16.0f) }) {\n"
+        "            BOX(.w = pct(100.0f), .max_w = rem(16.0f)) {\n"
         "                TEXTFIELD(.placeholder = \"Search symbols...\",\n"
         "                          .a11y_label = \"Search symbols\", .w = pct(100.0f));\n"
         "            }\n"

@@ -438,7 +438,7 @@ void ig_build_attach_box_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_box_t *s
         .active_sig      = spec->active_sig,
         .hover_bg_tok    = spec->hover_bg_tok,
         .press_bg_tok    = spec->press_bg_tok,
-        .explicit_cursor = (spec->layout.cursor != IG_CURSOR_INHERIT),
+        .explicit_cursor = (spec->cursor != IG_CURSOR_INHERIT),
     };
     ig_interactive_attach(ctx, node, &ic);
 }

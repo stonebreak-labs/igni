@@ -419,10 +419,10 @@ static void ig_nav_menu_build_popup(ig_ctx_t *ctx, ig_nav_menu_rt_t *rt,
         const char *lbl = rt->items[i].label ? rt->items[i].label : "";
         const char *pp  = rt->items[i].prefetch_path;
         ig_node_t row = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
                         .gap = ig_rem(0.65f), .pad = ig_pad_xy_rem(0.65f, 0.40f),
-                        .w = ig_pct(100.0f), .min_h = ig_rem(2.35f), .cursor = IG_CURSOR_POINTER },
-            .style  = { .radius_rem = 0.42f },
+                        .w = ig_pct(100.0f), .min_h = ig_rem(2.35f), .cursor = IG_CURSOR_POINTER,
+            .radius_rem = 0.42f,
             .role   = IG_A11Y_ROLE_MENUITEM,
             .a11y_label = lbl,
         });
@@ -550,11 +550,11 @@ ig_node_t ig_build_nav_menu(ig_ctx_t *ctx, const ig_nav_menu_spec_t *spec) {
         const char *pp  = rt->items[i].prefetch_path;
         bool is_route_link = (pp && pp[0]);
         ig_node_t nb = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
+            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.62f, 0.34f),
-                        .min_h = ig_rem(2.15f), .no_shrink = true, .cursor = IG_CURSOR_POINTER },
-            .style  = { .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
-                        .border_w = 0.0f, .radius_rem = 9.0f },
+                        .min_h = ig_rem(2.15f), .no_shrink = true, .cursor = IG_CURSOR_POINTER,
+            .bg_tok = IG_TOK_NONE, .border_tok = IG_TOK_NONE,
+                        .border_w = 0.0f, .radius_rem = 9.0f,
             .role   = is_route_link ? IG_A11Y_ROLE_LINK : IG_A11Y_ROLE_BUTTON,
             .a11y_label = lbl,
         });

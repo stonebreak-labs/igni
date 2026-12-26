@@ -49,16 +49,16 @@ static void cw_dnd_c_mount_row(ig_ctx_t *ctx, uint64_t key, ig_sig_t index_sig,
     const cw_dnd_stage_t *st = &rt->items[slot];
 
     ig_node_t card = ig_build_box(ctx, &(ig_box_t){
-        .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
-                    .pad = ig_pad_xy_rem(0.65f, 0.45f), .w = ig_pct(100.0f) },
-        .style  = { .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f, .inner_rim = 0.14f },
+        .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.55f),
+                    .pad = ig_pad_xy_rem(0.65f, 0.45f), .w = ig_pct(100.0f),
+        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f, .inner_rim = 0.14f,
     });
     IG_MOUNT(ctx, card) {
         if (!ig_node_is_null(drag_handle)) {
             ig_node_append(ctx, card, drag_handle);
         }
         IG_ICON(st->icon, &(ig_icon_spec_t){ .size_rem = 1.0f, .fg_tok = IG_TOK_ACCENT_FG });
-        IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .gap = ig_rem(0.08f) } }) {
+        IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .w = ig_grow(1.0f), .min_w = ig_px(0.0f), .gap = ig_rem(0.08f) }) {
             IG_TEXT(st->title, &(ig_text_t){
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
                 .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true,
@@ -95,7 +95,7 @@ static void cw_dnd_c_on_move(ig_ctx_t *ctx, uint32_t from_idx, uint32_t to_idx, 
 }
 
 static void cw_mount_pg_dnd_custom_card(ig_ctx_t *ctx, site_app_t *app) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
     cw_dnd_custom_rt_t *rt = (cw_dnd_custom_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(cw_dnd_custom_rt_t));
     if (!rt) return;
     rt->app        = app;
@@ -128,12 +128,13 @@ static void cw_mount_pg_dnd_custom_card(ig_ctx_t *ctx, site_app_t *app) {
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true,
         });
     }
+    }
 }
 
 /* ── Page 8 (Data Views) ── */
 static void cw_mount_pg_data_views(ig_ctx_t *ctx, site_app_t *app, bool compact) {
     (void)compact;
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_GRID(&(ig_grid_t){
         .cols = "repeat(auto-fit, minmax(16rem, 1fr))",
@@ -165,12 +166,12 @@ static void cw_mount_pg_data_views(ig_ctx_t *ctx, site_app_t *app, bool compact)
         .elev     = IG_ELEV_1,
         .gap      = ig_rem(0.60f),
     }) {
-        ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f) } });
+        ig_node_t tsc = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f) });
         ig_layout_in_t tli = *ig_node_get_layout(ctx, tsc);
         tli.scroll_x = true; tli.clip_overflow = true;
         ig_node_set_layout(ctx, tsc, &tli);
         IG_INTO(tsc) {
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .min_w = ig_rem(26.0f) } }) {
+            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .min_w = ig_rem(26.0f) }) {
                 static const ig_table_col_t k_dc[4] = {
                     { "Subsystem", 1.3f, true }, { "Latency", 0.9f, true },
                     { "Memory",    1.0f, true }, { "Status",  0.9f, true },
@@ -196,7 +197,7 @@ static void cw_mount_pg_data_views(ig_ctx_t *ctx, site_app_t *app, bool compact)
         .elev     = IG_ELEV_1,
         .gap      = ig_rem(0.55f),
     }) {
-        IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(10.5f) } }) {
+        IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(10.5f) }) {
             (void)ig_build_vlist(ctx, &(ig_vlist_t){
                 .total_count    = app->cw_dv_vlist_total,
                 .selected_index = app->cw_dv_vlist_sel,
@@ -225,11 +226,12 @@ static void cw_mount_pg_data_views(ig_ctx_t *ctx, site_app_t *app, bool compact)
         }
         cw_mount_pg_dnd_custom_card(ctx, app);
     }
+    }
 }
 
 /* ── Page 9 (Overlays & Universal Navigation) ── */
 static void cw_mount_pg_overlays(ig_ctx_t *ctx, site_app_t *app, bool compact) {
-    ig_ctx_t *_ig_ctx = ctx;
+    IG_VIEW(ctx) {
 
     IG_CARD(&(ig_card_t){
         .title    = "Live Overlay & Universal Navigation Triggers",
@@ -238,9 +240,9 @@ static void cw_mount_pg_overlays(ig_ctx_t *ctx, site_app_t *app, bool compact) {
         .gap      = ig_rem(0.80f),
     }) {
         IG_BOX(&(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.60f), .w = ig_pct(100.0f) },
-            .style  = { .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                        .border_w = 1.0f, .radius_rem = 0.45f },
+            .dir = IG_DIR_COL, .pad = ig_pad_xy_rem(0.85f, 0.60f), .w = ig_pct(100.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.45f,
         }) {
             IG_TEXT_BIND(app->cw_ov_status, &(ig_text_t){ .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true });
         }
@@ -307,6 +309,7 @@ static void cw_mount_pg_overlays(ig_ctx_t *ctx, site_app_t *app, bool compact) {
             IG_BUTTON(&(ig_btn_t){ .label = "Push Toast",    .a11y_label = "Push Popover Toast", .variant = IG_BTN_TINTED, .on_click = cw_ov_toast_ok,    .ud = app });
             IG_BUTTON(&(ig_btn_t){ .label = "Close Popover", .variant = IG_BTN_GHOST,            .on_click = cw_ov_popover_tog, .ud = app });
         }
+    }
     }
 }
 

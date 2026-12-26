@@ -344,17 +344,17 @@ static void cmenu_open_level(ig_context_menu_t *m, uint32_t lvl, float x, float 
             const ig_cmenu_owned_item_t *it = &items[i];
             if (it->separator) {
                 ig_build_box(ctx, &(ig_box_t){
-                    .layout = { .w = ig_pct(100.0f), .h = ig_px(1.0f), .margin = ig_pad_xy_rem(0.0f, 0.2f), .no_shrink = true },
-                    .style  = { .bg_tok = IG_TOK_BORDER_SUBTLE },
+                    .w = ig_pct(100.0f), .h = ig_px(1.0f), .margin = ig_pad_xy_rem(0.0f, 0.2f), .no_shrink = true,
+                    .bg_tok = IG_TOK_BORDER_SUBTLE,
                 });
                 continue;
             }
             const char *lbl = it->label ? it->label : "Action";
             ig_node_t row = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
+                .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = ig_rem(0.5f),
                             .pad = ig_pad_xy_rem(0.65f, 0.35f), .w = ig_pct(100.0f),
-                            .min_h = ig_rem(2.2f), .no_shrink = true },
-                .style  = { .radius_rem = 0.42f, .opacity = it->disabled ? 0.5f : 1.0f },
+                            .min_h = ig_rem(2.2f), .no_shrink = true,
+                .radius_rem = 0.42f, .opacity = it->disabled ? 0.5f : 1.0f,
                 .role   = IG_A11Y_ROLE_MENUITEM, .a11y_label = lbl,
             });
             uint32_t ridx = 0u;

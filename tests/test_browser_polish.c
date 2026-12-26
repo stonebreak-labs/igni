@@ -370,10 +370,10 @@ static void mount_rt_manifesto(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
             rp->manifesto_scroll = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.0f), .w = ig_pct(100.0f) }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(40.0f) } }) {}
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(40.0f) }) {}
                 ig_node_t ch6 = IG_TEXT("Agent Tooling", &(ig_text_t){ .role = IG_TYPE_H2 });
                 ig_router_set_anchor(ctx, ch6, "agent-tooling");
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(40.0f) } }) {}
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(40.0f) }) {}
             }
         }
     }
@@ -386,10 +386,10 @@ static void mount_rt_docs_body(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
             rp->docs_scroll = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .gap = ig_rem(1.0f), .w = ig_pct(100.0f) }) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(35.0f) } }) {}
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(35.0f) }) {}
                 ig_node_t h = IG_TEXT(slug ? slug : "doc", &(ig_text_t){ .role = IG_TYPE_H2 });
                 ig_router_set_anchor(ctx, h, (slug && strcmp(slug, "reactivity") == 0) ? "signals" : "intro");
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_rem(35.0f) } }) {}
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_rem(35.0f) }) {}
             }
         }
     }
@@ -490,10 +490,10 @@ static void ks_mount_page(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     ks_sb_ctx_t *k = (ks_sb_ctx_t *)ud;
     IG_MOUNT(ctx, parent) {
         k->main_scroll = ig_build_box(ctx, &(ig_box_t){
-            .layout = { .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_px(400.0f), .scroll_y = true },
+            .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_px(400.0f), .scroll_y = true,
         });
         IG_INTO(k->main_scroll) {
-            IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1500.0f) } }) {}
+            IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_px(1500.0f) }) {}
         }
     }
 }
@@ -503,14 +503,14 @@ static void ks_mount_shell(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     IG_MOUNT(ctx, parent) {
         IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .h = ig_px(400.0f) }) {
             k->sb_scroll = ig_build_box(ctx, &(ig_box_t){
-                .layout = { .dir = IG_DIR_COL, .w = ig_px(200.0f), .h = ig_px(400.0f), .scroll_y = true },
+                .dir = IG_DIR_COL, .w = ig_px(200.0f), .h = ig_px(400.0f), .scroll_y = true,
                 .role   = IG_A11Y_ROLE_NAVIGATION,
                 .a11y_label = "Docs Sidebar",
             });
             IG_INTO(k->sb_scroll) {
-                IG_BOX(&(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(1200.0f) } }) {}
+                IG_BOX(&(ig_box_t){ .w = ig_pct(100.0f), .h = ig_px(1200.0f) }) {}
             }
-            IG_BOX(&(ig_box_t){ .layout = { .dir = IG_DIR_COL, .w = ig_grow(1.0f), .h = ig_px(400.0f) } }) {
+            IG_BOX(&(ig_box_t){ .dir = IG_DIR_COL, .w = ig_grow(1.0f), .h = ig_px(400.0f) }) {
                 IG_SWITCH(k->page_sig) {
                     IG_MATCH(0, ks_mount_page, k);
                     IG_MATCH(1, ks_mount_page, k);
@@ -608,7 +608,7 @@ static void test_scroll_momentum_and_coalesced_touch_fling(void) {
         IG_SCROLL(&(ig_scroll_t){ .scroll_y = true, .fill = true }) {
             scroller = ig_builder_parent(ctx);
             IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(1.0f) }) {
-                anim_box = ig_build_box(ctx, &(ig_box_t){ .layout = { .w = ig_pct(100.0f), .h = ig_px(2400.0f) } });
+                anim_box = ig_build_box(ctx, &(ig_box_t){ .w = ig_pct(100.0f), .h = ig_px(2400.0f) });
             }
         }
     }
