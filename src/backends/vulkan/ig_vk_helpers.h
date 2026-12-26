@@ -1,6 +1,8 @@
 #ifndef IG_VK_HELPERS_H
 #define IG_VK_HELPERS_H
 
+#include "ig_vk_spv_delta.h"
+
 typedef struct {
     float viewport[2];
     float scale;
@@ -387,24 +389,55 @@ static VkShaderModule vk_shader_mod(VkDevice dev, const uint32_t *words, size_t 
     return m;
 }
 
-static VkShaderModule vk_shader_mod_z(VkDevice dev, const uint8_t *z, size_t z_len, uint32_t raw_size) {
-    if (!z || z_len == 0u || raw_size < 20u || (raw_size & 3u) != 0u) return VK_NULL_HANDLE;
+static uint32_t *vk_inflate_spv_words(const uint8_t *z, size_t z_len, uint32_t raw_size) {
+    if (!z || z_len == 0u || raw_size < 20u || (raw_size & 3u) != 0u) return NULL;
     uint32_t *words = (uint32_t *)malloc(raw_size);
-    if (!words) return VK_NULL_HANDLE;
+    if (!words) return NULL;
     size_t out_len = 0u;
     bool ok = ig_inflate_raw(z, z_len, (uint8_t *)words, raw_size, &out_len) &&
               out_len == (size_t)raw_size;
-    if (ok) {
-        const uint8_t *bytes = (const uint8_t *)words;
-        uint32_t nwords = raw_size / 4u;
-        for (uint32_t i = 0u; i < nwords; i++) {
-            const uint8_t *p = bytes + (size_t)i * 4u;
-            words[i] = (uint32_t)p[0] | ((uint32_t)p[1] << 8) |
-                       ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
-        }
+    if (!ok) {
+        free(words);
+        return NULL;
     }
-    VkShaderModule m = ok ? vk_shader_mod(dev, words, raw_size) : VK_NULL_HANDLE;
+    const uint8_t *bytes = (const uint8_t *)words;
+    uint32_t nwords = raw_size / 4u;
+    for (uint32_t i = 0u; i < nwords; i++) {
+        words[i] = ig_spv_rd_u32_le(bytes + (size_t)i * 4u);
+    }
+    return words;
+}
+
+static VkShaderModule vk_shader_mod_z(VkDevice dev, const uint8_t *z, size_t z_len, uint32_t raw_size) {
+    uint32_t *words = vk_inflate_spv_words(z, z_len, raw_size);
+    if (!words) return VK_NULL_HANDLE;
+    VkShaderModule m = vk_shader_mod(dev, words, raw_size);
     free(words);
+    return m;
+}
+
+static VkShaderModule vk_shader_mod_delta_z(VkDevice dev,
+                                            const uint8_t *base_z, size_t base_z_len, uint32_t base_raw_size,
+                                            const uint8_t *delta_z, size_t delta_z_len, uint32_t delta_raw_size,
+                                            uint32_t target_raw_size) {
+    if (!delta_z || delta_z_len == 0u || delta_raw_size < 5u ||
+        target_raw_size < 20u || (target_raw_size & 3u) != 0u) {
+        return VK_NULL_HANDLE;
+    }
+    uint32_t *base_words = vk_inflate_spv_words(base_z, base_z_len, base_raw_size);
+    if (!base_words) return VK_NULL_HANDLE;
+    uint8_t *patch = (uint8_t *)malloc(delta_raw_size);
+    uint32_t *out_words = (uint32_t *)malloc(target_raw_size);
+    size_t patch_len = 0u;
+    bool ok = patch && out_words &&
+              ig_inflate_raw(delta_z, delta_z_len, patch, delta_raw_size, &patch_len) &&
+              patch_len == (size_t)delta_raw_size &&
+              ig_spv_apply_delta(base_words, base_raw_size / 4u, patch, patch_len,
+                                 out_words, target_raw_size / 4u);
+    VkShaderModule m = ok ? vk_shader_mod(dev, out_words, target_raw_size) : VK_NULL_HANDLE;
+    free(out_words);
+    free(patch);
+    free(base_words);
     return m;
 }
 

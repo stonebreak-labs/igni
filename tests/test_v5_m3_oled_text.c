@@ -16,7 +16,10 @@
 #include <igni/igni.h>
 #include <igni/backends/vulkan/ig_text_atlas.h>
 #include <igni/backends/wayland/ig_wayland.h>
+#include "../src/backends/vulkan/ig_vk_spv_delta.h"
 #include "../tools/ig_minipng.h"
+#include "shaders/ui_sdf.frag.spv.h"
+#include "shaders/ui_sdf_nodual.frag.spv.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -588,12 +591,74 @@ static void test_wayland_output_subpixel_policy(void) {
     CHECK(ig_wl_win_resolve_subpixel(&be, &w) == 0u, "(g3) transparent window on LCD -> GRAYSCALE (0)");
 }
 
+static void test_spv_nodual_delta_bit_exact(void) {
+    /* Verify ui_sdf_nodual.frag.spv delta patch is < 1 KB and reconstructs glslc output bit-for-bit */
+    CHECK(sizeof(k_ui_sdf_nodual_frag_spv_delta_z) < 1024u,
+          "spv_delta: ui_sdf_nodual delta payload is < 1 KB (.rodata)");
+
+    FILE *fp = fopen("build/shaders/ui_sdf_nodual.frag.spv", "rb");
+    CHECK(fp != NULL, "spv_delta: build/shaders/ui_sdf_nodual.frag.spv exists");
+    if (!fp) return;
+    fseek(fp, 0, SEEK_END);
+    long fsz = ftell(fp);
+    rewind(fp);
+    CHECK(fsz == (long)k_ui_sdf_nodual_frag_spv_raw_size,
+          "spv_delta: raw target size matches build/shaders/ui_sdf_nodual.frag.spv");
+
+    uint8_t *expected = (uint8_t *)malloc((size_t)fsz);
+    uint8_t *base_raw = (uint8_t *)malloc(k_ui_sdf_frag_spv_raw_size);
+    uint8_t *patch    = (uint8_t *)malloc(k_ui_sdf_nodual_frag_spv_delta_raw_size);
+    uint32_t base_nw  = k_ui_sdf_frag_spv_raw_size / 4u;
+    uint32_t out_nw   = k_ui_sdf_nodual_frag_spv_raw_size / 4u;
+    uint32_t *base_w  = (uint32_t *)malloc((size_t)base_nw * sizeof(uint32_t));
+    uint32_t *out_w   = (uint32_t *)malloc((size_t)out_nw * sizeof(uint32_t));
+    uint8_t  *out_b   = (uint8_t *)malloc(k_ui_sdf_nodual_frag_spv_raw_size);
+
+    size_t rd = expected ? fread(expected, 1u, (size_t)fsz, fp) : 0u;
+    fclose(fp);
+
+    size_t base_len = 0u, patch_len = 0u;
+    bool inf_ok = expected && base_raw && patch && base_w && out_w && out_b && rd == (size_t)fsz &&
+                  ig_minipng_inflate_raw(k_ui_sdf_frag_spv_z, sizeof(k_ui_sdf_frag_spv_z),
+                                         base_raw, k_ui_sdf_frag_spv_raw_size, &base_len) &&
+                  base_len == k_ui_sdf_frag_spv_raw_size &&
+                  ig_minipng_inflate_raw(k_ui_sdf_nodual_frag_spv_delta_z,
+                                         sizeof(k_ui_sdf_nodual_frag_spv_delta_z),
+                                         patch, k_ui_sdf_nodual_frag_spv_delta_raw_size, &patch_len) &&
+                  patch_len == k_ui_sdf_nodual_frag_spv_delta_raw_size;
+    CHECK(inf_ok, "spv_delta: inflate base ui_sdf.frag.spv and delta patch cleanly");
+    if (inf_ok) {
+        for (uint32_t i = 0u; i < base_nw; i++) {
+            base_w[i] = ig_spv_rd_u32_le(base_raw + (size_t)i * 4u);
+        }
+        bool applied = ig_spv_apply_delta(base_w, base_nw, patch, patch_len, out_w, out_nw);
+        CHECK(applied, "spv_delta: ig_spv_apply_delta succeeds");
+        if (applied) {
+            for (uint32_t i = 0u; i < out_nw; i++) {
+                out_b[(size_t)i * 4u + 0u] = (uint8_t)(out_w[i] & 0xFFu);
+                out_b[(size_t)i * 4u + 1u] = (uint8_t)((out_w[i] >> 8) & 0xFFu);
+                out_b[(size_t)i * 4u + 2u] = (uint8_t)((out_w[i] >> 16) & 0xFFu);
+                out_b[(size_t)i * 4u + 3u] = (uint8_t)((out_w[i] >> 24) & 0xFFu);
+            }
+            CHECK(memcmp(out_b, expected, k_ui_sdf_nodual_frag_spv_raw_size) == 0,
+                  "spv_delta: reconstructed ui_sdf_nodual.frag.spv matches glslc output byte-for-byte");
+        }
+    }
+    free(out_b);
+    free(out_w);
+    free(base_w);
+    free(patch);
+    free(base_raw);
+    free(expected);
+}
+
 int main(void) {
     printf("=== Igni v0.5.0-M3 Item 15: Spacing-Locked Text & Per-Monitor Subpixel Suite ===\n");
     test_spacing_layout_and_centroid_invariance();
     test_oled_lcd_mirror_arc_transparent_and_roundtrip();
     test_translated_layer_snapping();
     test_wayland_output_subpixel_policy();
+    test_spv_nodual_delta_bit_exact();
     printf("Result: %d passed, %d failed\n", g_passed, g_failed);
     return g_failed == 0 ? 0 : 1;
 }

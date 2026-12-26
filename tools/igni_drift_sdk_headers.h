@@ -2,12 +2,14 @@
 #define IGNI_DRIFT_SDK_HEADERS_H
 
 /*
- * tools/igni_drift_sdk_headers.h — Out-of-Tree Pure-C11 Public SDK Header Gate
+ * tools/igni_drift_sdk_headers.h — Out-of-Tree Pure-C11 Public SDK Header & Studio SDK Gate
  *
- * Compiles isolated external pure-C11 consumer translation units (<igni/igni.h>
- * alone and <igni/igni.h> + <igni/short.h>) across gcc, clang, and musl-gcc
- * under strict -std=c11 -Wpedantic -Wshadow -Wstrict-prototypes -Werror so
- * public SDK headers never regress for external C11 consumers.
+ * 1. Compiles isolated external pure-C11 consumer translation units (<igni/igni.h>
+ *    alone and <igni/igni.h> + <igni/short.h>) across gcc, clang, and musl-gcc
+ *    under strict -std=c11 -Wpedantic -Wshadow -Wstrict-prototypes -Werror so
+ *    public SDK headers never regress for external C11 consumers.
+ * 2. Verifies site/studio/sdk_headers.json matches fresh bin/studio-pack-sdk output
+ *    byte-for-byte so public header changes never silently desync #/studio (STUDIO_SDK_DRIFT).
  */
 
 static bool drift_has_tool_in_path_(const char *bin) {
@@ -28,6 +30,107 @@ static bool drift_has_tool_in_path_(const char *bin) {
         p = col + 1;
     }
     return false;
+}
+
+static int drift_cmp_cstr_ptr_(const void *a, const void *b) {
+    const char *const *sa = (const char *const *)a;
+    const char *const *sb = (const char *const *)b;
+    return strcmp(*sa, *sb);
+}
+
+static size_t drift_collect_sorted_headers_(const char *dir_path, char **out, size_t cap) {
+    DIR *d = opendir(dir_path);
+    if (!d) return 0u;
+    size_t n = 0u;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL && n < cap) {
+        size_t nl = strlen(ent->d_name);
+        if (nl < 3u || strcmp(ent->d_name + nl - 2u, ".h") != 0) continue;
+        char *cp = (char *)malloc(nl + 1u);
+        if (!cp) break;
+        memcpy(cp, ent->d_name, nl + 1u);
+        out[n++] = cp;
+    }
+    closedir(d);
+    if (n > 1u) qsort(out, n, sizeof(char *), drift_cmp_cstr_ptr_);
+    return n;
+}
+
+static void check_studio_sdk_drift_(const char *root, const char *tmp_dir) {
+    char pack_bin[512], sdk_json[512];
+    snprintf(pack_bin, sizeof(pack_bin), "%s/bin/studio-pack-sdk", root);
+    snprintf(sdk_json, sizeof(sdk_json), "%s/site/studio/sdk_headers.json", root);
+    if (access(pack_bin, X_OK) != 0) return;
+    if (access(sdk_json, R_OK) != 0) {
+        add_drift("site/studio/sdk_headers.json", 0, "STUDIO_SDK_DRIFT",
+                  "Missing site/studio/sdk_headers.json (run `make studio-sdk`)");
+        return;
+    }
+
+    char core_dir[512], st_dir[512], tmp_json[512];
+    snprintf(core_dir, sizeof(core_dir), "%s/include/igni/core", root);
+    snprintf(st_dir,   sizeof(st_dir),   "%s/src/backends/wasm/studio_inc", root);
+    snprintf(tmp_json, sizeof(tmp_json), "%s/sdk_headers_check.json", tmp_dir);
+
+    char *core_names[128];
+    char *st_names[64];
+    size_t n_core = drift_collect_sorted_headers_(core_dir, core_names, 128u);
+    size_t n_st   = drift_collect_sorted_headers_(st_dir,   st_names,   64u);
+
+    char *argv[220];
+    char *owned[210];
+    size_t n_owned = 0u;
+    int argc = 0;
+    argv[argc++] = pack_bin;
+    argv[argc++] = tmp_json;
+
+    char m_igni[640], m_short[640], m_sys[640];
+    snprintf(m_igni,  sizeof(m_igni),  "usr/include/igni/igni.h=%s/include/igni/igni.h", root);
+    snprintf(m_short, sizeof(m_short), "usr/include/igni/short.h=%s/include/igni/short.h", root);
+    snprintf(m_sys,   sizeof(m_sys),   "usr/include/sys/types.h=%s/src/backends/wasm/studio_inc/sys/types.h", root);
+    argv[argc++] = m_igni;
+    argv[argc++] = m_short;
+
+    for (size_t i = 0u; i < n_core && argc < 216 && n_owned < 208u; i++) {
+        char *m = (char *)malloc(768u);
+        if (!m) break;
+        snprintf(m, 768u, "usr/include/igni/core/%.160s=%.400s/include/igni/core/%.160s",
+                 core_names[i], root, core_names[i]);
+        owned[n_owned++] = m;
+        argv[argc++] = m;
+    }
+    for (size_t i = 0u; i < n_st && argc < 216 && n_owned < 208u; i++) {
+        char *m = (char *)malloc(768u);
+        if (!m) break;
+        snprintf(m, 768u, "usr/include/%.160s=%.400s/src/backends/wasm/studio_inc/%.160s",
+                 st_names[i], root, st_names[i]);
+        owned[n_owned++] = m;
+        argv[argc++] = m;
+    }
+    argv[argc++] = m_sys;
+    argv[argc]   = NULL;
+
+    char obuf[512] = "";
+    if (run_exec_capture(argv, obuf, sizeof(obuf)) != 0) {
+        char msg[512];
+        snprintf(msg, sizeof(msg), "bin/studio-pack-sdk failed during STUDIO_SDK_DRIFT check: %.320s", obuf);
+        add_drift("site/studio/sdk_headers.json", 0, "STUDIO_SDK_DRIFT", msg);
+    } else {
+        size_t cur_len = 0u, fresh_len = 0u;
+        uint8_t *cur_b   = read_file_bytes(sdk_json, &cur_len);
+        uint8_t *fresh_b = read_file_bytes(tmp_json, &fresh_len);
+        if (!cur_b || !fresh_b || cur_len != fresh_len || memcmp(cur_b, fresh_b, cur_len) != 0) {
+            add_drift("site/studio/sdk_headers.json", 0, "STUDIO_SDK_DRIFT",
+                      "site/studio/sdk_headers.json is out of date with public headers (run `make studio-sdk`)");
+        }
+        free(cur_b);
+        free(fresh_b);
+    }
+
+    unlink(tmp_json);
+    for (size_t i = 0u; i < n_owned; i++) free(owned[i]);
+    for (size_t i = 0u; i < n_core;  i++) free(core_names[i]);
+    for (size_t i = 0u; i < n_st;    i++) free(st_names[i]);
 }
 
 static void check_public_sdk_consumer_headers(const char *root) {
@@ -107,6 +210,8 @@ static void check_public_sdk_consumer_headers(const char *root) {
             }
         }
     }
+
+    check_studio_sdk_drift_(root, tmp_dir);
 
     unlink(explicit_c_path);
     unlink(short_c_path);

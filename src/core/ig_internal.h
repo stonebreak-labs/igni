@@ -966,13 +966,16 @@ struct ig_ctx {
     void               (*router_on_chunk_error)(ig_ctx_t *ctx, const char *chunk, const char *err);
     const char        *(*router_chunk_at)(const ig_ctx_t *ctx, uint32_t idx);
 
-    /* Built-in default context menu target snapshot (zero heap allocs, generation-handle safe) */
+    /* Built-in default context menu target snapshot & lazy hooks (NULL when unused: strips ig_comp_menus.c!) */
     ig_doc_t             cmenu_doc;
     ig_node_t            cmenu_node;
     ig_text_change_fn    cmenu_doc_on_change;
     void                *cmenu_doc_ud;
     bool                 cmenu_doc_read_only;
     char                 cmenu_href[512];
+    bool               (*cmenu_is_open_win)(const ig_ctx_t *ctx, ig_win_t win);
+    void               (*cmenu_close_win)(ig_ctx_t *ctx, ig_win_t win);
+    bool               (*cmenu_default_for_node)(ig_ctx_t *ctx, ig_win_t win, float x, float y, ig_node_t target);
 
     /* Optional Core-First Find-in-Page Service (NULL when unused: dead-code strips ig_find.c!) */
     void                *find_head;
@@ -1032,6 +1035,8 @@ struct ig_ctx {
 };
 
 /* ==================== Internal Cross-Module Helpers ==================== */
+
+void ig_cmenu_register_(ig_ctx_t *ctx);
 
 static inline bool ig_node_resolve(const ig_ctx_t *ctx, ig_node_t h, uint32_t *out_idx) {
     if (!ctx || h.raw == 0u) return false;

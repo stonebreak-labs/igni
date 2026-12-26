@@ -406,8 +406,10 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_text_dispatch_(ig_ctx_t *ctx, const char *s
     float ls_em           = spec ? spec->letter_spacing_em : 0.0f;
     bool has_ls           = (ls_em != 0.0f);
     bool has_fg_sig       = spec && !ig_sig_is_null(spec->fg_sig);
+    bool is_sel           = spec && spec->selectable && !spec->non_selectable;
     ig_sig_t fg_s         = has_fg_sig ? spec->fg_sig : IG_SIG_NULL;
     ig_node_t node        = ig_build_text_plain_(ctx, str, spec);
+    if (is_sel)                         ig_node_set_text_selectable(ctx, node, true);
     if (hl >= 1u && hl <= 6u) {
         ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_HEADING);
         ig_a11y_set_heading_level(ctx, node, hl);
@@ -485,10 +487,15 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_card_dispatch_(ig_ctx_t *ctx, const ig_card
 }
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_btn_t *spec) {
-    bool has_rev   = spec && spec->show_on_parent_hover;
-    ig_node_t node = (spec && !ig_sig_is_null(spec->icon_sig))
-                   ? ig_build_button(ctx, spec)
-                   : ig_build_button_plain_(ctx, spec);
+    bool has_rev     = spec && spec->show_on_parent_hover;
+    const char *href = (spec && spec->href && spec->href[0]) ? spec->href : NULL;
+    ig_node_t node;
+    if (spec && !ig_sig_is_null(spec->icon_sig)) {
+        node = ig_build_button(ctx, spec);
+    } else {
+        node = ig_build_button_plain_(ctx, spec);
+        if (href) ig_a11y_set_href(ctx, node, href);
+    }
     if (has_rev) ig_build_attach_hover_reveal_(ctx, node);
     return node;
 }

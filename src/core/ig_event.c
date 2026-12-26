@@ -2363,7 +2363,7 @@ bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32
     ctx->input_mods = mods;
     /* Close any stale open context menu BEFORE hit-testing so it never blocks new menus
      * or suppresses the native browser menu on empty canvas. */
-    ig_win_close_open_menu(ctx, win);
+    if (ctx->cmenu_close_win) ctx->cmenu_close_win(ctx, win);
     ig_vec2_t local = { 0.0f, 0.0f };
     ig_node_t target = ig_hit_test(ctx, win, x, y, &local);
     ig_node_t dispatch_target = !ig_node_is_null(target) ? target : ig_win_root(ctx, win);
@@ -2383,10 +2383,11 @@ bool ig_input_context_menu(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint32
     ev.time_ms = time_ms;
     ig_event_dispatch(ctx, &ev);
 
-    if (ev.prevent_default || ev.stop_propagation || ig_win_has_open_menu(ctx, win)) {
+    if (ev.prevent_default || ev.stop_propagation ||
+        (ctx->cmenu_is_open_win && ctx->cmenu_is_open_win(ctx, win))) {
         return true;
     }
-    return ig_default_context_menu_for_node(ctx, win, x, y, target);
+    return ctx->cmenu_default_for_node ? ctx->cmenu_default_for_node(ctx, win, x, y, target) : false;
 }
 
 static void ig_ev_utf8_encode_cp(uint32_t cp, char *out) {
@@ -2547,7 +2548,8 @@ void ig_input_key_ex(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
             cev.mods    = mods;
             cev.time_ms = time_ms;
             ig_event_dispatch(ctx, &cev);
-            if (cev.prevent_default || cev.stop_propagation || ig_win_has_open_menu(ctx, win)) {
+            if (cev.prevent_default || cev.stop_propagation ||
+                (ctx->cmenu_is_open_win && ctx->cmenu_is_open_win(ctx, win))) {
                 ctx->last_key_consumed = true;
             }
         } else if (key == IG_KEY_TAB && (mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u) {

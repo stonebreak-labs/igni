@@ -336,11 +336,16 @@ ig_node_t ig_build_text_plain_(ig_ctx_t *ctx, const char *str, const ig_text_t *
             ctx->nodes.layout_hot[idx].show_from_bp  = spec->show_from_bp;
             ctx->nodes.layout_hot[idx].show_until_bp = spec->show_until_bp;
         }
-    }
-    if (spec && spec->non_selectable) {
-        ig_node_set_text_selectable(ctx, node, false);
-    } else if (spec && spec->selectable) {
-        ig_node_set_text_selectable(ctx, node, true);
+        if (spec && spec->non_selectable) {
+            ig_node_content_t *c = ig_node_content_ensure(ctx, idx);
+            if (c) {
+                c->selectable     = false;
+                c->non_selectable = true;
+                c->sel_anchor     = 0u;
+                c->sel_cursor     = 0u;
+            }
+            ctx->nodes.style_hot[idx].cursor = (uint8_t)IG_CURSOR_INHERIT;
+        }
     }
     if (spec && spec->fixed_box) {
         ig_node_set_text_fixed_box(ctx, node, true);
@@ -690,7 +695,6 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_a11y_set_states(ctx, node, IG_A11Y_STATE_FOCUSABLE, !init_disabled);
     if (init_disabled) ig_a11y_set_states(ctx, node, IG_A11Y_STATE_DISABLED, true);
     if (has_active_sig) ig_a11y_set_states(ctx, node, IG_A11Y_STATE_PRESSED, init_active);
-    if (has_href) ig_a11y_set_href(ctx, node, spec->href);
     if (spec && spec->a11y_label) ig_a11y_set_label(ctx, node, spec->a11y_label);
     else if (spec && spec->label) ig_a11y_set_label(ctx, node, spec->label);
 
@@ -767,12 +771,15 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
 
 ig_node_t (ig_build_button)(ig_ctx_t *ctx, const ig_btn_t *spec) {
     if (!spec || ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL) {
-        return ig_build_button_plain_(ctx, spec);
+        ig_node_t btn = ig_build_button_plain_(ctx, spec);
+        if (spec && spec->href && spec->href[0]) ig_a11y_set_href(ctx, btn, spec->href);
+        return btn;
     }
     ig_btn_t copy = *spec;
     ig_icon_t ic = (ig_icon_t)ig_sig_get_i32(ctx, spec->icon_sig);
     copy.icon = (ic != IG_ICON_NONE) ? ic : IG_ICON_PLUS;
     ig_node_t btn = ig_build_button_plain_(ctx, &copy);
+    if (spec->href && spec->href[0]) ig_a11y_set_href(ctx, btn, spec->href);
     ig_bind_icon(ctx, ig_node_first_child(ctx, btn), spec->icon_sig);
     return btn;
 }

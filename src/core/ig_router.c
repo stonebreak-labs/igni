@@ -587,8 +587,8 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
         strcmp(rt->cur_path, norm_path) == 0) {
         bool anchor_changed = (strcmp(rt->cur_anchor, norm_anchor) != 0);
         snprintf(rt->cur_anchor, sizeof(rt->cur_anchor), "%s", norm_anchor);
-        if (!ig_win_is_null(rt->win)) {
-            ig_win_close_open_menu(ctx, rt->win);
+        if (!ig_win_is_null(rt->win) && ctx->cmenu_close_win) {
+            ctx->cmenu_close_win(ctx, rt->win);
         }
         if (anchor_changed) {
             if (push_hist) {
@@ -736,8 +736,8 @@ static void ig_router_navigate_once(ig_router_rt_t *rt, const char *raw_path,
     }
 
     /* Dismiss any open context menu before transitioning to a new route */
-    if (!ig_win_is_null(rt->win)) {
-        ig_win_close_open_menu(ctx, rt->win);
+    if (!ig_win_is_null(rt->win) && ctx->cmenu_close_win) {
+        ctx->cmenu_close_win(ctx, rt->win);
     }
 
     /* Dispose outgoing route scope BEFORE updating path_sig / calling on_change so

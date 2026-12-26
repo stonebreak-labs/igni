@@ -2437,6 +2437,7 @@ void ig_node_set_text_selectable(ig_ctx_t *ctx, ig_node_t node, bool selectable)
             c->sel_cursor = 0u;
         }
     }
+    if (selectable) ig_cmenu_register_(ctx);
     ctx->nodes.style_hot[idx].cursor = (uint8_t)(selectable ? IG_CURSOR_TEXT : IG_CURSOR_INHERIT);
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 }

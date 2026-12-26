@@ -658,12 +658,12 @@ M2_SPV_HEADERS := \
 
 PACK_SPV_BIN := $(BIN_DIR)/pack_spv
 
-$(PACK_SPV_BIN): tools/pack_spv.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h | $(BIN_DIR)
+$(PACK_SPV_BIN): tools/pack_spv.c tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h src/backends/vulkan/ig_vk_spv_delta.h | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 tools/pack_spv.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
-$(SHADER_OUT)/ui_sdf_nodual.frag.spv.h: shaders/ui_sdf.frag $(PACK_SPV_BIN) | $(SHADER_OUT)
+$(SHADER_OUT)/ui_sdf_nodual.frag.spv.h: shaders/ui_sdf.frag $(SHADER_OUT)/ui_sdf.frag.spv.h $(PACK_SPV_BIN) | $(SHADER_OUT)
 	$(GLSLC) -Os -DIG_NO_DUAL_SRC -fshader-stage=frag $< -o $(SHADER_OUT)/ui_sdf_nodual.frag.spv
-	./$(PACK_SPV_BIN) $(SHADER_OUT)/ui_sdf_nodual.frag.spv $@ k_ui_sdf_nodual_frag_spv
+	./$(PACK_SPV_BIN) --delta $(SHADER_OUT)/ui_sdf.frag.spv $(SHADER_OUT)/ui_sdf_nodual.frag.spv $@ k_ui_sdf_nodual_frag_spv
 
 $(SHADER_OUT)/%.spv.h: shaders/% $(PACK_SPV_BIN) | $(SHADER_OUT)
 	$(GLSLC) -Os $< -o $(SHADER_OUT)/$*.spv
@@ -1001,7 +1001,7 @@ $(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IGNI_HD
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 CHECK_SDK_DRIFT_BIN := $(BIN_DIR)/check_sdk_drift
-SDK_DRIFT_HDRS      := $(IGNI_DOCTOR_HDRS) tools/igni_doctor_drift.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h tools/igni_drift_sdk_headers.h
+SDK_DRIFT_HDRS      := $(IGNI_DOCTOR_HDRS) tools/igni_doctor_drift.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h tools/igni_drift_sdk_headers.h tools/igni_drift_native.h
 
 $(CHECK_SDK_DRIFT_BIN): tools/check_sdk_drift.c $(SDK_DRIFT_HDRS) $(IGNI_HDR) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) $(OPT) tools/check_sdk_drift.c -o $@
@@ -1363,7 +1363,7 @@ $(REL_SITE_BIN): $(SITE_SRCS) $(SITE_SHADER_HDRS) $(SITE_DATA_BLOB_HDRS) $(WORKB
 	$(REL_CC) $(REL_NAT_FLAGS) examples/flagship_site/main.c $(REL_DIR)/ig_workbench_ui.o $(REL_NAT_OBJS) $(REL_CORE_SITE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) $(REL_OUTLINE_LDFLAG) -Wl,--dynamic-list=$(REL_SITE_DYNSYM) -o $@ $(WL_NO_PNG_LIBS) -ldl
 
 $(REL_NOTES_BIN): examples/notes/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
-	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) $(REL_OUTLINE_LDFLAG) -o $@ $(WL_NO_PNG_LIBS)
+	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
 
 $(REL_SYSMON_BIN): examples/sysmon/main.c $(REL_CORE_OBJ) $(REL_NAT_OBJS) $(REL_OS_LIB) | $(REL_BIN_DIR)
 	$(REL_CC) $(REL_NAT_FLAGS) $< $(REL_NAT_OBJS) $(REL_CORE_OBJ) $(REL_OS_LIB) $(REL_LDFLAGS) -o $@ $(WL_NO_PNG_LIBS)
@@ -1750,8 +1750,8 @@ $(STUDIO_SDK_JSON): $(STUDIO_PACK_BIN) $(CORE_HEADERS) $(STUDIO_INC_HDRS)
 	./$(STUDIO_PACK_BIN) $@ \
 		usr/include/igni/igni.h=include/igni/igni.h \
 		usr/include/igni/short.h=include/igni/short.h \
-		$(foreach f,$(wildcard include/igni/core/*.h),usr/include/igni/core/$(notdir $(f))=$(f)) \
-		$(foreach f,$(wildcard src/backends/wasm/studio_inc/*.h),usr/include/$(notdir $(f))=$(f)) \
+		$(foreach f,$(sort $(wildcard include/igni/core/*.h)),usr/include/igni/core/$(notdir $(f))=$(f)) \
+		$(foreach f,$(sort $(wildcard src/backends/wasm/studio_inc/*.h)),usr/include/$(notdir $(f))=$(f)) \
 		usr/include/sys/types.h=src/backends/wasm/studio_inc/sys/types.h
 
 studio-sdk: $(STUDIO_SDK_JSON)
@@ -2293,7 +2293,7 @@ test-v5-m3-typography: $(TEST_V5_M3_TYPO_BIN) $(TEST_V5_M3_TYPO_CLANG) $(TEST_V5
 	./$(TEST_V5_M3_TYPO_VK)
 
 # ── v0.5.0-M3 Item 15: Native & OLED Text Clarity Quantitative & Visual Regression Suite ─
-$(TEST_V5_M3_OLED_BIN): tests/test_v5_m3_oled_text.c tools/ig_minipng.c tools/ig_minipng.h $(FULL_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) include/igni/backends/vulkan/ig_text_atlas.h include/igni/backends/wayland/ig_wayland.h | $(BIN_DIR)
+$(TEST_V5_M3_OLED_BIN): tests/test_v5_m3_oled_text.c tools/ig_minipng.c tools/ig_minipng.h src/backends/vulkan/ig_vk_spv_delta.h $(M2_SPV_HEADERS) $(FULL_LIB) $(CORE_HEADERS) $(CORE_INTERNAL) include/igni/backends/vulkan/ig_text_atlas.h include/igni/backends/wayland/ig_wayland.h | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) tests/test_v5_m3_oled_text.c tools/ig_minipng.c $(FULL_LIB) -o $@ $(WL_LIBS) -ldl
 
 $(TEST_V5_M3_OLED_ASAN): tests/test_v5_m3_oled_text.c tools/ig_minipng.c tools/ig_minipng.h src/backends/vulkan/ig_text_atlas.c src/backends/vulkan/ig_text_fallback.h src/backends/vulkan/ig_vk.c $(wildcard src/backends/vulkan/ig_vk_*.h) src/backends/wayland/ig_wayland.c src/backends/wayland/ig_wayland_fit.h src/backends/wayland/ig_wayland_subpixel.h src/backends/wayland/ig_wayland_pacing.h src/backends/wayland/ig_wayland_ime.h src/backends/wayland/ig_wayland_chaos.h src/backends/wayland/ig_linux_os.c $(PROTO_SRCS) $(M2_SPV_HEADERS) $(ASAN_CORE_OBJ) | $(BIN_DIR)

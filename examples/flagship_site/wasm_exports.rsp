@@ -73,6 +73,7 @@
 --export-if-defined=ig_build_card
 --export-if-defined=ig_build_spacer
 --export-if-defined=ig_build_text
+--export-if-defined=ig_build_text_plain_
 --export-if-defined=ig_build_text_bind
 --export-if-defined=ig_build_prose
 --export-if-defined=ig_build_icon
@@ -129,6 +130,8 @@
 --export-if-defined=ig_node_set_vector
 --export-if-defined=ig_node_set_vector_viewbox
 --export-if-defined=ig_node_on
+--export-if-defined=ig_node_set_text_selectable
+--export-if-defined=ig_a11y_set_href
 --export-if-defined=ig_a11y_set_label
 --export-if-defined=ig_a11y_set_states
 --export-if-defined=ig_focus_set

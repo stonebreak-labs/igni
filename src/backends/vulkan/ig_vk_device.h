@@ -617,7 +617,10 @@ static bool vk_init_pipelines(ig_vk_t *v) {
     VkShaderModule sdf_vs = vk_shader_mod_z(v->device, k_ui_sdf_vert_spv_z, sizeof(k_ui_sdf_vert_spv_z), k_ui_sdf_vert_spv_raw_size);
     VkShaderModule sdf_fs = v->has_dual_src_blend
         ? vk_shader_mod_z(v->device, k_ui_sdf_frag_spv_z, sizeof(k_ui_sdf_frag_spv_z), k_ui_sdf_frag_spv_raw_size)
-        : vk_shader_mod_z(v->device, k_ui_sdf_nodual_frag_spv_z, sizeof(k_ui_sdf_nodual_frag_spv_z), k_ui_sdf_nodual_frag_spv_raw_size);
+        : vk_shader_mod_delta_z(v->device,
+                                k_ui_sdf_frag_spv_z, sizeof(k_ui_sdf_frag_spv_z), k_ui_sdf_frag_spv_raw_size,
+                                k_ui_sdf_nodual_frag_spv_delta_z, sizeof(k_ui_sdf_nodual_frag_spv_delta_z),
+                                k_ui_sdf_nodual_frag_spv_delta_raw_size, k_ui_sdf_nodual_frag_spv_raw_size);
     VkPipelineShaderStageCreateInfo sdf_stages[2] = {
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT,   .module = sdf_vs, .pName = "main" },
         { .sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = sdf_fs, .pName = "main" },

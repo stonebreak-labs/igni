@@ -160,6 +160,7 @@ void ig_a11y_set_href(ig_ctx_t *ctx, ig_node_t node, const char *href) {
     if (!a->href && !v) return;
     ig_mem_free(&ctx->alloc, a->href);
     a->href = v ? ig_strdup_alloc(&ctx->alloc, v) : NULL;
+    if (v) ig_cmenu_register_(ctx);
     ctx->nodes.dirty[idx] |= IG_DIRTY_A11Y;
     ig_a11y_push_change(ctx, IG_A11Y_CHG_UPDATED, node, ig_node_parent(ctx, node), a->role, a->states);
 }

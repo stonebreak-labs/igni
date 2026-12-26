@@ -70,6 +70,7 @@ static void ig_cblk_copy(ig_ev_t *ev, void *ud) {
 }
 
 ig_node_t ig_build_code_block_spec(ig_ctx_t *ctx, const ig_code_block_t *spec) {
+    ig_cmenu_register_(ctx);
     const char *code = (spec && spec->code) ? spec->code : "";
     ig_lang_t  lang = spec ? spec->lang : IG_LANG_NONE;
     const char *lname = (spec && spec->lang_name && spec->lang_name[0]) ? spec->lang_name : NULL;
@@ -470,6 +471,7 @@ ig_node_t ig_build_shader_canvas(ig_ctx_t *ctx, ig_node_t parent,
 
 ig_node_t ig_build_prose(ig_ctx_t *ctx, const ig_prose_t *spec) {
     if (!ctx) return IG_NODE_NULL;
+    if (!spec || !spec->non_selectable) ig_cmenu_register_(ctx);
     const char *src = (spec && spec->text) ? spec->text : "";
     size_t src_len = strlen(src);
 

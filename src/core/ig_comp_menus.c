@@ -561,6 +561,7 @@ static void cmenu_cleanup(void *ud) {
 
 ig_context_menu_t *ig_context_menu_create(ig_ctx_t *ctx, ig_win_t win) {
     if (!ctx) return NULL;
+    ig_cmenu_register_(ctx);
     ig_node_t wroot = ig_win_root(ctx, win);
     if (ig_node_is_null(wroot)) return NULL;
     ig_context_menu_t *m = (ig_context_menu_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_context_menu_t));
@@ -625,9 +626,17 @@ bool ig_context_menu_is_open(const ig_context_menu_t *menu) {
 }
 
 
+void ig_cmenu_register_(ig_ctx_t *ctx) {
+    if (!ctx) return;
+    ctx->cmenu_is_open_win      = ig_win_has_open_menu;
+    ctx->cmenu_close_win        = ig_win_close_open_menu;
+    ctx->cmenu_default_for_node = ig_default_context_menu_for_node;
+}
+
 ig_context_menu_t *ig_win_menu(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;
     if (!ig_win_resolve(ctx, win, &widx)) return NULL;
+    ig_cmenu_register_(ctx);
     if (ctx->wins.svc_menu[widx]) {
         ig_context_menu_t *m = (ig_context_menu_t *)ctx->wins.svc_menu[widx];
         ig_node_t proot = ig_comp_resolve_builder_portal_root(ctx, m->win_root);
