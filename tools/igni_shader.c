@@ -501,10 +501,143 @@ static int cmd_shader_init(int argc, char **argv) {
     return 0;
 }
 
+/* ==================== SH011: Non-Monotonic Time * Dynamic Param Phase Check ==================== */
+
+typedef struct { int line, col; const char *s; size_t len; uint8_t kind; } sh_tok_t;
+
+static bool sh_teq(const sh_tok_t *t, const char *s) {
+    size_t l = strlen(s); return t->len == l && memcmp(t->s, s, l) == 0;
+}
+
+static bool sh_vars_op(const sh_tok_t *t, char v[][48], size_t *n, size_t mx, bool add) {
+    if (t->kind != 1u || t->len == 0u || t->len >= 48u) return false;
+    for (size_t i = 0u; i < *n; i++)
+        if (strlen(v[i]) == t->len && memcmp(v[i], t->s, t->len) == 0) return true;
+    if (add && *n < mx) { memcpy(v[*n], t->s, t->len); v[(*n)++][t->len] = '\0'; }
+    return false;
+}
+
+static void sh_mark_ok(const char *s, size_t cs, size_t ce, int l0, int l1, bool **ok, size_t *cap) {
+    for (size_t q = cs; q + 10u <= ce; q++) {
+        if (memcmp(s + q, "sh-lint-ok", 10u) != 0) continue;
+        if ((size_t)l1 >= *cap) {
+            size_t nc = (size_t)l1 + 128u;
+            bool *nb = (bool *)realloc(*ok, nc * sizeof(bool));
+            if (!nb) return;
+            memset(nb + *cap, 0, (nc - *cap) * sizeof(bool));
+            *ok = nb; *cap = nc;
+        }
+        for (int ln = l0; ln <= l1 && (size_t)ln < *cap; ln++) (*ok)[ln] = true;
+        return;
+    }
+}
+
+static bool sh_span_has(const sh_tok_t *tk, size_t a, size_t b, char v[][48], size_t vn, bool tm) {
+    for (size_t i = a; i < b; i++) {
+        if (tk[i].kind != 1u || (i > a && tk[i - 1u].kind == 2u && sh_teq(&tk[i - 1u], "."))) continue;
+        if (tm && sh_teq(&tk[i], "u_time_dpi") && i + 2u < b && sh_teq(&tk[i + 1u], ".") &&
+            tk[i + 2u].kind == 1u && (tk[i + 2u].s[0] == 'x' || tk[i + 2u].s[0] == 'r')) return true;
+        if ((!tm && sh_teq(&tk[i], "u_params")) || sh_vars_op(&tk[i], v, &vn, 0u, false)) return true;
+    }
+    return false;
+}
+
+static size_t sh_mul_edge(const sh_tok_t *tk, size_t n, size_t idx, int dir) {
+    int pd = 0, bd = 0;
+    size_t p = (dir < 0) ? idx : (idx + 1u);
+    while ((dir < 0) ? (p > 0u) : (p < n)) {
+        const sh_tok_t *t = &tk[(dir < 0) ? (p - 1u) : p];
+        if (t->kind == 2u && t->len == 1u) {
+            char c = t->s[0];
+            if (c == ((dir < 0) ? ')' : '('))      pd++;
+            else if (c == ((dir < 0) ? ']' : '[')) bd++;
+            else if (c == ((dir < 0) ? '(' : ')')) { if (pd == 0) break; pd--; }
+            else if (c == ((dir < 0) ? '[' : ']')) { if (bd == 0) break; bd--; }
+            else if (pd == 0 && bd == 0 && strchr(";{},=+-*/?:<>&|", c) != NULL) break;
+        } else if (pd == 0 && bd == 0 && (t->kind == 2u || (t->kind == 1u && sh_teq(t, "return")))) break;
+        p = (size_t)((ptrdiff_t)p + dir);
+    }
+    return p;
+}
+
+static void sh_check_phase_modulation(const char *file, const char *src, size_t len,
+                                      sh_diags_t *diags, bool strict) {
+    size_t cap = 512u, n = 0u, ok_cap = 256u;
+    sh_tok_t *tk = (sh_tok_t *)malloc(cap * sizeof(sh_tok_t));
+    bool *ok_ln = (bool *)calloc(ok_cap, sizeof(bool));
+    if (!tk || !ok_ln) { free(tk); free(ok_ln); return; }
+
+    int line = 1, col = 1;
+    for (size_t pos = 0u; pos < len; ) {
+        unsigned char c = (unsigned char)src[pos];
+        if (c == '\n') { line++; col = 1; pos++; continue; }
+        if (isspace(c)) { col++; pos++; continue; }
+        if (pos + 1u < len && src[pos] == '/' && (src[pos + 1u] == '/' || src[pos + 1u] == '*')) {
+            int l0 = line; bool blk = (src[pos + 1u] == '*');
+            size_t cs = pos + 2u; pos += 2u; col += 2;
+            while (pos < len && (blk ? !(pos + 1u < len && src[pos] == '*' && src[pos + 1u] == '/') : src[pos] != '\n')) {
+                if (src[pos++] == '\n') { line++; col = 1; } else col++;
+            }
+            sh_mark_ok(src, cs, pos, l0, line, &ok_ln, &ok_cap);
+            if (blk && pos + 1u < len) { pos += 2u; col += 2; }
+            continue;
+        }
+        if (n >= cap) {
+            sh_tok_t *nt = (sh_tok_t *)realloc(tk, (cap *= 2u) * sizeof(sh_tok_t));
+            if (!nt) break;
+            tk = nt;
+        }
+        size_t s = pos; int sc = col;
+        if (isalpha(c) || c == '_') {
+            while (pos < len && (isalnum((unsigned char)src[pos]) || src[pos] == '_')) { pos++; col++; }
+            tk[n++] = (sh_tok_t){ line, sc, src + s, pos - s, 1u };
+        } else if (isdigit(c)) {
+            while (pos < len && (isalnum((unsigned char)src[pos]) || src[pos] == '.')) { pos++; col++; }
+            tk[n++] = (sh_tok_t){ line, sc, src + s, pos - s, 0u };
+        } else {
+            size_t tl = (pos + 1u < len && ((src[pos + 1u] == '=' && strchr("=!<>", src[pos])) ||
+                         (src[pos] == '&' && src[pos + 1u] == '&') || (src[pos] == '|' && src[pos + 1u] == '|'))) ? 2u : 1u;
+            tk[n++] = (sh_tok_t){ line, sc, src + pos, tl, 2u };
+            pos += tl; col += (int)tl;
+        }
+    }
+
+    char dvars[64][48], tvars[32][48];
+    size_t dcnt = 0u, tcnt = 0u;
+    int last_ln = -1;
+    for (size_t i = 0u; i < n; i++) {
+        if (tk[i].kind == 2u && sh_teq(&tk[i], "=") && i > 0u && tk[i - 1u].kind == 1u) {
+            size_t end = i + 1u; int pd = 0;
+            while (end < n) {
+                if (tk[end].kind == 2u && sh_teq(&tk[end], "(")) pd++;
+                else if (tk[end].kind == 2u && sh_teq(&tk[end], ")") && pd > 0) pd--;
+                else if (pd == 0 && tk[end].kind == 2u && tk[end].len == 1u && strchr(";{}", tk[end].s[0])) break;
+                end++;
+            }
+            if (sh_span_has(tk, i + 1u, end, dvars, dcnt, false)) sh_vars_op(&tk[i - 1u], dvars, &dcnt, 64u, true);
+            else if (sh_span_has(tk, i + 1u, end, tvars, tcnt, true)) sh_vars_op(&tk[i - 1u], tvars, &tcnt, 32u, true);
+        } else if (tk[i].kind == 2u && sh_teq(&tk[i], "*")) {
+            int ln = tk[i].line;
+            if ((ln > 0 && (size_t)ln < ok_cap && ok_ln[ln]) || ln == last_ln) continue;
+            size_t la = sh_mul_edge(tk, n, i, -1), rb = sh_mul_edge(tk, n, i, 1);
+            bool bad = (sh_span_has(tk, la, i, tvars, tcnt, true) && sh_span_has(tk, i + 1u, rb, dvars, dcnt, false)) ||
+                       (sh_span_has(tk, la, i, dvars, dcnt, false) && sh_span_has(tk, i + 1u, rb, tvars, tcnt, true));
+            if (bad) {
+                diag_add(diags, file, ln, tk[i].col, !strict, "SH011",
+                         "Multiplying u_time_dpi.x by dynamic u_params[...] causes backward phase jumps when speed or audio modulates",
+                         "Integrate monotonic phase in C via ig_phase_step() / ig_phase_accum_t (ig_smooth.h) and pass wrapped phase in u_params, or suppress with /* sh-lint-ok */.");
+                last_ln = ln;
+            }
+        }
+    }
+    free(tk); free(ok_ln);
+}
+
 /* ==================== Subcommand: `igni shader check` ==================== */
 
 static int cmd_shader_check(int argc, char **argv) {
     bool json = false;
+    bool strict = false;
     const char *files[128];
     int nfiles = 0;
     bool end_opts = false;
@@ -512,12 +645,13 @@ static int cmd_shader_check(int argc, char **argv) {
         if (!end_opts && argv[i][0] == '-') {
             if (strcmp(argv[i], "--") == 0) end_opts = true;
             else if (strcmp(argv[i], "--json") == 0) json = true;
+            else if (strcmp(argv[i], "--strict") == 0) strict = true;
         } else if (nfiles < 128) {
             files[nfiles++] = argv[i];
         }
     }
     if (nfiles == 0) {
-        fprintf(stderr, "Usage: igni shader check [--json] <files...>\n");
+        fprintf(stderr, "Usage: igni shader check [--json] [--strict] <files...>\n");
         return 2;
     }
 
@@ -535,6 +669,7 @@ static int cmd_shader_check(int argc, char **argv) {
         (void)ig_shader_transpile_glsl((const char *)raw, slen, files[fi], false, &tres);
         diags_append_transpile(&diags, files[fi], &tres);
         ig_shader_transpile_result_free(&tres);
+        sh_check_phase_modulation(files[fi], (const char *)raw, slen, &diags, strict);
         free(raw);
     }
 
@@ -559,18 +694,114 @@ static int cmd_shader_check(int argc, char **argv) {
 
 /* ==================== Subcommand: `igni shader compile` ==================== */
 
-static int cmd_shader_compile(int argc, char **argv) {
-    const char *in_path  = NULL;
-    const char *out_path = NULL;
-    const char *prefix   = NULL;
-    bool json           = false;
-    bool no_spv         = false;
-    bool no_deflate     = false;
-    bool deflate_wasm   = false; /* Default: DEFLATE SPIR-V for native, plain minified WGSL/WebGL2 for Brotli-served WASM */
-    bool embed_source   = false;
-    bool wasm_from_glsl = false;
+typedef struct {
+    const char *in_path, *pfx_lo, *pfx_hi;
+    const uint8_t *raw, *spv_raw, *wgsl_z, *gl2_z, *spv_z;
+    size_t src_len, spv_raw_len, wgsl_zlen, gl2_zlen, spv_zlen;
+    const ig_shader_transpile_result_t *tres;
+    bool embed_source, wasm_from_glsl, use_wgsl_z, use_gl2_z, use_spv_z;
+} sh_hdr_emit_t;
 
-    bool end_opts = false;
+static void sh_emit_compiled_header(FILE *fp, const sh_hdr_emit_t *e) {
+    char safe_in[512], sym[160];
+    sanitize_comment_str(e->in_path, safe_in, sizeof(safe_in));
+    fprintf(fp,
+            "/* AUTO-GENERATED by `igni shader compile` from %s — DO NOT EDIT. */\n"
+            "#ifndef IGNI_SHADER_%s_H\n#define IGNI_SHADER_%s_H\n\n#include <igni/core/ig_shader.h>\n\n",
+            safe_in, e->pfx_hi, e->pfx_hi);
+    if (e->embed_source) {
+        fprintf(fp, "/* Canonical GLSL 450 source: %zu B */\n", e->src_len);
+        snprintf(sym, sizeof(sym), "k_%s_glsl450", e->pfx_lo);
+        emit_cstr_bytes(fp, sym, (const char *)e->raw, e->src_len);
+        fputc('\n', fp);
+    }
+    fputs("#ifdef __wasm__\n", fp);
+    if (e->wasm_from_glsl) {
+        fprintf(fp, "/* WASM single-source mode (--wasm-from-glsl): transpile k_%s_glsl450 via ig_shader_register_glsl() */\n", e->pfx_lo);
+    } else {
+        if (e->use_wgsl_z) {
+            fprintf(fp, "/* WebGPU WGSL: min %zu B -> DEFLATE %zu B */\n", e->tres->wgsl_len, e->wgsl_zlen);
+            snprintf(sym, sizeof(sym), "k_%s_wgsl_z", e->pfx_lo);
+            emit_u8_array(fp, sym, e->wgsl_z, e->wgsl_zlen);
+            fprintf(fp, "#define K_%s_WGSL_RAW_SIZE %zuu\n\n", e->pfx_hi, e->tres->wgsl_len);
+        } else {
+            fprintf(fp, "/* WebGPU WGSL: raw minified %zu B */\n", e->tres->wgsl_len);
+            snprintf(sym, sizeof(sym), "k_%s_wgsl", e->pfx_lo);
+            emit_cstr_bytes(fp, sym, e->tres->wgsl, e->tres->wgsl_len);
+            fputc('\n', fp);
+        }
+        if (e->use_gl2_z) {
+            fprintf(fp, "/* WebGL2 GLSL ES 3.00: min %zu B -> DEFLATE %zu B */\n", e->tres->webgl2_len, e->gl2_zlen);
+            snprintf(sym, sizeof(sym), "k_%s_webgl2_z", e->pfx_lo);
+            emit_u8_array(fp, sym, e->gl2_z, e->gl2_zlen);
+            fprintf(fp, "#define K_%s_WEBGL2_RAW_SIZE %zuu\n", e->pfx_hi, e->tres->webgl2_len);
+        } else {
+            fprintf(fp, "/* WebGL2 GLSL ES 3.00: raw minified %zu B */\n", e->tres->webgl2_len);
+            snprintf(sym, sizeof(sym), "k_%s_webgl2", e->pfx_lo);
+            emit_cstr_bytes(fp, sym, e->tres->webgl2, e->tres->webgl2_len);
+        }
+    }
+    fputs("#else\n", fp);
+    if (e->spv_raw && e->spv_raw_len > 0u) {
+        if (e->use_spv_z) {
+            fprintf(fp, "/* Vulkan SPIR-V: raw %zu B -> DEFLATE %zu B */\n", e->spv_raw_len, e->spv_zlen);
+            snprintf(sym, sizeof(sym), "k_%s_spv_z", e->pfx_lo);
+            emit_u8_array(fp, sym, e->spv_z, e->spv_zlen);
+            fprintf(fp, "#define K_%s_SPV_RAW_SIZE %zuu\n", e->pfx_hi, e->spv_raw_len);
+        } else {
+            fprintf(fp, "/* Vulkan SPIR-V: raw %zu B */\n", e->spv_raw_len);
+            snprintf(sym, sizeof(sym), "k_%s_spv", e->pfx_lo);
+            emit_spv_words(fp, sym, e->spv_raw, e->spv_raw_len);
+        }
+    } else {
+        fputs("/* Vulkan SPIR-V skipped (--no-spv) */\n", fp);
+    }
+    fputs("#endif\n\n", fp);
+    fprintf(fp, "static inline ig_shader_desc_t ig_shader_desc_%s(const char *name) {\n"
+                "    ig_shader_desc_t d = {\n        .name = name,\n", e->pfx_lo);
+    if (e->embed_source && !e->wasm_from_glsl)
+        fprintf(fp, "        .glsl450_src         = k_%s_glsl450,\n", e->pfx_lo);
+    fputs("#ifdef __wasm__\n", fp);
+    if (e->wasm_from_glsl) {
+        fprintf(fp, "        .glsl450_src         = k_%s_glsl450,\n", e->pfx_lo);
+    } else {
+        if (e->use_wgsl_z) {
+            fprintf(fp, "        .wgsl_deflate        = k_%s_wgsl_z,\n"
+                        "        .wgsl_deflate_size   = (uint32_t)sizeof(k_%s_wgsl_z),\n"
+                        "        .wgsl_raw_size       = K_%s_WGSL_RAW_SIZE,\n", e->pfx_lo, e->pfx_lo, e->pfx_hi);
+        } else {
+            fprintf(fp, "        .wgsl_src            = k_%s_wgsl,\n", e->pfx_lo);
+        }
+        if (e->use_gl2_z) {
+            fprintf(fp, "        .webgl2_deflate      = k_%s_webgl2_z,\n"
+                        "        .webgl2_deflate_size = (uint32_t)sizeof(k_%s_webgl2_z),\n"
+                        "        .webgl2_raw_size     = K_%s_WEBGL2_RAW_SIZE,\n", e->pfx_lo, e->pfx_lo, e->pfx_hi);
+        } else {
+            fprintf(fp, "        .glsl_es300_src      = k_%s_webgl2,\n", e->pfx_lo);
+        }
+    }
+    fputs("#else\n", fp);
+    if (e->wasm_from_glsl)
+        fprintf(fp, "        .glsl450_src         = k_%s_glsl450,\n", e->pfx_lo);
+    if (e->spv_raw && e->spv_raw_len > 0u) {
+        if (e->use_spv_z) {
+            fprintf(fp, "        .spv_deflate         = k_%s_spv_z,\n"
+                        "        .spv_deflate_size    = (uint32_t)sizeof(k_%s_spv_z),\n"
+                        "        .spv_raw_size        = K_%s_SPV_RAW_SIZE,\n", e->pfx_lo, e->pfx_lo, e->pfx_hi);
+        } else {
+            fprintf(fp, "        .spirv_words         = k_%s_spv,\n"
+                        "        .spirv_word_count    = (uint32_t)(sizeof(k_%s_spv) / sizeof(k_%s_spv[0])),\n",
+                    e->pfx_lo, e->pfx_lo, e->pfx_lo);
+        }
+    }
+    fprintf(fp, "#endif\n    };\n    return d;\n}\n\n#endif /* IGNI_SHADER_%s_H */\n", e->pfx_hi);
+}
+
+static int cmd_shader_compile(int argc, char **argv) {
+    const char *in_path = NULL, *out_path = NULL, *prefix = NULL;
+    bool json = false, no_spv = false, no_deflate = false, deflate_wasm = false;
+    bool embed_source = false, wasm_from_glsl = false, end_opts = false;
+
     for (int i = 0; i < argc; i++) {
         if (!end_opts && argv[i][0] == '-') {
             if (strcmp(argv[i], "--") == 0)                        end_opts = true;
@@ -587,7 +818,6 @@ static int cmd_shader_compile(int argc, char **argv) {
             in_path = argv[i];
         }
     }
-
     if (!in_path || !out_path || !prefix) {
         fprintf(stderr, "Usage: igni shader compile [--json] <in.frag> --out <out.h> --prefix <NAME> [--no-spv] [--deflate-wasm] [--no-deflate] [--embed-source] [--wasm-from-glsl]\n");
         return 2;
@@ -595,183 +825,53 @@ static int cmd_shader_compile(int argc, char **argv) {
 
     sh_diags_t diags;
     diags_init(&diags);
-
     ig_shader_transpile_result_t tres;
     memset(&tres, 0, sizeof(tres));
     uint8_t *raw = NULL, *spv_raw = NULL, *wgsl_z = NULL, *gl2_z = NULL, *spv_z = NULL;
-    size_t   src_len = 0u, spv_raw_len = 0u, wgsl_zlen = 0u, gl2_zlen = 0u, spv_zlen = 0u;
-    bool     use_wgsl_z = false, use_gl2_z = false, use_spv_z = false;
-    int      rc = 1;
+    size_t src_len = 0u, spv_raw_len = 0u, wgsl_zlen = 0u, gl2_zlen = 0u, spv_zlen = 0u;
+    bool use_wgsl_z = false, use_gl2_z = false, use_spv_z = false;
+    int rc = 1;
 
     raw = read_whole_file(in_path, &src_len);
-    if (!raw) {
-        diag_add(&diags, in_path, 1, 1, false, "SH000", "cannot read input shader file", "");
-        goto fail;
-    }
-
+    if (!raw) { diag_add(&diags, in_path, 1, 1, false, "SH000", "cannot read input shader file", ""); goto fail; }
     bool transpiled = ig_shader_transpile_glsl((const char *)raw, src_len, in_path, true, &tres);
     diags_append_transpile(&diags, in_path, &tres);
     if (!transpiled || diags.errors > 0u || !tres.wgsl || !tres.webgl2) goto fail;
 
-    /* Compile Vulkan SPIR-V via direct fork/exec glslc -Os */
-    if (!no_spv) {
-        compile_spirv_glslc(in_path, &spv_raw, &spv_raw_len, &diags);
-    }
+    if (!no_spv) compile_spirv_glslc(in_path, &spv_raw, &spv_raw_len, &diags);
     if (diags.errors > 0u) goto fail;
 
-    /* DEFLATE compress & roundtrip-verify */
     if (!no_deflate) {
         if (deflate_wasm && !wasm_from_glsl) {
             if (deflate_and_verify((const uint8_t *)tres.wgsl, tres.wgsl_len, &wgsl_z, &wgsl_zlen) &&
-                wgsl_zlen < tres.wgsl_len) {
-                use_wgsl_z = true;
-            }
+                wgsl_zlen < tres.wgsl_len) use_wgsl_z = true;
             if (deflate_and_verify((const uint8_t *)tres.webgl2, tres.webgl2_len, &gl2_z, &gl2_zlen) &&
-                gl2_zlen < tres.webgl2_len) {
-                use_gl2_z = true;
-            }
+                gl2_zlen < tres.webgl2_len) use_gl2_z = true;
         }
         if (spv_raw && spv_raw_len > 0u &&
             deflate_and_verify(spv_raw, spv_raw_len, &spv_z, &spv_zlen) &&
-            spv_zlen < spv_raw_len) {
-            use_spv_z = true;
-        }
+            spv_zlen < spv_raw_len) use_spv_z = true;
     }
 
     char pfx_lo[96], pfx_hi[96];
     sanitize_ident(prefix, pfx_lo, sizeof(pfx_lo), false);
     sanitize_ident(prefix, pfx_hi, sizeof(pfx_hi), true);
-
     FILE *fp = fopen(out_path, "wb");
-    if (!fp) {
-        diag_add(&diags, out_path, 1, 1, false, "SH022", "cannot open output header for writing", strerror(errno));
-        goto fail;
-    }
+    if (!fp) { diag_add(&diags, out_path, 1, 1, false, "SH022", "cannot open output header for writing", strerror(errno)); goto fail; }
+
+    sh_hdr_emit_t em = {
+        .in_path = in_path, .pfx_lo = pfx_lo, .pfx_hi = pfx_hi,
+        .raw = raw, .spv_raw = spv_raw, .wgsl_z = wgsl_z, .gl2_z = gl2_z, .spv_z = spv_z,
+        .src_len = src_len, .spv_raw_len = spv_raw_len, .wgsl_zlen = wgsl_zlen, .gl2_zlen = gl2_zlen, .spv_zlen = spv_zlen,
+        .tres = &tres, .embed_source = embed_source, .wasm_from_glsl = wasm_from_glsl,
+        .use_wgsl_z = use_wgsl_z, .use_gl2_z = use_gl2_z, .use_spv_z = use_spv_z
+    };
+    sh_emit_compiled_header(fp, &em);
+    fclose(fp);
 
     size_t wgsl_out_sz = wasm_from_glsl ? 0u : (use_wgsl_z ? wgsl_zlen : (tres.wgsl_len + 1u));
     size_t gl2_out_sz  = wasm_from_glsl ? 0u : (use_gl2_z  ? gl2_zlen  : (tres.webgl2_len + 1u));
     size_t spv_out_sz  = spv_raw ? (use_spv_z ? spv_zlen : spv_raw_len) : 0u;
-
-    char safe_banner_in[512];
-    sanitize_comment_str(in_path, safe_banner_in, sizeof(safe_banner_in));
-    fprintf(fp,
-            "/* AUTO-GENERATED by `igni shader compile` from %s — DO NOT EDIT. */\n"
-            "#ifndef IGNI_SHADER_%s_H\n"
-            "#define IGNI_SHADER_%s_H\n\n"
-            "#include <igni/core/ig_shader.h>\n\n",
-            safe_banner_in, pfx_hi, pfx_hi);
-
-    char sym[160];
-    if (embed_source) {
-        fprintf(fp, "/* Canonical GLSL 450 source: %zu B */\n", src_len);
-        snprintf(sym, sizeof(sym), "k_%s_glsl450", pfx_lo);
-        emit_cstr_bytes(fp, sym, (const char *)raw, src_len);
-        fputc('\n', fp);
-    }
-
-    fputs("#ifdef __wasm__\n", fp);
-    if (wasm_from_glsl) {
-        fprintf(fp, "/* WASM single-source mode (--wasm-from-glsl): transpile k_%s_glsl450 via ig_shader_register_glsl() */\n", pfx_lo);
-    } else {
-        if (use_wgsl_z) {
-            fprintf(fp, "/* WebGPU WGSL: min %zu B -> DEFLATE %zu B */\n", tres.wgsl_len, wgsl_zlen);
-            snprintf(sym, sizeof(sym), "k_%s_wgsl_z", pfx_lo);
-            emit_u8_array(fp, sym, wgsl_z, wgsl_zlen);
-            fprintf(fp, "#define K_%s_WGSL_RAW_SIZE %zuu\n\n", pfx_hi, tres.wgsl_len);
-        } else {
-            fprintf(fp, "/* WebGPU WGSL: raw minified %zu B */\n", tres.wgsl_len);
-            snprintf(sym, sizeof(sym), "k_%s_wgsl", pfx_lo);
-            emit_cstr_bytes(fp, sym, tres.wgsl, tres.wgsl_len);
-            fputc('\n', fp);
-        }
-
-        if (use_gl2_z) {
-            fprintf(fp, "/* WebGL2 GLSL ES 3.00: min %zu B -> DEFLATE %zu B */\n", tres.webgl2_len, gl2_zlen);
-            snprintf(sym, sizeof(sym), "k_%s_webgl2_z", pfx_lo);
-            emit_u8_array(fp, sym, gl2_z, gl2_zlen);
-            fprintf(fp, "#define K_%s_WEBGL2_RAW_SIZE %zuu\n", pfx_hi, tres.webgl2_len);
-        } else {
-            fprintf(fp, "/* WebGL2 GLSL ES 3.00: raw minified %zu B */\n", tres.webgl2_len);
-            snprintf(sym, sizeof(sym), "k_%s_webgl2", pfx_lo);
-            emit_cstr_bytes(fp, sym, tres.webgl2, tres.webgl2_len);
-        }
-    }
-
-    fputs("#else\n", fp);
-    if (spv_raw && spv_raw_len > 0u) {
-        if (use_spv_z) {
-            fprintf(fp, "/* Vulkan SPIR-V: raw %zu B -> DEFLATE %zu B */\n", spv_raw_len, spv_zlen);
-            snprintf(sym, sizeof(sym), "k_%s_spv_z", pfx_lo);
-            emit_u8_array(fp, sym, spv_z, spv_zlen);
-            fprintf(fp, "#define K_%s_SPV_RAW_SIZE %zuu\n", pfx_hi, spv_raw_len);
-        } else {
-            fprintf(fp, "/* Vulkan SPIR-V: raw %zu B */\n", spv_raw_len);
-            snprintf(sym, sizeof(sym), "k_%s_spv", pfx_lo);
-            emit_spv_words(fp, sym, spv_raw, spv_raw_len);
-        }
-    } else {
-        fputs("/* Vulkan SPIR-V skipped (--no-spv) */\n", fp);
-    }
-    fputs("#endif\n\n", fp);
-
-    fprintf(fp,
-            "static inline ig_shader_desc_t ig_shader_desc_%s(const char *name) {\n"
-            "    ig_shader_desc_t d = {\n"
-            "        .name = name,\n",
-            pfx_lo);
-    if (embed_source && !wasm_from_glsl) {
-        fprintf(fp, "        .glsl450_src         = k_%s_glsl450,\n", pfx_lo);
-    }
-    fputs("#ifdef __wasm__\n", fp);
-    if (wasm_from_glsl) {
-        fprintf(fp, "        .glsl450_src         = k_%s_glsl450,\n", pfx_lo);
-    } else {
-        if (use_wgsl_z) {
-            fprintf(fp,
-                    "        .wgsl_deflate        = k_%s_wgsl_z,\n"
-                    "        .wgsl_deflate_size   = (uint32_t)sizeof(k_%s_wgsl_z),\n"
-                    "        .wgsl_raw_size       = K_%s_WGSL_RAW_SIZE,\n",
-                    pfx_lo, pfx_lo, pfx_hi);
-        } else {
-            fprintf(fp, "        .wgsl_src            = k_%s_wgsl,\n", pfx_lo);
-        }
-        if (use_gl2_z) {
-            fprintf(fp,
-                    "        .webgl2_deflate      = k_%s_webgl2_z,\n"
-                    "        .webgl2_deflate_size = (uint32_t)sizeof(k_%s_webgl2_z),\n"
-                    "        .webgl2_raw_size     = K_%s_WEBGL2_RAW_SIZE,\n",
-                    pfx_lo, pfx_lo, pfx_hi);
-        } else {
-            fprintf(fp, "        .glsl_es300_src      = k_%s_webgl2,\n", pfx_lo);
-        }
-    }
-    fputs("#else\n", fp);
-    if (wasm_from_glsl) {
-        fprintf(fp, "        .glsl450_src         = k_%s_glsl450,\n", pfx_lo);
-    }
-    if (spv_raw && spv_raw_len > 0u) {
-        if (use_spv_z) {
-            fprintf(fp,
-                    "        .spv_deflate         = k_%s_spv_z,\n"
-                    "        .spv_deflate_size    = (uint32_t)sizeof(k_%s_spv_z),\n"
-                    "        .spv_raw_size        = K_%s_SPV_RAW_SIZE,\n",
-                    pfx_lo, pfx_lo, pfx_hi);
-        } else {
-            fprintf(fp,
-                    "        .spirv_words         = k_%s_spv,\n"
-                    "        .spirv_word_count    = (uint32_t)(sizeof(k_%s_spv) / sizeof(k_%s_spv[0])),\n",
-                    pfx_lo, pfx_lo, pfx_lo);
-        }
-    }
-    fprintf(fp,
-            "#endif\n"
-            "    };\n"
-            "    return d;\n"
-            "}\n\n"
-            "#endif /* IGNI_SHADER_%s_H */\n",
-            pfx_hi);
-    fclose(fp);
-
     if (json) {
         printf("{\"ok\":true,\"input\":"); json_escape_fputs(stdout, in_path);
         printf(",\"out\":"); json_escape_fputs(stdout, out_path);
@@ -781,9 +881,7 @@ static int cmd_shader_compile(int argc, char **argv) {
                "\"webgl2\":{\"min_bytes\":%zu,\"packed_bytes\":%zu,\"deflate\":%s},"
                "\"spirv\":{\"skipped\":%s,\"raw_bytes\":%zu,\"packed_bytes\":%zu,\"deflate\":%s},"
                "\"diagnostics\":[]}\n",
-               src_len,
-               embed_source ? "true" : "false",
-               wasm_from_glsl ? "true" : "false",
+               src_len, embed_source ? "true" : "false", wasm_from_glsl ? "true" : "false",
                tres.wgsl_len, wgsl_out_sz, use_wgsl_z ? "true" : "false",
                tres.webgl2_len, gl2_out_sz, use_gl2_z ? "true" : "false",
                no_spv ? "true" : "false", spv_raw_len, spv_out_sz, use_spv_z ? "true" : "false");
@@ -793,20 +891,13 @@ static int cmd_shader_compile(int argc, char **argv) {
             printf("  GLSL450: %5zu B embedded (--wasm-from-glsl; validated WGSL %zu B / WebGL2 %zu B)\n",
                    src_len, tres.wgsl_len, tres.webgl2_len);
         } else {
-            if (embed_source) {
-                printf("  GLSL450: %5zu B embedded\n", src_len);
-            }
-            printf("  WGSL   : %5zu B min -> %5zu B %s\n"
-                   "  WebGL2 : %5zu B min -> %5zu B %s\n",
+            if (embed_source) printf("  GLSL450: %5zu B embedded\n", src_len);
+            printf("  WGSL   : %5zu B min -> %5zu B %s\n  WebGL2 : %5zu B min -> %5zu B %s\n",
                    tres.wgsl_len, wgsl_out_sz, use_wgsl_z ? "DEFLATE" : "raw",
                    tres.webgl2_len, gl2_out_sz, use_gl2_z ? "DEFLATE" : "raw");
         }
-        if (!no_spv) {
-            printf("  SPIR-V : %5zu B raw -> %5zu B %s\n",
-                   spv_raw_len, spv_out_sz, use_spv_z ? "DEFLATE" : "raw");
-        }
+        if (!no_spv) printf("  SPIR-V : %5zu B raw -> %5zu B %s\n", spv_raw_len, spv_out_sz, use_spv_z ? "DEFLATE" : "raw");
     }
-
     rc = 0;
     goto done;
 fail:
