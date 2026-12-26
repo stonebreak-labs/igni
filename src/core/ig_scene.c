@@ -1744,7 +1744,21 @@ void ig_node_set_layout_core_(ig_ctx_t *ctx, ig_node_t node, const ig_layout_in_
             lx->aspect_ratio     = ar;
             lx->inset_x          = in->inset_x;
             lx->inset_y          = in->inset_y;
+            if (!ig_node_eq(lx->anchor, in->anchor)) {
+                lx->has_last_anchor_rect = false;
+                lx->last_anchor_rect     = (ig_rect_t){ 0.0f, 0.0f, 0.0f, 0.0f };
+            }
             lx->anchor           = in->anchor;
+            if (!ig_node_is_null(in->anchor)) {
+                uint32_t aidx = 0u;
+                if (ig_node_resolve(ctx, in->anchor, &aidx)) {
+                    ig_rect_t arect = ctx->nodes.layout_out[aidx].rect;
+                    if (arect.w > 0.0f || arect.h > 0.0f) {
+                        lx->last_anchor_rect     = arect;
+                        lx->has_last_anchor_rect = true;
+                    }
+                }
+            }
             lx->anchor_offset_px = in->anchor_offset_px;
             lx->anchor_side      = (uint8_t)in->anchor_side;
             lx->anchor_align     = (uint8_t)in->anchor_align;

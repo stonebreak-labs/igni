@@ -38,6 +38,7 @@
 #include "core/ig_trace.h"
 #include "core/ig_app.h"
 #include "core/ig_workbench.h"
+#include "core/ig_smooth.h"
 
 #endif /* IGNI_H */
 

@@ -73,10 +73,12 @@ typedef struct {
     ig_len_t   inset_x;
     ig_len_t   inset_y;
     ig_node_t  anchor;
+    ig_rect_t  last_anchor_rect; /* snapshot of anchor's last valid rect if anchor unmounts */
     float       anchor_offset_px;
     float       bp_scope_w;      /* > 0 = subtree breakpoint width override in px */
     uint8_t     anchor_side;     /* ig_side_t */
     uint8_t     anchor_align;    /* ig_align_t */
+    bool        has_last_anchor_rect;
     uint32_t    grid_pool_idx;   /* IG_INVALID_IDX unless grid tracks defined */
 } ig_layout_ext_t;
 
@@ -1012,6 +1014,10 @@ struct ig_ctx {
                                               ig_rect_t clip_rect, bool in_xform);
     bool               (*canvas_touch_hook)(ig_ctx_t *ctx, ig_win_t win, uint8_t kind,
                                             int32_t touch_id, float x, float y, uint64_t time_ms);
+
+    /* Context-level ring of consumed keyed toast IDs (survives window/popout remounts) */
+    uint64_t             consumed_toast_keys[64];
+    uint8_t              consumed_toast_head;
 
     /* Platform & GPU backend vtable (cold: keep at end so hot SoA pools stay at low offsets) */
     ig_backend_vtable_t backend;

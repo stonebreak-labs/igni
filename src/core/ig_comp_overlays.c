@@ -523,8 +523,10 @@ typedef struct {
     ig_toast_mgr_t *mgr;
     ig_node_t       card;
     ig_timer_t      timer;
-    uint64_t         seq;
-    bool             active;
+    char           *msg;
+    ig_tone_t       tone;
+    uint64_t        seq;
+    bool            active;
 } ig_toast_item_t;
 
 struct ig_toast_mgr {
@@ -551,6 +553,8 @@ static void toast_dismiss(ig_toast_item_t *it) {
         ig_node_destroy(it->mgr->ctx, it->card);
     }
     it->card = IG_NODE_NULL;
+    ig_mem_free(&it->mgr->alloc, it->msg);
+    it->msg = NULL;
     if (it->mgr->active_count > 0u) it->mgr->active_count--;
 }
 
@@ -697,9 +701,43 @@ ig_toast_mgr_t *ig_toast_mgr_create(ig_ctx_t *ctx, ig_win_t win) {
     return m;
 }
 
-void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uint64_t duration_ms) {
-    if (!mgr || !message || !message[0]) return;
-    if (!toast_ensure_stack(mgr)) return;
+static bool toast_key_seen_or_record(ig_ctx_t *ctx, uint64_t event_key) {
+    if (!ctx || event_key == 0u) return false;
+    for (uint32_t i = 0u; i < 64u; i++) {
+        if (ctx->consumed_toast_keys[i] == event_key) return true;
+    }
+    ctx->consumed_toast_keys[ctx->consumed_toast_head & 63u] = event_key;
+    ctx->consumed_toast_head = (uint8_t)((ctx->consumed_toast_head + 1u) & 63u);
+    return false;
+}
+
+static bool toast_push_internal(ig_toast_mgr_t *mgr, uint64_t event_key, const char *message,
+                                ig_tone_t tone, uint64_t duration_ms) {
+    if (!mgr || !message || !message[0]) return false;
+    ig_ctx_t *ctx = mgr->ctx;
+    if (!ctx) return false;
+    if (!toast_ensure_stack(mgr)) return false;
+    if (event_key != 0u && toast_key_seen_or_record(ctx, event_key)) {
+        return false;
+    }
+
+    /* Deduplicate identical active visible toasts: refresh timer in-place instead of stacking twins */
+    for (int i = 0; i < 8; i++) {
+        ig_toast_item_t *ex = &mgr->items[i];
+        if (!ex->active || ex->tone != tone || !ex->msg) continue;
+        if (strcmp(ex->msg, message) != 0) continue;
+        if (!ig_node_is_alive(ctx, ex->card)) continue;
+        if (!ig_timer_is_null(ex->timer)) {
+            ig_timer_cancel(ctx, ex->timer);
+            ex->timer = IG_TIMER_NULL;
+        }
+        ex->seq = ++mgr->next_seq;
+        if (duration_ms > 0u) {
+            ex->timer = ig_timer_after(ctx, duration_ms, toast_timer_cb, ex);
+        }
+        return true;
+    }
+
     /* Cap simultaneous visible toasts so stacked notifications never obscure focused controls (WCAG 2.4.11) */
     while (mgr->active_count >= IG_TOAST_MAX_VISIBLE) {
         int oldest = -1;
@@ -718,11 +756,12 @@ void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uin
 
     ig_toast_item_t *it = &mgr->items[slot];
     it->mgr    = mgr;
+    it->msg    = ig_strdup_alloc(&mgr->alloc, message);
+    it->tone   = tone;
     it->seq    = ++mgr->next_seq;
     it->active = true;
     mgr->active_count++;
 
-    ig_ctx_t *ctx = mgr->ctx;
     ig_rect_t bounds = ig_comp_portal_bounds(ctx, mgr->win, ig_node_parent(ctx, mgr->stack));
     float rem = (ctx->tokens.rem_px > 1.0f) ? ctx->tokens.rem_px : 16.0f;
     float max_card_w = fminf(rem * 22.0f, fmaxf(rem * 10.0f, bounds.w - rem * 2.0f));
@@ -753,6 +792,16 @@ void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uin
     if (duration_ms > 0u) {
         it->timer = ig_timer_after(ctx, duration_ms, toast_timer_cb, it);
     }
+    return true;
+}
+
+void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uint64_t duration_ms) {
+    (void)toast_push_internal(mgr, 0u, message, tone, duration_ms);
+}
+
+bool ig_toast_push_keyed(ig_toast_mgr_t *mgr, uint64_t event_key, const char *msg,
+                         ig_tone_t tone, uint32_t duration_ms) {
+    return toast_push_internal(mgr, event_key, msg, tone, (uint64_t)duration_ms);
 }
 
 uint32_t ig_toast_active_count(const ig_toast_mgr_t *mgr) {

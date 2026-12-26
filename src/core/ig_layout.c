@@ -1975,11 +1975,24 @@ static void ig_layout_solve_anchored(ig_solve_env_t *env) {
             env->cur_bp   = ig_breakpoint(&ctx->tokens, env->cur_bp_w);
         }
         const ig_layout_hot_t *li = &n->layout_hot[idx];
-        const ig_layout_ext_t *lx = ig_node_layout_ext_ro(ctx, idx);
+        ig_layout_ext_t *lx = ig_node_layout_ext_mut_if(ctx, idx);
         uint32_t aidx = 0u;
         ig_rect_t arect = { 0, 0, 0, 0 };
-        if (lx && ig_node_resolve(ctx, lx->anchor, &aidx)) {
-            arect = n->layout_out[aidx].rect;
+        if (lx) {
+            if (ig_node_resolve(ctx, lx->anchor, &aidx)) {
+                ig_rect_t ar = n->layout_out[aidx].rect;
+                if (ar.w > 0.0f || ar.h > 0.0f) {
+                    arect                    = ar;
+                    lx->last_anchor_rect     = ar;
+                    lx->has_last_anchor_rect = true;
+                } else if (lx->has_last_anchor_rect) {
+                    arect = lx->last_anchor_rect;
+                } else {
+                    arect = ar;
+                }
+            } else if (lx->has_last_anchor_rect) {
+                arect = lx->last_anchor_rect;
+            }
         }
 
         ig_rect_t bounds  = vp;

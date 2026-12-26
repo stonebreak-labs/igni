@@ -38,6 +38,8 @@ struct ig_context_menu {
     ig_node_t              win_root;
     ig_node_t              portal_root;
     ig_node_t              prev_focus;
+    ig_node_t              open_anchor;
+    ig_node_t              suppressed_anchor;
     uint32_t                down_lid;
     uint32_t                key_lid;
     ig_cmenu_owned_item_t *owned_root_items;
@@ -109,7 +111,8 @@ static void cmenu_close_from(ig_context_menu_t *m, uint32_t from_lvl) {
             m->owned_root_items = NULL;
             m->owned_root_count = 0u;
         }
-        m->open = false;
+        m->open        = false;
+        m->open_anchor = IG_NODE_NULL;
         ig_comp_ovl_set_open(m->ctx, IG_OVL_MENU, &m->ovl_counted, false);
         if (was_open) {
             ig_node_t restore = m->restore_on_close ? m->prev_focus : IG_NODE_NULL;
@@ -397,26 +400,41 @@ static void cmenu_open_root(ig_context_menu_t *menu, float x, float y, ig_node_t
     }
     menu->restore_on_close = false;
     cmenu_close_from(menu, 0u);
-    menu->prev_focus       = saved_prev;
-    menu->owned_root_items = cloned;
-    menu->owned_root_count = count;
+    menu->prev_focus        = saved_prev;
+    menu->open_anchor       = anchor;
+    menu->suppressed_anchor = IG_NODE_NULL;
+    menu->owned_root_items  = cloned;
+    menu->owned_root_count  = count;
     cmenu_open_level(menu, 0u, x, y, anchor, menu->owned_root_items, menu->owned_root_count);
 }
 
 static void cmenu_outside_down(ig_ev_t *ev, void *ud) {
     ig_context_menu_t *m = (ig_context_menu_t *)ud;
-    if (!m->open) return;
+    if (!m->open) {
+        m->suppressed_anchor = IG_NODE_NULL;
+        return;
+    }
     for (uint32_t l = 0u; l < m->depth; l++) {
         if (ig_comp_node_is_descendant_of(ev->ctx, ev->target, m->lvls[l].panel)) return;
     }
+    ig_node_t hit_anchor = IG_NODE_NULL;
+    if (!ig_node_is_null(m->open_anchor) &&
+        ig_comp_node_is_descendant_of(ev->ctx, ev->target, m->open_anchor)) {
+        hit_anchor = m->open_anchor;
+    }
     m->restore_on_close = false;
     ig_context_menu_close(m);
+    m->suppressed_anchor = hit_anchor;
 }
 
 static void cmenu_key_cap(ig_ev_t *ev, void *ud) {
     ig_context_menu_t *m = (ig_context_menu_t *)ud;
+    if (!m->open) {
+        m->suppressed_anchor = IG_NODE_NULL;
+        return;
+    }
     if (ev->stop_propagation || ev->prevent_default) return;
-    if (!m->open || m->depth == 0u) return;
+    if (m->depth == 0u) return;
     if (ig_comp_ovl_higher_open(ev->ctx, IG_OVL_MENU)) return;
     uint32_t lvl = m->depth - 1u;
     ig_cmenu_lvl_t *lv = &m->lvls[lvl];
@@ -511,16 +529,34 @@ ig_context_menu_t *ig_context_menu_create(ig_ctx_t *ctx, ig_win_t win) {
 
 void ig_context_menu_open(ig_context_menu_t *menu, float x, float y,
                            const ig_menu_item_t *items, uint32_t count) {
+    if (!menu) return;
+    menu->suppressed_anchor = IG_NODE_NULL;
     cmenu_open_root(menu, x, y, IG_NODE_NULL, items, count);
 }
 
 void ig_context_menu_open_at_node(ig_context_menu_t *menu, ig_node_t anchor,
                                    const ig_menu_item_t *items, uint32_t count) {
+    if (!menu) return;
+    if (!ig_node_is_null(anchor)) {
+        if (!ig_node_is_null(menu->suppressed_anchor) &&
+            ig_node_eq(menu->suppressed_anchor, anchor)) {
+            menu->suppressed_anchor = IG_NODE_NULL;
+            return;
+        }
+        if (menu->open && ig_node_eq(menu->open_anchor, anchor)) {
+            menu->suppressed_anchor = IG_NODE_NULL;
+            ig_context_menu_close(menu);
+            return;
+        }
+    }
+    menu->suppressed_anchor = IG_NODE_NULL;
     cmenu_open_root(menu, 0.0f, 0.0f, anchor, items, count);
 }
 
 void ig_context_menu_close(ig_context_menu_t *menu) {
-    if (menu) cmenu_close_from(menu, 0u);
+    if (!menu) return;
+    menu->suppressed_anchor = IG_NODE_NULL;
+    cmenu_close_from(menu, 0u);
 }
 
 bool ig_context_menu_is_open(const ig_context_menu_t *menu) {
