@@ -30,6 +30,7 @@ int igni_cmd_learn(int argc, char **argv);
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdio.h>
 
 static inline double ig_tool_strtod(const char *s, char **endptr) {
     if (!s) { if (endptr) *endptr = NULL; return 0.0; }
@@ -84,10 +85,11 @@ static inline double ig_tool_strtod(const char *s, char **endptr) {
     return neg ? -val : val;
 }
 
-/* Shared inflated template/schema text blob (owned by tools/igni_init.c; caller frees). */
+/* Shared inflated template/schema text blob (owned by tools/igni_doc.c; caller frees). */
 char *igni_blob_inflate(const unsigned int **out_offs);
+void  igni_print_blob_tmpl(int idx);
 
-/* Shared contact-sheet raster & JSON primitives (owned by tools/igni_audit.c; zero duplication). */
+/* Shared contact-sheet raster primitives (owned by tools/igni_audit.c; zero duplication). */
 void ig_cs_fill_rect(uint8_t *dst, uint32_t w, uint32_t h,
                      int rx, int ry, int rw, int rh,
                      uint8_t r, uint8_t g, uint8_t b);
@@ -100,10 +102,27 @@ void ig_cs_draw_text(uint8_t *dst, uint32_t w, uint32_t h,
 void ig_cs_blit_downscale(uint8_t *dst, uint32_t dw, uint32_t dh,
                           int dx0, int dy0, uint32_t tw, uint32_t th,
                           const uint8_t *src, uint32_t sw, uint32_t sh);
+
+/* Shared CLI utilities & RFC 8259 JSON primitives (owned by tools/igni_tool_util.c). */
+void ig_tool_json_fstr(FILE *fp, const char *s);
 void ig_tool_json_str(const char *s);
 const char *ig_tool_json_skip_str(const char *p);
 int ig_tool_json_parse_str(const char *p, char *out, unsigned long cap);
 const char *ig_tool_json_find_key(const char *start, const char *end, const char *key);
+double ig_tool_now_ms(void);
+void ig_tool_sleep_ms(int ms);
+uint8_t *ig_tool_read_file(const char *path, size_t max_bytes, size_t *out_len);
+bool ig_tool_find_in_path(const char *exe, char *out, size_t cap);
+bool ig_tool_str_icontains(const char *hay, const char *needle);
+int ig_tool_split_csv(const char *csv, char out[][128], int max_n);
+typedef struct {
+    char  **items;
+    size_t  count;
+    size_t  cap;
+} ig_tool_strvec_t;
+void ig_tool_sv_free(ig_tool_strvec_t *v);
+bool ig_tool_sv_push(ig_tool_strvec_t *v, const char *s);
+void ig_tool_collect_c_sources(const char *dir, ig_tool_strvec_t *out, int depth);
 
 /* Blueprint lookup & extraction from the compressed offline docs blob (owned by tools/igni_doc.c). */
 bool  igni_doc_is_blueprint(const char *name);

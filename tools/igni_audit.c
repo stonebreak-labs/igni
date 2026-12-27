@@ -20,6 +20,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include "ig_minipng.h"
 
 #include <ctype.h>
@@ -116,6 +117,9 @@ static bool warm_app_boot(warm_app_t *app, const audit_cfg_t *cfg, const char *i
         char *argv[48];
         int argc = 0;
         argv[argc++] = (char *)cfg->bin_path;
+        for (int e = 0; e < cfg->extra_argc && argc < 32; e++) {
+            argv[argc++] = (char *)cfg->extra_args[e];
+        }
         argv[argc++] = "--headless";
         argv[argc++] = "--size";
         argv[argc++] = (char *)cfg->size_str;
@@ -131,9 +135,6 @@ static bool warm_app_boot(warm_app_t *app, const audit_cfg_t *cfg, const char *i
         }
         if (cfg->reduced_motion) {
             argv[argc++] = "--reduced-motion";
-        }
-        for (int e = 0; e < cfg->extra_argc && argc < 46; e++) {
-            argv[argc++] = (char *)cfg->extra_args[e];
         }
         argv[argc] = NULL;
         execvp(argv[0], argv);
@@ -653,23 +654,7 @@ static void run_routes_parallel(const audit_cfg_t *cfg, char routes[][128], int 
 /* ==================== CLI Entrypoint ==================== */
 
 static int split_routes(const char *csv, char out[][128], int max_n) {
-    int n = 0;
-    const char *p = csv;
-    while (*p && n < max_n) {
-        while (*p && (*p == ',' || isspace((unsigned char)*p))) p++;
-        if (!*p) break;
-        const char *q = p;
-        while (*q && *q != ',') q++;
-        size_t len = (size_t)(q - p);
-        while (len > 0u && isspace((unsigned char)p[len - 1u])) len--;
-        if (len > 0u && len < 128u) {
-            memcpy(out[n], p, len);
-            out[n][len] = '\0';
-            n++;
-        }
-        p = *q ? q + 1 : q;
-    }
-    return n;
+    return ig_tool_split_csv(csv, out, max_n);
 }
 
 int igni_cmd_audit(int argc, char **argv) {
@@ -680,6 +665,7 @@ int igni_cmd_audit(int argc, char **argv) {
     const char *routes_csv      = NULL;
     const char *screenshots_dir = NULL;
     const char *contact_sheet   = NULL;
+    const char *backdrop_path   = NULL;
     bool        want_overlays   = false;
     bool        json            = false;
     long        ncpu            = sysconf(_SC_NPROCESSORS_ONLN);
@@ -700,6 +686,8 @@ int igni_cmd_audit(int argc, char **argv) {
             screenshots_dir = argv[++i];
         } else if (strcmp(argv[i], "--contact-sheet") == 0 && i + 1 < argc) {
             contact_sheet = argv[++i];
+        } else if (strcmp(argv[i], "--backdrop") == 0 && i + 1 < argc) {
+            backdrop_path = argv[++i];
         } else if (strcmp(argv[i], "--capture-overlays") == 0) {
             want_overlays = true;
         } else if (strcmp(argv[i], "--explore") == 0) {
@@ -724,17 +712,17 @@ int igni_cmd_audit(int argc, char **argv) {
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
-                   "                  [--size 1280x760] [--font-size N] [--reduced-motion]\n"
-                   "                  [--paused] [--app-arg ARG] [--explore] [--dynamic-gate]\n"
-                   "                  [--capture-overlays] [--screenshots-dir <dir>]\n"
-                   "                  [--contact-sheet <path.png>] [--jobs N] [--json]\n");
+            igni_print_blob_tmpl(24);
             return 0;
         }
     }
 
     if (!cfg.bin_path || !cfg.bin_path[0]) {
         fprintf(stderr, "igni audit: --bin ./bin/<app> is required\n");
+        return 2;
+    }
+    if (backdrop_path && backdrop_path[0] && access(backdrop_path, R_OK) != 0) {
+        fprintf(stderr, "igni audit: cannot read --backdrop '%s'\n", backdrop_path);
         return 2;
     }
 
@@ -787,7 +775,8 @@ int igni_cmd_audit(int argc, char **argv) {
     bool contact_sheet_written = false;
     if (contact_sheet && contact_sheet[0]) {
         contact_sheet_written = audit_build_contact_sheet(contact_sheet, results, nroutes,
-                                                          global_ovs, global_ov_count, &sum);
+                                                          global_ovs, global_ov_count, &sum,
+                                                          backdrop_path);
     }
 
     if (owns_temp_sdir && temp_sdir[0]) {
@@ -804,14 +793,12 @@ int igni_cmd_audit(int argc, char **argv) {
         (void)rmdir(temp_sdir);
     }
 
-    if (json) {
-        audit_emit_json_report(cfg.bin_path, cfg.size_str, cfg.explore_mode, cfg.dynamic_gate,
-                               results, nroutes, global_ovs, global_ov_count,
-                               contact_sheet, contact_sheet_written, &sum);
-    } else {
-        audit_emit_text_report(cfg.explore_mode, results, nroutes,
-                               contact_sheet, contact_sheet_written, global_ov_count, &sum);
-    }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    audit_emit_json_report(cfg.bin_path, cfg.size_str, cfg.explore_mode, cfg.dynamic_gate,
+                           results, nroutes, global_ovs, global_ov_count,
+                           contact_sheet, contact_sheet_written, &sum);
+    ig_toon_cap_end(&tcap);
 
     free(results);
     return sum.all_ok ? 0 : 1;

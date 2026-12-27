@@ -12,7 +12,7 @@
 #include <stdint.h>
 
 #define IG_DOC_BLOB_MAGIC   0x49444F43u /* "IDOC" */
-#define IG_DOC_BLOB_VERSION 3u
+#define IG_DOC_BLOB_VERSION 4u
 #define IG_DOC_STR_NULL     0xFFFFFFFFu
 
 typedef struct {
@@ -25,6 +25,7 @@ typedef struct {
     uint32_t api_sym_count;
     uint32_t api_param_count;
     uint32_t init_tmpl_count;
+    uint32_t type_count;
     uint32_t docs_off;
     uint32_t comp_pages_off;
     uint32_t comp_props_off;
@@ -32,6 +33,7 @@ typedef struct {
     uint32_t api_syms_off;
     uint32_t api_params_off;
     uint32_t init_tmpls_off;
+    uint32_t types_off;
     uint32_t strtab_off;
     uint32_t strtab_size;
 } ig_doc_blob_hdr_t;
@@ -102,5 +104,10 @@ typedef struct {
     uint8_t  kind;
     uint8_t  param_count;
 } ig_api_sym_rec_t;
+
+typedef struct {
+    uint32_t name_kind; /* low 30 bits = name strtab off, top 2 bits = kind (0=struct,1=enum,2=callback) */
+    uint32_t payload;   /* "<header>\n<sig_or_members>" packed string */
+} ig_type_rec_t;
 
 #endif /* IG_DOC_BLOB_H */

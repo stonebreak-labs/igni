@@ -16,6 +16,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include "ig_doc_blob.h"
 #include "ig_minipng.h"
 #include "igni_doc_blob_z.h"
@@ -42,8 +43,9 @@ typedef struct {
     const ig_comp_cat_rec_t  *comp_cat;
     const ig_api_sym_rec_t   *api_syms;
     const ig_api_param_rec_t *api_params;
-    const uint32_t           *init_tmpls;
-    const char                *strtab;
+    const uint32_t      *init_tmpls;
+    const ig_type_rec_t *types;
+    const char          *strtab;
 } doc_store_t;
 
 static doc_store_t g_store;
@@ -96,6 +98,7 @@ static bool doc_store_load(void) {
     g_store.api_syms   = (const ig_api_sym_rec_t *)(const void *)(buf + h->api_syms_off);
     g_store.api_params = (const ig_api_param_rec_t *)(const void *)(buf + h->api_params_off);
     g_store.init_tmpls = (const uint32_t *)(const void *)(buf + h->init_tmpls_off);
+    g_store.types      = (const ig_type_rec_t *)(const void *)(buf + h->types_off);
     g_store.strtab     = (const char *)(buf + h->strtab_off);
     return true;
 }
@@ -128,6 +131,15 @@ char *igni_blob_inflate(const unsigned int **out_offs) {
     doc_store_free();
     if (out_offs) *out_offs = s_init_tmpl_offs;
     return out;
+}
+
+void igni_print_blob_tmpl(int idx) {
+    const unsigned int *offs = NULL;
+    char *blob = igni_blob_inflate(&offs);
+    if (blob && offs && idx >= 0 && idx < 32) {
+        fputs(blob + offs[idx], stdout);
+    }
+    free(blob);
 }
 
 static const char *api_kind_name(uint8_t k) {
@@ -173,17 +185,7 @@ static bool str_norm_ieq(const char *a, const char *b) {
 }
 
 static bool str_icontains(const char *hay, const char *needle) {
-    if (!hay || !needle || !needle[0]) return false;
-    size_t nlen = strlen(needle);
-    for (const char *p = hay; *p; p++) {
-        size_t i = 0u;
-        while (i < nlen && p[i] &&
-               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
-            i++;
-        }
-        if (i == nlen) return true;
-    }
-    return false;
+    return ig_tool_str_icontains(hay, needle);
 }
 
 /* ==================== Live Skills Discovery ==================== */
@@ -199,21 +201,11 @@ typedef struct {
 
 static skill_entry_t g_skills[MAX_SKILLS];
 static int           g_skill_count = 0;
+static bool          g_skills_loaded = false;
+static const char   *g_doc_argv0 = NULL;
 
 static char *read_whole_file(const char *path, size_t *out_len) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return NULL;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
-    long sz = ftell(fp);
-    if (sz < 0 || sz > 2 * 1024 * 1024) { fclose(fp); return NULL; }
-    rewind(fp);
-    char *buf = (char *)malloc((size_t)sz + 1u);
-    if (!buf) { fclose(fp); return NULL; }
-    size_t rd = fread(buf, 1u, (size_t)sz, fp);
-    buf[rd] = '\0';
-    fclose(fp);
-    if (out_len) *out_len = rd;
-    return buf;
+    return (char *)ig_tool_read_file(path, 2u * 1024u * 1024u, out_len);
 }
 
 static void parse_skill_frontmatter(const char *text, const char *fallback_name,
@@ -285,6 +277,8 @@ static int cmp_skills(const void *a, const void *b) {
 }
 
 static void load_skills(const char *argv0) {
+    if (g_skills_loaded) return;
+    g_skills_loaded = true;
     char skills_dir[512] = "";
     const char *env_dir = getenv("IGNI_SKILLS_DIR");
     if (env_dir && dir_exists(env_dir)) {
@@ -350,6 +344,7 @@ static void free_skills(void) {
         g_skills[i].content = NULL;
     }
     g_skill_count = 0;
+    g_skills_loaded = false;
 }
 
 /* ==================== Blueprint Helpers ==================== */
@@ -360,32 +355,34 @@ static void free_skills(void) {
 
 static int cmd_list(bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
-
+    load_skills(g_doc_argv0);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"docs\":[");
+    uint32_t doc_emitted = 0u;
+    for (uint32_t i = 0u; i < h->doc_count; i++) {
+        const ig_doc_rec_t *p = &g_store.docs[i];
+        if (is_blueprint_slug(blob_str(p->slug))) continue;
+        if (doc_emitted++ > 0u) putchar(',');
+        putchar('{');
+        json_kv("slug",    blob_str(p->slug),    false);
+        json_kv("section", blob_str(p->section), true);
+        json_kv("title",   blob_str(p->title),   true);
+        json_kv("badge",   blob_str(p->badge),   true);
+        putchar('}');
+    }
+    printf("],\"component_pages\":[");
+    for (uint32_t i = 0u; i < h->comp_page_count; i++) {
+        const ig_comp_page_rec_t *p = &g_store.comp_pages[i];
+        if (i > 0u) putchar(',');
+        putchar('{');
+        json_kv("slug",     blob_str(p->slug),     false);
+        json_kv("category", blob_str(p->category), true);
+        json_kv("title",    blob_str(p->title),    true);
+        json_kv("badge",    blob_str(p->badge),    true);
+        putchar('}');
+    }
     if (json) {
-        printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"docs\":[");
-        uint32_t doc_emitted = 0u;
-        for (uint32_t i = 0u; i < h->doc_count; i++) {
-            const ig_doc_rec_t *p = &g_store.docs[i];
-            if (is_blueprint_slug(blob_str(p->slug))) continue;
-            if (doc_emitted++ > 0u) putchar(',');
-            putchar('{');
-            json_kv("slug",    blob_str(p->slug),    false);
-            json_kv("section", blob_str(p->section), true);
-            json_kv("title",   blob_str(p->title),   true);
-            json_kv("badge",   blob_str(p->badge),   true);
-            putchar('}');
-        }
-        printf("],\"component_pages\":[");
-        for (uint32_t i = 0u; i < h->comp_page_count; i++) {
-            const ig_comp_page_rec_t *p = &g_store.comp_pages[i];
-            if (i > 0u) putchar(',');
-            putchar('{');
-            json_kv("slug",     blob_str(p->slug),     false);
-            json_kv("category", blob_str(p->category), true);
-            json_kv("title",    blob_str(p->title),    true);
-            json_kv("badge",    blob_str(p->badge),    true);
-            putchar('}');
-        }
         printf("],\"components\":[");
         for (uint32_t i = 0u; i < h->comp_cat_count; i++) {
             const ig_comp_cat_rec_t *c = &g_store.comp_cat[i];
@@ -400,133 +397,185 @@ static int cmd_list(bool json) {
             json_kv("summary",  blob_str(c->summary),  true);
             putchar('}');
         }
-        printf("],\"api_symbol_count\":%u,\"skills\":[", (unsigned)h->api_sym_count);
-        for (int i = 0; i < g_skill_count; i++) {
-            if (i > 0) putchar(',');
-            putchar('{');
-            json_kv("name",        g_skills[i].name,        false);
-            json_kv("description", g_skills[i].description, true);
-            json_kv("path",        g_skills[i].path,        true);
-            putchar('}');
-        }
-        printf("],\"blueprints\":[");
-        uint32_t bp_emitted = 0u;
-        for (uint32_t i = 0u; i < h->doc_count; i++) {
-            const ig_doc_rec_t *p = &g_store.docs[i];
-            const char *slug = blob_str(p->slug);
-            if (!is_blueprint_slug(slug)) continue;
-            if (bp_emitted++ > 0u) putchar(',');
-            putchar('{');
-            json_kv("slug",     slug,                       false);
-            json_kv("name",     blueprint_short_name(slug), true);
-            json_kv("title",    blob_str(p->title),         true);
-            json_kv("subtitle", blob_str(p->subtitle),      true);
-            json_kv("badge",    blob_str(p->badge),         true);
-            putchar('}');
-        }
-        printf("]}\n");
-        return 0;
     }
-
-    uint32_t guide_n = 0u, bp_n = 0u;
-    for (uint32_t i = 0u; i < h->doc_count; i++) {
-        if (is_blueprint_slug(blob_str(g_store.docs[i].slug))) bp_n++;
-        else guide_n++;
+    printf("],\"api_symbol_count\":%u,\"skills\":[", (unsigned)h->api_sym_count);
+    for (int i = 0; i < g_skill_count; i++) {
+        if (i > 0) putchar(',');
+        putchar('{');
+        json_kv("name",        g_skills[i].name,        false);
+        json_kv("description", g_skills[i].description, true);
+        json_kv("path",        g_skills[i].path,        true);
+        putchar('}');
     }
-    printf("Igni " IGNI_VERSION_TAG " Documentation Index\n\n");
-    printf("Guides (%u):\n", (unsigned)guide_n);
+    printf("],\"blueprints\":[");
+    uint32_t bp_emitted = 0u;
     for (uint32_t i = 0u; i < h->doc_count; i++) {
         const ig_doc_rec_t *p = &g_store.docs[i];
-        if (is_blueprint_slug(blob_str(p->slug))) continue;
-        printf("  %-18s  [%s] %s\n", blob_str(p->slug), blob_str(p->section), blob_str(p->title));
+        const char *slug = blob_str(p->slug);
+        if (!is_blueprint_slug(slug)) continue;
+        if (bp_emitted++ > 0u) putchar(',');
+        putchar('{');
+        json_kv("slug",     slug,                       false);
+        json_kv("name",     blueprint_short_name(slug), true);
+        json_kv("title",    blob_str(p->title),         true);
+        json_kv("subtitle", blob_str(p->subtitle),      true);
+        json_kv("badge",    blob_str(p->badge),         true);
+        putchar('}');
     }
-    if (bp_n > 0u) {
-        printf("\nApp Blueprints (%u):\n", (unsigned)bp_n);
-        for (uint32_t i = 0u; i < h->doc_count; i++) {
-            const ig_doc_rec_t *p = &g_store.docs[i];
-            const char *slug = blob_str(p->slug);
-            if (!is_blueprint_slug(slug)) continue;
-            printf("  %-26s  %s\n", slug, blob_str(p->title));
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
+    return 0;
+}
+
+static uint32_t type_rec_kind(const ig_type_rec_t *t) { return t->name_kind >> 30; }
+static const char *type_rec_name(const ig_type_rec_t *t) { return blob_str(t->name_kind & 0x3FFFFFFFu); }
+
+static const ig_type_rec_t *find_type_rec(const char *name) {
+    if (!name || !name[0] || !g_store.hdr) return NULL;
+    for (uint32_t i = 0u; i < g_store.hdr->type_count; i++) {
+        if (str_ieq(type_rec_name(&g_store.types[i]), name)) return &g_store.types[i];
+    }
+    return NULL;
+}
+
+static const ig_type_rec_t *find_spec_type_for_sym(const ig_api_sym_rec_t *s) {
+    const char *sname = blob_str(s->name);
+    const ig_type_rec_t *t = find_type_rec(sname);
+    if (t) return t;
+    /* For widget macros/builders whose signature mentions ig_*_t, auto-attach struct fields */
+    const char *sig = blob_str(s->signature);
+    if (sig) {
+        const char *p = sig;
+        while ((p = strstr(p, "ig_")) != NULL) {
+            const char *q = p;
+            while (*q && (isalnum((unsigned char)*q) || *q == '_')) q++;
+            size_t l = (size_t)(q - p);
+            if (l > 5u && l < 76u && q[-2] == '_' && q[-1] == 't') {
+                char tn[80];
+                memcpy(tn, p, l); tn[l] = '\0';
+                t = find_type_rec(tn);
+                if (t && type_rec_kind(t) == 0u && t->payload != IG_DOC_STR_NULL) return t;
+            }
+            p = q;
         }
     }
-    printf("\nComponent Wiki Pages (%u pages, %u components):\n",
-           (unsigned)h->comp_page_count, (unsigned)h->comp_cat_count);
-    for (uint32_t i = 0u; i < h->comp_page_count; i++) {
-        const ig_comp_page_rec_t *p = &g_store.comp_pages[i];
-        printf("  %-18s  [%s] %s\n", blob_str(p->slug), blob_str(p->category), blob_str(p->title));
+    return NULL;
+}
+
+static void emit_type_members_json(const ig_type_rec_t *t) {
+    if (!t || t->payload == IG_DOC_STR_NULL) return;
+    uint32_t k = type_rec_kind(t);
+    if (k == 2u) return;
+    const char *pay = blob_str(t->payload);
+    const char *mstr = pay ? strchr(pay, '\n') : NULL;
+    if (!mstr || !mstr[1]) return;
+    mstr++;
+    const char *arr_key = (k == 1u) ? "values" : "fields";
+    const char *col2    = (k == 1u) ? "value"  : "type";
+    printf(",\"%s\":[", arr_key);
+    int idx = 0;
+    const char *p = mstr;
+    while (*p) {
+        const char *nl = strchr(p, '\n');
+        const char *end = nl ? nl : (p + strlen(p));
+        if (end > p) {
+            const char *tab = (const char *)memchr(p, '\t', (size_t)(end - p));
+            char nm[96], tv[160] = "";
+            size_t nlen = tab ? (size_t)(tab - p) : (size_t)(end - p);
+            if (nlen >= sizeof(nm)) nlen = sizeof(nm) - 1u;
+            memcpy(nm, p, nlen); nm[nlen] = '\0';
+            if (tab) {
+                size_t tlen = (size_t)(end - (tab + 1));
+                if (tlen >= sizeof(tv)) tlen = sizeof(tv) - 1u;
+                memcpy(tv, tab + 1, tlen); tv[tlen] = '\0';
+            }
+            if (idx++ > 0) putchar(',');
+            putchar('{');
+            json_kv("name", nm, false);
+            json_kv(col2,   tv, true);
+            putchar('}');
+        }
+        if (!nl) break;
+        p = nl + 1;
     }
-    printf("\nC11 API Reference (%u auto-generated symbols — run `igni doc api`)\n",
-           (unsigned)h->api_sym_count);
-    printf("\nAgent Skills (%d):\n", g_skill_count);
-    for (int i = 0; i < g_skill_count; i++) {
-        printf("  %-22s  %s\n", g_skills[i].name, g_skills[i].path);
+    putchar(']');
+}
+
+static void print_type_rec(const ig_type_rec_t *t, bool json) {
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    uint32_t k = type_rec_kind(t);
+    const char *tk = (k == 1u) ? "enum" : (k == 2u) ? "callback" : "struct";
+    const char *tn = type_rec_name(t);
+    const char *pay = blob_str(t->payload);
+    char hdr[96] = "", sig[288] = "";
+    const char *nl = pay ? strchr(pay, '\n') : NULL;
+    if (pay) {
+        char raw_h[64];
+        size_t hl = nl ? (size_t)(nl - pay) : strlen(pay);
+        if (hl >= sizeof(raw_h)) hl = sizeof(raw_h) - 1u;
+        memcpy(raw_h, pay, hl); raw_h[hl] = '\0';
+        if (strcmp(raw_h, "igni.h") == 0 || strcmp(raw_h, "short.h") == 0)
+            snprintf(hdr, sizeof(hdr), "<igni/%s>", raw_h);
+        else
+            snprintf(hdr, sizeof(hdr), "<igni/core/%s>", raw_h);
     }
-    printf("\nTip: run `igni doc show <slug|custom-components|blueprint/<name>|symbol|component|skill>`, `igni doc api`, or `igni doc search <query>`.\n");
-    return 0;
+    if (k == 2u && nl && nl[1]) snprintf(sig, sizeof(sig), "%.287s", nl + 1);
+    else                        snprintf(sig, sizeof(sig), "typedef %s %s", tk, tn ? tn : "");
+    printf("{\"ok\":true");
+    json_kv("kind",      "type", true);
+    json_kv("type_kind", tk,     true);
+    json_kv("name",      tn,     true);
+    json_kv("header",    hdr,    true);
+    json_kv("signature", sig,    true);
+    emit_type_members_json(t);
+    printf("}\n");
+    ig_toon_cap_end(&tcap);
 }
 
 static void print_api_sym(const ig_api_sym_rec_t *s, bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
-    if (json) {
-        printf("{\"ok\":true");
-        json_kv("kind",        "api",                   true);
-        json_kv("symbol_kind", api_kind_name(s->kind),  true);
-        json_kv("name",        blob_str(s->name),       true);
-        json_kv("category",    blob_str(s->category),   true);
-        json_kv("header",      blob_str(s->header),     true);
-        json_kv("chapter",     blob_str(s->chapter_slug), true);
-        json_kv("signature",   blob_str(s->signature),  true);
-        json_kv("summary",     blob_str(s->summary),    true);
-        printf(",\"params\":[");
-        for (uint8_t i = 0u; i < s->param_count; i++) {
-            const ig_api_param_rec_t *pr = &g_store.api_params[s->param_start + i];
-            if (i > 0u) putchar(',');
-            putchar('{');
-            json_kv("name",        blob_str(pr->name), false);
-            json_kv("type",        blob_str(pr->type), true);
-            json_kv("description", blob_str(pr->desc), true);
-            putchar('}');
-        }
-        printf("],\"related\":[");
-        bool first_rel = true;
-        for (int r = 0; r < 3; r++) {
-            int16_t ri = s->related[r];
-            if (ri >= 0 && (uint32_t)ri < h->api_sym_count) {
-                if (!first_rel) putchar(',');
-                json_str(blob_str(g_store.api_syms[ri].name));
-                first_rel = false;
-            }
-        }
-        printf("]}\n");
-        return;
+    const ig_type_rec_t *td = find_spec_type_for_sym(s);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true");
+    json_kv("kind",        "api",                   true);
+    json_kv("symbol_kind", api_kind_name(s->kind),  true);
+    json_kv("name",        blob_str(s->name),       true);
+    json_kv("category",    blob_str(s->category),   true);
+    json_kv("header",      blob_str(s->header),     true);
+    json_kv("chapter",     blob_str(s->chapter_slug), true);
+    json_kv("signature",   blob_str(s->signature),  true);
+    json_kv("summary",     blob_str(s->summary),    true);
+    printf(",\"params\":[");
+    for (uint8_t i = 0u; i < s->param_count; i++) {
+        const ig_api_param_rec_t *pr = &g_store.api_params[s->param_start + i];
+        if (i > 0u) putchar(',');
+        putchar('{');
+        json_kv("name",        blob_str(pr->name), false);
+        json_kv("type",        blob_str(pr->type), true);
+        json_kv("description", blob_str(pr->desc), true);
+        putchar('}');
     }
-
-    printf("# %s [%s | %s]\n", blob_str(s->name), api_kind_name(s->kind), blob_str(s->category));
-    printf("Header:  %s\n", blob_str(s->header));
-    printf("Guide:   #/docs/%s\n\n", blob_str(s->chapter_slug));
-    printf("```c\n%s\n```\n\n%s\n", blob_str(s->signature), blob_str(s->summary));
-    if (s->param_count > 0u) {
-        printf("\n## Parameters\n");
-        for (uint8_t i = 0u; i < s->param_count; i++) {
-            const ig_api_param_rec_t *pr = &g_store.api_params[s->param_start + i];
-            printf("  %-18s %-24s %s\n",
-                   blob_str(pr->name), blob_str(pr->type), blob_str(pr->desc));
+    putchar(']');
+    if (td) {
+        if (type_rec_kind(td) == 0u && !str_ieq(type_rec_name(td), blob_str(s->name))) {
+            json_kv("spec_type", type_rec_name(td), true);
         }
+        emit_type_members_json(td);
     }
-    bool any_rel = false;
+    printf(",\"related\":[");
+    bool first_rel = true;
     for (int r = 0; r < 3; r++) {
-        if (s->related[r] >= 0 && (uint32_t)s->related[r] < h->api_sym_count) { any_rel = true; break; }
-    }
-    if (any_rel) {
-        printf("\nRelated:");
-        for (int r = 0; r < 3; r++) {
-            int16_t ri = s->related[r];
-            if (ri >= 0 && (uint32_t)ri < h->api_sym_count) {
-                printf(" %s", blob_str(g_store.api_syms[ri].name));
-            }
+        int16_t ri = s->related[r];
+        if (ri >= 0 && (uint32_t)ri < h->api_sym_count) {
+            if (!first_rel) putchar(',');
+            json_str(blob_str(g_store.api_syms[ri].name));
+            first_rel = false;
         }
-        putchar('\n');
     }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
 }
 
 static int cmd_api(const char *cat_filter, bool json) {
@@ -540,69 +589,47 @@ static int cmd_api(const char *cat_filter, bool json) {
         }
     }
     uint32_t matched = 0u;
-    if (json) {
-        printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"total\":%u,\"symbols\":[",
-               (unsigned)h->api_sym_count);
-        for (uint32_t i = 0u; i < h->api_sym_count; i++) {
-            const ig_api_sym_rec_t *s = &g_store.api_syms[i];
-            const char *cat = blob_str(s->category);
-            if (cat_filter && cat_filter[0] && !str_icontains(cat, cat_filter)) continue;
-            if (matched > 0u) putchar(',');
-            putchar('{');
-            json_kv("name",      blob_str(s->name),         false);
-            json_kv("kind",      api_kind_name(s->kind),    true);
-            json_kv("category",  cat,                       true);
-            json_kv("header",    blob_str(s->header),       true);
-            json_kv("chapter",   blob_str(s->chapter_slug), true);
-            json_kv("signature", blob_str(s->signature),    true);
-            json_kv("summary",   blob_str(s->summary),      true);
-            putchar('}');
-            matched++;
-        }
-        printf("],\"count\":%u}\n", (unsigned)matched);
-        return 0;
-    }
-
-    printf("Igni " IGNI_VERSION_TAG " C11 API Reference (%u symbols, auto-generated from core headers)\n",
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true,\"version\":\"" IGNI_VERSION "\",\"total\":%u,\"symbols\":[",
            (unsigned)h->api_sym_count);
-    const char *prev_cat = NULL;
     for (uint32_t i = 0u; i < h->api_sym_count; i++) {
         const ig_api_sym_rec_t *s = &g_store.api_syms[i];
         const char *cat = blob_str(s->category);
         if (cat_filter && cat_filter[0] && !str_icontains(cat, cat_filter)) continue;
-        if (!prev_cat || strcmp(prev_cat, cat) != 0) {
-            prev_cat = cat;
-            printf("\n[%s]\n", cat);
+        if (matched > 0u) putchar(',');
+        putchar('{');
+        json_kv("name",      blob_str(s->name),         false);
+        json_kv("kind",      api_kind_name(s->kind),    true);
+        json_kv("category",  cat,                       true);
+        json_kv("header",    blob_str(s->header),       true);
+        if (json) {
+            json_kv("chapter",   blob_str(s->chapter_slug), true);
+            json_kv("signature", blob_str(s->signature),    true);
+            json_kv("summary",   blob_str(s->summary),      true);
         }
-        printf("  %-28s %-8s %s\n", blob_str(s->name), api_kind_name(s->kind), blob_str(s->header));
+        putchar('}');
         matched++;
     }
-    if (matched == 0u) {
-        printf("\nNo symbols matched category '%s'.\n", cat_filter ? cat_filter : "");
-    } else {
-        printf("\nTip: run `igni doc show <symbol>` (e.g. `igni doc show ig_scope_alloc`).\n");
-    }
+    printf("],\"count\":%u}\n", (unsigned)matched);
+    ig_toon_cap_end(&tcap);
     return 0;
 }
 
 static int cmd_skills(bool json) {
-    if (json) {
-        printf("{\"ok\":true,\"count\":%d,\"skills\":[", g_skill_count);
-        for (int i = 0; i < g_skill_count; i++) {
-            if (i > 0) putchar(',');
-            printf("{\"name\":");        json_str(g_skills[i].name);
-            printf(",\"description\":"); json_str(g_skills[i].description);
-            printf(",\"path\":");        json_str(g_skills[i].path);
-            putchar('}');
-        }
-        printf("]}\n");
-        return 0;
-    }
-    printf("Igni " IGNI_VERSION_TAG " Agent Skills (%d):\n", g_skill_count);
+    load_skills(g_doc_argv0);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true,\"count\":%d,\"skills\":[", g_skill_count);
     for (int i = 0; i < g_skill_count; i++) {
-        printf("  %s\n    Path: %s\n    Desc: %s\n",
-               g_skills[i].name, g_skills[i].path, g_skills[i].description);
+        if (i > 0) putchar(',');
+        printf("{\"name\":");        json_str(g_skills[i].name);
+        printf(",\"description\":"); json_str(g_skills[i].description);
+        printf(",\"path\":");        json_str(g_skills[i].path);
+        putchar('}');
     }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
     return 0;
 }
 
@@ -617,55 +644,36 @@ static void print_comp_page(const ig_comp_page_rec_t *p, const ig_comp_cat_rec_t
     const char *kb   = blob_str(p->kb_contract);
     const char *wcag = blob_str(p->wcag_contract);
 
-    if (json) {
-        printf("{\"ok\":true");
-        json_kv("kind", "component_page", true);
-        json_kv("slug", slug, true);
-        if (matched) {
-            json_kv("matched_component", blob_str(matched->name),    true);
-            json_kv("matched_summary",   blob_str(matched->summary), true);
-        }
-        json_kv("category",      cat,  true);
-        json_kv("title",         tit,  true);
-        json_kv("subtitle",      sub,  true);
-        json_kv("overview",      ov,   true);
-        json_kv("code_title",    ct,   true);
-        json_kv("code_snippet",  cs,   true);
-        json_kv("kb_contract",   kb,   true);
-        json_kv("wcag_contract", wcag, true);
-        printf(",\"props\":[");
-        for (uint32_t i = 0u; i < p->prop_count; i++) {
-            const ig_comp_prop_rec_t *pr = &g_store.comp_props[p->prop_start + i];
-            if (i > 0u) putchar(',');
-            putchar('{');
-            json_kv("name",        blob_str(pr->name),    false);
-            json_kv("type",        blob_str(pr->type),    true);
-            json_kv("default",     blob_str(pr->def_val), true);
-            json_kv("description", blob_str(pr->desc),    true);
-            putchar('}');
-        }
-        printf("]}\n");
-        return;
-    }
-
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true");
+    json_kv("kind", "component_page", true);
+    json_kv("slug", slug, true);
     if (matched) {
-        printf("[%s] %s — %s\n", blob_str(matched->category), blob_str(matched->name), blob_str(matched->summary));
-        printf("Wiki page: %s\n\n", slug);
+        json_kv("matched_component", blob_str(matched->name),    true);
+        json_kv("matched_summary",   blob_str(matched->summary), true);
     }
-    printf("# %s (%s)\n%s\n\n%s\n", tit, slug, sub, ov);
-    if (p->prop_count > 0u) {
-        printf("\n## Options\n");
-        for (uint32_t i = 0u; i < p->prop_count; i++) {
-            const ig_comp_prop_rec_t *pr = &g_store.comp_props[p->prop_start + i];
-            printf("  .%-14s %-18s (default: %-14s) %s\n",
-                   blob_str(pr->name), blob_str(pr->type), blob_str(pr->def_val), blob_str(pr->desc));
-        }
+    json_kv("category",      cat,  true);
+    json_kv("title",         tit,  true);
+    json_kv("subtitle",      sub,  true);
+    json_kv("overview",      ov,   true);
+    json_kv("code_title",    ct,   true);
+    json_kv("code_snippet",  cs,   true);
+    json_kv("kb_contract",   kb,   true);
+    json_kv("wcag_contract", wcag, true);
+    printf(",\"props\":[");
+    for (uint32_t i = 0u; i < p->prop_count; i++) {
+        const ig_comp_prop_rec_t *pr = &g_store.comp_props[p->prop_start + i];
+        if (i > 0u) putchar(',');
+        putchar('{');
+        json_kv("name",        blob_str(pr->name),    false);
+        json_kv("type",        blob_str(pr->type),    true);
+        json_kv("default",     blob_str(pr->def_val), true);
+        json_kv("description", blob_str(pr->desc),    true);
+        putchar('}');
     }
-    if (cs && cs[0]) {
-        printf("\n## Example (%s)\n```c\n%s\n```\n", ct ? ct : "example.c", cs);
-    }
-    if (kb && kb[0])     printf("\nKeyboard: %s\n", kb);
-    if (wcag && wcag[0]) printf("WCAG:     %s\n", wcag);
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
 }
 
 static void print_doc_page(const ig_doc_rec_t *p, bool json) {
@@ -680,26 +688,22 @@ static void print_doc_page(const ig_doc_rec_t *p, bool json) {
     const char *ct   = blob_str(p->code_title);
     const char *cs   = blob_str(p->code_snippet);
 
-    if (json) {
-        printf("{\"ok\":true");
-        json_kv("kind",         "doc", true);
-        json_kv("slug",         slug,  true);
-        json_kv("section",      sec,   true);
-        json_kv("title",        tit,   true);
-        json_kv("subtitle",     sub,   true);
-        json_kv("lead",         lead,  true);
-        json_kv("body_a",       ba,    true);
-        json_kv("heading_b",    hb,    true);
-        json_kv("body_b",       bb,    true);
-        json_kv("code_title",   ct,    true);
-        json_kv("code_snippet", cs,    true);
-        printf("}\n");
-    } else {
-        printf("# %s [%s]\n%s\n\n%s\n\n%s\n\n## %s\n%s\n", tit, sec, sub, lead, ba, hb, bb);
-        if (cs && cs[0]) {
-            printf("\n## Example (%s)\n```c\n%s\n```\n", ct ? ct : "example.c", cs);
-        }
-    }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true");
+    json_kv("kind",         "doc", true);
+    json_kv("slug",         slug,  true);
+    json_kv("section",      sec,   true);
+    json_kv("title",        tit,   true);
+    json_kv("subtitle",     sub,   true);
+    json_kv("lead",         lead,  true);
+    json_kv("body_a",       ba,    true);
+    json_kv("heading_b",    hb,    true);
+    json_kv("body_b",       bb,    true);
+    json_kv("code_title",   ct,    true);
+    json_kv("code_snippet", cs,    true);
+    printf("}\n");
+    ig_toon_cap_end(&tcap);
 }
 
 static int cmd_show(const char *topic, bool json) {
@@ -742,6 +746,11 @@ static int cmd_show(const char *topic, bool json) {
                 return 0;
             }
         }
+        const ig_type_rec_t *td = find_type_rec(sym_q);
+        if (td) {
+            print_type_rec(td, json);
+            return 0;
+        }
     }
 
     /* 2. Exact component page slug, title, or short_label */
@@ -765,6 +774,7 @@ static int cmd_show(const char *topic, bool json) {
     }
 
     /* 4. Skill name (exact or short suffix like 'craft', 'testing', 'components', 'backends') */
+    load_skills(g_doc_argv0);
     for (int i = 0; i < g_skill_count; i++) {
         char short_name[128];
         snprintf(short_name, sizeof(short_name), "igni-%s", topic);
@@ -810,12 +820,12 @@ static int cmd_show(const char *topic, bool json) {
 
 static int cmd_search(const char *query, bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
+    load_skills(g_doc_argv0);
     int hits = 0;
-
-    if (json) {
-        printf("{\"ok\":true,\"query\":"); json_str(query);
-        printf(",\"results\":[");
-    }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true,\"query\":"); json_str(query);
+    printf(",\"results\":[");
 
     for (uint32_t i = 0u; i < h->doc_count; i++) {
         const ig_doc_rec_t *p = &g_store.docs[i];
@@ -826,17 +836,12 @@ static int cmd_search(const char *query, bool json) {
             str_icontains(sub, query) || str_icontains(blob_str(p->lead), query) ||
             str_icontains(blob_str(p->body_a), query) || str_icontains(blob_str(p->body_b), query) ||
             str_icontains(blob_str(p->code_snippet), query)) {
-            if (json) {
-                if (hits > 0) putchar(',');
-                printf("{\"kind\":"); json_str(is_blueprint_slug(slug) ? "blueprint" : "doc");
-                printf(",\"id\":");   json_str(slug);
-                printf(",\"title\":"); json_str(tit);
-                printf(",\"summary\":"); json_str(sub);
-                putchar('}');
-            } else {
-                printf("%-12s%-24s  %s\n", is_blueprint_slug(slug) ? "[blueprint]" : "[doc]", slug, tit);
-            }
-            hits++;
+            if (hits++ > 0) putchar(',');
+            printf("{\"kind\":"); json_str(is_blueprint_slug(slug) ? "blueprint" : "doc");
+            printf(",\"id\":");   json_str(slug);
+            printf(",\"title\":"); json_str(tit);
+            printf(",\"summary\":"); json_str(sub);
+            putchar('}');
         }
     }
 
@@ -849,17 +854,12 @@ static int cmd_search(const char *query, bool json) {
         const char *pslug = blob_str(pg->slug);
         if (str_icontains(cname, query) || str_icontains(blob_str(c->category), query) ||
             str_icontains(csum, query) || str_icontains(pslug, query)) {
-            if (json) {
-                if (hits > 0) putchar(',');
-                printf("{\"kind\":\"component\",\"id\":"); json_str(cname);
-                printf(",\"page\":");                      json_str(pslug);
-                printf(",\"title\":");                     json_str(cname);
-                printf(",\"summary\":");                   json_str(csum);
-                putchar('}');
-            } else {
-                printf("[component] %-20s  (%s) %s\n", cname, pslug, csum);
-            }
-            hits++;
+            if (hits++ > 0) putchar(',');
+            printf("{\"kind\":\"component\",\"id\":"); json_str(cname);
+            if (json) { printf(",\"page\":"); json_str(pslug); }
+            printf(",\"title\":");   json_str(cname);
+            printf(",\"summary\":"); json_str(csum);
+            putchar('}');
         }
     }
 
@@ -872,19 +872,20 @@ static int cmd_search(const char *query, bool json) {
         if (str_icontains(sname, query) || str_icontains(blob_str(s->category), query) ||
             str_icontains(shdr, query) || str_icontains(ssig, query) ||
             str_icontains(ssum, query)) {
+            if (hits++ > 0) putchar(',');
             if (json) {
-                if (hits > 0) putchar(',');
                 printf("{\"kind\":\"api\",\"symbol_kind\":"); json_str(api_kind_name(s->kind));
                 printf(",\"id\":");                           json_str(sname);
                 printf(",\"header\":");                       json_str(shdr);
                 printf(",\"chapter\":");                      json_str(blob_str(s->chapter_slug));
                 printf(",\"signature\":");                    json_str(ssig);
                 printf(",\"summary\":");                      json_str(ssum);
-                putchar('}');
             } else {
-                printf("[api]       %-24s  (%s) %s\n", sname, shdr, ssum);
+                printf("{\"kind\":\"api\",\"id\":"); json_str(sname);
+                printf(",\"title\":");               json_str(shdr);
+                printf(",\"summary\":");             json_str(ssum);
             }
-            hits++;
+            putchar('}');
         }
     }
 
@@ -892,31 +893,44 @@ static int cmd_search(const char *query, bool json) {
         if (str_icontains(g_skills[i].name, query) ||
             str_icontains(g_skills[i].description, query) ||
             str_icontains(g_skills[i].content, query)) {
-            if (json) {
-                if (hits > 0) putchar(',');
-                printf("{\"kind\":\"skill\",\"id\":"); json_str(g_skills[i].name);
-                printf(",\"title\":");                 json_str(g_skills[i].name);
-                printf(",\"summary\":");               json_str(g_skills[i].description);
-                putchar('}');
-            } else {
-                printf("[skill]     %-20s  %s\n", g_skills[i].name, g_skills[i].description);
-            }
-            hits++;
+            if (hits++ > 0) putchar(',');
+            printf("{\"kind\":\"skill\",\"id\":"); json_str(g_skills[i].name);
+            printf(",\"title\":");                 json_str(g_skills[i].name);
+            printf(",\"summary\":");               json_str(g_skills[i].description);
+            putchar('}');
         }
     }
 
-    if (json) {
-        printf("],\"count\":%d}\n", hits);
-    } else if (hits == 0) {
-        printf("No matches for '%s'.\n", query);
-    }
+    printf("],\"count\":%d}\n", hits);
+    ig_toon_cap_end(&tcap);
     return 0;
+}
+
+static int cmd_show_many(const char *const *topics, int ntopics, bool json) {
+    if (ntopics == 1) return cmd_show(topics[0], json);
+    int rc = 0;
+    if (json) {
+        printf("{\"ok\":true,\"count\":%d,\"items\":[", ntopics);
+        for (int i = 0; i < ntopics; i++) {
+            if (i > 0) putchar(',');
+            if (cmd_show(topics[i], true) != 0) rc = 1;
+        }
+        printf("]}\n");
+    } else {
+        for (int i = 0; i < ntopics; i++) {
+            if (i > 0) fputs("---\n", stdout);
+            if (cmd_show(topics[i], false) != 0) rc = 1;
+        }
+    }
+    return rc;
 }
 
 int igni_cmd_doc(int argc, char **argv) {
     g_skill_count = 0;
+    g_skills_loaded = false;
+    g_doc_argv0 = (argc > 0) ? argv[0] : NULL;
     bool json = false;
-    const char *pos[4] = { NULL, NULL, NULL, NULL };
+    const char *pos[36];
     int npos = 0;
 
     const char *cat_filter = NULL;
@@ -926,14 +940,9 @@ int igni_cmd_doc(int argc, char **argv) {
         } else if (strcmp(argv[i], "--category") == 0 && i + 1 < argc) {
             cat_filter = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage:\n"
-                   "  igni doc list [--json]\n"
-                   "  igni doc api [--category <cat>] [--json]\n"
-                   "  igni doc show <topic|symbol|component|skill> [--json]\n"
-                   "  igni doc search <query> [--json]\n"
-                   "  igni doc skills [--json]\n");
+            igni_print_blob_tmpl(27);
             return 0;
-        } else if (npos < 4) {
+        } else if (npos < 36) {
             pos[npos++] = argv[i];
         }
     }
@@ -942,7 +951,6 @@ int igni_cmd_doc(int argc, char **argv) {
         fprintf(stderr, "igni doc: failed to inflate offline documentation blob\n");
         return 1;
     }
-    load_skills(argc > 0 ? argv[0] : NULL);
 
     int rc = 0;
     if (npos == 0 || strcmp(pos[0], "list") == 0) {
@@ -953,10 +961,10 @@ int igni_cmd_doc(int argc, char **argv) {
         rc = cmd_skills(json);
     } else if (strcmp(pos[0], "show") == 0) {
         if (npos < 2) {
-            fprintf(stderr, "igni doc show: missing <topic|component|skill>\n");
+            fprintf(stderr, "igni doc show: missing <topic|type|component|skill>\n");
             rc = 2;
         } else {
-            rc = cmd_show(pos[1], json);
+            rc = cmd_show_many(&pos[1], npos - 1, json);
         }
     } else if (strcmp(pos[0], "search") == 0) {
         if (npos < 2) {
@@ -966,8 +974,8 @@ int igni_cmd_doc(int argc, char **argv) {
             rc = cmd_search(pos[1], json);
         }
     } else {
-        /* Shorthand: `igni doc <topic>` == `igni doc show <topic>` */
-        rc = cmd_show(pos[0], json);
+        /* Shorthand: `igni doc <topic> [topic2 ...]` == `igni doc show ...` */
+        rc = cmd_show_many(&pos[0], npos, json);
     }
 
     free_skills();

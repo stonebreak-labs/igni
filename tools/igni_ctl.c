@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include <ctype.h>
 #include <errno.h>
 #include <math.h>
@@ -34,10 +35,7 @@ typedef struct {
 
 static uint32_t g_tmp_seq = 0u;
 
-static void sleep_ms_ctl(int ms) {
-    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
-    (void)nanosleep(&ts, NULL);
-}
+static void sleep_ms_ctl(int ms) { ig_tool_sleep_ms(ms); }
 
 static int64_t now_ms_ctl(void) {
     struct timespec ts;
@@ -1496,69 +1494,8 @@ static int cmd_run(int argc, char **argv) {
     return failures == 0 ? 0 : 1;
 }
 
-static void print_help(void) {
-    printf(
-        "igni ctl — Playwright-Grade Pure-C11 Live Driver, Runner & Visual Verifier\n\n"
-        "SESSION & ONE-COMMAND HEADLESS RUNNER:\n"
-        "  igni ctl run --bin <app> [--subcmd <cmd>] [--size WxH] [--dpi S] [--route HASH] [--theme dark|light]\n"
-        "               [--font-px N] [--cmd \"cmd1; cmd2; ...\"] [--batch file.ctl|-]\n"
-        "  igni ctl --sock <path> <command> [args...]   (or env IGNI_CTL_SOCK)\n"
-        "  igni ctl --sock <path> batch <file.ctl|->\n"
-        "  ping | state | route [hash] | resize <w> <h> | dpi [scale] | theme <dark|light|toggle|preset 0..3>\n"
-        "  font <px> | wait <ms> [step_ms] (alias: tick) | quit\n\n"
-        "DISCOVERY & LIVE PERCEPTION:\n"
-        "  diagnose                          1-call JSON snapshot: viewport, route, overlays, scroll, zero_size & audit\n"
-        "  locators [role|interactive|all]   Structured JSON of all visible nodes, rects, cursors & tooltip\n"
-        "  tooltip                           Active tooltip visibility, text, rect & target_id\n"
-        "  focus                             Focused node id, role, label, rect & keyboard_mode\n"
-        "  scroll-info                       All scrollable containers with scroll_x/y & max_x/y\n"
-        "  clipboard | clipboard-set <text>  Read or set runtime clipboard buffer\n"
-        "  tree | audit (inspect-only) | inspect | trace [on|off|clear]\n\n"
-        "HUMAN INPUT PARITY (SEMANTIC & COORDINATES):\n"
-        "  hover <x> <y> | hover-label [--exact] <label> | move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>\n"
-        "  click | rclick | mclick | dblclick (double-click) | tripleclick <x> <y>\n"
-        "  click-label | rclick-label | dblclick-label (double-click-label) | tripleclick-label [--exact] <label>\n"
-        "  mouse-down <x> <y> [btn] | mouse-up <x> <y> [btn] | pointer-cancel (aliases: pointer-down, pointer-up)\n"
-        "  drag <x0> <y0> <x1> <y1> [steps] | drag-label [--exact] <label> <from> <to> [steps]\n"
-        "  drag-between <src_label> <dst_label> [steps]\n"
-        "  touch-down <id> <x> <y> | touch-move <id> <x> <y> | touch-up <id> <x> <y> | touch-cancel <id>\n"
-        "  touch-tap <x> <y> | touch-swipe <x0> <y0> <x1> <y1> [steps] [step_ms]\n"
-        "  scroll <x> <y> <dx> <dy> | scroll-to-label [--exact] <label> | scroll-label <label> <dx> <dy>\n"
-        "  scroll-top | scroll-bottom | focus-label [--exact] <label>\n"
-        "  key <Ctrl+K|Shift+Tab|Enter|...> | type <text> | ime-preedit <text>\n\n"
-        "VISUAL CAPTURE & PIXEL VERIFICATION:\n"
-        "  screenshot <out.png> | screenshot-node [--exact] <label> <out.png> [pad_px]\n"
-        "  screenshot-page <prefix> [max_folds] | screenshot-full <out.png> [--keep-folds] [--max-folds N]\n"
-        "  frame-hash\n"
-        "  igni ctl diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png]\n"
-        "  igni ctl filmstrip <out.png> <f1.png> [f2.png ...]\n\n"
-        "PLAYWRIGHT-STYLE ASSERTIONS (STANDALONE, IN BATCH, OR IN RUN):\n"
-        "  assert-visible [--exact] <label> | assert-not-visible [--exact] <label>\n"
-        "  wait-visible [--exact] <label> [timeout_ms] (alias: wait-for; default 10000ms)\n"
-        "  wait-hidden  [--exact] <label> [timeout_ms] (alias: wait-gone; default 10000ms)\n"
-        "  assert-cursor [--exact] <label> <default|pointer|text|ew-resize|ns-resize|grab|grabbing|not-allowed|crosshair>\n"
-        "  assert-tooltip-hidden | assert-tooltip-visible [substring]\n"
-        "  assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]\n"
-        "  assert-audit (fatal) | check-flicker [N] | roundtrip-theme | assert-zero-layout <cmd...>\n\n"
-        "LIVE HOT-RELOAD WORKBENCH COLLABORATION & INLINE REVIEW COMMENTS:\n"
-        "  workbench-status                  Report loaded .so module, reload count, timing & build errors\n"
-        "  reload                            Trigger immediate rebuild & hot-reload in `igni workbench`\n"
-        "  comments [--open]                 List visual review comments & element metadata as JSON\n"
-        "  comment-add <x> <y> <text...>     Drop a numbered review pin at (x, y) on the hosted element\n"
-        "  comment-resolve <id> [reply...]   Mark review comment #id resolved with optional agent reply\n"
-        "  comment-reopen <id>               Reopen resolved review comment #id\n"
-        "  comment-delete <id>               Delete review comment #id\n"
-        "  comment-clear                     Clear all review comments\n"
-        "  ab [--pending]                    List registered A/B review items, options, picks, diffs & pin counts\n"
-        "  ab-select <id_or_idx> [opt_idx]   Open Review tab, jump to item/route/scroll target & switch option\n"
-        "  ab-pick <id_or_idx> [opt_idx]     Record winning option pick & save .igni-ab.json\n"
-        "  ab-clear                          Clear all saved A/B review picks\n"
-        "  shaders                           List registered custom shaders, status, DRS & frame-time\n"
-        "  shader-isolate <id|name|off>      Toggle Isolated Stage vs In-Context for a custom shader\n"
-        "  shader-param <id|name> <idx> <v>  Update custom shader uniform u_params float live\n"
-        "  shader-drs <on|off|scale>         Toggle Dynamic Resolution Scaling or set render scale\n"
-    );
-}
+
+static void print_help(void) { igni_print_blob_tmpl(15); }
 
 static bool cmd_needs_arg_quoting(const char *cmd) {
     return strcmp(cmd, "drag-label") == 0 ||
@@ -1573,10 +1510,10 @@ static bool cmd_needs_arg_quoting(const char *cmd) {
            strcmp(cmd, "wait-gone") == 0;
 }
 
-int igni_cmd_ctl(int argc, char **argv) {
-    if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
+static int ctl_dispatch_inner(int argc, char **argv) {
+    if (argc < 2) {
         print_help();
-        return (argc < 2) ? 2 : 0;
+        return 2;
     }
     if (strcmp(argv[1], "diff") == 0)      return cmd_diff(argc - 2, argv + 2);
     if (strcmp(argv[1], "filmstrip") == 0) return cmd_filmstrip(argc - 2, argv + 2);
@@ -1626,4 +1563,35 @@ int igni_cmd_ctl(int argc, char **argv) {
         if (pos + 2u >= sizeof(line)) break;
     }
     return exec_single_ctl_line(sock, line);
+}
+
+int igni_cmd_ctl(int argc, char **argv) {
+    if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
+        print_help();
+        return (argc < 2) ? 2 : 0;
+    }
+    bool json_mode = false;
+    char *av[256];
+    int ac = 0;
+    av[ac++] = argv[0];
+    bool past_sep = false;
+    for (int i = 1; i < argc && ac < 255; i++) {
+        if (strcmp(argv[i], "--") == 0) {
+            past_sep = true;
+            av[ac++] = argv[i];
+            continue;
+        }
+        if (!past_sep && strcmp(argv[i], "--json") == 0) {
+            json_mode = true;
+            continue;
+        }
+        av[ac++] = argv[i];
+    }
+    av[ac] = NULL;
+
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json_mode);
+    int rc = ctl_dispatch_inner(ac, av);
+    ig_toon_cap_end(&tcap);
+    return rc;
 }

@@ -609,7 +609,7 @@ static void manifesto_build_audit_section(ig_ctx_t *ctx, site_app_t *app, ig_bp_
     COL(.gap = rem(0.95f), .w = pct(100.0f)) {
         CARD(
             .title    = "Run the Built-In Auditor on This Window",
-            .subtitle = "Executes ig_audit_window() right now on the live page you are reading. Checks overflow, clipped text, overlapping siblings, hit targets, and contrast.",
+            .subtitle = SC_GET_ARR(cw_copy)[46],
             .elev     = IG_ELEV_2,
             .gap      = rem(0.85f)
         ) {

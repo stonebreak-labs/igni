@@ -1,5 +1,6 @@
 #define _GNU_SOURCE
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include <igni/igni.h>
 #include <igni/workbench/ig_workbench.h>
 #include <igni/backends/wayland/ig_wayland.h>
@@ -74,6 +75,7 @@ typedef struct {
     int                           inotify_fd;
     int                           sig_pipe[2];
     bool                          sig_reinstalled;
+    bool                          bare_mode;
     ig_timer_t                    debounce_timer;
     bool                          pending_src_rebuild;
     bool                          pending_so_reload;
@@ -409,13 +411,15 @@ static void wb_on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
     cfg.ops.on_load_ab_json       = wb_ops_load_ab;
     cfg.ops.on_load_shader_source = wb_ops_load_shader_source;
 
-    cli->wb = ig_wb_create(&cfg);
-    if (cli->wb) {
-        (void)ig_wb_mount_into(cli->wb, ctx, win, ig_win_root(ctx, win));
+    if (!cli->bare_mode) {
+        cli->wb = ig_wb_create(&cfg);
+        if (cli->wb) {
+            (void)ig_wb_mount_into(cli->wb, ctx, win, ig_win_root(ctx, win));
+        }
     }
     ig_on_cleanup(ctx, wb_on_cleanup, cli);
 
-    wb_init_inotify(cli);
+    if (!cli->bare_mode) wb_init_inotify(cli);
     if (cli->auto_build_path[0] && !cli->initial_build_done) {
         struct stat st;
         if (cli->auto_built_so || stat(cli->so_path, &st) != 0) {
@@ -423,7 +427,7 @@ static void wb_on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
         }
     }
     (void)wb_reload_active(cli, false);
-    ig_wb_sync_from_host(cli->wb);
+    if (cli->wb) ig_wb_sync_from_host(cli->wb);
 }
 
 static void wb_on_backend_ready(ig_wl_backend_t *be, ig_ctx_t *ctx, ig_win_t win, void *ud) {
@@ -440,7 +444,7 @@ static void wb_on_backend_ready(ig_wl_backend_t *be, ig_ctx_t *ctx, ig_win_t win
     if (be && g_wb_quit) {
         be->running = false;
     }
-    ig_wb_sync_from_host(cli->wb);
+    if (cli->wb) ig_wb_sync_from_host(cli->wb);
 }
 
 static void wb_on_route(ig_ctx_t *ctx, const char *hash, void *ud) {
@@ -449,7 +453,7 @@ static void wb_on_route(ig_ctx_t *ctx, const char *hash, void *ud) {
     if (cli->mod && cli->mod->on_route) {
         cli->mod->on_route(ctx, hash, cli->mod_state);
     }
-    ig_wb_notify_route(cli->wb, hash);
+    if (cli->wb) ig_wb_notify_route(cli->wb, hash);
 }
 
 static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
@@ -470,7 +474,7 @@ static bool wb_tick(ig_ctx_t *ctx, float dt_sec, void *ud) {
     if (cli->mod && cli->mod->on_tick) {
         wants = cli->mod->on_tick(ctx, dt_sec, cli->mod_state);
     }
-    if (ig_wb_tick(cli->wb, dt_sec)) wants = true;
+    if (cli->wb && ig_wb_tick(cli->wb, dt_sec)) wants = true;
     return wants;
 }
 
@@ -690,6 +694,8 @@ int igni_cmd_workbench(int argc, char **argv) {
             snprintf(cli.comments_file, sizeof(cli.comments_file), "%s", argv[++i]);
         } else if (strcmp(argv[i], "--ab-file") == 0 && i + 1 < argc) {
             snprintf(cli.ab_file, sizeof(cli.ab_file), "%s", argv[++i]);
+        } else if (strcmp(argv[i], "--bare") == 0) {
+            cli.bare_mode = true;
         } else if (strcmp(argv[i], "--live") == 0) {
             live_shorthand = true;
         } else if (strcmp(argv[i], "--detach") == 0) {
@@ -823,7 +829,7 @@ int igni_cmd_workbench(int argc, char **argv) {
     if (cli.inotify_fd >= 0) close(cli.inotify_fd);
     if (cli.dl_handle) dlclose(cli.dl_handle);
     wb_cleanup_stage_files(&cli);
-    ig_wb_destroy(cli.wb);
+    if (cli.wb) ig_wb_destroy(cli.wb);
     free(cli.mod_state);
     return rc;
 }

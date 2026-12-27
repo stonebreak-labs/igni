@@ -21,6 +21,7 @@ typedef struct {
     bool        from_left;
     bool        has_synced;
     bool        ovl_counted;
+    bool        escape_closing;
 } ig_modal_rt_t;
 
 static void ig_modal_cleanup(void *ud) {
@@ -92,6 +93,13 @@ static void ig_modal_sync(ig_ctx_t *ctx, void *ud) {
     } else if (!open && rt->trapped) {
         rt->trapped = false;
         ig_focus_trap_pop_node(ctx, rt->dialog, true);
+        if (rt->escape_closing) {
+            rt->escape_closing = false;
+            if (ig_node_is_null(ig_focus_get(ctx))) {
+                ig_node_t wroot = ig_win_root(ctx, ig_node_window(ctx, rt->dialog));
+                if (!ig_node_is_null(wroot)) (void)ig_focus_first_in(ctx, wroot);
+            }
+        }
     }
 }
 
@@ -115,6 +123,7 @@ static void ig_modal_key_cap(ig_ev_t *ev, void *ud) {
         !ig_comp_ovl_higher_open(ev->ctx, rt->is_drawer ? IG_OVL_DRAWER : IG_OVL_MODAL) &&
         ig_node_eq(ig_focus_trap_current(ev->ctx), rt->dialog)) {
         ig_focus_enter_keyboard_mode(ev->ctx);
+        rt->escape_closing = true;
         ig_sig_set_bool(ev->ctx, rt->open, false);
         ev->stop_propagation = true;
         ev->prevent_default  = true;
@@ -541,8 +550,12 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
             st.radius           = ig_radii_all(spec->radius_rem > 0.0f ? spec->radius_rem * rem_px
                                                                        : ctx->tokens.rad_md);
             st.elev             = IG_ELEV_3;
-            st.inner_rim        = 0.15f;
-            st.backdrop_blur_px = 18.0f;
+            st.inner_rim        = spec->frosted ? 0.22f : 0.15f;
+            st.backdrop_blur_px = spec->frosted ? 24.0f : 18.0f;
+            if (spec->frosted) {
+                st.glass_crystal  = true;
+                st.glass_bevel_px = 1.25f;
+            }
         }
         st.z_index = 580;
         ig_node_set_style(ctx, pop, &st);

@@ -235,8 +235,12 @@ ig_node_t ig_build_hover_card(ig_ctx_t *ctx, const ig_hover_card_t *spec) {
             st.border_tok       = IG_TOK_BORDER_SUBTLE;
             st.radius           = ig_radii_all(ctx->tokens.rad_md);
             st.elev             = IG_ELEV_3;
-            st.inner_rim        = 0.145f;
-            st.backdrop_blur_px = 18.0f;
+            st.inner_rim        = spec->frosted ? 0.22f : 0.145f;
+            st.backdrop_blur_px = spec->frosted ? 24.0f : 18.0f;
+            if (spec->frosted) {
+                st.glass_crystal  = true;
+                st.glass_bevel_px = 1.25f;
+            }
         }
         st.z_index        = 900;
         st.pointer_events = spec->interactive ? IG_PE_AUTO : IG_PE_NONE;

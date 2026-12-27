@@ -120,60 +120,25 @@ typedef struct {
 
 /* ==================== JSON & Utility Helpers ==================== */
 
-void ig_tool_json_str(const char *s) {
-    putchar('"');
-    if (s) {
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-            if (*p == '"' || *p == '\\') { putchar('\\'); putchar((int)*p); }
-            else if (*p == '\n')         fputs("\\n", stdout);
-            else if (*p == '\r')         fputs("\\r", stdout);
-            else if (*p == '\t')         fputs("\\t", stdout);
-            else if (*p < 0x20u)         printf("\\u%04x", (unsigned)*p);
-            else                         putchar((int)*p);
-        }
-    }
-    putchar('"');
-}
-
 static void json_str(const char *s) { ig_tool_json_str(s); }
-
-static void sleep_ms(int ms) {
-    struct timespec ts;
-    ts.tv_sec  = ms / 1000;
-    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
-    (void)nanosleep(&ts, NULL);
-}
-
-static bool str_icontains(const char *hay, const char *needle) {
-    if (!hay || !needle || !needle[0]) return false;
-    size_t nl = strlen(needle);
-    for (const char *p = hay; *p; p++) {
-        size_t i = 0u;
-        while (i < nl && p[i] &&
-               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
-            i++;
-        }
-        if (i == nl) return true;
-    }
-    return false;
-}
+static void sleep_ms(int ms) { ig_tool_sleep_ms(ms); }
+static bool str_icontains(const char *hay, const char *needle) { return ig_tool_str_icontains(hay, needle); }
 
 static const char *audit_code_to_wcag_sc(const char *code) {
     if (!code || !code[0]) return "1.4.10";
-    if (strcmp(code, "CONTRAST_LOW") == 0)        return "1.4.3";
-    if (strcmp(code, "NON_TEXT_CONTRAST") == 0)   return "1.4.11";
-    if (strcmp(code, "FOCUS_RING_CONTRAST") == 0) return "2.4.13";
-    if (strcmp(code, "FOCUS_OBSCURED") == 0)      return "2.4.11";
-    if (strcmp(code, "FOCUS_OUT_OF_VIEW") == 0)   return "2.4.11";
-    if (strcmp(code, "HIT_TARGET_SMALL") == 0)    return "2.5.8";
-    if (strcmp(code, "A11Y_LABEL_EMPTY") == 0)    return "4.1.2";
-    if (strcmp(code, "HEADING_ORDER") == 0)       return "1.3.1";
-    if (strcmp(code, "DUPLICATE_LABEL") == 0)     return "2.4.6";
-    if (strcmp(code, "OVERFLOW_X") == 0)          return "1.4.10";
-    if (strcmp(code, "CHILD_OVERFLOW_X") == 0)    return "1.4.10";
-    if (strcmp(code, "CHILD_OVERFLOW_Y") == 0)    return "1.4.10";
-    if (strcmp(code, "TEXT_OVERFLOW") == 0)       return "1.4.4";
-    if (strcmp(code, "SIBLING_OVERLAP") == 0)     return "1.4.10";
+    static const char k_tab[] =
+        "CONTRAST_LOW\0" "1.4.3\0" "NON_TEXT_CONTRAST\0" "1.4.11\0"
+        "FOCUS_RING_CONTRAST\0" "2.4.13\0" "FOCUS_OBSCURED\0" "2.4.11\0"
+        "FOCUS_OUT_OF_VIEW\0" "2.4.11\0" "HIT_TARGET_SMALL\0" "2.5.8\0"
+        "A11Y_LABEL_EMPTY\0" "4.1.2\0" "HEADING_ORDER\0" "1.3.1\0"
+        "DUPLICATE_LABEL\0" "2.4.6\0" "OVERFLOW_X\0" "1.4.10\0"
+        "CHILD_OVERFLOW_X\0" "1.4.10\0" "CHILD_OVERFLOW_Y\0" "1.4.10\0"
+        "TEXT_OVERFLOW\0" "1.4.4\0" "SIBLING_OVERLAP\0" "1.4.10\0";
+    for (const char *p = k_tab; *p; ) {
+        const char *sc = p + strlen(p) + 1u;
+        if (strcmp(code, p) == 0) return sc;
+        p = sc + strlen(sc) + 1u;
+    }
     return "2.1.1";
 }
 
@@ -301,16 +266,6 @@ static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_
 
 /* ==================== Lightweight JSON Extractors ==================== */
 
-const char *ig_tool_json_skip_str(const char *p) {
-    if (!p || *p != '"') return p;
-    p++;
-    while (*p && *p != '"') {
-        if (*p == '\\' && p[1]) p += 2;
-        else p++;
-    }
-    return (*p == '"') ? (p + 1) : p;
-}
-
 static const char *json_skip_string(const char *p) { return ig_tool_json_skip_str(p); }
 
 static bool json_parse_string(const char *p, char *out, size_t cap, const char **end_out) {
@@ -333,44 +288,6 @@ static bool json_parse_string(const char *p, char *out, size_t cap, const char *
     if (*p == '"') p++;
     if (end_out) *end_out = p;
     return true;
-}
-
-int ig_tool_json_parse_str(const char *p, char *out, unsigned long cap) {
-    return json_parse_string(p, out, (size_t)cap, NULL) ? 1 : 0;
-}
-
-const char *ig_tool_json_find_key(const char *start, const char *end, const char *key) {
-    size_t klen = strlen(key);
-    int depth = 0;
-    const char *p = start;
-    while (p < end && *p) {
-        if (*p == '"') {
-            if (depth == 0) {
-                const char *ks = p + 1;
-                const char *ke = ig_tool_json_skip_str(p);
-                if ((size_t)(ke - p) == klen + 2u && strncmp(ks, key, klen) == 0) {
-                    const char *q = ke;
-                    while (q < end && isspace((unsigned char)*q)) q++;
-                    if (q < end && *q == ':') {
-                        q++;
-                        while (q < end && isspace((unsigned char)*q)) q++;
-                        return q;
-                    }
-                }
-                p = ke;
-                continue;
-            }
-            p = ig_tool_json_skip_str(p);
-            continue;
-        }
-        if (*p == '{' || *p == '[') depth++;
-        else if (*p == '}' || *p == ']') {
-            if (depth == 0) break;
-            depth--;
-        }
-        p++;
-    }
-    return NULL;
 }
 
 static const char *json_find_key_in_span(const char *start, const char *end, const char *key) {

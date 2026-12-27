@@ -788,35 +788,22 @@ static bool wv_pick_content_region(const wv_node_list_t *native_nodes, int vp_w,
 
 /* ==================== Shared DOM Snapshot JS Expression ==================== */
 
-static const char *const k_wv_dom_snapshot_expr =
-    "JSON.stringify((() => {"
-    "  const root = document.getElementById('ig-a11y-root');"
-    "  const nodes = root ? [...root.querySelectorAll('*')].map((el) => {"
-    "    const r = el.getBoundingClientRect();"
-    "    return {"
-    "      tag: el.tagName,"
-    "      role: el.getAttribute('role') || '',"
-    "      label: el.getAttribute('aria-label') || (el.children.length === 0 ? (el.textContent || '') : ''),"
-    "      hidden: Boolean(el.hidden || el.id === 'ig-page-h1'),"
-    "      rect: [r.x, r.y, r.width, r.height]"
-    "    };"
-    "  }) : [];"
-    "  const c = document.getElementById('igni-canvas') || document.querySelector('canvas');"
-    "  return {"
-    "    dpr: window.devicePixelRatio,"
-    "    inner: [window.innerWidth, window.innerHeight],"
-    "    canvas: c ? { width: c.width, height: c.height } : null,"
-    "    igni: window.__igni ? {"
-    "      renderer: window.__igni.renderer || '',"
-    "      frameCount: window.__igni.frameCount || 0,"
-    "      gpuBusyDeferrals: window.__igni.gpuBusyDeferrals || 0,"
-    "      gpuTier: window.__igni.gpuTier || 0,"
-    "      loadedChunks: Array.isArray(window.__igni.loadedChunks) ? window.__igni.loadedChunks : []"
-    "    } : null,"
-    "    a11yCount: nodes.length,"
-    "    nodes"
-    "  };"
-    "})())";
+static const char *wv_dom_snapshot_expr(void) {
+    static char *s_expr = NULL;
+    if (!s_expr) {
+        const unsigned int *offs = NULL;
+        char *blob = igni_blob_inflate(&offs);
+        if (blob && offs) {
+            const char *src = blob + offs[22];
+            size_t len = strlen(src);
+            s_expr = (char *)malloc(len + 1u);
+            if (s_expr) memcpy(s_expr, src, len + 1u);
+        }
+        free(blob);
+    }
+    return s_expr ? s_expr : "\"{}\"";
+}
+#define k_wv_dom_snapshot_expr (wv_dom_snapshot_expr())
 
 /* ==================== Environment & Headless Capability Detection ==================== */
 
@@ -1469,18 +1456,11 @@ static void wv_build_set_hash_expr(const char *hash, cdp_buf_t *out) {
 }
 
 static void wv_build_route_settle_expr(int fc_before, char *out, size_t cap) {
-    snprintf(out, cap,
-        "JSON.stringify((()=>{const r=document.getElementById('ig-a11y-root');"
-        "if(!r||!window.__igni)return{settled:false};"
-        "const fc=window.__igni.frameCount||0;if(fc<=%d)return{settled:false};"
-        "const e=r.querySelectorAll('*');if(!e.length)return{settled:false};"
-        "let l=false,c=false;"
-        "for(let i=0;i<e.length;i++){const x=e[i],a=x.getAttribute('aria-label')||'',"
-        "t=x.children.length? '' : (x.textContent||'');"
-        "if(a==='Loading route module'||a==='Loading route'||t==='Loading route chunk...'||t==='Loading view...'){l=true;break;}"
-        "if(t.indexOf('Compiling in WASM')!==-1)c=true;}"
-        "return{settled:(!l&&!c)};})())",
-        fc_before);
+    const unsigned int *offs = NULL;
+    char *blob = igni_blob_inflate(&offs);
+    if (blob && offs) snprintf(out, cap, blob + offs[31], fc_before);
+    else if (cap > 0u) out[0] = '\0';
+    free(blob);
 }
 
 static __attribute__((noinline)) bool wv_cdp_nav_route_settle(ig_ws_t *ws, ig_browser_proc_t *bp, int *next_id,

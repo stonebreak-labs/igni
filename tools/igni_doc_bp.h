@@ -60,7 +60,6 @@ static void print_blueprint_page(const ig_doc_rec_t *p, bool json) {
     const char *sub   = blob_str(p->subtitle);
     const char *arch  = blob_str(p->lead);
     const char *resp  = blob_str(p->body_a);
-    const char *hb    = blob_str(p->heading_b);
     const char *idiom = blob_str(p->body_b);
     const char *ct    = blob_str(p->code_title);
     const char *cs    = blob_str(p->code_snippet);
@@ -72,34 +71,25 @@ static void print_blueprint_page(const ig_doc_rec_t *p, bool json) {
     char *expanded = bp_expand_app_placeholder(cs ? cs : "", app_ident);
     const char *code_out = expanded ? expanded : (cs ? cs : "");
 
-    if (json) {
-        printf("{\"ok\":true");
-        json_kv("kind",         "blueprint", true);
-        json_kv("slug",         slug,        true);
-        json_kv("name",         bname,       true);
-        json_kv("title",        tit,         true);
-        json_kv("subtitle",     sub,         true);
-        json_kv("architecture", arch,        true);
-        json_kv("responsive",   resp,        true);
-        json_kv("idioms",       idiom,       true);
-        json_kv("code_title",   ct,          true);
-        json_kv("code_snippet", code_out,    true);
-        if (epath && epath[0] && esrc && esrc[0]) {
-            json_kv("extra_file",   epath, true);
-            json_kv("extra_source", esrc,  true);
-        }
-        printf("}\n");
-    } else {
-        printf("# %s [%s]\n%s\n\n", tit, slug, sub);
-        printf("## Architecture\n%s\n\n%s\n\n", arch, resp);
-        printf("## %s\n%s\n\n", hb ? hb : "Key v0.5.0 Idioms", idiom);
-        printf("## Scaffold\n```sh\nigni init my_%s --blueprint %s\nigni check my_%s --stress-text\n```\n",
-               app_ident, bname, app_ident);
-        printf("\n## Complete Source (%s)\n```c\n%s```\n", ct ? ct : "main.c", code_out);
-        if (epath && epath[0] && esrc && esrc[0]) {
-            printf("\n## Companion Shader (%s)\n```glsl\n%s```\n", epath, esrc);
-        }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":true");
+    json_kv("kind",         "blueprint", true);
+    json_kv("slug",         slug,        true);
+    json_kv("name",         bname,       true);
+    json_kv("title",        tit,         true);
+    json_kv("subtitle",     sub,         true);
+    json_kv("architecture", arch,        true);
+    json_kv("responsive",   resp,        true);
+    json_kv("idioms",       idiom,       true);
+    json_kv("code_title",   ct,          true);
+    json_kv("code_snippet", code_out,    true);
+    if (epath && epath[0] && esrc && esrc[0]) {
+        json_kv("extra_file",   epath, true);
+        json_kv("extra_source", esrc,  true);
     }
+    printf("}\n");
+    ig_toon_cap_end(&tcap);
     free(expanded);
 }
 

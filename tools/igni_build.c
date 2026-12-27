@@ -16,6 +16,7 @@
 #define _XOPEN_SOURCE   700
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 
 #include <arpa/inet.h>
 #include <ctype.h>
@@ -142,14 +143,6 @@ static bool bld_native_is_uptodate(const bld_opts_t *opts, const bld_sdk_t *sdk,
     }
     int64_t mh = bld_max_hdr_mtime(proj_dir);
     if (mh > max_in_m) max_in_m = mh;
-    {
-        char sd[BLD_PATH_CAP];
-        snprintf(sd, sizeof(sd), "%.900s/src", proj_dir);
-        if (bld_dir_exists(sd)) {
-            int64_t ms = bld_max_hdr_mtime(sd);
-            if (ms > max_in_m) max_in_m = ms;
-        }
-    }
     if (opts->target == BLD_TARGET_NATIVE) {
         const char *sel_lib = bld_selected_native_lib(opts, sdk, uses_wb);
         if (sel_lib) {
@@ -313,7 +306,7 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
         bld_argv_push(&cmd, "-shared");
     }
 
-    bld_push_common_incs(&cmd, sdk, opts, has_sh_dir, build_inc, sh_inc);
+    bld_push_common_incs(&cmd, sdk, opts, proj_dir, has_sh_dir, build_inc, sh_inc);
 
     char mod_shim_dir[256]  = "";
     char mod_shim_file[320] = "";
@@ -422,83 +415,35 @@ static const char *bld_mode_name(const bld_opts_t *opts) {
 }
 
 static void bld_print_result(const bld_opts_t *opts, const bld_result_t *res) {
-    if (opts->json) {
-        fputs("{\"ok\":", stdout);
-        fputs(res->ok ? "true" : "false", stdout);
-        fputs(",\"mode\":", stdout);
-        bld_json_str(stdout, bld_mode_name(opts));
-        fputs(",\"out\":", stdout);
-        bld_json_str(stdout, res->out_path);
-        fprintf(stdout, ",\"skipped\":%s,\"shaders_compiled\":%u,\"chunks_built\":%u,\"chunks_skipped\":%u,\"elapsed_ms\":%.2f",
-                res->skipped ? "true" : "false", res->shaders_compiled,
-                res->chunks_built, res->chunks_skipped, res->elapsed_ms);
-        if (res->last_cmd.count > 0u) {
-            fputs(",\"cmd\":[", stdout);
-            for (size_t i = 0u; i < res->last_cmd.count; i++) {
-                if (i > 0u) fputc(',', stdout);
-                bld_json_str(stdout, res->last_cmd.items[i]);
-            }
-            fputc(']', stdout);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !opts->json);
+    fputs("{\"ok\":", stdout);
+    fputs(res->ok ? "true" : "false", stdout);
+    fputs(",\"mode\":", stdout);
+    bld_json_str(stdout, bld_mode_name(opts));
+    fputs(",\"out\":", stdout);
+    bld_json_str(stdout, res->out_path);
+    fprintf(stdout, ",\"skipped\":%s,\"shaders_compiled\":%u,\"chunks_built\":%u,\"chunks_skipped\":%u,\"elapsed_ms\":%.2f",
+            res->skipped ? "true" : "false", res->shaders_compiled,
+            res->chunks_built, res->chunks_skipped, res->elapsed_ms);
+    if (opts->json && res->last_cmd.count > 0u) {
+        fputs(",\"cmd\":[", stdout);
+        for (size_t i = 0u; i < res->last_cmd.count; i++) {
+            if (i > 0u) fputc(',', stdout);
+            bld_json_str(stdout, res->last_cmd.items[i]);
         }
-        if (!res->ok) {
-            fputs(",\"error\":", stdout);
-            bld_json_str(stdout, res->error);
-        }
-        fputs("}\n", stdout);
-        return;
+        fputc(']', stdout);
     }
     if (!res->ok) {
-        fprintf(stderr, "igni build: %s\n", res->error);
-        return;
+        fputs(",\"error\":", stdout);
+        bld_json_str(stdout, res->error);
     }
-    if (res->skipped) {
-        printf("igni build: up-to-date (%s, %.1f ms)\n", res->out_path, res->elapsed_ms);
-    } else {
-        struct stat st;
-        long long sz = (stat(res->out_path, &st) == 0) ? (long long)st.st_size : 0LL;
-        printf("igni build: %s (%s, %lld B, %.1f ms",
-               res->out_path, bld_mode_name(opts), sz, res->elapsed_ms);
-        if (res->shaders_compiled > 0u) {
-            printf(", %u shader%s", res->shaders_compiled, res->shaders_compiled == 1u ? "" : "s");
-        }
-        if (res->chunks_built > 0u || res->chunks_skipped > 0u) {
-            printf(", %u/%u chunks", res->chunks_built, res->chunks_built + res->chunks_skipped);
-        }
-        printf(")\n");
-    }
+    fputs("}\n", stdout);
+    ig_toon_cap_end(&tcap);
 }
 
-static void bld_print_build_help(void) {
-    fputs("Usage: igni build [path] [options]\n\n"
-          "Build a pure-C11 Igni project (fast -O0 dev builds by default; auto shaders/*.frag & WASM chunks/*.c).\n\n"
-          "Options:\n"
-          "  --release        Optimized build (native -Os -flto -s; WASM -Oz -flto + wasm-opt)\n"
-          "  --mod            Build hot-reloadable shared .so module for `igni workbench`\n"
-          "  --wasm           Build freestanding wasm32 module + auto chunks/*.c & wasm_exports.rsp\n"
-          "  --out, -o PATH   Explicit output file path\n"
-          "  --sdk DIR        Explicit Igni SDK root\n"
-          "  --include, -I D  Additional include directory\n"
-          "  --exports FILE   Optional extra WASM export symbols file\n"
-          "  --force, -f      Force rebuild even if up-to-date\n"
-          "  --verbose, -v    Print compiler & linker commands\n"
-          "  --json           Emit RFC 8259 JSON summary\n"
-          "  -h, --help       Show this help\n", stdout);
-}
-
-static void bld_print_run_help(void) {
-    fputs("Usage: igni run [path] [options] [-- app_args...]\n\n"
-          "Incrementally build via `igni build` and run native binary (or serve --wasm on localhost).\n\n"
-          "Options:\n"
-          "  --release        Build & run optimized release binary\n"
-          "  --wasm           Build & serve WebAssembly app on http://127.0.0.1:<port>/\n"
-          "  --port N         Port for --wasm loopback server (default: 8080, 0 = auto)\n"
-          "  --out, -o PATH   Explicit output file path\n"
-          "  --sdk DIR        Explicit Igni SDK root\n"
-          "  --include, -I D  Additional include directory\n"
-          "  --force, -f      Force rebuild before running\n"
-          "  --verbose, -v    Print compiler & linker commands\n"
-          "  -h, --help       Show this help\n", stdout);
-}
+static void bld_print_build_help(void) { igni_print_blob_tmpl(18); }
+static void bld_print_run_help(void)   { igni_print_blob_tmpl(19); }
 
 static void bld_add_inc(bld_opts_t *opts, const char *dir) {
     if (dir && dir[0] && opts->extra_inc_count < 16u) {

@@ -19,6 +19,7 @@
 #define _XOPEN_SOURCE 700
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include "ig_wasm_verify.h"
 
 #include <ctype.h>
@@ -111,18 +112,8 @@ static int           g_app_argc = 0;
 
 static void json_str(const char *s) { ig_tool_json_str(s); }
 
-static double now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
-}
-
-static void sleep_ms(int ms) {
-    struct timespec ts;
-    ts.tv_sec  = ms / 1000;
-    ts.tv_nsec = (long)(ms % 1000) * 1000000L;
-    (void)nanosleep(&ts, NULL);
-}
+static double now_ms(void) { return ig_tool_now_ms(); }
+static void sleep_ms(int ms) { ig_tool_sleep_ms(ms); }
 
 static int split_csv(const char *s, char out[][32], int max_n) {
     int n = 0;
@@ -1120,93 +1111,6 @@ static void emit_wasm_failures_into_array(const wv_report_t *wrep, bool *first_f
     }
 }
 
-static void print_wasm_parity_human(const wv_config_t *wcfg, const wv_report_t *wrep) {
-    printf("igni verify --wasm (%s, %.0f ms): %s\n",
-           wcfg->site_dir, wrep->elapsed_ms, wrep->ok ? "PASS" : "FAIL");
-    if (wrep->fatal_error[0]) {
-        fprintf(stderr, "  [FAIL] fatal: %s\n", wrep->fatal_error);
-    }
-    printf("  [%s] Geometry Lockstep (max_rect_delta <= %.1fpx):\n",
-           wrep->geom_ok ? "PASS" : "FAIL", wcfg->max_rect_delta);
-    for (int i = 0; i < wrep->ngeom; i++) {
-        const wv_geom_res_t *g = &wrep->geom[i];
-        printf("        %-24s matched=%d missing=%d max_delta=%.2fpx a11y=%d canvas=%dx%d [%s]\n",
-               g->viewport, g->matched_nodes, g->missing_required, g->max_rect_delta,
-               g->a11y_count, g->canvas_w, g->canvas_h, g->ok ? "PASS" : "FAIL");
-        if (!g->ok && g->error[0]) fprintf(stderr, "          -> %s\n", g->error);
-    }
-    if (wrep->zoom.enabled) {
-        printf("  [%s] Zoom-Out DPR Guard (%dx%d @ %.3fx): canvas=%dx%d <= %dx%d\n",
-               wrep->zoom.ok ? "PASS" : "FAIL",
-               wrep->zoom.logical_w, wrep->zoom.logical_h, wrep->zoom.dpr,
-               wrep->zoom.canvas_w, wrep->zoom.canvas_h, wrep->zoom.max_w, wrep->zoom.max_h);
-        if (!wrep->zoom.ok && wrep->zoom.error[0]) fprintf(stderr, "          -> %s\n", wrep->zoom.error);
-    }
-    if (wrep->visual.enabled) {
-        printf("  [%s] Visual Pixel Parity (%s): full_mae=%.3f (<=%.1f), region_mae=%.3f (<=%.1f) [%s]\n",
-               wrep->visual.ok ? "PASS" : "FAIL", wrep->visual.viewport,
-               wrep->visual.full_mae, wcfg->max_full_mae,
-               wrep->visual.region_mae, wcfg->max_region_mae,
-               wrep->visual.region_label);
-        if (!wrep->visual.ok && wrep->visual.error[0]) fprintf(stderr, "          -> %s\n", wrep->visual.error);
-    }
-    printf("  [%s] Zero-Error Runtime & Multi-Browser Parity:\n",
-           wrep->runtime_ok ? "PASS" : "FAIL");
-    const wv_runtime_res_t *rts[3] = { &wrep->chr_gl2, &wrep->chr_webgpu, &wrep->zen };
-    for (int r = 0; r < 3; r++) {
-        if (!rts[r]->browser[0]) continue;
-        if (rts[r]->skipped) {
-            printf("        %-16s SKIPPED (%s)\n", rts[r]->browser, rts[r]->skip_reason);
-        } else {
-            printf("        %-16s renderer=%-6s frames=%d deferrals=%d (%.1f%%) errors=%d warnings=%d",
-                   rts[r]->browser, rts[r]->renderer[0] ? rts[r]->renderer : "-",
-                   rts[r]->frame_count, rts[r]->gpu_busy_deferrals,
-                   rts[r]->deferral_ratio * 100.0, rts[r]->error_count, rts[r]->warning_count);
-            if (rts[r]->has_geom) {
-                printf(" geom_delta=%.2fpx", rts[r]->geom.max_rect_delta);
-            }
-            if (rts[r]->routes_checked > 0) {
-                printf(" routes=%d", rts[r]->routes_checked);
-            }
-            printf(" [%s]\n", rts[r]->ok ? "PASS" : "FAIL");
-            int en = rts[r]->error_count < WV_MAX_LOGS ? rts[r]->error_count : WV_MAX_LOGS;
-            for (int e = 0; e < en; e++) fprintf(stderr, "          err: %s\n", rts[r]->errors[e]);
-            int wn = rts[r]->warning_count < WV_MAX_LOGS ? rts[r]->warning_count : WV_MAX_LOGS;
-            for (int w = 0; w < wn; w++) fprintf(stderr, "          warn: %s\n", rts[r]->warnings[w]);
-            if (rts[r]->has_geom && !rts[r]->geom.ok && rts[r]->geom.error[0]) {
-                fprintf(stderr, "          geom: %s\n", rts[r]->geom.error);
-            }
-        }
-    }
-    if (wrep->nroutes > 0) {
-        printf("  [%s] Multi-Route Lazy-Chunk Sweep (%d routes, root_eager_chunks=%d, http_errors=%d, chunks_loaded=%d):\n",
-               wrep->routes_ok ? "PASS" : "FAIL",
-               wrep->nroutes, wrep->root_eager_chunks, wrep->total_http_errors, wrep->nchunks_loaded);
-        if (wrep->nchunks_loaded > 0) {
-            printf("        chunks_loaded:");
-            for (int c = 0; c < wrep->nchunks_loaded; c++) {
-                printf(" %s", wrep->chunks_loaded[c]);
-            }
-            putchar('\n');
-        }
-        if (wrep->root_eager_chunks > 0) {
-            fprintf(stderr, "          -> FAIL: initial '/' eagerly fetched %d lazy .wasm chunk(s)\n",
-                    wrep->root_eager_chunks);
-        }
-        if (wrep->total_http_errors > 0) {
-            fprintf(stderr, "          -> FAIL: %d HTTP 4xx/5xx error(s): %s\n",
-                    wrep->total_http_errors, wrep->first_http_error);
-        }
-        for (int r = 0; r < wrep->nroutes; r++) {
-            const wv_route_res_t *rr = &wrep->routes[r];
-            printf("        %-32s matched=%-3d missing=%d max_delta=%.2fpx console_err=%d http_err=%d %.0fms [%s]\n",
-                   rr->route, rr->matched_nodes, rr->missing_required, rr->geom_max_delta_px,
-                   rr->console_errors, rr->http_errors, rr->elapsed_ms,
-                   rr->ok ? "PASS" : "FAIL");
-            if (!rr->ok && rr->error[0]) fprintf(stderr, "          -> %s\n", rr->error);
-        }
-    }
-}
 
 /* ==================== Strict CLI Argument Helpers ==================== */
 
@@ -1418,30 +1322,7 @@ int igni_cmd_verify(int argc, char **argv) {
             }
             g_app_args[g_app_argc++] = av_arg;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni verify --bin <app> [--view \"name:args\" ...] [options]\n\n"
-                   "Native Matrix Options:\n"
-                   "  --view \"name:args\"      Add view/route to native WCAG/overflow matrix\n"
-                   "  --app-arg <ARG>         Extra arg forwarded to target app (repeatable, up to 16)\n"
-                   "  --viewports WxH,...     Viewports (WxH@DPR or 1-to-1 with equal --dpi in --wasm)\n"
-                   "  --dpi S,...             Comma-separated DPI scales (default: 1.0)\n"
-                   "  --fonts N,...           Comma-separated font sizes px (default: 12,16,20)\n"
-                   "  --themes dark,light     Comma-separated themes (default: dark,light)\n"
-                   "  --wcag-200              Include 28px (200%% WCAG zoom)\n"
-                   "  --stress-text           Hostile dynamic-text overflow & overlay cap stress pass\n"
-                   "  --out-dir <dir>         Save PNG screenshots for matrix cases\n"
-                   "  --jobs N | --one-shot   Parallel worker count / cold one-shot workers\n\n"
-                   "WASM Parity Options:\n"
-                   "  --wasm <site_dir>       Native Vulkan vs browser WASM geometry/MAE/runtime parity\n"
-                   "  --routes <r1,r2,...>    Warm multi-route lazy-chunk sweep in --wasm mode\n"
-                   "  --browser <mode>        auto|chromium|zen|all (default: auto)\n"
-                   "  --settled-hash <hash>   Optional URL hash for settled state\n"
-                   "  --max-rect-delta <px>   Max a11y rect delta px (default: 4.0)\n"
-                   "  --max-mae <val>         Max full-frame MAE (default: 9.0)\n"
-                   "  --max-region-mae <val>  Max region MAE (default: 7.0)\n"
-                   "  --no-zoom-out           Skip zoom-out DPR clamp check\n"
-                   "  --require-webgpu        Fail if WebGPU adapter unavailable\n"
-                   "  --require-zen           Fail if Zen/Firefox BiDi unavailable\n"
-                   "  --json | --quiet        JSON summary / suppress PASS line\n");
+            igni_print_blob_tmpl(16);
             return 0;
         } else {
             fprintf(stderr, "igni verify: unknown option '%s' (run `igni verify --help` for usage)\n", argv[i]);
@@ -1558,15 +1439,8 @@ int igni_cmd_verify(int argc, char **argv) {
         free_work_groups();
 
         for (int i = 0; i < g_ncases; i++) {
-            if (g_results[i].ok) {
-                matrix_passed++;
-            } else {
-                matrix_failed++;
-                if (!json_mode) {
-                    fprintf(stderr, "FAIL %s (rc=%d):\n%s\n",
-                            g_cases[i].id, g_results[i].rc, g_results[i].message);
-                }
-            }
+            if (g_results[i].ok) matrix_passed++;
+            else                 matrix_failed++;
         }
         passed += matrix_passed;
         failed += matrix_failed;
@@ -1702,7 +1576,9 @@ int igni_cmd_verify(int argc, char **argv) {
     bool overall_ok  = (failed == 0) && (!ran_wasm || wrep.ok);
     double elapsed_ms = now_ms() - t0;
 
-    if (json_mode) {
+    if (json_mode || !quiet || !overall_ok) {
+        ig_toon_cap_t tcap;
+        ig_toon_cap_begin(&tcap, !json_mode);
         printf("{\"ok\":%s,\"bin\":", overall_ok ? "true" : "false");
         json_str(bin_path);
         printf(",\"stress_text\":%s,\"passed\":%d,\"total\":%d,\"failed\":%d,\"elapsed_ms\":%.1f,\"failures\":[",
@@ -1717,16 +1593,7 @@ int igni_cmd_verify(int argc, char **argv) {
         putchar(']');
         if (ran_wasm) emit_wasm_parity_json(&wcfg, &wrep);
         printf("}\n");
-    } else if (!quiet || !overall_ok) {
-        if (g_ncases > 0) {
-            printf("igni verify%s: %s (%d/%d matrix cases passed, failures=%d, %.0f ms)\n",
-                   g_stress_text ? " [stress-text]" : "",
-                   (matrix_failed == 0) ? "PASS" : "FAIL",
-                   matrix_passed, g_ncases, matrix_failed, elapsed_ms);
-        }
-        if (ran_wasm) {
-            print_wasm_parity_human(&wcfg, &wrep);
-        }
+        ig_toon_cap_end(&tcap);
     }
     return overall_ok ? 0 : 1;
 }

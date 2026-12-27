@@ -182,7 +182,7 @@ static void test_workbench_detach_lifecycle(void) {
         CHECK(access(sock, F_OK) == 0, "detached workbench UNIX ctl socket exists immediately");
         CHECK(access(logp, F_OK) == 0, "detached workbench log file created");
 
-        char *st_argv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+        char *st_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
         proc_res_t st = run_exec(st_argv);
         CHECK(st.rc == 0 && st.out &&
               strstr(st.out, "\"ok\":true") != NULL &&
@@ -191,13 +191,13 @@ static void test_workbench_detach_lifecycle(void) {
               "igni ctl workbench-status succeeds immediately on detached workbench");
         proc_free(&st);
 
-        char *au_argv[] = { "./bin/igni", "ctl", "--sock", sock, "assert-audit", NULL };
+        char *au_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "assert-audit", NULL };
         proc_res_t au = run_exec(au_argv);
         CHECK(au.rc == 0 && au.out && strstr(au.out, "\"ok\":true") != NULL,
               "igni ctl assert-audit passes on detached hello_app workbench");
         proc_free(&au);
 
-        char *rl_argv[] = { "./bin/igni", "ctl", "--sock", sock, "reload", NULL };
+        char *rl_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "reload", NULL };
         proc_res_t rl = run_exec(rl_argv);
         CHECK(rl.rc == 0 && rl.out &&
               strstr(rl.out, "\"ok\":true") != NULL &&
@@ -205,7 +205,7 @@ static void test_workbench_detach_lifecycle(void) {
               "igni ctl reload rebuilds & hot-reloads detached workbench to gen #2");
         proc_free(&rl);
 
-        char *qt_argv[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        char *qt_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
         proc_res_t qt = run_exec(qt_argv);
         CHECK(qt.rc == 0 && qt.out && strstr(qt.out, "\"ok\":true") != NULL,
               "igni ctl quit returns ok:true on detached workbench");
@@ -270,13 +270,13 @@ static void test_workbench_detach_replace_and_stale(void) {
         CHECK(old_gone, "older detached workbench instance exited cleanly upon replacement");
     }
     if (pid2 > 1) {
-        char *st_argv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+        char *st_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
         proc_res_t st = run_exec(st_argv);
         CHECK(st.rc == 0 && st.out && strstr(st.out, "\"ok\":true") != NULL,
               "replacement detached workbench responds to workbench-status");
         proc_free(&st);
 
-        char *qt_argv[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        char *qt_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
         proc_res_t qt = run_exec(qt_argv);
         proc_free(&qt);
         bool g2 = wait_pid_gone((pid_t)pid2, 3000);
@@ -357,7 +357,7 @@ static void test_workbench_detach_shader(void) {
     proc_free(&sr);
 
     if (pid > 1) {
-        char *st_argv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+        char *st_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
         proc_res_t st = run_exec(st_argv);
         CHECK(st.rc == 0 && st.out &&
               strstr(st.out, "\"ok\":true") != NULL &&
@@ -365,7 +365,7 @@ static void test_workbench_detach_shader(void) {
               "detached --shader workbench responds cleanly to workbench-status");
         proc_free(&st);
 
-        char *qt_argv[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        char *qt_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
         proc_res_t qt = run_exec(qt_argv);
         proc_free(&qt);
         bool gone = wait_pid_gone((pid_t)pid, 3000);
@@ -403,7 +403,7 @@ static void test_workbench_detach_mod_dir(void) {
     proc_free(&sr);
 
     if (pid > 1) {
-        char *st_argv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+        char *st_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
         proc_res_t st = run_exec(st_argv);
         CHECK(st.rc == 0 && st.out &&
               strstr(st.out, "\"has_error\":false") != NULL &&
@@ -411,7 +411,7 @@ static void test_workbench_detach_mod_dir(void) {
               "detached examples/workbench_demo reports Hot-Reload Demo title with has_error:false");
         proc_free(&st);
 
-        char *qt_argv[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        char *qt_argv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
         proc_res_t qt = run_exec(qt_argv);
         proc_free(&qt);
         bool gone = wait_pid_gone((pid_t)pid, 3000);
@@ -638,7 +638,7 @@ static void test_workbench_detach_main_void_shaders_and_struct_main(void) {
           "igni build --mod preserved real proj_dir and auto-compiled build/shaders/demo.h");
 
     if (pid > 1) {
-        char *st_av[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+        char *st_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
         proc_res_t st = run_exec(st_av);
         CHECK(st.rc == 0 && st.out &&
               strstr(st.out, "\"ok\":true") != NULL &&
@@ -647,13 +647,13 @@ static void test_workbench_detach_main_void_shaders_and_struct_main(void) {
               "detached int main(void) + shader app reports Void Main Shader App with has_error:false");
         proc_free(&st);
 
-        char *au_av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-audit", NULL };
+        char *au_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "assert-audit", NULL };
         proc_res_t au = run_exec(au_av);
         CHECK(au.rc == 0 && au.out && strstr(au.out, "\"ok\":true") != NULL,
               "igni ctl assert-audit passes on detached int main(void) + shader app");
         proc_free(&au);
 
-        char *qt_av[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        char *qt_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
         proc_res_t qt = run_exec(qt_av);
         proc_free(&qt);
         bool gone = wait_pid_gone((pid_t)pid, 3000);

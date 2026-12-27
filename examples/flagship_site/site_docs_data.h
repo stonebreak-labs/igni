@@ -643,21 +643,18 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .subtitle     = "All " IG_BENCH_TOOL_COUNT_STR " pure-C11 indexing, build, shader, and verification commands in one " IG_BENCH_IGNI_MUSL_STR " static binary.",
         .badge        = "Ch. 14",
         .lead         = "Igni packs all " IG_BENCH_TOOL_COUNT_STR " indexing, build, live studio, shader, and verification commands into one zero-dependency C11 executable (`igni`, " IG_BENCH_IGNI_MUSL_STR " static `musl` binary). Instead of stitching together separate code indexers, JS bundlers, Storybook servers, linters, and headless browser harnesses, humans and AI coding agents run the same sub-second native loop from an empty directory to Linux and freestanding WebAssembly.",
-        .body_a       = "Everyday work follows a three-command loop: orient in under 15 ms with `igni index` and offline `igni doc`; build and iterate live in under 2 ms with `igni build` and `igni workbench` (`--live` or non-blocking `--detach`); and verify layout, hostile text wrapping, live-tick click stability, shader contrast, opened overlays, multi-mode binary flags (`--app-arg`, `--size`), and visual reference diffs (`--ref`) in one pass with `igni check`.",
+        .body_a       = "All 15 commands default to compact TOON (`--json` opt-in). Orient in <15 ms with `igni index` (`.h` prototypes) and <3 ms batched `igni doc show` (327 C11 types); build multi-TU apps and hot-reload in <2 ms with `igni build` + `igni workbench`; verify dirs, bins, or `.so` modules in one `igni check` pass (always writing `contact_sheet.png`).",
         .heading_b    = "The Everyday Three-Command Loop",
-        .body_b       = "Scaffold from a production blueprint, jump straight to exact line spans, edit with instant hot reloads, and let a single verification pass catch regressions before you ship.",
+        .body_b       = "Scaffold with a standalone Makefile escape hatch, query C11 types offline, hot-reload live, and verify everything in one pass.",
         .code_title   = "tools/everyday_loop.sh",
         .code_snippet =
-            "# 1. Scaffold a blueprint and map its files, routes, and labels in < 15 ms\n"
+            "# 1. Scaffold, map files & .h prototypes (<15 ms), and inspect C11 types (<3 ms)\n"
             "igni init my-studio --blueprint ide-inspector\n"
-            "igni index my-studio --json\n"
-            "\n"
-            "# 2. Open a non-blocking live Workbench window (< 2 ms reload, prints JSON pid + socket)\n"
-            "igni workbench my-studio --detach --json\n"
-            "\n"
-            "# 3. Verify build, strict lint, hostile text, live ticks, overlays, and contact sheet\n"
-            "igni check my-studio --stress-text --screenshots-dir /tmp/chk --json\n"
-            "#    Multi-mode binary or popout size: add repeatable --app-arg <ARG> and --size <WxH>",
+            "igni index my-studio && igni doc show ig_box_t ig_popover_t ig_ev_fn\n"
+            "# 2. Live Workbench (<2 ms reload, on_unmount/on_destroy safe; --json opt-in)\n"
+            "igni workbench my-studio --detach\n"
+            "# 3. Verify dir, binary, or .so (+ always-on contact_sheet.png, --backdrop, --ref)\n"
+            "igni check my-studio --stress-text",
         .demo_title   = "Try It Live: igni Workflow Explorer",
         .demo_caption = "Pick a workflow stage below to inspect ready-to-copy commands and live timings.",
     },
@@ -1691,33 +1688,33 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     {
         .chapter_num   = "14",
         .sidebar_label = "14. igni CLI & Agents",
-        .shell_cmd     = "igni check my-app --stress-text --screenshots-dir /tmp/chk --json",
-        .shell_desc    = "Build the app, run strict lint rules, stress-test text, verify live-tick click stability, audit every route and overlay, and write one labeled contact sheet.",
+        .shell_cmd     = "igni check my-app --stress-text",
+        .shell_desc    = "Build multi-TU sources, run --strict-hygiene lint, stress-test text, audit routes & overlays, and emit TOON + contact_sheet.png.",
         .steps_heading = IG_BENCH_TOOL_COUNT_STR " Commands & Everyday Engineering Workflow",
         .step_count    = 7u,
         .steps = {
             {
                 .num       = "01",
-                .title     = "Scaffold from `<igni/short.h>` or 5 Production Blueprints (`igni init`, `igni doc`)",
-                .body      = "Start a clean standalone app with `igni init my-app`, which generates concise `<igni/short.h>` code by default (pass `--canonical` for prefixed `<igni/igni.h>`). For realistic multi-pane layouts, pass `--blueprint` (`ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, or `ai-workstation`). Every blueprint's complete source and all " IG_BENCH_API_SYM_COUNT_STR " API docs are embedded inside `igni` and open offline in under 2 ms with `igni doc show blueprint/<name>` and `igni doc api`.",
-                .shell_cmd = "igni init my-app --blueprint ide-inspector && igni doc show blueprint/ide-inspector",
+                .title     = "Scaffold & Query 327 C11 Types in <3 ms (`igni init`, `igni doc`)",
+                .body      = "`igni init my-app` scaffolds `<igni/short.h>` + a standalone Makefile (or `--blueprint` `ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, `ai-workstation`). All " IG_BENCH_API_SYM_COUNT_STR " API symbols, 5 blueprints, and 327 C11 structs/enums/callbacks resolve offline in <3 ms via batched `igni doc show` (TOON default; `--json` opt-in).",
+                .shell_cmd = "igni init my-app --blueprint ide-inspector && igni doc show ig_box_t ig_popover_t ig_ev_fn",
             },
             {
                 .num       = "02",
-                .title     = "Navigate Code by Outline, Route, or Visible UI Label (`igni index`)",
-                .body      = "Before editing unfamiliar code, map only the directory you need with `igni index <subdir> --json`, inspect a file's structs, functions, and widget spans with `igni index outline <file.c> --json`, or jump straight to a route, shader, or on-screen button text with `igni index find \"Export\" --json`. Indexing scans straight from disk in under 15 ms with no daemon or stale cache, replacing blind recursive greps.",
-                .shell_cmd = "igni index my-app --json && igni index find \"Export\" my-app --json",
+                .title     = "Index Outlines, `.h` Prototypes & Labels (`igni index`)",
+                .body      = "Run `igni index <subdir>`, `outline <file>` (structs, functions, `.h` prototypes, widgets), or `find \"Export\"` in <15 ms directly from disk in TOON (`--json` opt-in), with no daemon or stale cache.",
+                .shell_cmd = "igni index my-app && igni index find \"Export\" my-app",
             },
             {
                 .num       = "03",
-                .title     = "Zero-Config Native, Shader & Auto-Chunked WASM Builds (`igni build`, `igni run`, `igni shader`)",
-                .body      = "`igni build` compiles fast `-O0` native development builds in under a second and incremental WebAssembly in roughly 0.2 s. It automatically transpiles `shaders/*.frag` into Vulkan SPIR-V, WebGPU WGSL, and WebGL2 headers, and splits `chunks/*.c` into lazy-loaded WASM route modules with import-driven exports. Run `igni run my-app` (or `--wasm` to serve locally) directly, and reserve `make` strictly for building the Igni SDK itself.",
+                .title     = "Multi-TU, Shader & Chunked WASM Builds (`igni build`, `igni run`)",
+                .body      = "`igni build` follows local `#include \"...\"` graphs to auto-discover companion `.c` TUs and track recursive `.h` mtimes across `-O0` native, `--mod` `.so`, and `--wasm`, while auto-compiling `shaders/*.frag` and lazy `chunks/*.c`.",
                 .shell_cmd = "igni build my-app && igni run my-app --wasm",
             },
             {
                 .num        = "04",
-                .title      = "Live Co-Design, Review Pins & Side-by-Side A/B (`igni workbench`, `igni ctl`)",
-                .body       = "`igni workbench my-app --live` automatically wraps any standard `APP_MAIN` or `ig_app_run` application into a `< 2 ms` hot-reloading `.so` studio\xE2\x80\x94no custom module boilerplate required. AI agents can pass `--detach --json` to spawn a non-blocking window and receive its ready control socket and PID immediately. Register live design variants with `ig_ab_register()` (`Ctrl+Shift+A` / `igni ctl ab`), collaborate through inline review pins (`Ctrl+Shift+C` / `igni ctl comments --open`), or iterate on shaders alone with `igni workbench --shader shaders/fx.frag --live`.",
+                .title      = "Safe `.so` Hot-Reload Studio & `--bare` (`igni workbench`, `igni ctl`)",
+                .body       = "`igni workbench my-app --live` wraps any app into a <2 ms hot-reload `.so` studio and runs `on_unmount`/`on_destroy` before `dlclose()` for leak-free nested `.so` reloads. Use `--detach` for non-blocking sockets, `--bare --module mod.so` for chrome-free hosting, `ig_ab_register()` for A/B review, or `--shader` for live GLSL.",
                 .code_title = "my_app/main.c",
                 .code       =
                     "/* Register live variants inside on_mount(); zero-cost no-op outside Workbench */\n"
@@ -1731,15 +1728,15 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "05",
-                .title     = "One-Shot Verification, Live-Tick Stability & `--ref` Visual Diffs (`igni check`, `igni verify`)",
-                .body      = "`igni check` runs the full verification suite in a single command: strict linting, hostile unbroken strings (`--stress-text`), and a live-tick phase that pumps timers, animations, and resizes during simulated hover and clicks so background updates never tear down a button mid-click. It also samples rendered framebuffer pixels over custom shaders and vectors in Dark and Light themes, captures every route and opened overlay onto one `contact_sheet.png`, and stitches a three-column `[Reference | Current | Diff Heatmap]` sheet when `--ref <png-or-dir>` is passed. Run `igni verify --wasm` before shipping to prove native parity across Chromium WebGPU, WebGL2, and Zen Browser.",
-                .shell_cmd = "igni check my-app --stress-text --ref ./refs --screenshots-dir /tmp/chk --json",
+                .title     = "`.so`-Native Verification, Contact Sheet & `--backdrop` (`igni check`, `igni verify`)",
+                .body      = "`igni check` accepts dirs, `.c` files, binaries, or `.so` modules (hosted via `workbench --bare`). It chains build, `lint --strict-hygiene`, `--stress-text`, live-tick click/shader/overlay checks, and always writes `contact_sheet.png`. Add `--backdrop <png>` for frosted-overlay compositing, `--ref` for 3-col visual diffs, and `igni verify --wasm` for browser parity.",
+                .shell_cmd = "igni check my-app --stress-text --backdrop bg.png --ref ./refs",
             },
             {
                 .num       = "06",
-                .title     = "Clean-Code Hygiene, Anti-Off-Road Lint & Toolchain Doctor (`igni lint`, `igni doctor`)",
-                .body      = "`igni lint --strict-hygiene` keeps source files under 1,000 lines and `mount_*` functions under 220 lines by encouraging modular sub-headers instead of deleting features, requires explicit wrap or ellipsis bounds on dynamic text, and catches hand-rolled raw-box sliders, unscaled vector strokes, manual four-callback hover boilerplate, or whole-page reactive slots with concise fix hints. Run `igni doctor` to verify your local C11, Wayland, Vulkan, and WebAssembly toolchains, and add `--wasm site` to inspect your app's mobile web shell (`100dvh`, `visualViewport`, `overscroll-behavior: none`) and lazy WASM chunk contracts.",
-                .shell_cmd = "igni lint --strict-hygiene --json my-app/*.c && igni doctor --wasm site --json",
+                .title     = "Recursive Hygiene Lint & Doctor (`igni lint`, `igni doctor`)",
+                .body      = "`igni lint` walks directories recursively with `--strict-hygiene` (<=1,000 lines/file, <=220 lines/fn, bounded dynamic text, zero hand-rolled widgets, strict core isolation). `igni doctor [--wasm site]` checks local toolchains and web-shell/chunk contracts.",
+                .shell_cmd = "igni lint --strict-hygiene my-app/ && igni doctor --wasm site",
             },
             {
                 .num        = "07",

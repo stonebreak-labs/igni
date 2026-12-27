@@ -228,61 +228,20 @@ static bool bld_maybe_emit_mod_wrap_shim(const bld_paths_t *srcs,
         bld_cleanup_mod_wrap_shim(shim_dir, shim_file);
         return false;
     }
-    fprintf(fp,
-            "#include <igni/igni.h>\n"
-            "#include <igni/core/ig_workbench.h>\n"
-            "extern ig_node_t __real_ig_win_root(const ig_ctx_t *ctx, ig_win_t win);\n"
-            "%s\n"
-            "static ig_app_desc_t s_ig_wb_app_desc;\n"
-            "static bool s_ig_wb_app_captured = false;\n"
-            "static ig_node_t s_ig_wb_stage_root = { 0u };\n"
-            "IG_WORKBENCH_EXPORT int __wrap_ig_app_run(const ig_app_desc_t *d, int ac, char **av) {\n"
-            "    (void)ac; (void)av;\n"
-            "    if (d) { s_ig_wb_app_desc = *d; s_ig_wb_app_captured = true; }\n"
-            "    return 0;\n"
-            "}\n"
-            "IG_WORKBENCH_EXPORT ig_node_t __wrap_ig_win_root(const ig_ctx_t *c, ig_win_t w) {\n"
-            "    if (!ig_node_is_null(s_ig_wb_stage_root)) return s_ig_wb_stage_root;\n"
-            "    return __real_ig_win_root(c, w);\n"
-            "}\n"
-            "static void ig_wb_wrap_mount(ig_ctx_t *c, ig_node_t root, void *st) {\n"
-            "    (void)st;\n"
-            "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_mount) return;\n"
-            "    s_ig_wb_stage_root = root;\n"
-            "    s_ig_wb_app_desc.on_mount(c, ig_node_window(c, root), s_ig_wb_app_desc.ud);\n"
-            "    s_ig_wb_stage_root = IG_NODE_NULL;\n"
-            "}\n"
-            "static bool ig_wb_wrap_tick(ig_ctx_t *c, float dt, void *st) {\n"
-            "    (void)st;\n"
-            "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_tick) return false;\n"
-            "    return s_ig_wb_app_desc.on_tick(c, dt, s_ig_wb_app_desc.ud);\n"
-            "}\n"
-            "static void ig_wb_wrap_route(ig_ctx_t *c, const char *h, void *st) {\n"
-            "    (void)st;\n"
-            "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_route) return;\n"
-            "    s_ig_wb_app_desc.on_route(c, h, s_ig_wb_app_desc.ud);\n"
-            "}\n"
-            "static ig_workbench_module_t s_ig_wb_wrap_mod = {\n"
-            "    .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
-            "    .state_size  = 0u,\n"
-            "    .title       = \"Igni App\",\n"
-            "    .on_mount    = ig_wb_wrap_mount,\n"
-            "    .on_tick     = ig_wb_wrap_tick,\n"
-            "    .on_route    = ig_wb_wrap_route,\n"
-            "};\n"
-            "IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) {\n"
-            "    if (!s_ig_wb_app_captured) {\n"
-            "%s"
-            "        if (s_ig_wb_app_captured && s_ig_wb_app_desc.title) {\n"
-            "            s_ig_wb_wrap_mod.title = s_ig_wb_app_desc.title;\n"
-            "        }\n"
-            "    }\n"
-            "    return &s_ig_wb_wrap_mod;\n"
-            "}\n",
+    const unsigned int *offs = NULL;
+    char *blob = igni_blob_inflate(&offs);
+    if (!blob || !offs) {
+        free(blob);
+        fclose(fp);
+        bld_cleanup_mod_wrap_shim(shim_dir, shim_file);
+        return false;
+    }
+    fprintf(fp, blob + offs[21],
             main_args ? "extern int main(int argc, char **argv);" : "extern int main(void);",
             main_args
                 ? "        char *av[2] = { (char *)\"igni-workbench\", NULL };\n        (void)main(1, av);\n"
                 : "        (void)main();\n");
+    free(blob);
     if (fclose(fp) != 0) {
         bld_cleanup_mod_wrap_shim(shim_dir, shim_file);
         return false;

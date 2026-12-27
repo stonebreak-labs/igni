@@ -325,7 +325,7 @@ static void cw_mount_pg_sliders_slim(ig_ctx_t *ctx) {
 
     CARD(
         .title    = "Media & Buffered Scrub Slider (IG_SLIDER_SLIM)",
-        .subtitle = "Label-less inline scrub rail with .buffered_sig fill, .a11y_label decoupling, and user-only .on_input / .on_commit callbacks.",
+        .subtitle = SC_GET_ARR(cw_copy)[45],
         .elev     = IG_ELEV_1,
         .gap      = rem(0.70f)
     ) {

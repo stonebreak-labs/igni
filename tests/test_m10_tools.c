@@ -749,8 +749,8 @@ static void test_init_templates(void) {
         /* Gate `make verify` PASS (72/72 across viewports x DPI x fonts x themes) for ALL 3 templates */
         char *vf_argv[] = { "make", "-C", out_dir, "verify", NULL };
         proc_res_t vr = run_exec(vf_argv);
-        CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "PASS (72/72") != NULL &&
-              strstr(vr.out, "failures=0") != NULL,
+        CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "ok: true") != NULL &&
+              strstr(vr.out, "passed: 72") != NULL && strstr(vr.out, "failed: 0") != NULL,
               "scaffolded template passes full `make verify` matrix (72/72 with --dpi 1.0,1.25,1.5)");
         if (vr.rc != 0 && vr.out) fprintf(stderr, "verify %s failed:\n%s\n", k_tmpls[i], vr.out);
         proc_free(&vr);
@@ -1185,7 +1185,7 @@ static void test_ctl_cli(void) {
 
     bool ready = false;
     for (int i = 0; i < 200; i++) {
-        char *ping[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "ping", NULL };
+        char *ping[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "ping", NULL };
         proc_res_t pr = run_exec(ping);
         bool ok = (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true") != NULL);
         proc_free(&pr);
@@ -1201,35 +1201,35 @@ static void test_ctl_cli(void) {
 
     if (ready) {
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "assert-audit", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "assert-audit", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"ok\":true") != NULL,
                   "igni ctl assert-audit PASS");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "check-flicker", "4", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "check-flicker", "4", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"flicker_frames\":0") != NULL,
                   "igni ctl check-flicker 4 PASS (0 flicker)");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "roundtrip-theme", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "roundtrip-theme", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"roundtrip_pct\":0.0000") != NULL,
                   "igni ctl roundtrip-theme PASS (0.0000% drift)");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "assert-zero-layout", "theme", "toggle", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "assert-zero-layout", "theme", "toggle", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"delta\":0") != NULL,
                   "igni ctl assert-zero-layout theme toggle PASS (0 layout passes)");
             proc_free(&r);
         }
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "trace", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "trace", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) && strstr(r.out, "\"events\":[") != NULL,
                   "igni ctl trace returns causal trace JSON");
@@ -1247,7 +1247,7 @@ static void test_ctl_cli(void) {
                       "theme dark\n", bf);
                 fclose(bf);
             }
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "batch", (char *)bfile, NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "batch", (char *)bfile, NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && strstr(r.out, "\"batch_steps\":5,\"failures\":0") != NULL,
                   "igni ctl batch runs 5-step journey with 0 failures");
@@ -1256,7 +1256,7 @@ static void test_ctl_cli(void) {
         }
 
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "wait-visible", "Toggle Theme", "1000", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "wait-visible", "Toggle Theme", "1000", NULL };
             proc_res_t r = run_exec(av);
             CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
                   strstr(r.out, "\"ok\":true") != NULL &&
@@ -1267,7 +1267,7 @@ static void test_ctl_cli(void) {
             proc_free(&r);
         }
 
-        char *qv[] = { "./bin/igni", "ctl", "--sock", (char *)sock, "quit", NULL };
+        char *qv[] = { "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "quit", NULL };
         proc_res_t qr = run_exec(qv);
         proc_free(&qr);
     }
@@ -1292,7 +1292,7 @@ static void test_schema_cli(void) {
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/igni", "schema", "--component", "buttons", NULL };
+        char *av[] = { "./bin/igni", "schema", "--component", "buttons", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"count\": 3") != NULL &&
@@ -1301,7 +1301,7 @@ static void test_schema_cli(void) {
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/igni", "schema", "--component", "ai-chat", NULL };
+        char *av[] = { "./bin/igni", "schema", "--component", "ai-chat", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"count\": 3") != NULL &&
@@ -1313,7 +1313,7 @@ static void test_schema_cli(void) {
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/igni", "schema", "--tokens", NULL };
+        char *av[] = { "./bin/igni", "schema", "--tokens", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "IG_PRESET_STONEBREAK_DARK") != NULL &&
@@ -1323,7 +1323,7 @@ static void test_schema_cli(void) {
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/igni", "schema", "--cli", NULL };
+        char *av[] = { "./bin/igni", "schema", "--cli", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"cli\": \"igni\"") != NULL &&
@@ -1338,7 +1338,7 @@ static void test_schema_cli(void) {
         proc_free(&r);
     }
     {
-        char *av[] = { "./bin/igni", "schema", "--audit-rules", NULL };
+        char *av[] = { "./bin/igni", "schema", "--audit-rules", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
               strstr(r.out, "\"audit_rule_count\": 20") != NULL &&
@@ -1504,7 +1504,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
                  p_before, p_after, p_before, p_after, p_node, p_full);
 
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd", cmd_script,
@@ -1536,7 +1536,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
                  "reload; workbench-status; assert-visible \"Clicks: 1\"; screenshot %s",
                  p_wb);
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1040x700",
             "--cmd", cmd_wb,
@@ -1557,7 +1557,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     /* 3. Live Hot-Reload Workbench Collaboration: full Flagship Website module (flagship_site_mod.so) */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd", "workbench-status; route \"#/studio\"; locators interactive; reload; workbench-status; route; assert-audit",
@@ -1578,7 +1578,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
      *    and assert 0 audit issues + OS window viewport stays [1280,760] (never stretched to 340x620!). */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
@@ -1612,7 +1612,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     /* 4b. Workbench Inspector UX: crosshair cursor, ignore_root toolbar, non-blocking pin, live hover while pinned, Ctrl+Shift+I & Esc sync */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
@@ -1655,7 +1655,7 @@ static void test_m11c_playwright_ctl_and_live_workbench(void) {
     /* 5. focus-label prefers interactive focusable nodes over non-focusable text children, and focus synthesizes labels */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd", "focus-label \"Theme preset picker\"; focus; key Enter; focus; key Escape; focus",
@@ -1748,7 +1748,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     for (int i = 0; i < 80; i++) {
         struct stat st;
         if (stat(sock, &st) == 0) {
-            char *pv[] = { "./bin/igni", "ctl", "--sock", sock, "ping", NULL };
+            char *pv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "ping", NULL };
             proc_res_t pr = run_exec(pv);
             if (pr.rc == 0 && pr.out && strstr(pr.out, "\"ok\":true")) ready = true;
             proc_free(&pr);
@@ -1761,7 +1761,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
     if (ready) {
         /* 1. Verify initial state: watch_count==1, idle_timers==0 (ZERO 150ms polling timer!), reload_gen==1 */
         {
-            char *sv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+            char *sv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
             proc_res_t sr = run_exec(sv);
             CHECK(sr.rc == 0 && sr.out && is_valid_json(sr.out) &&
                   strstr(sr.out, "\"watch_count\":1") != NULL &&
@@ -1774,7 +1774,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
             proc_free(&sr);
         }
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-visible", "DirWatch V1", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "assert-visible", "DirWatch V1", NULL };
             proc_res_t ar = run_exec(av);
             CHECK(ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL,
                   "m12: initial module renders DirWatch V1");
@@ -1793,7 +1793,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
         for (int i = 0; i < 60; i++) {
             struct timespec ts = { 0, 50000000L };
             nanosleep(&ts, NULL);
-            char *sv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+            char *sv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
             proc_res_t sr = run_exec(sv);
             if (sr.rc == 0 && sr.out && strstr(sr.out, "\"reload_gen\":2") != NULL) {
                 reloaded = true;
@@ -1807,7 +1807,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
         CHECK(zero_idle_after, "m12: workbench returns to idle_timers=0 after debounced hot-reload");
 
         {
-            char *av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-visible", "DirWatch V2", NULL };
+            char *av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "assert-visible", "DirWatch V2", NULL };
             proc_res_t ar = run_exec(av);
             CHECK(ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL,
                   "m12: hot-reloaded module renders updated header string DirWatch V2");
@@ -1826,12 +1826,12 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
             bool idle_ok = false;
             for (int i = 0; i < 80; i++) {
                 sleep_ms(50);
-                char *av[] = { "./bin/igni", "ctl", "--sock", sock, "assert-visible", "DirWatch V4", NULL };
+                char *av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "assert-visible", "DirWatch V4", NULL };
                 proc_res_t ar = run_exec(av);
                 if (ar.rc == 0 && ar.out && strstr(ar.out, "\"ok\":true") != NULL) {
                     saw_v4 = true;
                     proc_free(&ar);
-                    char *sv[] = { "./bin/igni", "ctl", "--sock", sock, "workbench-status", NULL };
+                    char *sv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
                     proc_res_t sr = run_exec(sv);
                     idle_ok = (sr.rc == 0 && sr.out && strstr(sr.out, "\"idle_timers\":0") != NULL);
                     proc_free(&sr);
@@ -1845,15 +1845,15 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
 
         /* 3. Pin an element with Inspector and verify `state` JSON includes `"pinned":{...}` */
         {
-            char *iv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "Inspector", NULL };
+            char *iv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "click-label", "Inspector", NULL };
             proc_res_t ir = run_exec(iv);
             proc_free(&ir);
 
-            char *pv[] = { "./bin/igni", "ctl", "--sock", sock, "click-label", "DirWatch V4", NULL };
+            char *pv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "click-label", "DirWatch V4", NULL };
             proc_res_t pr = run_exec(pv);
             proc_free(&pr);
 
-            char *stv[] = { "./bin/igni", "ctl", "--sock", sock, "state", NULL };
+            char *stv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "state", NULL };
             proc_res_t str = run_exec(stv);
             CHECK(str.rc == 0 && str.out && is_valid_json(str.out) &&
                   strstr(str.out, "\"pinned\":{\"node\":") != NULL &&
@@ -1867,7 +1867,7 @@ static void test_m12_workbench_dir_watch_and_pinned_state(void) {
             proc_free(&str);
         }
 
-        char *qv[] = { "./bin/igni", "ctl", "--sock", sock, "quit", NULL };
+        char *qv[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
         proc_res_t qr = run_exec(qv);
         proc_free(&qr);
     }
@@ -2149,7 +2149,7 @@ static void test_m12_workbench_inline_comments(void) {
      * and 0 audit issues across Dark & Light (composer, pins+thread, drawer). */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni",
             "--subcmd", "workbench",
             "--size", "1280x760",
@@ -2247,7 +2247,7 @@ static void test_m12_workbench_inline_comments(void) {
     /* Session 2: Fresh Workbench restart auto-loads persisted comments, supports reopen/delete/clear */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni",
             "--subcmd", "workbench",
             "--size", "1280x760",
@@ -2291,7 +2291,7 @@ static void test_m12_workbench_inline_comments(void) {
             fclose(fp);
         }
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni",
             "--subcmd", "workbench",
             "--size", "1280x760",
@@ -3198,7 +3198,7 @@ static void test_workbench_shader_and_wasm_chunks(void) {
 
         if (file_exists(frag_path)) {
             char *wb_av[] = {
-                "./bin/igni", "ctl", "run",
+                "./bin/igni", "ctl", "--json", "run",
                 "--bin", "./bin/igni",
                 "--subcmd", "workbench",
                 "--size", "1280x760",
@@ -3228,7 +3228,7 @@ static void test_workbench_shader_and_wasm_chunks(void) {
             CHECK(file_exists(empty_frag), "P2-B3: created 0-byte .frag file");
 
             char *wb_empty_av[] = {
-                "./bin/igni", "ctl", "run",
+                "./bin/igni", "ctl", "--json", "run",
                 "--bin", "./bin/igni",
                 "--subcmd", "workbench",
                 "--size", "1280x760",
@@ -3269,7 +3269,7 @@ static void test_ctl_async_wait_and_stale_native_sdk(void) {
      *    and wait-hidden (timer-driven toast auto-dismiss + alias wait-gone + --exact) */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-hello",
             "--size", "800x600",
             "--cmd",
@@ -3298,7 +3298,7 @@ static void test_ctl_async_wait_and_stale_native_sdk(void) {
     /* 2. igni ctl run: wait-visible timeout fails cleanly with non-zero exit & crisp JSON */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-hello",
             "--size", "800x600",
             "--cmd", "wait-visible \"NonExistentLabel\" 150",
@@ -3319,7 +3319,7 @@ static void test_ctl_async_wait_and_stale_native_sdk(void) {
     /* 3. igni ctl run: wait-hidden timeout fails cleanly with non-zero exit & crisp JSON */
     {
         char *av[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-hello",
             "--size", "800x600",
             "--cmd", "wait-hidden \"Toggle Theme\" 150",
@@ -3683,7 +3683,7 @@ static void test_m12_shader_include_order_and_ctl_rclick_parity(void) {
 
             if (file_exists(app_bin)) {
                 char *cav[] = {
-                    "./bin/igni", "ctl", "run",
+                    "./bin/igni", "ctl", "--json", "run",
                     "--bin", app_bin,
                     "--size", "640x420",
                     "--cmd",

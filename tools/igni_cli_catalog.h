@@ -18,67 +18,67 @@
 
 #if defined(IG_BENCH_COMPONENT_COUNT_STR) && defined(IG_BENCH_SKILL_COUNT_STR)
 #define IG_CLI_DOC_SUMMARY_ \
-    "Offline <2ms terminal reference for API docs, " IG_BENCH_COMPONENT_COUNT_STR " widgets & " IG_BENCH_SKILL_COUNT_STR " skills"
+    "Offline <3ms batched TOON/JSON reference for C11 structs, enums, callbacks, " IG_BENCH_COMPONENT_COUNT_STR " widgets & " IG_BENCH_SKILL_COUNT_STR " skills"
 #else
 #define IG_CLI_DOC_SUMMARY_ \
-    "Offline <2ms terminal reference for API docs, widgets & skills"
+    "Offline <3ms batched TOON/JSON reference for C11 structs, enums, callbacks, widgets & skills"
 #endif
 
 #define IG_CLI_COMMANDS(X) \
-    /* Everyday Loop */ \
+    /* Everyday Loop (TOON-first default; --json for lossless RFC 8259 JSON) */ \
     X(index, \
       "index [outline <file>|find <query>] [dir] [--json]", \
-      "Sub-15ms pure-C11 codebase map, outline, route, shader & UI-label lookup", \
-      "Map files, outlines, routes, shaders & UI labels in <15ms") \
+      "Sub-15ms pure-C11 codebase map, .h prototypes, outlines, routes, shaders & UI labels", \
+      "Map files, .h prototypes, outlines, routes & UI labels in <15ms") \
     X(init, \
       "init <dir> [--template hello|dashboard|editor] [--blueprint <name>] [--canonical]", \
-      "Scaffold a pure-C11 Igni project (<igni/short.h> default, 3 templates & 5 blueprints)", \
+      "Scaffold a pure-C11 Igni project + standalone Makefile (<igni/short.h> default, 5 blueprints)", \
       "Scaffold a starter app or 1 of 5 production blueprints") \
     X(build, \
       "build [path] [--release|--mod|--wasm] [--out <path>] [--sdk <dir>] [--verbose] [--json]", \
-      "Sub-second -O0 native, --release, --mod .so, or --wasm builder (auto shaders/*.frag & chunks/*.c)", \
-      "Build native, release, .so module, or auto-chunked WASM") \
+      "Zero-config multi-TU (#include discovery) -O0 native, --release, --mod .so & --wasm builder", \
+      "Build multi-TU native, release, .so module, or chunked WASM") \
     X(run, \
       "run [path] [--release|--wasm] [--port <N>] [-- app_args...]", \
       "Incrementally build and run a native app directly (or serve --wasm locally)", \
       "Incrementally build and launch native or WASM app") \
     X(workbench, \
-      "workbench (<app_dir> | --module <mod.so> | --shader <file.frag>) [--live]", \
-      "Zero-config sub-second .so & live GLSL 450 hot-reload studio with Inspector, pins & A/B review", \
+      "workbench (<app_dir> | --module <mod.so> | --shader <file.frag>) [--bare] [--live|--detach]", \
+      "Sub-second .so (on_unmount/on_destroy) & GLSL 450 hot-reload studio with Inspector & A/B review", \
       "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
     X(check, \
-      "check <app-dir-or-bin> [--routes <list>] [--size <WxH>] [--app-arg <arg>] [--ref <png-or-dir>] [--wasm <site-dir>] [--stress-text] [--screenshots-dir <dir>] [--json]", \
-      "One-command gate: build + lint + verify + chaos/menu/reopen/jitter + explore + Contact-Sheet PNG", \
-      "Build, lint, stress-verify, chaos-check & stitch 1 contact sheet") \
+      "check <app-dir|bin|mod.so> [--routes <list>] [--size <WxH>] [--backdrop <png>] [--ref <png>] [--wasm <dir>] [--stress-text] [--json]", \
+      "One-command gate for dirs/bins/.so: build + strict-hygiene lint + verify + audit + always-on contact_sheet.png", \
+      "Build, lint, verify, audit .so/apps & stitch contact_sheet.png") \
     X(lint, \
-      "lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files...>", \
-      "Token-aware static design-system, call-graph anti-slop, hygiene & core-isolation C11 linter", \
+      "lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files-or-dirs...>", \
+      "Recursive token-aware design-system, call-graph anti-slop, hygiene & core-isolation C11 linter", \
       "Catch raw pixels, demo bypasses, oversize views & OS leaks") \
     X(verify, \
       "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--stress-text] [--wasm <site_dir> [--routes r1,r2]]", \
       "Parallel warm-worker WCAG/overflow/--stress-text matrix & multi-route Native-vs-Browser WASM parity", \
       "Test viewports, DPI, stress-text, themes & WASM parity") \
     X(audit, \
-      "audit --bin <app> [--explore] [--routes ...] [--screenshots-dir <dir>]", \
-      "Multi-route headless audit, Dark<->Light roundtrip, flicker & --explore (with overlay capture)", \
+      "audit --bin <app> [--explore] [--routes ...] [--backdrop <png>] [--screenshots-dir <dir>]", \
+      "Multi-route headless audit, Dark<->Light roundtrip, flicker, --backdrop & --explore overlay capture", \
       "Crawl routes & overlays for WCAG, flicker & theme roundtrip") \
     X(ctl, \
       "ctl [run --bin <app> | --sock <path> <cmd...>]", \
-      "Playwright-grade live socket driver, assertions & PNG diff/filmstrip", \
+      "Playwright-grade live socket driver, TOON/JSON assertions & PNG diff/filmstrip", \
       "Drive live windows, touch swipes, assertions & PNG diffs") \
     /* Reference & Health */ \
     X(doc, \
-      "doc [list|api|show|search|skills] [query]", \
+      "doc [list|api|show <t1> <t2>...|search|skills] [query]", \
       IG_CLI_DOC_SUMMARY_, \
-      "Read offline API docs, widgets, and skills in <2 ms") \
+      "Read offline C11 types, API docs, widgets & skills in <3 ms") \
     X(doctor, \
       "doctor [--wasm <site_dir>] [--skip-native-deps] [--json]", \
       "Local C11/Wayland/Vulkan/WASM toolchain diagnostics & app web-shell/chunk health check", \
       "Verify your local toolchain and WASM web-shell health") \
     X(schema, \
       "schema [--compact|--json] [--component|--tokens|--cli]", \
-      "Queryable RFC 8259 JSON catalog of widgets, tokens, flags & audit rules", \
-      "Export a JSON catalog of widgets, tokens, and rules") \
+      "Queryable TOON/JSON catalog of widgets, tokens, flags & audit rules", \
+      "Export a TOON/JSON catalog of widgets, tokens, and rules") \
     /* Specialized Tools */ \
     X(shader, \
       "shader <init|check|compile> [args...]", \

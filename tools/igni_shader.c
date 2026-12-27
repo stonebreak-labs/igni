@@ -16,6 +16,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include "ig_deflate.h"
 #include "ig_minipng.h"
 #include <igni/core/ig_shader_transpile.h>
@@ -133,31 +134,8 @@ static void diags_append_transpile(sh_diags_t *d, const char *file,
     }
 }
 
-static void json_escape_fputs(FILE *fp, const char *s) {
-    fputc('"', fp);
-    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-        if (*p == '"' || *p == '\\') { fputc('\\', fp); fputc((int)*p, fp); }
-        else if (*p == '\n')         fputs("\\n", fp);
-        else if (*p == '\r')         fputs("\\r", fp);
-        else if (*p == '\t')         fputs("\\t", fp);
-        else if (*p < 0x20u)         fprintf(fp, "\\u%04x", (unsigned)*p);
-        else                         fputc((int)*p, fp);
-    }
-    fputc('"', fp);
-}
+static void json_escape_fputs(FILE *fp, const char *s) { ig_tool_json_fstr(fp, s); }
 
-static void diags_print_human(const sh_diags_t *d, FILE *fp) {
-    for (size_t i = 0u; i < d->count; i++) {
-        const sh_diag_t *it = &d->items[i];
-        fprintf(fp, "%s:%d:%d: %s [%s]: %s\n",
-                it->file, it->line, it->col,
-                it->is_warn ? "warning" : "error",
-                it->code, it->message);
-        if (it->hint[0]) {
-            fprintf(fp, "  hint: %s\n", it->hint);
-        }
-    }
-}
 
 static void diags_print_json_array(const sh_diags_t *d, FILE *fp) {
     fputc('[', fp);
@@ -182,21 +160,7 @@ static void diags_print_json_array(const sh_diags_t *d, FILE *fp) {
 /* ==================== File I/O & Direct fork/exec glslc ==================== */
 
 static uint8_t *read_whole_file(const char *path, size_t *out_len) {
-    if (out_len) *out_len = 0u;
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return NULL;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
-    long sz = ftell(fp);
-    if (sz < 0 || sz > 32L * 1024L * 1024L) { fclose(fp); return NULL; }
-    rewind(fp);
-    uint8_t *buf = (uint8_t *)malloc((size_t)sz + 1u);
-    if (!buf) { fclose(fp); return NULL; }
-    size_t rd = (sz > 0) ? fread(buf, 1u, (size_t)sz, fp) : 0u;
-    fclose(fp);
-    if (rd != (size_t)sz) { free(buf); return NULL; }
-    buf[rd] = '\0';
-    if (out_len) *out_len = rd;
-    return buf;
+    return ig_tool_read_file(path, 32u * 1024u * 1024u, out_len);
 }
 
 #include "igni_shader_spv.h"
@@ -295,98 +259,25 @@ static void sanitize_ident(const char *in, char *out, size_t cap, bool upper) {
 
 /* ==================== Subcommand: `igni shader init` ==================== */
 
+#ifdef IGNI_SHADER_STANDALONE
 static const char *const k_shader_template =
-    "#version 450\n"
-    "\n"
-    "/*\n"
-    " * Igni IG_SHADER_CANVAS Fragment Shader (Single-Source GLSL 450)\n"
-    " * Compile for Vulkan SPIR-V + WebGPU WGSL + WebGL2 GLSL ES 3.00:\n"
-    " *   igni shader check <this_file.frag>\n"
-    " *   igni shader compile <this_file.frag> --out build/shaders/my_fx.h --prefix my_fx\n"
-    " *\n"
-    " * Fixed 512-byte (32 x vec4, std140) UBO contract across all 3 GPU backends:\n"
-    " *   u_rect_px      : (x, y, w, h) physical pixels of this canvas\n"
-    " *   u_clip_rect    : (x0, y0, x1, y1) ancestor clip bounds in physical px\n"
-    " *   u_clip_radii   : (tl, tr, br, bl) ancestor clip corner radii\n"
-    " *   u_radii        : (tl, tr, br, bl) canvas own corner radii\n"
-    " *   u_time_dpi     : (time_sec, dt_sec, dpi_scale, is_dark)\n"
-    " *   u_flags        : (opacity, reduced_motion, pointer_local_x, pointer_local_y)\n"
-    " *   u_theme_bg     : theme SURFACE_BASE sRGB RGBA\n"
-    " *   u_theme_accent : theme ACCENT sRGB RGBA\n"
-    " *   u_params[24]   : 96 app-supplied floats via ig_shader_canvas_set_params()\n"
-    " */\n"
-    "\n"
-    "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
-    "    vec4 u_rect_px;\n"
-    "    vec4 u_clip_rect;\n"
-    "    vec4 u_clip_radii;\n"
-    "    vec4 u_radii;\n"
-    "    vec4 u_time_dpi;\n"
-    "    vec4 u_flags;\n"
-    "    vec4 u_theme_bg;\n"
-    "    vec4 u_theme_accent;\n"
-    "    vec4 u_params[24];\n"
-    "};\n"
-    "\n"
-    "layout(location = 0) in vec2 v_uv;\n"
-    "layout(location = 1) in vec2 v_local_px;\n"
-    "layout(location = 2) in vec2 v_screen_px;\n"
-    "\n"
-    "layout(location = 0) out vec4 out_color;\n"
-    "\n"
-    "float srgb_to_lin_1(float c) {\n"
-    "    c = clamp(c, 0.0, 1.0);\n"
-    "    return (c <= 0.04045) ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4);\n"
-    "}\n"
-    "\n"
-    "vec3 srgb_to_lin(vec3 c) {\n"
-    "    return vec3(srgb_to_lin_1(c.r), srgb_to_lin_1(c.g), srgb_to_lin_1(c.b));\n"
-    "}\n"
-    "\n"
-    "float sd_rbox(vec2 p, vec2 b, vec4 r) {\n"
-    "    float rad = (p.x > 0.0) ? ((p.y > 0.0) ? r.z : r.y)\n"
-    "                            : ((p.y > 0.0) ? r.w : r.x);\n"
-    "    rad = min(rad, min(b.x, b.y));\n"
-    "    vec2 q = abs(p) - b + vec2(rad);\n"
-    "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;\n"
-    "}\n"
-    "\n"
-    "void main() {\n"
-    "    /* Ancestor clip + own rounded-rect anti-aliased mask */\n"
-    "    vec2 clip_c = 0.5 * (u_clip_rect.xy + u_clip_rect.zw);\n"
-    "    vec2 clip_h = max(0.5 * (u_clip_rect.zw - u_clip_rect.xy), vec2(0.0));\n"
-    "    float m_clip = 1.0 - smoothstep(-0.6, 0.6, sd_rbox(v_screen_px - clip_c, clip_h, u_clip_radii));\n"
-    "\n"
-    "    vec2 sz = max(u_rect_px.zw, vec2(1.0));\n"
-    "    float m_own = 1.0 - smoothstep(-0.6, 0.6, sd_rbox(v_local_px - 0.5 * sz, 0.5 * sz, u_radii));\n"
-    "    float mask = m_clip * m_own * clamp(u_flags.x, 0.0, 1.0);\n"
-    "    if (mask <= 0.001) discard;\n"
-    "\n"
-    "    float tm = u_time_dpi.x;\n"
-    "    float intensity = (u_params[0].x > 0.001) ? clamp(u_params[0].x, 0.0, 1.5) : 1.0;\n"
-    "    bool is_dark = (u_time_dpi.w > 0.5);\n"
-    "\n"
-    "    vec3 bg_lin  = srgb_to_lin(u_theme_bg.rgb);\n"
-    "    vec3 acc_lin = srgb_to_lin(u_theme_accent.rgb);\n"
-    "\n"
-    "    vec2 p = v_uv - vec2(0.5 + 0.12 * sin(tm * 0.7), 0.5 + 0.10 * cos(tm * 0.5));\n"
-    "    float glow = exp(-dot(p, p) * 6.5) * intensity;\n"
-    "    vec3 col = is_dark ? (bg_lin + acc_lin * glow * 0.28)\n"
-    "                       : mix(bg_lin, acc_lin, clamp(glow * 0.24, 0.0, 0.45));\n"
-    "\n"
-    "    /* Output premultiplied linear-light RGBA16F */\n"
-    "    out_color = vec4(col * mask, mask);\n"
-    "}\n";
+    "#version 450\nlayout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+    "    vec4 u_rect_px; vec4 u_clip_rect; vec4 u_clip_radii; vec4 u_radii;\n"
+    "    vec4 u_time_dpi; vec4 u_flags; vec4 u_theme_bg; vec4 u_theme_accent; vec4 u_params[24];\n"
+    "};\nlayout(location = 0) in vec2 v_uv; layout(location = 1) in vec2 v_local_px; layout(location = 2) in vec2 v_screen_px;\n"
+    "layout(location = 0) out vec4 out_color;\nvoid main() { out_color = vec4(u_theme_accent.rgb, 1.0); }\n";
+#endif
 
 static int cmd_shader_init(int argc, char **argv) {
     const char *out_path = NULL;
-    bool force = false;
+    bool force = false, json = false;
     for (int i = 0; i < argc; i++) {
         if (strcmp(argv[i], "--force") == 0 || strcmp(argv[i], "-f") == 0) force = true;
+        else if (strcmp(argv[i], "--json") == 0) json = true;
         else if (argv[i][0] != '-') out_path = argv[i];
     }
     if (!out_path) {
-        fprintf(stderr, "Usage: igni shader init <out.frag> [--force]\n");
+        fprintf(stderr, "Usage: igni shader init <out.frag> [--force] [--json]\n");
         return 2;
     }
     if (!force && access(out_path, F_OK) == 0) {
@@ -398,13 +289,24 @@ static int cmd_shader_init(int argc, char **argv) {
         fprintf(stderr, "igni shader init: cannot write '%s': %s\n", out_path, strerror(errno));
         return 1;
     }
+#ifdef IGNI_SHADER_STANDALONE
     fputs(k_shader_template, fp);
+#else
+    {
+        const unsigned int *offs = NULL;
+        char *blob = igni_blob_inflate(&offs);
+        if (!blob || !offs) { fclose(fp); free(blob); return 1; }
+        fputs(blob + offs[14], fp);
+        free(blob);
+    }
+#endif
     fclose(fp);
-    printf("Created portable Igni GLSL 450 shader template: %s\n"
-           "Next steps:\n"
-           "  1. Lint:    igni shader check %s\n"
-           "  2. Compile: igni shader compile %s --out build/shaders/my_fx.h --prefix my_fx\n",
-           out_path, out_path, out_path);
+    {
+        ig_toon_cap_t tcap;
+        ig_toon_cap_begin(&tcap, !json);
+        fputs("{\"ok\":true,\"out\":", stdout); json_escape_fputs(stdout, out_path); fputs("}\n", stdout);
+        ig_toon_cap_end(&tcap);
+    }
     return 0;
 }
 
@@ -598,18 +500,14 @@ static int cmd_shader_check(int argc, char **argv) {
     }
 
     bool ok = (diags.errors == 0u);
-    if (json) {
+    {
+        ig_toon_cap_t tcap;
+        ig_toon_cap_begin(&tcap, !json);
         printf("{\"ok\":%s,\"files\":%d,\"errors\":%zu,\"warnings\":%zu,\"diagnostics\":",
                ok ? "true" : "false", nfiles, diags.errors, diags.warnings);
         diags_print_json_array(&diags, stdout);
         printf("}\n");
-    } else {
-        if (diags.count > 0u) diags_print_human(&diags, stderr);
-        if (ok) {
-            printf("igni shader check: %d file%s OK (0 errors, %zu warning%s)\n",
-                   nfiles, nfiles == 1 ? "" : "s",
-                   diags.warnings, diags.warnings == 1u ? "" : "s");
-        }
+        ig_toon_cap_end(&tcap);
     }
 
     diags_free(&diags);
@@ -803,7 +701,9 @@ static int cmd_shader_compile(int argc, char **argv) {
     size_t wgsl_out_sz = wasm_from_glsl ? 0u : (use_wgsl_z ? wgsl_zlen : (tres.wgsl_len + 1u));
     size_t gl2_out_sz  = wasm_from_glsl ? 0u : (use_gl2_z  ? gl2_zlen  : (tres.webgl2_len + 1u));
     size_t spv_out_sz  = spv_raw ? (use_spv_z ? spv_zlen : spv_raw_len) : 0u;
-    if (json) {
+    {
+        ig_toon_cap_t tcap;
+        ig_toon_cap_begin(&tcap, !json);
         printf("{\"ok\":true,\"input\":"); json_escape_fputs(stdout, in_path);
         printf(",\"out\":"); json_escape_fputs(stdout, out_path);
         printf(",\"prefix\":"); json_escape_fputs(stdout, pfx_lo);
@@ -816,28 +716,18 @@ static int cmd_shader_compile(int argc, char **argv) {
                tres.wgsl_len, wgsl_out_sz, use_wgsl_z ? "true" : "false",
                tres.webgl2_len, gl2_out_sz, use_gl2_z ? "true" : "false",
                no_spv ? "true" : "false", spv_raw_len, spv_out_sz, use_spv_z ? "true" : "false");
-    } else {
-        printf("igni shader compile: %s -> %s\n", in_path, out_path);
-        if (wasm_from_glsl) {
-            printf("  GLSL450: %5zu B embedded (--wasm-from-glsl; validated WGSL %zu B / WebGL2 %zu B)\n",
-                   src_len, tres.wgsl_len, tres.webgl2_len);
-        } else {
-            if (embed_source) printf("  GLSL450: %5zu B embedded\n", src_len);
-            printf("  WGSL   : %5zu B min -> %5zu B %s\n  WebGL2 : %5zu B min -> %5zu B %s\n",
-                   tres.wgsl_len, wgsl_out_sz, use_wgsl_z ? "DEFLATE" : "raw",
-                   tres.webgl2_len, gl2_out_sz, use_gl2_z ? "DEFLATE" : "raw");
-        }
-        if (!no_spv) printf("  SPIR-V : %5zu B raw -> %5zu B %s\n", spv_raw_len, spv_out_sz, use_spv_z ? "DEFLATE" : "raw");
+        ig_toon_cap_end(&tcap);
     }
     rc = 0;
     goto done;
 fail:
-    if (json) {
+    {
+        ig_toon_cap_t tcap;
+        ig_toon_cap_begin(&tcap, !json);
         fputs("{\"ok\":false,\"input\":", stdout); json_escape_fputs(stdout, in_path);
         fputs(",\"diagnostics\":", stdout); diags_print_json_array(&diags, stdout);
         fputs("}\n", stdout);
-    } else {
-        diags_print_human(&diags, stderr);
+        ig_toon_cap_end(&tcap);
     }
 done:
     free(wgsl_z); free(gl2_z); free(spv_z); free(spv_raw);
@@ -849,19 +739,11 @@ done:
 /* ==================== Help & Dispatch ==================== */
 
 static void print_shader_help(void) {
-    fputs("igni shader — Single-Source GLSL 450 -> SPIR-V / WGSL / WebGL2 Compiler & Packer\n\n"
-          "Usage:\n"
-          "  igni shader init <out.frag> [--force]\n"
-          "  igni shader check [--strict] [--json] <files...>\n"
-          "  igni shader compile [--json] <in.frag> --out <out.h> --prefix <NAME>\n"
-          "                      [--no-spv] [--deflate-wasm] [--no-deflate]\n"
-          "                      [--embed-source] [--wasm-from-glsl]\n\n"
-          "Portable ABI:\n"
-          "  UBO (std140,set=0,binding=0): u_rect_px, u_clip_rect, u_clip_radii, u_radii,\n"
-          "    u_time_dpi, u_flags, u_theme_bg, u_theme_accent, u_params[24]\n"
-          "  Inputs (0..2): v_uv, v_local_px, v_screen_px (vec2)  |  Output (0): out_color (vec4)\n"
-          "  Rules: explicit float literals (1.0), no samplers/SSBOs/double/#define/recursion,\n"
-          "         hoist fwidth/dFdx/dFdy outside non-uniform branches.\n", stdout);
+#ifdef IGNI_SHADER_STANDALONE
+    fputs("Usage: igni shader <init|check|compile> [args...]\n", stdout);
+#else
+    igni_print_blob_tmpl(20);
+#endif
 }
 
 int igni_cmd_shader(int argc, char **argv) {

@@ -35,6 +35,8 @@ typedef struct ig_workbench_module {
     void      (*on_reload)(ig_ctx_t *ctx, void *state, uint32_t reload_gen);
     bool      (*on_tick)(ig_ctx_t *ctx, float dt_sec, void *state);
     void      (*on_route)(ig_ctx_t *ctx, const char *hash, void *state);
+    void      (*on_unmount)(ig_ctx_t *ctx, void *state);
+    void      (*on_destroy)(ig_ctx_t *ctx, void *state);
 } ig_workbench_module_t;
 
 typedef const ig_workbench_module_t *(*ig_workbench_entry_fn)(void);

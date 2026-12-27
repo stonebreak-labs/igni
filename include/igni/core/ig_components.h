@@ -575,6 +575,7 @@ typedef struct {
     bool             pad_set;       /* true = honor explicit 0 padding on framed popover */
     bool             offset_set;    /* true = honor explicit 0.0f offset_px */
     bool             auto_toggle;   /* true = wire click toggle on anchor automatically */
+    bool             frosted;       /* true = optical crystal frosted-glass surface (backdrop blur + bevel) */
     const char      *a11y_label;
 } ig_popover_t;
 
@@ -596,6 +597,7 @@ typedef struct {
     bool        pad_set;      /* true = honor explicit 0 padding on framed hover card */
     bool        offset_set;   /* true = honor explicit 0.0f offset_px */
     bool        interactive;  /* false = IG_PE_NONE preview (default); true = pointer may enter card */
+    bool        frosted;      /* true = optical crystal frosted-glass surface (backdrop blur + bevel) */
     const char *a11y_label;
 } ig_hover_card_t;
 

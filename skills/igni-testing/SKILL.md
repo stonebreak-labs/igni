@@ -7,22 +7,23 @@ description: Zero-browser pure-C11 verification with igni check (--stress-text, 
 
 Never write throwaway Python, Node, Playwright, or multi-PNG bash loops. Use `igni` natively:
 
-## 1. One-Shot Mechanical + Visual Gate (`igni check`)
+## 1. One-Shot Mechanical + Visual Gate (`igni check` — TOON Default, `--json` Opt-In)
 ```bash
-# Build + strict/anti-off-road lint + --stress-text + 1152ms live-tick click/chaos/jitter gates
-# + rendered-pixel contrast + opened-overlay crawl -> ONE /tmp/chk/contact_sheet.png
-./bin/igni check <app-or-bin> --stress-text --screenshots-dir /tmp/chk --json
+# Works on project dirs, .c files, binaries, OR hot-reload .so modules (--bare stage):
+# Chains build + lint --strict-hygiene + verify --stress-text + igni audit --explore --dynamic-gate
+# + always-on contact_sheet.png (and optional --backdrop <png> frosted-overlay compositing):
+./bin/igni check <app-dir|bin|mod.so> --stress-text [--backdrop bg.png] [--screenshots-dir /tmp/chk]
 
 # Mandatory 3-column [Reference | Current | Diff] parity whenever refs/<dir> exists:
 ./bin/igni check ./bin/my-app --size 364x446 --stress-text --ref refs/my-app \
-  --screenshots-dir /tmp/chk --json
-# Inspect /tmp/chk/contact_sheet.png (and ref_diff_sheet.png) via read_file!
+  --screenshots-dir /tmp/chk
+# Inspect the emitted contact_sheet.png (and ref_diff_sheet.png) visually!
 ```
 
 ## 2. Live Co-Design (`igni workbench`) & Single-Call Socket Diagnostics (`igni ctl`)
 ```bash
-# Detached live studio (recursive inotify --watch + < 2 ms .so hot-reload)
-./bin/igni workbench <app> --detach --json
+# Detached live studio (recursive inotify --watch + < 2 ms .so reload with on_unmount/on_destroy before dlclose)
+./bin/igni workbench <app> --detach              # add --bare for chrome-free guest .so hosting
 
 # 1-call layout/popout/scroll/audit summary (< 400 tokens; replaces multi-turn tree dumps)
 ./bin/igni ctl --sock /tmp/igni-workbench.sock diagnose

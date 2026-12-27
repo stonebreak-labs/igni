@@ -775,11 +775,10 @@ pkgconfig: $(PC_FILE) $(PC_UNINSTALLED_FILE)
 # ── M12c: Unified Pure-C11 `igni` CLI (All 15 Commands in ONE Executable) ────
 IGNI_BIN       := $(BIN_DIR)/igni
 IGNI_OBJ_DIR   := $(CORE_OBJ_DIR)/tools
-IGNI_HDR       := tools/igni_cmds.h tools/igni_cli_catalog.h include/igni/core/ig_version.h
+IGNI_HDR       := tools/igni_cmds.h tools/igni_toon.h tools/igni_cli_catalog.h include/igni/core/ig_version.h
 
 GEN_DOC_BLOB_BIN := $(BIN_DIR)/gen_doc_blob
 DOC_BLOB_HDR     := $(BUILD_DIR)/igni_doc_blob_z.h
-INIT_BLOB_HDR    := $(BUILD_DIR)/igni_init_blob_z.h
 DOC_BLOB_DEPS    := examples/flagship_site/site_nav_meta.h \
                     examples/flagship_site/site_docs_data.h \
                     examples/flagship_site/site_components_data.h \
@@ -788,17 +787,15 @@ DOC_BLOB_DEPS    := examples/flagship_site/site_nav_meta.h \
                     tools/ig_doc_blob.h tools/ig_minipng.h tools/igni_init_templates.h \
                     tools/igni_blueprints.h $(sort $(wildcard tools/igni_bp_*.h))
 
-$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/ig_strpool_opt.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
+$(GEN_DOC_BLOB_BIN): tools/gen_doc_blob.c tools/gen_doc_types.h tools/ig_strpool_opt.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c $(DOC_BLOB_DEPS) $(CORE_HEADERS) | $(BIN_DIR)
 	$(CC) $(STRICT_C11) -O2 -Iinclude -Iinclude/igni/core tools/gen_doc_blob.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 $(DOC_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
 	./$(GEN_DOC_BLOB_BIN) $@
 
-$(INIT_BLOB_HDR): $(GEN_DOC_BLOB_BIN) | $(BUILD_DIR)
-	./$(GEN_DOC_BLOB_BIN) --init-blob $@
-
 IGNI_OBJS := \
 	$(IGNI_OBJ_DIR)/igni.o \
+	$(IGNI_OBJ_DIR)/igni_tool_util.o \
 	$(IGNI_OBJ_DIR)/ig_deflate.o \
 	$(IGNI_OBJ_DIR)/ig_minipng.o \
 	$(IGNI_OBJ_DIR)/igni_init.o \
@@ -821,6 +818,9 @@ $(IGNI_OBJ_DIR):
 	@mkdir -p $@
 
 $(IGNI_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(IGNI_OBJ_DIR)
+	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
+
+$(IGNI_OBJ_DIR)/igni_tool_util.o: tools/igni_tool_util.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 $(IGNI_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(IGNI_OBJ_DIR)
@@ -871,8 +871,8 @@ $(IGNI_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IGNI_HD
 CHECK_SDK_DRIFT_BIN := $(BIN_DIR)/check_sdk_drift
 SDK_DRIFT_HDRS      := $(IGNI_DOCTOR_HDRS) tools/igni_doctor_drift.h tools/igni_doctor_docs.h tools/igni_doctor_ubo.h tools/igni_drift_sdk_headers.h tools/igni_drift_native.h
 
-$(CHECK_SDK_DRIFT_BIN): tools/check_sdk_drift.c $(SDK_DRIFT_HDRS) $(IGNI_HDR) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) $(OPT) tools/check_sdk_drift.c -o $@
+$(CHECK_SDK_DRIFT_BIN): tools/check_sdk_drift.c tools/igni_tool_util.c $(SDK_DRIFT_HDRS) $(IGNI_HDR) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) $(OPT) tools/check_sdk_drift.c tools/igni_tool_util.c -o $@
 
 check-drift: $(CHECK_SDK_DRIFT_BIN)
 	./$(CHECK_SDK_DRIFT_BIN)
@@ -880,7 +880,7 @@ check-drift: $(CHECK_SDK_DRIFT_BIN)
 $(IGNI_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
-$(IGNI_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(IGNI_OBJ_DIR)
+$(IGNI_OBJ_DIR)/igni_index.o: tools/igni_index.c $(IGNI_HDR) | $(IGNI_OBJ_DIR)
 	$(CC) $(STRICT_C11) $(OPT) -c $< -o $@
 
 NATIVE_HEADERS := \
@@ -913,11 +913,13 @@ MUSL_TOOL_CFLAGS  := $(STRICT_C11) $(MUSL_OPT) -flto=auto -ffunction-sections -f
                      -fno-stack-protector -fno-plt \
                      -fno-math-errno -fno-trapping-math \
                      -fmerge-all-constants -fomit-frame-pointer -fno-ident \
+                     -fno-ipa-cp-clone -fno-ipa-sra \
                      -falign-functions=1 -falign-jumps=1 -falign-loops=1
 MUSL_TOOL_LDFLAGS := $(MUSL_OPT) -flto=auto -static -pthread -Wl,--gc-sections -Wl,--build-id=none -Wl,-z,norelro $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
 
 MUSL_IGNI_OBJS := \
 	$(MUSL_TOOL_OBJ_DIR)/igni.o \
+	$(MUSL_TOOL_OBJ_DIR)/igni_tool_util.o \
 	$(MUSL_TOOL_OBJ_DIR)/ig_deflate.o \
 	$(MUSL_TOOL_OBJ_DIR)/ig_minipng.o \
 	$(MUSL_TOOL_OBJ_DIR)/igni_init.o \
@@ -940,6 +942,9 @@ $(MUSL_BIN_DIR) $(MUSL_TOOL_OBJ_DIR):
 
 $(MUSL_TOOL_OBJ_DIR)/igni.o: tools/igni.c $(IGNI_HDR) examples/flagship_site/site_benchmarks_data.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_HEADLESS_ONLY -c $< -o $@
+
+$(MUSL_TOOL_OBJ_DIR)/igni_tool_util.o: tools/igni_tool_util.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
+	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 $(MUSL_TOOL_OBJ_DIR)/ig_deflate.o: tools/ig_deflate.c tools/ig_deflate.h | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -DIGNI_COMPACT_DEFLATE -c $< -o $@
@@ -986,7 +991,7 @@ $(MUSL_TOOL_OBJ_DIR)/igni_doctor.o: tools/igni_doctor.c $(IGNI_DOCTOR_HDRS) $(IG
 $(MUSL_TOOL_OBJ_DIR)/igni_learn.o: tools/igni_learn.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
-$(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c | $(MUSL_TOOL_OBJ_DIR)
+$(MUSL_TOOL_OBJ_DIR)/igni_index.o: tools/igni_index.c $(IGNI_HDR) | $(MUSL_TOOL_OBJ_DIR)
 	$(MUSL_CC) $(MUSL_TOOL_CFLAGS) -c $< -o $@
 
 MUSL_NO_EH_LDS := $(MUSL_DIR)/musl_strip_eh.lds
@@ -1053,8 +1058,8 @@ SHADER_TOOL_BIN := $(BIN_DIR)/ig-shader
 HAS_GLSLC       := $(shell command -v $(GLSLC) >/dev/null 2>&1 && echo 1 || echo 0)
 SHADER_SPV_FLAG := $(if $(filter 1,$(HAS_GLSLC)),,--no-spv)
 
-$(SHADER_TOOL_BIN): tools/igni_shader.c tools/igni_shader_spv.h src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
-	$(CC) $(STRICT_C11) -O2 -DIGNI_SHADER_STANDALONE -Iinclude -Iinclude/igni/core tools/igni_shader.c src/core/ig_shader_transpile.c tools/ig_deflate.c tools/ig_minipng.c -o $@
+$(SHADER_TOOL_BIN): tools/igni_shader.c tools/igni_tool_util.c tools/igni_shader_spv.h src/core/ig_shader_transpile.c include/igni/core/ig_shader_transpile.h tools/ig_deflate.c tools/ig_deflate.h tools/ig_minipng.c tools/ig_minipng.h $(IGNI_HDR) | $(BIN_DIR)
+	$(CC) $(STRICT_C11) -O2 -DIGNI_SHADER_STANDALONE -Iinclude -Iinclude/igni/core tools/igni_shader.c tools/igni_tool_util.c src/core/ig_shader_transpile.c tools/ig_deflate.c tools/ig_minipng.c -o $@
 
 SITE_SHADER_HDRS := \
 	$(SHADER_OUT)/music_viz.h \
@@ -1164,7 +1169,7 @@ REL_OPT            := -Oz
 REL_LTO            := -flto
 REL_XCFLAGS        :=
 REL_XLDFLAGS       := -fuse-ld=lld -Wl,-O2 -Wl,--lto-O3 -Wl,--icf=all
-REL_OUTLINE_LDFLAG := -Wl,-mllvm,-enable-machine-outliner -Wl,-mllvm,-inline-threshold=-25 -Wl,-mllvm,-inlinehint-threshold=0
+REL_OUTLINE_LDFLAG := -Wl,-mllvm,-enable-machine-outliner -Wl,-mllvm,-inline-threshold=-25 -Wl,-mllvm,-inlinehint-threshold=0 -Wl,-mllvm,-min-jump-table-entries=32
 else
 REL_CC             := $(CC)
 REL_OPT            := -Os
@@ -1176,12 +1181,12 @@ endif
 REL_DIR        := $(BUILD_DIR)/release-$(notdir $(REL_CC))
 REL_CORE_FLAGS := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-stack-protector -fno-plt \
-                  -fno-math-errno -fno-trapping-math -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL \
+                  -fno-math-errno -fno-trapping-math -fmerge-all-constants -fomit-frame-pointer -fno-ident -DIG_NO_CTL \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core
 REL_CORE_SITE_FLAGS := $(filter-out -fvisibility=hidden,$(REL_CORE_FLAGS))
 REL_NAT_FLAGS  := $(STRICT_C11) $(REL_OPT) $(REL_LTO) -ffunction-sections -fdata-sections -fvisibility=hidden \
                   -fno-asynchronous-unwind-tables -fno-unwind-tables -fno-stack-protector -fno-plt \
-                  -fno-math-errno -fno-trapping-math -fmerge-all-constants -fomit-frame-pointer -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
+                  -fno-math-errno -fno-trapping-math -fmerge-all-constants -fomit-frame-pointer -fno-ident -DIG_NO_CTL -DIG_OPTIN_LINUX_OS \
                   $(REL_XCFLAGS) -Iinclude -Iinclude/igni/core \
                   -Iinclude/igni/backends/vulkan -Iinclude/igni/backends/wayland \
                   -I$(BUILD_DIR) -I$(PROTO_OUT) $(WL_NO_PNG_CFLAGS)
@@ -1190,7 +1195,7 @@ REL_RELR_FLAG  :=
 ifeq ($(HAS_PACK_RELR),1)
 REL_RELR_FLAG  := -Wl,-z,pack-relative-relocs
 endif
-REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,-z,norelro $(REL_RELR_FLAG) $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
+REL_LDFLAGS    := $(REL_OPT) $(REL_LTO) $(REL_XLDFLAGS) -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -Wl,--no-eh-frame-hdr -Wl,-z,norelro $(REL_RELR_FLAG) $(X86_NOSEP_LDFLAG) $(ARM64_PAGE_LDFLAG) -s
 
 REL_PROTO_OBJS    := $(patsubst $(PROTO_OUT)/%.c,$(REL_DIR)/%.o,$(PROTO_SRCS))
 REL_CORE_OBJ      := $(REL_DIR)/ig_core_unity.o
@@ -1815,14 +1820,14 @@ TEST_INDEX_BIN   := $(BIN_DIR)/test_igni_index
 TEST_INDEX_CLANG := $(BIN_DIR)/test_igni_index_clang
 TEST_INDEX_ASAN  := $(BIN_DIR)/test_igni_index_asan
 
-$(TEST_INDEX_BIN): tests/test_igni_index.c tools/igni_index.c | $(BIN_DIR)
-	gcc $(STRICT_C11) $(OPT) tests/test_igni_index.c tools/igni_index.c -o $@
+$(TEST_INDEX_BIN): tests/test_igni_index.c tools/igni_index.c tools/igni_tool_util.c | $(BIN_DIR)
+	gcc $(STRICT_C11) $(OPT) tests/test_igni_index.c tools/igni_index.c tools/igni_tool_util.c -o $@
 
-$(TEST_INDEX_CLANG): tests/test_igni_index.c tools/igni_index.c | $(BIN_DIR)
-	$(CLANG) $(STRICT_C11) $(OPT) tests/test_igni_index.c tools/igni_index.c -o $@
+$(TEST_INDEX_CLANG): tests/test_igni_index.c tools/igni_index.c tools/igni_tool_util.c | $(BIN_DIR)
+	$(CLANG) $(STRICT_C11) $(OPT) tests/test_igni_index.c tools/igni_index.c tools/igni_tool_util.c -o $@
 
-$(TEST_INDEX_ASAN): tests/test_igni_index.c tools/igni_index.c | $(BIN_DIR)
-	$(CLANG) $(ASAN_CFLAGS) tests/test_igni_index.c tools/igni_index.c -o $@
+$(TEST_INDEX_ASAN): tests/test_igni_index.c tools/igni_index.c tools/igni_tool_util.c | $(BIN_DIR)
+	$(CLANG) $(ASAN_CFLAGS) tests/test_igni_index.c tools/igni_index.c tools/igni_tool_util.c -o $@
 
 test-igni-index: $(IGNI_BIN) $(MUSL_IGNI_BIN) $(TEST_INDEX_BIN) $(TEST_INDEX_CLANG) $(TEST_INDEX_ASAN)
 	./$(TEST_INDEX_BIN)

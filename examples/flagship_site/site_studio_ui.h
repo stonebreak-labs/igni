@@ -1,6 +1,8 @@
 #ifndef IGNI_FLAGSHIP_SITE_STUDIO_UI_H
 #define IGNI_FLAGSHIP_SITE_STUDIO_UI_H
 
+#include "site_data/site_copy_blob_z.h"
+
 /* ==================== UI Callbacks ==================== */
 
 typedef struct {
@@ -53,7 +55,7 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
         snprintf(user_msg, sizeof(user_msg), "Fix %u open review %s and verify XS width.",
                  (unsigned)open_n, open_n == 1u ? "pin" : "pins");
         snprintf(reply_msg, sizeof(reply_msg),
-                 "Patched studio.c for all %u open review %s with responsive wrapping and live status progress, verified 0 WCAG issues at XS, and resolved every pin in the Workbench.",
+                 SC_GET_ARR(cw_copy)[48],
                  (unsigned)open_n, open_n == 1u ? "pin" : "pins");
         const char *target_src = (sid == (int32_t)STUDIO_SESS_REVIEW_PINS)
                                ? k_studio_pins_after : k_studio_build_clean;
@@ -94,7 +96,7 @@ static void studio_on_ctx_action_click(ig_ev_t *ev, void *ud) {
         uint32_t tidx = ig_agent_append_turn(ev->ctx, st->agent, IG_AGENT_ASSISTANT, "");
         studio_begin_scripted_stream(
             st, tidx,
-            "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues across XS and Full widths.",
+            SC_GET_ARR(cw_copy)[49],
             "studio.c", "Patch studio.c", k_studio_build_clean,
             STUDIO_ACT_COMPILE_AUTOFIX_FULL, "Re-auditing & checking XS...");
     }

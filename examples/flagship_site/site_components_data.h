@@ -51,8 +51,8 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Overlays & Universal Nav (Page 9: overlays-nav) */
     { "Frosted Modal",      "Layout & Overlays",      9u, "Focus Trap",   "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IG_ICON_WINDOW },
     { "Side Drawer",        "Layout & Overlays",      9u, "Slide-In",     "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IG_ICON_LAYERS },
-    { "Anchored Popover",   "Layout & Overlays",      9u, "Expand-First", "Expand-first, edge-only-scrolling anchored popover with IG_CENTER align & frameless mode.", IG_ICON_SPARKLES },
-    { "Hover Card",         "Layout & Overlays",      9u, "420ms Card",   "Delayed 420 ms hover preview card anchored to any trigger with suppress_sig & Escape dismiss.", IG_ICON_EYE },
+    { "Anchored Popover",   "Layout & Overlays",      9u, "Expand-First", "Expand-first, edge-only-scrolling anchored popover with IG_CENTER align, frameless & .frosted glass.", IG_ICON_SPARKLES },
+    { "Hover Card",         "Layout & Overlays",      9u, "420ms Card",   "Delayed 420 ms hover preview card anchored to any trigger with .frosted glass, suppress_sig & Escape.", IG_ICON_EYE },
     { "Context Menu",       "Layout & Overlays",      9u, "Cascading",    "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IG_ICON_MENU },
     { "Tooltip",            "Layout & Overlays",      9u, "450ms Delay",  "Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IG_ICON_EYE },
     { "Toast",              "Layout & Overlays",      9u, "Alert",        "Auto-dismissing tone-coded notification stack with IG_A11Y_ROLE_ALERT.",      IG_ICON_ZAP },
@@ -195,6 +195,7 @@ static const site_comp_prop_t g_props_overlays[] = {
     { "anchor",     "ig_node_t",        "required",        "Target node handle for flip-clamped Popover / Context Menu." },
     { "dismiss_scrim","bool",            "true",            "Clicking backdrop scrim closes Modal or Drawer cleanly." },
     { "from_left",  "bool",              "false",           "Slides Drawer from left edge instead of right edge." },
+    { "frosted",    "bool",              "false",           "Tier-2 optical crystal frosted glass (24px backdrop blur + bevel rim) on Popover & Hover Card." },
     { "duration_ms","uint64_t",          "2000u",           "Auto-dismiss lifetime for ig_toast_push() notifications." },
     { "shortcuts",  "global chords",     "built-in",        "Ctrl+K Palette, Ctrl+J Vimium Hints, Ctrl+Shift+I Inspector." },
 };
@@ -563,8 +564,8 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    BUTTON(.label = \"Close\", .variant = IG_BTN_SOLID, .on_click = close_fn);\n"
             "}\n"
             "DRAWER(.title = \"Inspector Drawer\", .open = drawer.sig) { /* ... */ }\n"
-            "HOVER_CARD(.anchor = btn_node, .align = IG_CENTER, .delay_ms = 420, .suppress_sig = pop.sig) { /* ... */ }\n"
-            "POPOVER(.anchor = btn_node, .align = IG_CENTER, .open = pop.sig) { /* ... */ }\n"
+            "HOVER_CARD(.anchor = btn_node, .align = IG_CENTER, .delay_ms = 420, .frosted = true, .suppress_sig = pop.sig) { /* ... */ }\n"
+            "POPOVER(.anchor = btn_node, .align = IG_CENTER, .open = pop.sig, .frosted = true) { /* ... */ }\n"
             "ig_toast_push(ig_win_toasts(ctx, win), \"Saved cleanly\", IG_TONE_SUCCESS, 2000u);",
         .kb_contract  = "Escape follows strict dismissal hierarchy (Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover). Tab traps strictly inside open Modals and restores focus on close.",
         .wcag_contract= "Tooltips and Popovers clamp inside viewport margins automatically; Modals expose IG_A11Y_ROLE_DIALOG + IG_A11Y_STATE_MODAL; Toasts expose IG_A11Y_ROLE_ALERT.",

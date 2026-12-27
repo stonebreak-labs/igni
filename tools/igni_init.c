@@ -12,6 +12,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -48,18 +49,7 @@ static bool mkdir_p(const char *path) {
     return (mkdir(tmp, 0755) == 0 || (errno == EEXIST && path_is_dir(tmp)));
 }
 
-static void init_json_escape_fputs(FILE *fp, const char *s) {
-    fputc('"', fp);
-    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-        if (*p == '"' || *p == '\\') { fputc('\\', fp); fputc((int)*p, fp); }
-        else if (*p == '\n')         fputs("\\n", fp);
-        else if (*p == '\r')         fputs("\\r", fp);
-        else if (*p == '\t')         fputs("\\t", fp);
-        else if (*p < 0x20u)         fprintf(fp, "\\u%04x", (unsigned)*p);
-        else                         fputc((int)*p, fp);
-    }
-    fputc('"', fp);
-}
+static void init_json_escape_fputs(FILE *fp, const char *s) { ig_tool_json_fstr(fp, s); }
 
 static bool is_valid_app_name(const char *s) {
     if (!s || !s[0] || s[0] == '-') return false;
@@ -80,13 +70,12 @@ static bool is_safe_make_path(const char *s) {
 }
 
 static void init_emit_error(bool json, const char *msg) {
-    if (json) {
-        fputs("{\"ok\":false,\"error\":", stdout);
-        init_json_escape_fputs(stdout, msg);
-        fputs("}\n", stdout);
-    } else {
-        fprintf(stderr, "igni init: %s\n", msg);
-    }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    fputs("{\"ok\":false,\"error\":", stdout);
+    init_json_escape_fputs(stdout, msg);
+    fputs("}\n", stdout);
+    ig_toon_cap_end(&tcap);
 }
 
 static void write_expanded_str(FILE *fp, const char *p,
@@ -306,32 +295,29 @@ static int write_scaffold_files(const char *target_dir, const char *app_name,
         return 1;
     }
 
-    if (json) {
-        const char *kv[4][2] = {
-            { "app", app_name }, { "template", tmpl },
-            { "dir", target_dir }, { "igni_dir", detected_igni },
-        };
-        fputs("{\"ok\":true", stdout);
-        for (int i = 0; i < 4; i++) {
-            fprintf(stdout, ",\"%s\":", kv[i][0]);
-            init_json_escape_fputs(stdout, kv[i][1]);
-        }
-        if (is_bp) {
-            fputs(",\"blueprint\":", stdout);
-            init_json_escape_fputs(stdout, tmpl);
-        }
-        fprintf(stdout, ",\"syntax\":\"%s\"", canonical ? "canonical" : "short");
-        fputs(",\"files\":[\"main.c\",\"Makefile\",\"index.html\",\".gitignore\"", stdout);
-        if (wrote_extra) {
-            fputc(',', stdout);
-            init_json_escape_fputs(stdout, bp_extra_path);
-        }
-        fputs("]}\n", stdout);
-    } else {
-        printf("Scaffolded Igni " IGNI_VERSION_TAG " project '%s' (%s) in %s\n"
-               "  Next: igni check %s --stress-text\n",
-               app_name, tmpl, target_dir, target_dir);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    const char *kv[4][2] = {
+        { "app", app_name }, { "template", tmpl },
+        { "dir", target_dir }, { "igni_dir", detected_igni },
+    };
+    fputs("{\"ok\":true", stdout);
+    for (int i = 0; i < 4; i++) {
+        fprintf(stdout, ",\"%s\":", kv[i][0]);
+        init_json_escape_fputs(stdout, kv[i][1]);
     }
+    if (is_bp) {
+        fputs(",\"blueprint\":", stdout);
+        init_json_escape_fputs(stdout, tmpl);
+    }
+    fprintf(stdout, ",\"syntax\":\"%s\"", canonical ? "canonical" : "short");
+    fputs(",\"files\":[\"main.c\",\"Makefile\",\"index.html\",\".gitignore\"", stdout);
+    if (wrote_extra) {
+        fputc(',', stdout);
+        init_json_escape_fputs(stdout, bp_extra_path);
+    }
+    fputs("]}\n", stdout);
+    ig_toon_cap_end(&tcap);
     free(bp_main); free(bp_extra_path); free(bp_extra_src);
     return 0;
 }
@@ -394,12 +380,7 @@ int igni_cmd_init(int argc, char **argv) {
         } else if (strcmp(argv[i], "--json") == 0) {
             json = true;
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage:\n"
-                   "  igni init <dir|app-name> [--blueprint <name>] [--canonical] [--force] [--igni-dir <path>] [--json]\n"
-                   "  igni init <hello|dashboard|editor> <dir> [--canonical] [--force] [--igni-dir <path>] [--json]\n"
-                   "  igni init <app-name> [--template hello|dashboard|editor] [--out <dir>] [--force] [--json]\n"
-                   "Blueprints: ide-inspector, media-shader, utility-popout, data-saas, ai-workstation\n"
-                   "Default syntax: <igni/short.h> (use --canonical or --long-names for <igni/igni.h> on 'hello').\n");
+            igni_print_blob_tmpl(23);
             return 0;
         } else if (argv[i][0] == '-') {
             char msg[160];

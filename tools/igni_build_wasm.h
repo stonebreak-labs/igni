@@ -291,19 +291,10 @@ static void bld_stage_wasm_assets(const bld_sdk_t *sdk, const char *out_dir, con
     if (!bld_file_exists(dst)) {
         FILE *fp = fopen(dst, "wb");
         if (fp) {
-            fprintf(fp,
-                "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"/>"
-                "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"/>"
-                "<title>%s — Igni</title>"
-                "<style>*{box-sizing:border-box;margin:0;padding:0}"
-                "html,body{width:100%%;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#0b0e13}"
-                "#igni-canvas{display:block;width:100%%;height:100%%;outline:none;touch-action:none}"
-                ".ig-a11y-overlay{position:fixed;inset:0;pointer-events:none;overflow:hidden}</style></head>"
-                "<body><canvas id=\"igni-canvas\" tabindex=\"0\" aria-owns=\"ig-a11y-root\"></canvas>"
-                "<div id=\"ig-a11y-root\" class=\"ig-a11y-overlay\"></div>"
-                "<script type=\"module\">import{mountIgni}from\"./igni_host.js\";"
-                "mountIgni(document.getElementById(\"igni-canvas\"),{wasmUrl:\"./%s\",shadersUrl:\"./shaders\"});"
-                "</script></body></html>\n", app_name, wasm_file);
+            const unsigned int *offs = NULL;
+            char *blob = igni_blob_inflate(&offs);
+            if (blob && offs) fprintf(fp, blob + offs[29], app_name, wasm_file);
+            free(blob);
             fclose(fp);
         }
     }
@@ -351,7 +342,7 @@ static void bld_run_wasm_opt(const char *wasm_path) {
 
 static int bld_wasm_compile_tu(const char *clang, const char *src, const char *obj, const char *dep,
                                bool is_chunk, bool release, bool use_lto,
-                               const bld_sdk_t *sdk, const bld_opts_t *opts,
+                               const bld_sdk_t *sdk, const bld_opts_t *opts, const char *proj_dir,
                                bool has_sh_dir, const char *build_inc, const char *sh_inc,
                                char *err_buf, size_t err_cap) {
     bld_argv_t cc;
@@ -369,7 +360,7 @@ static int bld_wasm_compile_tu(const char *clang, const char *src, const char *o
     if (use_lto) bld_argv_push(&cc, "-flto");
     if (is_chunk) { bld_argv_push(&cc, "-fPIC"); bld_argv_push(&cc, "-fvisibility=hidden"); }
     bld_argv_push_fmt(&cc, "-I", sdk->wasm_libc_inc);
-    bld_push_common_incs(&cc, sdk, opts, has_sh_dir, build_inc, sh_inc);
+    bld_push_common_incs(&cc, sdk, opts, proj_dir, has_sh_dir, build_inc, sh_inc);
     bld_argv_push(&cc, "-MMD");
     bld_argv_push(&cc, "-MF");
     bld_argv_push(&cc, dep);
@@ -434,7 +425,7 @@ static int bld_wasm_build_chunks(const bld_wasm_ctx_t *wc, const bld_paths_t *ch
         if (wc->opts->force || (wc->max_in_m > 0 && bld_mtime_ns(c_obj) < wc->max_in_m) ||
             !bld_depfile_uptodate(c_dep, c_obj)) {
             int rc = bld_wasm_compile_tu(wc->clang, csrc, c_obj, c_dep, true, wc->opts->release, chunk_lto,
-                                         wc->sdk, wc->opts, wc->has_sh_dir, wc->build_inc, wc->sh_inc,
+                                         wc->sdk, wc->opts, wc->proj_dir, wc->has_sh_dir, wc->build_inc, wc->sh_inc,
                                          res->error, sizeof(res->error));
             if (rc != 0) return rc;
             obj_rebuilt = true;
@@ -579,7 +570,7 @@ static int bld_wasm_link_shell(const bld_wasm_ctx_t *wc, const bld_paths_t *srcs
         if (wc->opts->force || (wc->max_in_m > 0 && bld_mtime_ns(obj_path) < wc->max_in_m) ||
             !bld_depfile_uptodate(dep_path, obj_path)) {
             int rc = bld_wasm_compile_tu(wc->clang, srcs->items[i], obj_path, dep_path, false,
-                                         wc->opts->release, wc->use_lto, wc->sdk, wc->opts,
+                                         wc->opts->release, wc->use_lto, wc->sdk, wc->opts, wc->proj_dir,
                                          wc->has_sh_dir, wc->build_inc, wc->sh_inc,
                                          res->error, sizeof(res->error));
             if (rc != 0) return rc;

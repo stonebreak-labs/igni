@@ -820,7 +820,7 @@ static void run_sdk_drift_checks(const char *root) {
     if (access(igni_path, X_OK) == 0) {
         char *buf = (char *)malloc(262144u);
         if (buf) {
-            char *argv[] = { igni_path, "schema", NULL };
+            char *argv[] = { igni_path, "schema", "--json", NULL };
             if (run_exec_capture(argv, buf, 262144u) == 0) schema_txt = buf;
             else free(buf);
         }

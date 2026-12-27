@@ -235,7 +235,7 @@ static SITE_NOINLINE void cw_mount_pg_overlays(ig_ctx_t *ctx, site_app_t *app, b
 
     CARD(
         .title    = "Live Overlay & Universal Navigation Triggers",
-        .subtitle = "Trigger every frosted overlay, cascading menu, toast, tooltip, and keyboard nav overlay directly below.",
+        .subtitle = SC_GET_ARR(cw_copy)[50],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.80f)
     ) {
@@ -290,7 +290,7 @@ static SITE_NOINLINE void cw_mount_pg_overlays(ig_ctx_t *ctx, site_app_t *app, b
     }
 
     MODAL(.title = "Focus-Trapped Frosted Modal", .open = app->cw_ov_modal) {
-        TEXT("Tab cycles strictly inside this frosted dialog. Press Escape or click Close Modal to restore focus.", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+        TEXT(SC_GET_ARR(cw_copy)[51], .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
         ROW(.gap = rem(0.55f), .wrap = true) {
             BUTTON(.label = "Close Modal", .variant = IG_BTN_SOLID,   .on_click = cw_ov_modal_close, .ud = app);
             BUTTON(.label = "Push Toast",  .variant = IG_BTN_SURFACE, .on_click = cw_ov_toast_ok,    .ud = app);

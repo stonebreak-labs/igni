@@ -122,7 +122,7 @@ static void cw_mount_pg_buttons_m2(ig_ctx_t *ctx, site_app_t *app) {
 
     CARD(
         .title    = "Circular & Custom-Vector Icon Buttons (IG_BTN_CIRCLE)",
-        .subtitle = "Pill-circle transport controls with reactive icon_sig / active_sig plus a custom 24x24 .on_paint_vec prism scaled cleanly via IG_STROKE_VIEWBOX.",
+        .subtitle = SC_GET_ARR(cw_copy)[44],
         .elev     = IG_ELEV_1,
         .gap      = rem(0.70f)
     ) {

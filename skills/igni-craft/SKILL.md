@@ -5,20 +5,19 @@ description: Core Igni pure-C11 workflow (igni index -> build/workbench -> check
 
 # Igni Craft — Pure-C11 Quick Reference
 
-## 1. 3-Command Agent Loop (Never Use Ad-Hoc `grep -r`, `make` App Targets, or Browser Scripts)
+## 1. 3-Command Agent Loop (TOON Default across All 15 Commands; `--json` Opt-In)
 ```bash
-# 1. Orient (< 15 ms)
-./bin/igni index <subdir> --json
-./bin/igni index outline <file.c> --json
-./bin/igni index find <symbol-or-label> --json
+# 1. Orient (< 15 ms index with .h prototypes; < 3 ms batched C11 struct/enum/callback docs)
+./bin/igni index <subdir>                        # + outline <file.c> / find <query>
+./bin/igni doc show ig_box_t ig_popover_t ig_align_t ig_ev_fn
 ./bin/igni schema --compact
 
-# 2. Build & Hot-Reload (< 1 s -O0; recursive file watch on <dir>)
+# 2. Build & Hot-Reload (< 1 s -O0; auto #include "..." multi-TU & recursive .h mtime)
 ./bin/igni build <app> [--mod | --wasm | --release]
-./bin/igni workbench <app> --live                # or --detach --json
+./bin/igni workbench <app> --live                # or --detach (on_unmount/on_destroy safe)
 
-# 3. Verify in 1 Shot + 1 Contact-Sheet Read (add --ref refs/<dir> when baselines exist)
-./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
+# 3. Verify in 1 Shot (dir, bin, or .so; always writes contact_sheet.png + --strict-hygiene)
+./bin/igni check <app-or-mod.so> --stress-text [--backdrop <png>] [--ref refs/<dir>]
 ```
 
 ## 2. Canonical Retained `<igni/short.h>` Module (Mount-Once, Zero Tick Remounts)

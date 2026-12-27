@@ -26,20 +26,7 @@ static void add_drift(const char *file, int line, const char *kind, const char *
     snprintf(d->detail, sizeof(d->detail), "%s", detail);
 }
 
-static void json_str(const char *s) {
-    putchar('"');
-    if (s) {
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-            if (*p == '"' || *p == '\\') { putchar('\\'); putchar((int)*p); }
-            else if (*p == '\n')         fputs("\\n", stdout);
-            else if (*p == '\r')         fputs("\\r", stdout);
-            else if (*p == '\t')         fputs("\\t", stdout);
-            else if (*p < 0x20u)         printf("\\u%04x", (unsigned)*p);
-            else                         putchar((int)*p);
-        }
-    }
-    putchar('"');
-}
+static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static int run_exec_capture(char *const argv[], char *out, size_t out_cap) {
     int pfd[2];
@@ -78,18 +65,7 @@ static int run_exec_capture(char *const argv[], char *out, size_t out_cap) {
 }
 
 static char *read_file_text(const char *path) {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return NULL;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
-    long sz = ftell(fp);
-    if (sz < 0 || sz > 4 * 1024 * 1024) { fclose(fp); return NULL; }
-    rewind(fp);
-    char *buf = (char *)malloc((size_t)sz + 1u);
-    if (!buf) { fclose(fp); return NULL; }
-    size_t rd = fread(buf, 1u, (size_t)sz, fp);
-    buf[rd] = '\0';
-    fclose(fp);
-    return buf;
+    return (char *)ig_tool_read_file(path, 4u * 1024u * 1024u, NULL);
 }
 
 static bool is_ident_c(char c) {

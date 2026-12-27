@@ -20,8 +20,6 @@ typedef int (*igni_cmd_fn)(int argc, char **argv);
 
 typedef struct {
     const char *name;
-    const char *usage;
-    const char *summary;
     igni_cmd_fn fn;
 } igni_cmd_entry_t;
 
@@ -45,7 +43,7 @@ int igni_cmd_workbench(int argc, char **argv) {
 #endif
 
 #define IGNI_CLI_ENTRY_(name, usage, cli_sum, site_sum) \
-    { #name, (usage), (cli_sum), igni_cmd_##name },
+    { #name, igni_cmd_##name },
 
 static const igni_cmd_entry_t k_cmds[] = {
     IG_CLI_COMMANDS(IGNI_CLI_ENTRY_)
@@ -69,19 +67,7 @@ static void print_version(void) {
     printf("igni %s (Igni pure-C11 toolchain — Stonebreak Labs)\n", IGNI_VERSION);
 }
 
-static void print_help(void) {
-    printf("igni %s — Unified Pure-C11 Toolchain for Igni (Stonebreak Labs)\n\n"
-           "Usage:\n"
-           "  igni <command> [args...]\n"
-           "  igni help [command]\n"
-           "  igni --version | -V\n\n"
-           "Commands:\n",
-           IGNI_VERSION);
-    for (size_t i = 0u; i < k_cmd_count; i++) {
-        printf("  %-11s %s\n", k_cmds[i].name, k_cmds[i].summary);
-    }
-    printf("\nRun `igni help <command>` or `igni <command> --help` for detailed flags.\n");
-}
+static void print_help(void) { igni_print_blob_tmpl(28); }
 
 int main(int argc, char **argv) {
     (void)signal(SIGPIPE, SIG_IGN);

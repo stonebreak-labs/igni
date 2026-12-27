@@ -91,10 +91,11 @@ static proc_res_t run_exec_capture(char *const argv[]) {
 
 static proc_res_t ctl_va(const char *sock, const char *c1, const char *c2,
                          const char *c3, const char *c4, const char *c5) {
-    char *argv[12];
+    char *argv[14];
     int n = 0;
     argv[n++] = "./bin/igni";
     argv[n++] = "ctl";
+    argv[n++] = "--json";
     argv[n++] = "--sock";
     argv[n++] = (char *)sock;
     if (c1) argv[n++] = (char *)c1;
@@ -379,7 +380,7 @@ static uint32_t count_substr(const char *hay, const char *needle) {
 }
 
 static void test_schema_catalog(void) {
-    char *argv[] = { "./bin/igni", "schema", NULL };
+    char *argv[] = { "./bin/igni", "schema", "--json", NULL };
     proc_res_t sr = run_exec_capture(argv);
     CHECK(sr.rc == 0 && sr.out && sr.len > 1000u, "bin/igni schema exits 0 and emits JSON catalog");
     if (sr.out) {
@@ -388,9 +389,9 @@ static void test_schema_catalog(void) {
         json_skip_ws(&p);
         CHECK(valid && *p == '\0', "igni schema output is strictly valid RFC 8259 JSON");
 
-        /* Verify all 65 components in catalog (42 v0.3 + 17 v0.4.0 + 6 v0.5.0 components) */
-        CHECK(strstr(sr.out, "\"component_count\": 65") != NULL, "schema declares component_count: 65");
-        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 65u, "schema catalog exposes exact 65 retained components");
+        /* Verify all 66 components in catalog (42 v0.3 + 17 v0.4.0 + 7 v0.5.0 components) */
+        CHECK(strstr(sr.out, "\"component_count\": 66") != NULL, "schema declares component_count: 66");
+        CHECK(count_substr(sr.out, "\"wiki_slug\":") == 66u, "schema catalog exposes exact 66 retained components");
         CHECK(strstr(sr.out, "\"IG_RESOURCE_VIEW\"") != NULL, "schema exposes M5 IG_RESOURCE_VIEW component");
         CHECK(strstr(sr.out, "\"IG_LIST_ITEM\"") != NULL &&
               strstr(sr.out, "\"IG_INLINE_EDIT\"") != NULL &&
@@ -566,7 +567,7 @@ static void test_m4_live_journey(void) {
     CHECK(r.rc == 0, "capture Dark2 PNG"); proc_res_free(&r);
 
     {
-        char *diff_argv[] = { "./bin/igni", "ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
+        char *diff_argv[] = { "./bin/igni", "ctl", "--json", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
               "Dark->Light->Dark roundtrip pixel-diff = 0.0000% (0 drifted px)");
@@ -591,7 +592,7 @@ static void test_m4_live_journey(void) {
     r = ctl_va(sock, "hover", "10", "10", NULL, NULL); proc_res_free(&r);
     r = ctl_va(sock, "screenshot", png_dark2, NULL, NULL, NULL); proc_res_free(&r);
     {
-        char *diff_argv[] = { "./bin/igni", "ctl", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
+        char *diff_argv[] = { "./bin/igni", "ctl", "--json", "diff", (char *)png_dark1, (char *)png_dark2, "--max-pct", "0.0001", NULL };
         r = run_exec_capture(diff_argv);
         CHECK(r.rc == 0 && r.out && strstr(r.out, "\"changed_pixels\":0"),
               "4-Preset Picker roundtrip (StonebreakDark->Indigo->StonebreakLight->Paper->StonebreakDark) = 0.0000% drift");
@@ -1148,7 +1149,7 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t vr = run_exec_capture(v_argv);
-    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "1080/1080"),
+    CHECK(vr.rc == 0 && vr.out && strstr(vr.out, "passed: 1080") && strstr(vr.out, "total: 1080"),
           "igni verify 1080/1080 ruthless overflow+WCAG matrix PASS across all 30 routes on bin/igni-site");
     if (vr.rc != 0 && vr.out) fprintf(stderr, "%s\n", vr.out);
     proc_res_free(&vr);
@@ -1164,7 +1165,7 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t m2r = run_exec_capture(m2_argv);
-    CHECK(m2r.rc == 0 && m2r.out && strstr(m2r.out, "36/36"),
+    CHECK(m2r.rc == 0 && m2r.out && strstr(m2r.out, "passed: 36") && strstr(m2r.out, "total: 36"),
           "igni verify 36/36 ruthless overflow+WCAG matrix PASS on bin/igni-m2-showcase");
     if (m2r.rc != 0 && m2r.out) fprintf(stderr, "%s\n", m2r.out);
     proc_res_free(&m2r);
@@ -1179,7 +1180,7 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t sysr = run_exec_capture(sys_argv);
-    CHECK(sysr.rc == 0 && sysr.out && strstr(sysr.out, "36/36"),
+    CHECK(sysr.rc == 0 && sysr.out && strstr(sysr.out, "passed: 36") && strstr(sysr.out, "total: 36"),
           "igni verify 36/36 ruthless overflow+WCAG matrix PASS on bin/igni-sysmon");
     if (sysr.rc != 0 && sysr.out) fprintf(stderr, "%s\n", sysr.out);
     proc_res_free(&sysr);
@@ -1210,7 +1211,7 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t notesr = run_exec_capture(notes_argv);
-    CHECK(notesr.rc == 0 && notesr.out && strstr(notesr.out, "36/36"),
+    CHECK(notesr.rc == 0 && notesr.out && strstr(notesr.out, "passed: 36") && strstr(notesr.out, "total: 36"),
           "igni verify 36/36 ruthless overflow+WCAG matrix PASS on bin/igni-notes");
     if (notesr.rc != 0 && notesr.out) fprintf(stderr, "%s\n", notesr.out);
     proc_res_free(&notesr);
@@ -1265,8 +1266,8 @@ static void test_m4_verify_and_lint(void) {
         NULL
     };
     proc_res_t lr = run_exec_capture(l_argv);
-    CHECK(lr.rc == 0 && lr.out && strstr(lr.out, "0 findings"),
-          "igni lint PASS (0 findings across core + flagship_site + sysmon + notes)");
+    CHECK(lr.rc == 0 && lr.out && strstr(lr.out, "ok: true") && strstr(lr.out, "errors: 0"),
+          "igni lint PASS (0 errors across core + flagship_site + sysmon + notes)");
     if (lr.rc != 0 && lr.out) fprintf(stderr, "%s\n", lr.out);
     proc_res_free(&lr);
 }
@@ -1277,7 +1278,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 1. #/home: boot at 15px, live click Aa (125% -> 150%), assert 0 audit issues at each step */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/home",
             "--cmd",
@@ -1299,7 +1300,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 2. #/components: boot at 15px, live click Aa (125% -> 150%), assert 0 audit issues */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/components",
             "--cmd",
@@ -1320,7 +1321,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 3. #/studio: real shared Workbench breakpoints (Full/MD/XS) + toolbar controls stay 0 audit issues */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x800", "--font-px", "15", "--route", "#/studio",
             "--cmd",
@@ -1343,7 +1344,7 @@ static void test_m11e_live_zoom_and_ctl_journeys(void) {
     /* 4. igni-notes: search matches note body text + ctl --exact assertions */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-notes",
             "--size", "1100x720",
             "--cmd",
@@ -1369,7 +1370,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 1. Home: Theme Picker Popover keyboard focus + Escape restore + Tab auto-scroll (0 FOCUS_OUT_OF_VIEW) */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd",
@@ -1396,7 +1397,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 2. Overlays: Side Drawer 1280px + Stacked Modal/Palette single-Esc + Mobile Modal 360px live resize */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/components/overlays-nav",
             "--cmd",
@@ -1419,7 +1420,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 3. Studio: Guided Demo keyboard focus + Tab from Demo selector to Replay demo + 0 audit issues */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/studio",
             "--cmd",
@@ -1438,7 +1439,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 4. igni-notes: sidebar note list keyboard Down/Up/Enter navigation */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-notes",
             "--size", "1100x720",
             "--cmd",
@@ -1458,7 +1459,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 5. igni-sysmon: table row keyboard Enter inspects process + synthesized focus label */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-sysmon",
             "--size", "1280x760",
             "--cmd",
@@ -1479,7 +1480,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 6. Overlays: Mouse-click Open Popover -> Tab -> Shift+Tab -> Tab-out -> Escape restore */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760", "--route", "#/components/overlays-nav",
             "--cmd",
@@ -1506,7 +1507,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 7. Home: Clicking mid-page non-focusable heading anchors Tab into that section (not top-left nav!) */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--cmd",
@@ -1529,7 +1530,7 @@ static void test_keyboard_wcag_live_journeys(void) {
     /* 8. Workbench: Roving tabindex crosses toolbar in 4 steps & clicking app preview anchors Tab in app */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x760",
             "--cmd",
@@ -1558,7 +1559,7 @@ static void test_keyboard_wcag_live_journeys(void) {
 static void test_examples_showcase_journeys(void) {
     /* Interactive E2E across Home teaser -> Hardware Topology (live re-routing) -> Music Player (CD wheel, play, drawers) */
     char *argv[] = {
-        "./bin/igni", "ctl", "run",
+        "./bin/igni", "ctl", "--json", "run",
         "--bin", "./bin/igni-site",
         "--size", "1280x820",
         "--cmd",
@@ -1651,7 +1652,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 1. Wide desktop (1280x820): single-row topbar < 68px + inline nav tabs visible */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x820",
             "--cmd", "tree; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
@@ -1669,7 +1670,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 2a. Half-screen tiled (999x1077 = 66.6rem >= 62rem): single-row topbar < 68px with ALL 7 inline tabs visible! */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "999x1077",
             "--cmd", "tree; assert-visible \"Home\"; assert-visible \"Examples\"; assert-visible \"Studio\"; assert-audit",
@@ -1687,7 +1688,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 2b. Tablet (< 62rem, 820x900): single-row topbar < 68px, Hamburger opens, keyboard navigates to Examples, closes & returns focus */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "820x900",
             "--cmd",
@@ -1712,7 +1713,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 3. Narrow mobile tile (310x620): single-row topbar < 68px, Hamburger opens, Escape closes & returns focus */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "310x620",
             "--cmd",
@@ -1734,7 +1735,7 @@ static void test_responsive_topbar_and_hamburger_nav(void) {
     /* 4. Live Workbench XS / SM / Full breakpoint scoping collapses/expands hosted flagship nav live! */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni", "--subcmd", "workbench",
             "--size", "1280x820",
             "--cmd",
@@ -1759,7 +1760,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     /* 1. #/studio at 1280x960 unclicked: Agentic Chat + Real Shared Workbench both visible on frame 1 */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x960",
             "--route", "#/studio",
@@ -1776,7 +1777,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     /* 2. #/examples/topology at 999x900 (Medium half-screen tiled): keeps 4-col connected graph + Inspector drawer + click-to-inspect! */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "999x900",
             "--route", "#/examples/topology",
@@ -1806,7 +1807,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     /* 3. #/examples/topology at 640x820 (Tablet), 360x720 (Mobile), and 1280x420 (Short height threshold): NO stray Bezier legend + click-to-inspect! */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "640x820",
             "--route", "#/examples/topology",
@@ -1824,7 +1825,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     }
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "360x720",
             "--route", "#/examples/topology",
@@ -1842,7 +1843,7 @@ static void test_studio_tall_unclicked_and_topology_responsive(void) {
     }
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x420",
             "--route", "#/examples/topology",
@@ -1862,7 +1863,7 @@ static void test_round4_ux_regressions(void) {
     /* 1. Narrow-to-wide (360x720 -> 1280x820) live resize recovery on Components, Docs, Studio, Topology */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "360x720",
             "--route", "#/components",
@@ -1892,7 +1893,7 @@ static void test_round4_ux_regressions(void) {
     /* 2. igni-notes at 360x720: full usable editor width (>= 240px) + collapsible Notes drawer */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-notes",
             "--size", "360x720",
             "--cmd",
@@ -1913,7 +1914,7 @@ static void test_round4_ux_regressions(void) {
     /* 3. Music Player at 310x620 AND 1280x820 @ 30px (200% WCAG zoom): zero dock/transport overlap + EQ drawer */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "310x620",
             "--route", "#/examples/music-player",
@@ -1928,7 +1929,7 @@ static void test_round4_ux_regressions(void) {
     }
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x820",
             "--route", "#/examples/music-player",
@@ -1970,7 +1971,7 @@ static proc_res_t wb_ctl_batch(const char *sock, const char *batch) {
         (void)dup2(out_p[1], STDERR_FILENO);
         close(in_p[0]); close(in_p[1]); close(out_p[0]); close(out_p[1]);
         char *argv[] = {
-            "./bin/igni", "ctl", "--sock", (char *)sock, "batch", "-", NULL
+            "./bin/igni", "ctl", "--json", "--sock", (char *)sock, "batch", "-", NULL
         };
         execvp(argv[0], argv);
         _exit(127);
@@ -2199,7 +2200,7 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
         unlink(p_hover);
 
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x820",
             "--route", "#/examples/topology",
@@ -2242,7 +2243,7 @@ static void test_topology_interactive_dnd_and_inspectors(void) {
     /* 2. All 5 Interactive Per-Node Inspector Controls (GPU, Monitor, RAM, CPU CCD, App) in Floating Drawer (999x900) */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "999x900",
             "--route", "#/examples/topology",
@@ -2309,7 +2310,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
     /* 1. Inline backtick API symbol click -> Frosted Quick-Doc popover -> Related symbol switch -> Jump to #/docs/api */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/quick-start",
@@ -2361,7 +2362,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
     /* 2. Rewritten Chapter 13 (Builds, Linking & WebAssembly) renders cleanly in both Dark & Light with 0 audit issues */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/backends",
@@ -2383,7 +2384,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
     /* 3. Chapter 09 (Components) live IG_TABS demo switches panels cleanly via IG_SWITCH */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/components",
@@ -2412,7 +2413,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
     /* 4. Chapter 17 (2D Canvas, Custom Vectors & Motion) live CANVAS_2D Bezier + Zoom + Reset journey */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x860",
             "--route", "#/docs/canvas-motion",
@@ -2511,7 +2512,7 @@ static void test_shader_canvas_playground_pins_38_to_41(void) {
     /* 1. Dedicated #/components/shader-canvas page (pre-compiled SHADER_CANVAS, 0 GLSL editor) */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--route", "#/components/shader-canvas",
@@ -2543,7 +2544,7 @@ static void test_shader_canvas_playground_pins_38_to_41(void) {
     /* 2. Dedicated #/components/shader-playground page (live editable GLSL 450 SHADER_PLAYGROUND) */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--route", "#/components/shader-playground",
@@ -2598,7 +2599,7 @@ static void test_sidebar_deep_link_scroll_into_view(void) {
     /* 1. Bottom docs route (#/docs/igni-cli) auto-scrolls active sidebar button into view */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--route", "#/docs/igni-cli",
@@ -2616,7 +2617,7 @@ static void test_sidebar_deep_link_scroll_into_view(void) {
     /* 2. Bottom components route (#/components/shader-playground) auto-scrolls active sidebar item into view */
     {
         char *argv[] = {
-            "./bin/igni", "ctl", "run",
+            "./bin/igni", "ctl", "--json", "run",
             "--bin", "./bin/igni-site",
             "--size", "1280x760",
             "--route", "#/components/shader-playground",

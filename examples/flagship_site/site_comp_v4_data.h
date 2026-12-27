@@ -335,7 +335,7 @@ static SITE_NOINLINE void cw_mount_playground_data_async(ig_ctx_t *ctx, site_app
         /* 1. 100,000-Row Virtualized DataGrid */
         CARD(
             .title    = "Live 100,000-Row Virtualized DataGrid",
-            .subtitle = "Click any column header to sort ascending/descending, drag header dividers to resize columns, or jump straight to row #50,000 / #100,000 with O(visible) pooled rows.",
+            .subtitle = SC_GET_ARR(cw_copy)[42],
             .elev     = IG_ELEV_2,
             .gap      = rem(0.70f)
         ) {

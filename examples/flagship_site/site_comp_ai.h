@@ -210,7 +210,7 @@ static void cw_ai_mount_playground_card(ig_ctx_t *ctx, cw_ai_rt_t *rt) {
     MOUNT(ctx, ig_builder_parent(ctx)) {
         CARD(
             .title    = "Live AI Agent Playground (In-Memory Mock SSE)",
-            .subtitle = "Click a quick-prompt chip or send any message. A scope-owned ig_timer drips OpenAI SSE chunks and an inline JSON tool call into ig_agent_feed_sse() with zero external server.",
+            .subtitle = SC_GET_ARR(cw_copy)[34],
             .elev     = IG_ELEV_2,
             .gap      = rem(0.70f)
         ) {
@@ -233,7 +233,7 @@ static void cw_ai_mount_playground_card(ig_ctx_t *ctx, cw_ai_rt_t *rt) {
                     .assistant_label = "Igni Agent",
                     .assistant_icon  = IG_ICON_SPARKLES,
                     .empty_title     = "Start a local mock-SSE turn",
-                    .empty_desc      = "Pick a quick prompt below or type in the composer to watch mid-stream tool-call suppression, chronological tool steps, and expandable C11 code drawers.",
+                    .empty_desc      = SC_GET_ARR(cw_copy)[35],
                     .chips           = k_cw_ai_chips,
                     .chip_count      = 3u,
                     .on_chip_click   = cw_ai_on_chip_click,

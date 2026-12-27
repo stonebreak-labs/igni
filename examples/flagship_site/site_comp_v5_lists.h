@@ -190,7 +190,7 @@ static void cw_mount_v5_list_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
 
     CARD(
         .title    = "IG_LIST_ITEM, IG_INLINE_EDIT & Scoped ig_keymap_t",
-        .subtitle = "Hover any row to reveal trailing actions with 0 layout shift, right-click for a keymap-generated context menu, or press F2 / double-click the inline rename bar.",
+        .subtitle = SC_GET_ARR(cw_copy)[36],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.70f)
     ) {
@@ -380,7 +380,7 @@ static void cw_mount_v5_vgrid_card(ig_ctx_t *ctx, cw_v5_lists_rt_t *rt) {
 
     CARD(
         .title    = "IG_VGRID (100,000-Item 2D Responsive Virtual Grid) + ig_selection_t",
-        .subtitle = "Auto-fits columns at min_col_rem = 9.5rem while mounting only O(visible) cell scopes. Supports Click, Ctrl+Click, Shift+Click range, Ctrl+A, and 2D Arrow keys.",
+        .subtitle = SC_GET_ARR(cw_copy)[37],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.70f)
     ) {

@@ -260,10 +260,10 @@ static void test_doc_blueprints_for_bin(const char *cli_bin) {
     char *list_txt_av[] = { (char *)cli_bin, "doc", "list", NULL };
     proc_res_t lt = run_exec(list_txt_av);
     CHECK(lt.rc == 0 && lt.out &&
-          strstr(lt.out, "App Blueprints (5):") != NULL &&
+          strstr(lt.out, "blueprints[5]{") != NULL &&
           strstr(lt.out, "blueprint/ide-inspector") != NULL &&
           strstr(lt.out, "blueprint/ai-workstation") != NULL,
-          "igni doc list human output lists all 5 App Blueprints");
+          "igni doc list TOON output lists all 5 App Blueprints");
     proc_free(&lt);
 
     for (int i = 0; i < 5; i++) {
@@ -340,7 +340,7 @@ static void test_ai_workstation_live_sse_tool(const char *ai_dir) {
     char bin_p[320];
     snprintf(bin_p, sizeof(bin_p), "%s/ai-workstation", ai_dir);
     char *av[] = {
-        "./bin/igni", "ctl", "run", "--bin", bin_p, "--size", "880x680",
+        "./bin/igni", "ctl", "--json", "run", "--bin", bin_p, "--size", "880x680",
         "--cmd",
         "click-label \"Generate a metric card\"; "
         "wait-visible \"emit_c11(<igni/short.h>)\" 3000; "
@@ -365,7 +365,7 @@ static void test_data_saas_live_sort(const char *saas_dir) {
 
     /* Ascending sort by p99: alert-router (9ms) before shader-cache (84ms) */
     char *av_asc[] = {
-        "./bin/igni", "ctl", "run", "--bin", bin_p, "--size", "1040x720",
+        "./bin/igni", "ctl", "--json", "run", "--bin", bin_p, "--size", "1040x720",
         "--cmd", "click-label --exact \"p99\"; wait 60; locators; assert-audit",
         NULL
     };
@@ -380,7 +380,7 @@ static void test_data_saas_live_sort(const char *saas_dir) {
 
     /* Second click on p99 sorts descending: shader-cache (84ms) before alert-router (9ms) */
     char *av_desc[] = {
-        "./bin/igni", "ctl", "run", "--bin", bin_p, "--size", "1040x720",
+        "./bin/igni", "ctl", "--json", "run", "--bin", bin_p, "--size", "1040x720",
         "--cmd", "click-label --exact \"p99\"; wait 40; click-label --exact \"p99\"; wait 60; locators; assert-audit",
         NULL
     };
@@ -521,7 +521,7 @@ static void test_init_default_canonical_and_blueprints(void) {
         char can_bin[320];
         snprintf(can_bin, sizeof(can_bin), "%s/canon_app", can_dir);
         char *av_ctl[] = {
-            "./bin/igni", "ctl", "run", "--bin", can_bin, "--size", "640x480",
+            "./bin/igni", "ctl", "--json", "run", "--bin", can_bin, "--size", "640x480",
             "--cmd", "click-label \"Turbo Springs\"; wait-visible \"Calm\" 1000; assert-audit",
             NULL
         };

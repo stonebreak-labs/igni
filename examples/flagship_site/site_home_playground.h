@@ -529,7 +529,7 @@ static SITE_NOINLINE void site_home_mount_playground(ig_ctx_t *ctx, site_app_t *
                 if (out_h2) *out_h2 = h2;
                 ig_a11y_set_role(ctx, h2, IG_A11Y_ROLE_HEADING);
                 ig_a11y_set_heading_level(ctx, h2, 2u);
-                TEXT("A real C11 compiler runs locally right here \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+                TEXT(SC_GET_ARR(cw_copy)[47], .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
 
             ig_node_t hdr_studio_btn = BUTTON(

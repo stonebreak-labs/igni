@@ -144,7 +144,7 @@ static SITE_NOINLINE void cw_mount_pg_shader_canvas(ig_ctx_t *ctx, site_app_t *a
 
     CARD(
         .title    = "Live Pre-Compiled Shader Canvas",
-        .subtitle = "Single-source GLSL 450 compiled at build time into SPIR-V, WebGPU WGSL, and WebGL2 via igni shader compile. Click the canvas or toggle Play/Pause and sliders to update u_params with 0 layout passes.",
+        .subtitle = SC_GET_ARR(cw_copy)[32],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.75f)
     ) {
@@ -244,7 +244,7 @@ static SITE_NOINLINE void cw_mount_pg_shader_playground(ig_ctx_t *ctx, site_app_
 
     CARD(
         .title    = "Live GLSL 450 Shader Playground",
-        .subtitle = "Edit single-source GLSL 450 and press Compile & Run (or Ctrl+Enter). Compiles in-memory to WebGPU WGSL & WebGL2 in WASM and to SPIR-V via glslc natively; sliders update u_params[0].xyz with 0 layout passes.",
+        .subtitle = SC_GET_ARR(cw_copy)[33],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.75f)
     ) {

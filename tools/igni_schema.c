@@ -1,4 +1,6 @@
+#define _POSIX_C_SOURCE 200809L
 #include "igni_cmds.h"
+#include "igni_toon.h"
 #include "../examples/flagship_site/site_benchmarks_data.h"
 #include <ctype.h>
 #include <stdbool.h>
@@ -7,9 +9,9 @@
 #include <string.h>
 
 /*
- * igni schema — Machine-Readable Queryable JSON Design System & 59-Component Catalog
+ * igni schema — Queryable Design System & Component Catalog
  *
- * Emits strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
+ * Emits compact TOON or strict RFC 8259 JSON for AI coding agents, IDEs, and automated tooling.
  *
  * Usage:
  *   igni schema [--compact|--json]
@@ -54,16 +56,8 @@ static int parse_catalog_tsv(char *tsv, schema_comp_t *out, int cap) {
 }
 
 static bool str_icontains(const char *hay, const char *needle) {
+    if (ig_tool_str_icontains(hay, needle)) return true;
     if (!hay || !needle || !needle[0]) return false;
-    size_t nlen = strlen(needle);
-    for (const char *p = hay; *p; p++) {
-        size_t i = 0u;
-        while (i < nlen && p[i] &&
-               tolower((unsigned char)p[i]) == tolower((unsigned char)needle[i])) {
-            i++;
-        }
-        if (i == nlen) return true;
-    }
     /* Also match ignoring spaces, underscores, and hyphens (e.g. DatePicker -> Date Picker) */
     char hnorm[256], nnorm[128];
     size_t hl = 0u, nl = 0u;
@@ -78,41 +72,42 @@ static bool str_icontains(const char *hay, const char *needle) {
     return nl > 0u && strstr(hnorm, nnorm) != NULL;
 }
 
-static void emit_text(const char *s, bool compact) {
+static void emit_text(FILE *fp, const char *s, bool compact) {
     if (!compact) {
-        fputs(s, stdout);
+        fputs(s, fp);
         return;
     }
     bool in_str = false;
     bool esc = false;
     for (const char *p = s; *p; p++) {
         if (in_str) {
-            putchar(*p);
+            fputc(*p, fp);
             if (esc) esc = false;
             else if (*p == '\\') esc = true;
             else if (*p == '"') in_str = false;
         } else {
             if (*p == '"') {
                 in_str = true;
-                putchar(*p);
+                fputc(*p, fp);
             } else if (*p != ' ' && *p != '\t' && *p != '\n' && *p != '\r') {
-                putchar(*p);
+                fputc(*p, fp);
             }
         }
     }
 }
 
-static void emit_comp_item(const schema_comp_t *c, bool comma, bool compact) {
+static void emit_comp_item(FILE *fp, const schema_comp_t *c, bool comma, bool compact) {
     char buf[768];
     snprintf(buf, sizeof(buf),
              "    {\"name\": \"%s\", \"macro\": \"%s\", \"category\": \"%s\", \"wiki_slug\": \"%s\", \"role\": \"%s\", \"summary\": \"%s\"}%s\n",
              c->name, c->macro, c->category, c->wiki_slug, c->role, c->summary,
              comma ? "," : "");
-    emit_text(buf, compact);
+    emit_text(fp, buf, compact);
 }
 
 int igni_cmd_schema(int argc, char **argv) {
     bool compact = false;
+    bool json_mode = false;
     bool only_tokens = false;
     bool only_cli = false;
     bool only_audit = false;
@@ -121,8 +116,9 @@ int igni_cmd_schema(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--compact") == 0) {
             compact = true;
+            json_mode = true;
         } else if (strcmp(argv[i], "--json") == 0) {
-            /* Default output is already strict RFC 8259 JSON */
+            json_mode = true;
         } else if (strcmp(argv[i], "--tokens") == 0) {
             only_tokens = true;
         } else if (strcmp(argv[i], "--cli") == 0) {
@@ -132,8 +128,8 @@ int igni_cmd_schema(int argc, char **argv) {
         } else if (strcmp(argv[i], "--component") == 0 && i + 1 < argc) {
             comp_q = argv[++i];
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni schema [--compact|--json] [--tokens|--cli|--audit-rules|--component <name>]\n"
-                   "Prints the Igni " IGNI_VERSION_TAG " machine-readable JSON catalog to stdout.\n");
+            printf("Usage: igni schema [--json|--compact] [--tokens|--cli|--audit-rules|--component <name>]\n"
+                   "Prints the Igni " IGNI_VERSION_TAG " design-system catalog (TOON default; --json for RFC 8259 JSON).\n");
             return 0;
         }
     }
@@ -142,60 +138,62 @@ int igni_cmd_schema(int argc, char **argv) {
     char *blob = igni_blob_inflate(&offs);
     if (!blob || !offs) return 1;
 
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json_mode);
+    FILE *out = stdout;
+
+    int rc = 0;
     if (only_tokens || only_cli || only_audit) {
         if (only_tokens) {
-            emit_text(blob + offs[7], compact);
-            emit_text(blob + offs[5], compact);
-            emit_text("\n}\n", compact);
+            emit_text(out, blob + offs[7], compact);
+            emit_text(out, blob + offs[5], compact);
+            emit_text(out, "\n}\n", compact);
         } else if (only_cli) {
-            emit_text(blob + offs[8], compact);
+            emit_text(out, blob + offs[8], compact);
         } else {
-            emit_text("{\n  \"version\": \"" IGNI_VERSION "\",\n", compact);
-            emit_text(blob + offs[6], compact);
-            emit_text("\n}\n", compact);
+            emit_text(out, "{\n  \"version\": \"" IGNI_VERSION "\",\n", compact);
+            emit_text(out, blob + offs[6], compact);
+            emit_text(out, "\n}\n", compact);
         }
-        free(blob);
-        if (compact) putchar('\n');
-        return 0;
-    }
-
-    schema_comp_t catalog[128];
-    const int n_cat = parse_catalog_tsv(blob + offs[12], catalog, 128);
-    if (comp_q) {
-        int matches[128];
-        int nm = 0;
-        for (int i = 0; i < n_cat; i++) {
-            if (str_icontains(catalog[i].name, comp_q) ||
-                str_icontains(catalog[i].wiki_slug, comp_q) ||
-                str_icontains(catalog[i].macro, comp_q) ||
-                str_icontains(catalog[i].category, comp_q)) {
-                matches[nm++] = i;
+    } else {
+        schema_comp_t catalog[128];
+        const int n_cat = parse_catalog_tsv(blob + offs[12], catalog, 128);
+        if (comp_q) {
+            int matches[128];
+            int nm = 0;
+            for (int i = 0; i < n_cat; i++) {
+                if (str_icontains(catalog[i].name, comp_q) ||
+                    str_icontains(catalog[i].wiki_slug, comp_q) ||
+                    str_icontains(catalog[i].macro, comp_q) ||
+                    str_icontains(catalog[i].category, comp_q)) {
+                    matches[nm++] = i;
+                }
             }
+            char hdr[256];
+            snprintf(hdr, sizeof(hdr),
+                     "{\n  \"ok\": %s,\n  \"version\": \"" IGNI_VERSION "\",\n  \"query\": \"%s\",\n  \"count\": %d,\n  \"components\": [\n",
+                     nm > 0 ? "true" : "false", comp_q, nm);
+            emit_text(out, hdr, compact);
+            for (int i = 0; i < nm; i++) {
+                emit_comp_item(out, &catalog[matches[i]], (i + 1 < nm), compact);
+            }
+            emit_text(out, "  ]\n}\n", compact);
+            rc = (nm > 0) ? 0 : 1;
+        } else {
+            emit_text(out, blob + offs[9], compact);
+            emit_text(out, blob + offs[5], compact);
+            emit_text(out, blob + offs[10], compact);
+            for (int i = 0; i < n_cat; i++) {
+                emit_comp_item(out, &catalog[i], (i + 1 < n_cat), compact);
+            }
+            emit_text(out, "  ],\n", compact);
+            emit_text(out, blob + offs[6], compact);
+            emit_text(out, blob + offs[11], compact);
         }
-        char hdr[256];
-        snprintf(hdr, sizeof(hdr),
-                 "{\n  \"ok\": %s,\n  \"version\": \"" IGNI_VERSION "\",\n  \"query\": \"%s\",\n  \"count\": %d,\n  \"components\": [\n",
-                 nm > 0 ? "true" : "false", comp_q, nm);
-        emit_text(hdr, compact);
-        for (int i = 0; i < nm; i++) {
-            emit_comp_item(&catalog[matches[i]], (i + 1 < nm), compact);
-        }
-        emit_text("  ]\n}\n", compact);
-        free(blob);
-        if (compact) putchar('\n');
-        return nm > 0 ? 0 : 1;
     }
 
-    emit_text(blob + offs[9], compact);
-    emit_text(blob + offs[5], compact);
-    emit_text(blob + offs[10], compact);
-    for (int i = 0; i < n_cat; i++) {
-        emit_comp_item(&catalog[i], (i + 1 < n_cat), compact);
-    }
-    emit_text("  ],\n", compact);
-    emit_text(blob + offs[6], compact);
-    emit_text(blob + offs[11], compact);
     free(blob);
     if (compact) putchar('\n');
-    return 0;
+    ig_toon_cap_end(&tcap);
+    return rc;
 }

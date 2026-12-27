@@ -301,14 +301,24 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
 
     bool was_sh_iso = false;
     char prev_sh_iso_name[64];
-    ig_wb_begin_guest_reload(cli->wb, &was_sh_iso, prev_sh_iso_name, sizeof(prev_sh_iso_name));
+    prev_sh_iso_name[0] = '\0';
+    if (cli->wb) {
+        ig_wb_begin_guest_reload(cli->wb, &was_sh_iso, prev_sh_iso_name, sizeof(prev_sh_iso_name));
+    }
 
-    ig_node_t stage_content = ig_wb_stage_root(cli->wb);
+    ig_node_t stage_content = cli->wb ? ig_wb_stage_root(cli->wb) : ig_win_root(cli->ctx, cli->win);
+    bool state_replaced = (m->state_size != cli->mod_state_size) && (cli->mod_state != NULL);
+    if (cli->mod && cli->mod->on_unmount) {
+        cli->mod->on_unmount(cli->ctx, cli->mod_state);
+    }
     if (!ig_scope_is_null(cli->mod_scope)) {
         ig_scope_dispose(cli->ctx, cli->mod_scope);
         cli->mod_scope = IG_SCOPE_NULL;
     }
     ig_node_clear_children(cli->ctx, stage_content);
+    if (state_replaced && cli->mod && cli->mod->on_destroy) {
+        cli->mod->on_destroy(cli->ctx, cli->mod_state);
+    }
 
     if (cli->dl_handle) {
         dlclose(cli->dl_handle);
@@ -325,11 +335,11 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
     cli->build_err[0]   = '\0';
 
     bool fresh_state = false;
-    if (m->state_size > 0u && m->state_size != cli->mod_state_size) {
+    if (m->state_size != cli->mod_state_size) {
         free(cli->mod_state);
-        cli->mod_state      = calloc(1u, m->state_size);
+        cli->mod_state      = m->state_size > 0u ? calloc(1u, m->state_size) : NULL;
         cli->mod_state_size = m->state_size;
-        fresh_state         = true;
+        fresh_state         = (m->state_size > 0u);
     }
 
     cli->mod_scope = ig_scope_create(cli->ctx, ig_scope_current(cli->ctx));
@@ -345,8 +355,10 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
     ig_scope_pop(cli->ctx);
     ig_ab_end_reload(cli->ctx);
 
-    ig_wb_notify_guest_reloaded(cli->wb, cli->reload_gen, cli->last_reload_ms, m->title, is_reload);
-    ig_wb_finish_shader_restore(cli->wb, was_sh_iso, prev_sh_iso_name);
+    if (cli->wb) {
+        ig_wb_notify_guest_reloaded(cli->wb, cli->reload_gen, cli->last_reload_ms, m->title, is_reload);
+        ig_wb_finish_shader_restore(cli->wb, was_sh_iso, prev_sh_iso_name);
+    }
     wb_update_status(cli);
     return true;
 }
@@ -626,7 +638,24 @@ static void wb_join_build_thread(wb_cli_t *cli) {
 }
 
 static void wb_on_cleanup(void *ud) {
-    wb_join_build_thread((wb_cli_t *)ud);
+    wb_cli_t *cli = (wb_cli_t *)ud;
+    if (!cli) return;
+    wb_join_build_thread(cli);
+    if (cli->mod && cli->mod->on_unmount) {
+        cli->mod->on_unmount(cli->ctx, cli->mod_state);
+    }
+    if (cli->ctx && !ig_scope_is_null(cli->mod_scope)) {
+        ig_scope_dispose(cli->ctx, cli->mod_scope);
+        cli->mod_scope = IG_SCOPE_NULL;
+    }
+    if (cli->ctx) {
+        ig_node_t st = cli->wb ? ig_wb_stage_root(cli->wb) : ig_win_root(cli->ctx, cli->win);
+        if (!ig_node_is_null(st)) ig_node_clear_children(cli->ctx, st);
+    }
+    if (cli->mod && cli->mod->on_destroy) {
+        cli->mod->on_destroy(cli->ctx, cli->mod_state);
+    }
+    cli->mod = NULL;
 }
 
 static void wb_pump_wl_while_building(wb_cli_t *cli) {

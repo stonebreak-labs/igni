@@ -5,10 +5,10 @@ description: Catalog and C11 call patterns for all 66 retained Igni components, 
 
 # Igni Components — 66 Retained Pure-C11 Widgets & 65 Built-In Icons
 
-Query exact struct fields anytime in `< 5 ms`:
+Query exact C11 struct fields, enums & callbacks offline in `< 3 ms` (batched TOON default; `--json` opt-in):
 ```bash
+./bin/igni doc show ig_box_t ig_popover_t ig_hover_card_t
 ./bin/igni schema --component <query>
-./bin/igni doc show custom-components
 ```
 
 ## 1. All 66 Retained Components (`<igni/igni.h>` / `<igni/short.h>` Drop `IG_`)
@@ -24,7 +24,7 @@ Query exact struct fields anytime in `< 5 ms`:
 | **Data & Async** | `IG_KV_ROW`, `IG_TABLE`, `IG_DATA_GRID`, `IG_SPARKLINE`, `IG_VLIST`, `IG_VGRID`, `IG_LIST_ITEM`, `IG_TREE`, `IG_DND_LIST`, `IG_SKELETON`, `IG_SPINNER`, `IG_ALERT`, `IG_EMPTY_STATE`, `IG_RESOURCE_VIEW` | `RESOURCE_VIEW(.res = r, .mount_ready = fn, .ud = s)`; `LIST_ITEM` (leading/title/subtitle/trailing hover actions/selection/context menu); `O(visible)` 100k `VLIST` / `VGRID` / `DATA_GRID`; 64-bit keyed `DND_LIST`. |
 | **Forms** | `IG_FORM_FIELD`, `IG_COMBOBOX`, `IG_NUMBER_INPUT`, `IG_DATE_PICKER`, `IG_COLOR_PICKER` | Bound labels + inline `error_sig`, chip combobox, drag-scrub numeric input, pure-C11 date & HSV color pickers. |
 | **Media & 2D** | `IG_IMAGE`, `IG_AVATAR`, `IG_CANVAS_2D`, `IG_CHART` | `IMAGE(tex, .fit = IG_FIT_COVER, .radius_rem = ...)`, `ig_node_set_image_fx` blurred bloom, immediate `CANVAS_2D` (`ig_painter_t` + `ig_viewport_2d_t`). |
-| **Overlays** | `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `IG_HOVER_CARD` | `POPOVER(.anchor = n, .align = IG_CENTER, .w = rem(22.75f), .open = sig, .frameless = true)` (expand-first, scroll-only-at-edge); `HOVER_CARD(.anchor = n, .align = IG_CENTER, .delay_ms = 420, .suppress_sig = sig)`; window services: `ig_win_keymap`, `ig_win_menu`, `ig_win_toasts`, `ig_win_palette`, `ig_win_hints`, `ig_win_inspector`, `ig_win_find`. |
+| **Overlays** | `IG_MODAL`, `IG_DRAWER`, `IG_POPOVER`, `IG_HOVER_CARD` | `POPOVER(.anchor = n, .align = IG_CENTER, .w = rem(22.75f), .open = sig, .frosted = true)` (expand-first, scroll-only-at-edge, optional `.frameless = true` or Tier-2 `.frosted = true` crystal glass); `HOVER_CARD(.anchor = n, .align = IG_CENTER, .delay_ms = 420, .frosted = true, .suppress_sig = sig)`; window services: `ig_win_keymap`, `ig_win_menu`, `ig_win_toasts`, `ig_win_palette`, `ig_win_hints`, `ig_win_inspector`, `ig_win_find`. |
 | **Shaders** | `IG_SHADER_CANVAS`, `IG_SHADER_PLAYGROUND`, `IG_SHADER_PLAYGROUND_EDITOR` | Single-source GLSL 450 (`512 B` UBO + `u_image`/`u_image_b`), `.animate_sig` (`0%` idle CPU when paused). |
 | **AI & Agent** | `IG_CHAT_THREAD`, `IG_TOOL_STEP`, `IG_CHAT_COMPOSER` | Scope-owned `ig_agent_t` streaming SSE/NDJSON + bottom-pinned thread + live tool drawers (`0 B` when unused). |
 

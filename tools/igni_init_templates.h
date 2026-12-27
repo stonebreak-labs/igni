@@ -1,8 +1,8 @@
 /*
  * tools/igni_init_templates.h — Source templates for `igni init`
  *
- * Packed at build time by `bin/gen_doc_blob --init-blob` into
- * `build/igni_init_blob_z.h` (RFC 1951 DEFLATE) so `bin/musl/igni`
+ * Packed at build time by `bin/gen_doc_blob` into `build/igni_doc_blob_z.h`
+ * (RFC 1951 DEFLATE) so `bin/musl/igni`
  * stays lean without carrying ~19 KiB of uncompressed scaffolding text.
  *
  * Placeholders expanded at runtime by tools/igni_init.c:
@@ -28,7 +28,25 @@ enum {
     IG_INIT_TMPL_SCHEMA_FULL_TAIL = 11,
     IG_INIT_TMPL_SCHEMA_CATALOG = 12,
     IG_INIT_TMPL_HELLO_CANONICAL = 13,
-    IG_INIT_TMPL_COUNT = 14
+    IG_INIT_TMPL_SHADER_FRAG = 14,
+    IG_INIT_TMPL_CTL_HELP = 15,
+    IG_INIT_TMPL_VERIFY_HELP = 16,
+    IG_INIT_TMPL_CHECK_HELP = 17,
+    IG_INIT_TMPL_BUILD_HELP = 18,
+    IG_INIT_TMPL_RUN_HELP = 19,
+    IG_INIT_TMPL_SHADER_HELP = 20,
+    IG_INIT_TMPL_MOD_WRAP_SHIM = 21,
+    IG_INIT_TMPL_WASM_DOM_JS = 22,
+    IG_INIT_TMPL_INIT_HELP = 23,
+    IG_INIT_TMPL_AUDIT_HELP = 24,
+    IG_INIT_TMPL_LINT_HELP = 25,
+    IG_INIT_TMPL_INDEX_HELP = 26,
+    IG_INIT_TMPL_DOC_HELP = 27,
+    IG_INIT_TMPL_MAIN_HELP = 28,
+    IG_INIT_TMPL_WASM_HTML = 29,
+    IG_INIT_TMPL_LEARN_HELP = 30,
+    IG_INIT_TMPL_WASM_SETTLE_JS = 31,
+    IG_INIT_TMPL_COUNT = 32
 };
 
 static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
@@ -812,6 +830,320 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    };\n"
     "    return ig_app_run(&desc, argc, argv);\n"
     "}\n",
+    /* [14] igni shader init GLSL 450 template */
+    "#version 450\n\n"
+    "/*\n"
+    " * Igni IG_SHADER_CANVAS Fragment Shader (Single-Source GLSL 450)\n"
+    " * Compile for Vulkan SPIR-V + WebGPU WGSL + WebGL2 GLSL ES 3.00:\n"
+    " *   igni shader check <this_file.frag>\n"
+    " *   igni shader compile <this_file.frag> --out build/shaders/my_fx.h --prefix my_fx\n"
+    " *\n"
+    " * Fixed 512-byte (32 x vec4, std140) UBO contract across all 3 GPU backends:\n"
+    " *   u_rect_px      : (x, y, w, h) physical pixels of this canvas\n"
+    " *   u_clip_rect    : (x0, y0, x1, y1) ancestor clip bounds in physical px\n"
+    " *   u_clip_radii   : (tl, tr, br, bl) ancestor clip corner radii\n"
+    " *   u_radii        : (tl, tr, br, bl) canvas own corner radii\n"
+    " *   u_time_dpi     : (time_sec, dt_sec, dpi_scale, is_dark)\n"
+    " *   u_flags        : (opacity, reduced_motion, pointer_local_x, pointer_local_y)\n"
+    " *   u_theme_bg     : theme SURFACE_BASE sRGB RGBA\n"
+    " *   u_theme_accent : theme ACCENT sRGB RGBA\n"
+    " *   u_params[24]   : 96 app-supplied floats via ig_shader_canvas_set_params()\n"
+    " */\n\n"
+    "layout(std140, set = 0, binding = 0) uniform IgShaderUbo {\n"
+    "    vec4 u_rect_px;\n"
+    "    vec4 u_clip_rect;\n"
+    "    vec4 u_clip_radii;\n"
+    "    vec4 u_radii;\n"
+    "    vec4 u_time_dpi;\n"
+    "    vec4 u_flags;\n"
+    "    vec4 u_theme_bg;\n"
+    "    vec4 u_theme_accent;\n"
+    "    vec4 u_params[24];\n"
+    "};\n\n"
+    "layout(location = 0) in vec2 v_uv;\n"
+    "layout(location = 1) in vec2 v_local_px;\n"
+    "layout(location = 2) in vec2 v_screen_px;\n\n"
+    "layout(location = 0) out vec4 out_color;\n\n"
+    "float srgb_to_lin_1(float c) {\n"
+    "    c = clamp(c, 0.0, 1.0);\n"
+    "    return (c <= 0.04045) ? (c / 12.92) : pow((c + 0.055) / 1.055, 2.4);\n"
+    "}\n\n"
+    "vec3 srgb_to_lin(vec3 c) {\n"
+    "    return vec3(srgb_to_lin_1(c.r), srgb_to_lin_1(c.g), srgb_to_lin_1(c.b));\n"
+    "}\n\n"
+    "float sd_rbox(vec2 p, vec2 b, vec4 r) {\n"
+    "    float rad = (p.x > 0.0) ? ((p.y > 0.0) ? r.z : r.y)\n"
+    "                            : ((p.y > 0.0) ? r.w : r.x);\n"
+    "    rad = min(rad, min(b.x, b.y));\n"
+    "    vec2 q = abs(p) - b + vec2(rad);\n"
+    "    return min(max(q.x, q.y), 0.0) + length(max(q, 0.0)) - rad;\n"
+    "}\n\n"
+    "void main() {\n"
+    "    /* Ancestor clip + own rounded-rect anti-aliased mask */\n"
+    "    vec2 clip_c = 0.5 * (u_clip_rect.xy + u_clip_rect.zw);\n"
+    "    vec2 clip_h = max(0.5 * (u_clip_rect.zw - u_clip_rect.xy), vec2(0.0));\n"
+    "    float m_clip = 1.0 - smoothstep(-0.6, 0.6, sd_rbox(v_screen_px - clip_c, clip_h, u_clip_radii));\n\n"
+    "    vec2 sz = max(u_rect_px.zw, vec2(1.0));\n"
+    "    float m_own = 1.0 - smoothstep(-0.6, 0.6, sd_rbox(v_local_px - 0.5 * sz, 0.5 * sz, u_radii));\n"
+    "    float mask = m_clip * m_own * clamp(u_flags.x, 0.0, 1.0);\n"
+    "    if (mask <= 0.001) discard;\n\n"
+    "    float tm = u_time_dpi.x;\n"
+    "    float intensity = (u_params[0].x > 0.001) ? clamp(u_params[0].x, 0.0, 1.5) : 1.0;\n"
+    "    bool is_dark = (u_time_dpi.w > 0.5);\n\n"
+    "    vec3 bg_lin  = srgb_to_lin(u_theme_bg.rgb);\n"
+    "    vec3 acc_lin = srgb_to_lin(u_theme_accent.rgb);\n\n"
+    "    vec2 p = v_uv - vec2(0.5 + 0.12 * sin(tm * 0.7), 0.5 + 0.10 * cos(tm * 0.5));\n"
+    "    float glow = exp(-dot(p, p) * 6.5) * intensity;\n"
+    "    vec3 col = is_dark ? (bg_lin + acc_lin * glow * 0.28)\n"
+    "                       : mix(bg_lin, acc_lin, clamp(glow * 0.24, 0.0, 0.45));\n\n"
+    "    /* Output premultiplied linear-light RGBA16F */\n"
+    "    out_color = vec4(col * mask, mask);\n"
+    "}\n",
+    /* [15] igni ctl --help text */
+    "igni ctl — Playwright-Grade Pure-C11 Live Driver, Runner & Visual Verifier\n\n"
+    "SESSION & ONE-COMMAND HEADLESS RUNNER (TOON default; --json for RFC 8259 JSON):\n"
+    "  igni ctl [--json] run --bin <app> [--subcmd <cmd>] [--size WxH] [--dpi S] [--route HASH] [--theme dark|light]\n"
+    "               [--font-px N] [--cmd \"cmd1; cmd2; ...\"] [--batch file.ctl|-]\n"
+    "  igni ctl [--json] --sock <path> <command> [args...]   (or env IGNI_CTL_SOCK)\n"
+    "  igni ctl [--json] --sock <path> batch <file.ctl|->\n"
+    "  ping | state | route [hash] | resize <w> <h> | dpi [scale] | theme <dark|light|toggle|preset 0..3>\n"
+    "  font <px> | wait <ms> [step_ms] (alias: tick) | quit\n\n"
+    "DISCOVERY & LIVE PERCEPTION:\n"
+    "  diagnose                          1-call snapshot: viewport, route, overlays, scroll, zero_size & audit\n"
+    "  locators [role|interactive|all]   Structured table of all visible nodes, rects, cursors & tooltip\n"
+    "  tooltip | focus | scroll-info | clipboard | clipboard-set <text> | tree | audit | inspect | trace [on|off|clear]\n\n"
+    "HUMAN INPUT PARITY (SEMANTIC & COORDINATES):\n"
+    "  hover <x> <y> | hover-label [--exact] <label> | move-sweep <x0> <y0> <x1> <y1> <steps> <step_ms>\n"
+    "  click | rclick | mclick | dblclick | tripleclick <x> <y>\n"
+    "  click-label | rclick-label | dblclick-label | tripleclick-label [--exact] <label>\n"
+    "  mouse-down <x> <y> [btn] | mouse-up <x> <y> [btn] | pointer-cancel\n"
+    "  drag <x0> <y0> <x1> <y1> [steps] | drag-label [--exact] <label> <from> <to> [steps] | drag-between <src> <dst> [steps]\n"
+    "  touch-down|touch-move|touch-up <id> <x> <y> | touch-cancel <id> | touch-tap <x> <y> | touch-swipe <x0> <y0> <x1> <y1> [steps] [step_ms]\n"
+    "  scroll <x> <y> <dx> <dy> | scroll-to-label [--exact] <label> | scroll-label <label> <dx> <dy> | scroll-top | scroll-bottom\n"
+    "  focus-label [--exact] <label> | key <Ctrl+K|Shift+Tab|Enter|...> | type <text> | ime-preedit <text>\n\n"
+    "VISUAL CAPTURE, ASSERTIONS & WORKBENCH:\n"
+    "  screenshot <out.png> | screenshot-node [--exact] <label> <out.png> [pad_px] | screenshot-page <pfx> [max] | screenshot-full <out.png>\n"
+    "  frame-hash | igni ctl [--json] diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png] | filmstrip <out.png> <f1.png ...>\n"
+    "  assert-visible|assert-not-visible|wait-visible|wait-hidden [--exact] <label> [timeout_ms] | assert-cursor [--exact] <label> <cursor>\n"
+    "  assert-tooltip-hidden | assert-tooltip-visible [substr] | assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]\n"
+    "  assert-audit | check-flicker [N] | roundtrip-theme | assert-zero-layout <cmd...>\n"
+    "  workbench-status | reload | comments [--open] | comment-add|resolve|reopen|delete|clear\n"
+    "  ab [--pending] | ab-select|ab-pick|ab-clear | shaders | shader-isolate|shader-param|shader-drs\n",
+    /* [16] igni verify --help */
+    "Usage: igni verify --bin <app> [--view \"name:args\" ...] [options]\n\n"
+    "Native Matrix Options (TOON default; --json for RFC 8259 JSON):\n"
+    "  --view \"name:args\"      Add view/route to native WCAG/overflow matrix\n"
+    "  --app-arg <ARG>         Extra arg forwarded to target app (repeatable, up to 16)\n"
+    "  --viewports WxH,...     Viewports (WxH@DPR or 1-to-1 with equal --dpi in --wasm)\n"
+    "  --dpi S,...             Comma-separated DPI scales (default: 1.0)\n"
+    "  --fonts N,...           Comma-separated font sizes px (default: 12,16,20)\n"
+    "  --themes dark,light     Comma-separated themes (default: dark,light)\n"
+    "  --wcag-200              Include 28px (200% WCAG zoom)\n"
+    "  --stress-text           Hostile dynamic-text overflow & overlay cap stress pass\n"
+    "  --out-dir <dir>         Save PNG screenshots for matrix cases\n"
+    "  --jobs N | --one-shot   Parallel worker count / cold one-shot workers\n\n"
+    "WASM Parity Options:\n"
+    "  --wasm <site_dir>       Native Vulkan vs browser WASM geometry/MAE/runtime parity\n"
+    "  --routes <r1,r2,...>    Warm multi-route lazy-chunk sweep in --wasm mode\n"
+    "  --browser <mode>        auto|chromium|zen|all (default: auto)\n"
+    "  --settled-hash <hash>   Optional URL hash for settled state\n"
+    "  --max-rect-delta <px>   Max a11y rect delta px (default: 4.0)\n"
+    "  --max-mae <val>         Max full-frame MAE (default: 9.0)\n"
+    "  --max-region-mae <val>  Max region MAE (default: 7.0)\n"
+    "  --no-zoom-out           Skip zoom-out DPR clamp check\n"
+    "  --require-webgpu        Fail if WebGPU adapter unavailable\n"
+    "  --require-zen           Fail if Zen/Firefox BiDi unavailable\n"
+    "  --json | --quiet        JSON summary / suppress PASS line\n",
+    /* [17] igni check --help */
+    "Usage: igni check <app-dir-or-bin-or-so> [options]\n\n"
+    "Chains build + lint + verify + audit --explore --dynamic-gate (+ --ref / --wasm) in ONE command.\n\n"
+    "Options (TOON default; --json for RFC 8259 JSON):\n"
+    "  --routes <list>           Comma-separated routes to verify & explore\n"
+    "  --size <WxH>              Viewport size for audit & live-tick gate (default 1280x760)\n"
+    "  --app-arg <ARG>           Extra arg forwarded to target app (repeatable, up to 16)\n"
+    "  --backdrop <png>          Composite transparent/frosted overlays over backdrop image\n"
+    "  --wasm <site-dir>         Also run native-vs-browser WASM parity gate\n"
+    "  --stress-text             Forward --stress-text to igni verify\n"
+    "  --no-dynamic-gate         Skip live-tick remount, click-cancel & resize gate\n"
+    "  --ref <png-or-dir>        Side-by-side visual reference diff + 3-col heatmap sheet\n"
+    "  --ref-sheet <path>        Explicit output path for the 3-col ref-diff heatmap PNG\n"
+    "  --max-diff-mae <f>        Max perceptual RGB MAE [0..255] for --ref (default 0.25)\n"
+    "  --screenshots-dir <dir>   Save route/overlay PNGs + contact_sheet.png\n"
+    "  --contact-sheet <path>    Explicit output path for Contact-Sheet PNG (always-on default)\n"
+    "  --release                 Build with --release (when target is a dir/.c)\n"
+    "  --sdk <dir>               Explicit Igni SDK root (forwarded to igni build)\n"
+    "  --json                    Emit unified RFC 8259 JSON verdict\n",
+    /* [18] igni build --help */
+    "Usage: igni build [path] [options]\n\n"
+    "Build a pure-C11 Igni project (fast -O0 dev builds; auto shaders/*.frag, #include TU discovery & WASM chunks/*.c).\n\n"
+    "Options (TOON default; --json for RFC 8259 JSON):\n"
+    "  --release        Optimized build (native -Os -flto -s; WASM -Oz -flto + wasm-opt)\n"
+    "  --mod            Build hot-reloadable shared .so module for `igni workbench`\n"
+    "  --wasm           Build freestanding wasm32 module + auto chunks/*.c & wasm_exports.rsp\n"
+    "  --out, -o PATH   Explicit output file path\n"
+    "  --sdk DIR        Explicit Igni SDK root\n"
+    "  --include, -I D  Additional include directory\n"
+    "  --exports FILE   Optional extra WASM export symbols file\n"
+    "  --force, -f      Force rebuild even if up-to-date\n"
+    "  --verbose, -v    Print compiler & linker commands\n"
+    "  --json           Emit RFC 8259 JSON summary\n"
+    "  -h, --help       Show this help\n",
+    /* [19] igni run --help */
+    "Usage: igni run [path] [options] [-- app_args...]\n\n"
+    "Incrementally build via `igni build` and run native binary (or serve --wasm on localhost).\n\n"
+    "Options:\n"
+    "  --release        Build & run optimized release binary\n"
+    "  --wasm           Build & serve WebAssembly app on http://127.0.0.1:<port>/\n"
+    "  --port N         Port for --wasm loopback server (default: 8080, 0 = auto)\n"
+    "  --out, -o PATH   Explicit output file path\n"
+    "  --sdk DIR        Explicit Igni SDK root\n"
+    "  --include, -I D  Additional include directory\n"
+    "  --force, -f      Force rebuild before running\n"
+    "  --verbose, -v    Print compiler & linker commands\n"
+    "  -h, --help       Show this help\n",
+    /* [20] igni shader --help */
+    "igni shader — Single-Source GLSL 450 -> SPIR-V / WGSL / WebGL2 Compiler & Packer\n\n"
+    "Usage (TOON default; --json for RFC 8259 JSON):\n"
+    "  igni shader init <out.frag> [--force] [--json]\n"
+    "  igni shader check [--strict] [--json] <files...>\n"
+    "  igni shader compile [--json] <in.frag> --out <out.h> --prefix <NAME>\n"
+    "                      [--no-spv] [--deflate-wasm] [--no-deflate]\n"
+    "                      [--embed-source] [--wasm-from-glsl]\n\n"
+    "Portable ABI:\n"
+    "  UBO (std140,set=0,binding=0): u_rect_px, u_clip_rect, u_clip_radii, u_radii,\n"
+    "    u_time_dpi, u_flags, u_theme_bg, u_theme_accent, u_params[24]\n"
+    "  Inputs (0..2): v_uv, v_local_px, v_screen_px (vec2)  |  Output (0): out_color (vec4)\n"
+    "  Rules: explicit float literals (1.0), no samplers/SSBOs/double/#define/recursion,\n"
+    "         hoist fwidth/dFdx/dFdy outside non-uniform branches.\n",
+    /* [21] igni build --mod wrapper shim format string (%s main decl, %s main call) */
+    "#include <igni/igni.h>\n"
+    "#include <igni/core/ig_workbench.h>\n"
+    "extern ig_node_t __real_ig_win_root(const ig_ctx_t *ctx, ig_win_t win);\n"
+    "%s\n"
+    "static ig_app_desc_t s_ig_wb_app_desc;\n"
+    "static bool s_ig_wb_app_captured = false;\n"
+    "static ig_node_t s_ig_wb_stage_root = { 0u };\n"
+    "IG_WORKBENCH_EXPORT int __wrap_ig_app_run(const ig_app_desc_t *d, int ac, char **av) {\n"
+    "    (void)ac; (void)av;\n"
+    "    if (d) { s_ig_wb_app_desc = *d; s_ig_wb_app_captured = true; }\n"
+    "    return 0;\n"
+    "}\n"
+    "IG_WORKBENCH_EXPORT ig_node_t __wrap_ig_win_root(const ig_ctx_t *c, ig_win_t w) {\n"
+    "    if (!ig_node_is_null(s_ig_wb_stage_root)) return s_ig_wb_stage_root;\n"
+    "    return __real_ig_win_root(c, w);\n"
+    "}\n"
+    "static void ig_wb_wrap_mount(ig_ctx_t *c, ig_node_t root, void *st) {\n"
+    "    (void)st;\n"
+    "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_mount) return;\n"
+    "    s_ig_wb_stage_root = root;\n"
+    "    s_ig_wb_app_desc.on_mount(c, ig_node_window(c, root), s_ig_wb_app_desc.ud);\n"
+    "    s_ig_wb_stage_root = IG_NODE_NULL;\n"
+    "}\n"
+    "static bool ig_wb_wrap_tick(ig_ctx_t *c, float dt, void *st) {\n"
+    "    (void)st;\n"
+    "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_tick) return false;\n"
+    "    return s_ig_wb_app_desc.on_tick(c, dt, s_ig_wb_app_desc.ud);\n"
+    "}\n"
+    "static void ig_wb_wrap_route(ig_ctx_t *c, const char *h, void *st) {\n"
+    "    (void)st;\n"
+    "    if (!s_ig_wb_app_captured || !s_ig_wb_app_desc.on_route) return;\n"
+    "    s_ig_wb_app_desc.on_route(c, h, s_ig_wb_app_desc.ud);\n"
+    "}\n"
+    "static void ig_wb_wrap_unmount(ig_ctx_t *c, void *st) {\n"
+    "    (void)c; (void)st;\n"
+    "    s_ig_wb_stage_root = IG_NODE_NULL;\n"
+    "}\n"
+    "static ig_workbench_module_t s_ig_wb_wrap_mod = {\n"
+    "    .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
+    "    .state_size  = 0u,\n"
+    "    .title       = \"Igni App\",\n"
+    "    .on_mount    = ig_wb_wrap_mount,\n"
+    "    .on_tick     = ig_wb_wrap_tick,\n"
+    "    .on_route    = ig_wb_wrap_route,\n"
+    "    .on_unmount  = ig_wb_wrap_unmount,\n"
+    "};\n"
+    "IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) {\n"
+    "    if (!s_ig_wb_app_captured) {\n"
+    "%s"
+    "        if (s_ig_wb_app_captured && s_ig_wb_app_desc.title) {\n"
+    "            s_ig_wb_wrap_mod.title = s_ig_wb_app_desc.title;\n"
+    "        }\n"
+    "    }\n"
+    "    return &s_ig_wb_wrap_mod;\n"
+    "}\n",
+    /* [22] ig_wasm_verify.h DOM snapshot JS expression */
+    "JSON.stringify((()=>{const root=document.getElementById('ig-a11y-root');"
+    "const nodes=root?[...root.querySelectorAll('*')].map(el=>{const r=el.getBoundingClientRect();"
+    "return{tag:el.tagName,role:el.getAttribute('role')||'',"
+    "label:el.getAttribute('aria-label')||(el.children.length===0?(el.textContent||''):''),"
+    "hidden:Boolean(el.hidden||el.id==='ig-page-h1'),rect:[r.x,r.y,r.width,r.height]};}):[];"
+    "const c=document.getElementById('igni-canvas')||document.querySelector('canvas');"
+    "return{dpr:window.devicePixelRatio,inner:[window.innerWidth,window.innerHeight],"
+    "canvas:c?{width:c.width,height:c.height}:null,"
+    "igni:window.__igni?{renderer:window.__igni.renderer||'',frameCount:window.__igni.frameCount||0,"
+    "gpuBusyDeferrals:window.__igni.gpuBusyDeferrals||0,gpuTier:window.__igni.gpuTier||0,"
+    "loadedChunks:Array.isArray(window.__igni.loadedChunks)?window.__igni.loadedChunks:[]}:null,"
+    "a11yCount:nodes.length,nodes};})())",
+    /* [23] igni init --help */
+    "Usage:\n"
+    "  igni init <dir|app-name> [--blueprint <name>] [--canonical] [--force] [--igni-dir <path>] [--json]\n"
+    "  igni init <hello|dashboard|editor> <dir> [--canonical] [--force] [--igni-dir <path>] [--json]\n"
+    "  igni init <app-name> [--template hello|dashboard|editor] [--out <dir>] [--force] [--json]\n"
+    "Blueprints: ide-inspector, media-shader, utility-popout, data-saas, ai-workstation\n"
+    "Default syntax: <igni/short.h> (use --canonical or --long-names for <igni/igni.h> on 'hello').\n",
+    /* [24] igni audit --help */
+    "Usage: igni audit --bin ./bin/<app> [--routes /,#/manifesto,...]\n"
+    "                  [--size 1280x760] [--font-size N] [--reduced-motion]\n"
+    "                  [--paused] [--app-arg ARG] [--explore] [--dynamic-gate]\n"
+    "                  [--capture-overlays] [--screenshots-dir <dir>]\n"
+    "                  [--contact-sheet <path.png>] [--jobs N] [--json]\n",
+    /* [25] igni lint --help */
+    "Usage: igni lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files-or-dirs...>\n"
+    "  --strict-hygiene    Fail on DYNAMIC_TEXT_UNBOUNDED / COARSE_REACTIVE_SLOT / FILE_TOO_LARGE / FUNCTION_TOO_LARGE\n"
+    "  --max-file-lines N  File line limit (default: 1000)\n"
+    "  --max-fn-lines N    Function line limit (default: 220)\n",
+    /* [26] igni index --help */
+    "Usage:\n"
+    "  igni index [dir] [--json] [--max-lines <N>]           Project map, routes & shaders\n"
+    "  igni index outline <file> [--json]                    File TOC (types, fns, prototypes, widgets)\n"
+    "  igni index find <query> [dir] [--json] [--limit <N>]  Symbol, route & UI-label lookup\n",
+    /* [27] igni doc --help */
+    "Usage:\n"
+    "  igni doc list [--json]\n"
+    "  igni doc api [--category <cat>] [--json]\n"
+    "  igni doc show <topic|symbol|type|component|skill> [...] [--json]\n"
+    "  igni doc search <query> [--json]\n"
+    "  igni doc skills [--json]\n",
+    /* [28] igni --help (dynamically formatted from IG_CLI_COMMANDS in gen_doc_blob.c) */
+    "",
+    /* [29] igni_build_wasm.h index.html shell format string */
+    "<!DOCTYPE html><html lang=\"en\"><head><meta charset=\"utf-8\"/>"
+    "<meta name=\"viewport\" content=\"width=device-width,initial-scale=1,viewport-fit=cover\"/>"
+    "<title>%s — Igni</title>"
+    "<style>*{box-sizing:border-box;margin:0;padding:0}"
+    "html,body{width:100%%;height:100dvh;overflow:hidden;overscroll-behavior:none;background:#0b0e13}"
+    "#igni-canvas{display:block;width:100%%;height:100%%;outline:none;touch-action:none}"
+    ".ig-a11y-overlay{position:fixed;inset:0;pointer-events:none;overflow:hidden}</style></head>"
+    "<body><canvas id=\"igni-canvas\" tabindex=\"0\" aria-owns=\"ig-a11y-root\"></canvas>"
+    "<div id=\"ig-a11y-root\" class=\"ig-a11y-overlay\"></div>"
+    "<script type=\"module\">import{mountIgni}from\"./igni_host.js\";"
+    "mountIgni(document.getElementById(\"igni-canvas\"),{wasmUrl:\"./%s\",shadersUrl:\"./shaders\"});"
+    "</script></body></html>\n",
+    /* [30] igni learn --help */
+    "Usage:\n"
+    "  igni learn ingest <json-file|-> [--ledger <path>] [--json]\n"
+    "  igni learn propose [--ledger <path>] [--json]\n",
+    /* [31] ig_wasm_verify.h route settle JS format string */
+    "JSON.stringify((()=>{const r=document.getElementById('ig-a11y-root');"
+    "if(!r||!window.__igni)return{settled:false};"
+    "const fc=window.__igni.frameCount||0;if(fc<=%d)return{settled:false};"
+    "const e=r.querySelectorAll('*');if(!e.length)return{settled:false};"
+    "let l=false,c=false;"
+    "for(let i=0;i<e.length;i++){const x=e[i],a=x.getAttribute('aria-label')||'',"
+    "t=x.children.length? '' : (x.textContent||'');"
+    "if(a==='Loading route module'||a==='Loading route'||t==='Loading route chunk...'||t==='Loading view...'){l=true;break;}"
+    "if(t.indexOf('Compiling in WASM')!==-1)c=true;}"
+    "return{settled:(!l&&!c)};})())",
 };
 
 #endif /* IGNI_INIT_TEMPLATES_H */

@@ -463,7 +463,7 @@ static const char *const k_sc_swamp_lyrics[5][5] = {
     }
 };
 
-static const char *const k_sc_cw_copy[32] = {
+static const char *const k_sc_cw_copy[52] = {
     /* 0..5: Component Wiki overview */
     "Build Your Own Components",
     "Create reusable widgets and layout wrappers in plain C that share the same named-option ergonomics, reactive signals, and automatic theming as Igni's " IG_BENCH_COMPONENT_COUNT_STR " built-in controls.",
@@ -503,7 +503,28 @@ static const char *const k_sc_cw_copy[32] = {
     "igni check --stress-text: 1-shot audit + contact sheet",
     /* 30..31: Layout & Nav subtitles */
     "IG_NAV_MENU renders inline tabs on wide screens and swaps automatically to an accessible Hamburger popover below collapse_rem.",
-    "Tabs feature a built-in gliding active indicator and Accordions expand smoothly while snapping cleanly under reduced motion."
+    "Tabs feature a built-in gliding active indicator and Accordions expand smoothly while snapping cleanly under reduced motion.",
+    /* 32..47: Component playgrounds, shaders, AI, manifesto & home playground copy */
+    "Single-source GLSL 450 compiled at build time into SPIR-V, WebGPU WGSL, and WebGL2 via igni shader compile. Click the canvas or toggle Play/Pause and sliders to update u_params with 0 layout passes.",
+    "Edit single-source GLSL 450 and press Compile & Run (or Ctrl+Enter). Compiles in-memory to WebGPU WGSL & WebGL2 in WASM and to SPIR-V via glslc natively; sliders update u_params[0].xyz with 0 layout passes.",
+    "Click a quick-prompt chip or send any message. A scope-owned ig_timer drips OpenAI SSE chunks and an inline JSON tool call into ig_agent_feed_sse() with zero external server.",
+    "Pick a quick prompt below or type in the composer to watch mid-stream tool-call suppression, chronological tool steps, and expandable C11 code drawers.",
+    "Hover any row to reveal trailing actions with 0 layout shift, right-click for a keymap-generated context menu, or press F2 / double-click the inline rename bar.",
+    "Auto-fits columns at min_col_rem = 9.5rem while mounting only O(visible) cell scopes. Supports Click, Ctrl+Click, Shift+Click range, Ctrl+A, and 2D Arrow keys.",
+    "Drag Rise (rem) or pick a preset to bend shaped UTF-8 glyphs along an exact circular arc across Vulkan, WebGPU, and WebGL2.",
+    "IG_ALIGN_BASELINE locks mixed-scale runs onto one typographic baseline; OpenType .tabular_nums stops proportional counters from jittering.",
+    "Latin  \xC2\xB7  \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E  \xC2\xB7  \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4  \xC2\xB7  \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0  \xC2\xB7  \xF0\x9F\x94\xA5 \xE2\x9A\xA1 \xF0\x9F\x8E\xA8 \xF0\x9F\xA7\xAD",
+    "Backticked tokens render at 88% optical scale with reserved pill insets. Click any linked chip below to inspect its signature.",
+    "Click any column header to sort ascending/descending, drag header dividers to resize columns, or jump straight to row #50,000 / #100,000 with O(visible) pooled rows.",
+    "Streams shadows, gradients, cubic Bezier cables, dashed active paths, shaped text, and hit regions straight into ig_render_plan_t with 0 per-frame heap allocations.",
+    "Pill-circle transport controls with reactive icon_sig / active_sig plus a custom 24x24 .on_paint_vec prism scaled cleanly via IG_STROKE_VIEWBOX.",
+    "Label-less inline scrub rail with .buffered_sig fill, .a11y_label decoupling, and user-only .on_input / .on_commit callbacks.",
+    "Executes ig_audit_window() right now on the live page you are reading. Checks overflow, clipped text, overlapping siblings, hit targets, and contrast.",
+    "A real C11 compiler runs locally right here \xE2\x80\x94 edit the code below to compile and hot-swap live GPU UI in milliseconds, with zero server.",
+    "Patched studio.c for all %u open review %s with responsive wrapping and live status progress, verified 0 WCAG issues at XS, and resolved every pin in the Workbench.",
+    "Applied semantic Stonebreak tokens and >= 24px wrapping controls; live stage audit now reports 0 WCAG issues across XS and Full widths.",
+    "Trigger every frosted overlay, cascading menu, toast, tooltip, and keyboard nav overlay directly below.",
+    "Tab cycles strictly inside this frosted dialog. Press Escape or click Close Modal to restore focus."
 };
 
 #endif /* IGNI_FLAGSHIP_SITE_COPY_EXTRA_H */

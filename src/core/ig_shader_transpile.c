@@ -3900,6 +3900,9 @@ ig_shader_t ig_shader_register_glsl(ig_ctx_t *ctx, const ig_shader_desc_t *desc,
         }
         return IG_SHADER_NULL;
     }
+#if defined(IG_NO_CTL) && !defined(__wasm__)
+    return ig_shader_register(ctx, desc);
+#else
 
     bool has_spv = (desc->spirv_words != NULL && desc->spirv_word_count > 0u) ||
                    (desc->spv_deflate != NULL && desc->spv_deflate_size > 0u);
@@ -3986,5 +3989,6 @@ ig_shader_t ig_shader_register_glsl(ig_ctx_t *ctx, const ig_shader_desc_t *desc,
         snprintf(err_buf, err_cap, "Failed to register transpiled shader");
     }
     return sh;
+#endif
 }
 #endif /* !IGNI_SHADER_STANDALONE && !IGNI_SHADER_TRANSPILE_ONLY */

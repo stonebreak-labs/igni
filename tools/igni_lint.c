@@ -26,6 +26,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 
 #include <ctype.h>
 #include <stdbool.h>
@@ -34,6 +35,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 #define MAX_FINDINGS 2048
 
@@ -815,15 +817,8 @@ static void lint_file(const char *path, bool inherited_short_names) {
     free(src);
 }
 
-static void print_json_escaped(const char *s) {
-    putchar('"');
-    for (const char *p = s; *p; p++) {
-        if (*p == '"' || *p == '\\') { putchar('\\'); putchar(*p); }
-        else if (*p == '\n')         fputs("\\n", stdout);
-        else                         putchar(*p);
-    }
-    putchar('"');
-}
+static void print_json_escaped(const char *s) { ig_tool_json_str(s); }
+
 
 static bool parse_pos_int(const char *s, int *out) {
     if (!s || !s[0]) return false;
@@ -861,10 +856,7 @@ int igni_cmd_lint(int argc, char **argv) {
                 return 2;
             }
         } else if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
-            printf("Usage: igni lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files...>\n"
-                   "  --strict-hygiene    Fail on DYNAMIC_TEXT_UNBOUNDED / COARSE_REACTIVE_SLOT / FILE_TOO_LARGE / FUNCTION_TOO_LARGE\n"
-                   "  --max-file-lines N  File line limit (default: 1000)\n"
-                   "  --max-fn-lines N    Function line limit (default: 220)\n");
+            igni_print_blob_tmpl(25);
             return 0;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "igni lint: unknown option '%s'\n", argv[i]);
@@ -872,26 +864,33 @@ int igni_cmd_lint(int argc, char **argv) {
         }
     }
 
-    /* Pass 1.5: propagate <igni/short.h> from .c entry points to sibling/nested .h headers */
-    char   short_dirs[64][256];
-    size_t short_dir_cnt = 0u;
+    ig_tool_strvec_t inputs = { NULL, 0u, 0u };
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0 || strcmp(argv[i], "--strict-hygiene") == 0) continue;
         if (strcmp(argv[i], "--max-file-lines") == 0 || strcmp(argv[i], "--max-fn-lines") == 0) { i++; continue; }
-        if (!offroad_is_header_path(argv[i]) && offroad_file_pp_uses_short_names(argv[i]) &&
-            short_dir_cnt < 64u) {
-            const char *sl = strrchr(argv[i], '/');
-            size_t dlen = sl ? (size_t)(sl - argv[i] + 1) : 0u;
+        struct stat st;
+        if (stat(argv[i], &st) == 0 && S_ISDIR(st.st_mode)) {
+            ig_tool_collect_c_sources(argv[i], &inputs, 0);
+        } else {
+            (void)ig_tool_sv_push(&inputs, argv[i]);
+        }
+    }
+
+    /* Pass 1.5: propagate <igni/short.h> from .c entry points to sibling/nested .h headers */
+    char   short_dirs[64][256];
+    size_t short_dir_cnt = 0u;
+    for (size_t i = 0u; i < inputs.count; i++) {
+        const char *p = inputs.items[i];
+        if (!offroad_is_header_path(p) && offroad_file_pp_uses_short_names(p) && short_dir_cnt < 64u) {
+            const char *sl = strrchr(p, '/');
+            size_t dlen = sl ? (size_t)(sl - p + 1) : 0u;
             if (dlen >= sizeof(short_dirs[0])) dlen = sizeof(short_dirs[0]) - 1u;
             bool dup = false;
             for (size_t d = 0u; d < short_dir_cnt; d++) {
-                if (strlen(short_dirs[d]) == dlen && memcmp(short_dirs[d], argv[i], dlen) == 0) {
-                    dup = true;
-                    break;
-                }
+                if (strlen(short_dirs[d]) == dlen && memcmp(short_dirs[d], p, dlen) == 0) { dup = true; break; }
             }
             if (!dup) {
-                memcpy(short_dirs[short_dir_cnt], argv[i], dlen);
+                memcpy(short_dirs[short_dir_cnt], p, dlen);
                 short_dirs[short_dir_cnt][dlen] = '\0';
                 short_dir_cnt++;
             }
@@ -899,27 +898,19 @@ int igni_cmd_lint(int argc, char **argv) {
     }
 
     /* Pass 2: lint input files */
-    for (int i = 1; i < argc; i++) {
-        if (strcmp(argv[i], "--json") == 0 || strcmp(argv[i], "--strict-hygiene") == 0) {
-            continue;
-        }
-        if (strcmp(argv[i], "--max-file-lines") == 0 || strcmp(argv[i], "--max-fn-lines") == 0) {
-            i++;
-            continue;
-        }
+    for (size_t i = 0u; i < inputs.count; i++) {
+        const char *p = inputs.items[i];
         bool inherited_short = false;
-        if (offroad_is_header_path(argv[i])) {
+        if (offroad_is_header_path(p)) {
             for (size_t d = 0u; d < short_dir_cnt; d++) {
                 size_t dlen = strlen(short_dirs[d]);
-                if (dlen == 0u || strncmp(argv[i], short_dirs[d], dlen) == 0) {
-                    inherited_short = true;
-                    break;
-                }
+                if (dlen == 0u || strncmp(p, short_dirs[d], dlen) == 0) { inherited_short = true; break; }
             }
         }
-        lint_file(argv[i], inherited_short);
+        lint_file(p, inherited_short);
         files_checked++;
     }
+    ig_tool_sv_free(&inputs);
 
     if (files_checked == 0) {
         fprintf(stderr, "igni lint: no input files\n");
@@ -927,36 +918,22 @@ int igni_cmd_lint(int argc, char **argv) {
     }
 
     bool ok = (g_error_count == 0);
-    if (json_mode) {
-        printf("{\"ok\":%s,\"files\":%d,\"errors\":%d,\"warnings\":%d,\"findings\":[",
-               ok ? "true" : "false", files_checked, g_error_count, g_warning_count);
-        for (int i = 0; i < g_finding_count; i++) {
-            if (i > 0) putchar(',');
-            printf("{\"file\":"); print_json_escaped(g_findings[i].file);
-            printf(",\"line\":%d,\"severity\":\"%s\",\"rule\":",
-                   g_findings[i].line, g_findings[i].is_warning ? "warning" : "error");
-            print_json_escaped(g_findings[i].rule);
-            printf(",\"message\":"); print_json_escaped(g_findings[i].message);
-            printf(",\"fix\":"); print_json_escaped(g_findings[i].fix);
-            putchar('}');
-        }
-        printf("]}\n");
-    } else {
-        for (int i = 0; i < g_finding_count; i++) {
-            fprintf(stderr, "%s:%d: [%s%s] %s\n  Fix: %s\n",
-                    g_findings[i].file, g_findings[i].line,
-                    g_findings[i].is_warning ? "WARN:" : "",
-                    g_findings[i].rule,
-                    g_findings[i].message, g_findings[i].fix);
-        }
-        if (g_warning_count > 0) {
-            printf("igni lint: %s (%d files, %d findings, %d warnings)\n",
-                   ok ? "PASS" : "FAIL", files_checked, g_error_count, g_warning_count);
-        } else {
-            printf("igni lint: %s (%d files, %d findings)\n",
-                   ok ? "PASS" : "FAIL", files_checked, g_error_count);
-        }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json_mode);
+    printf("{\"ok\":%s,\"files\":%d,\"errors\":%d,\"warnings\":%d,\"findings\":[",
+           ok ? "true" : "false", files_checked, g_error_count, g_warning_count);
+    for (int i = 0; i < g_finding_count; i++) {
+        if (i > 0) putchar(',');
+        printf("{\"file\":"); print_json_escaped(g_findings[i].file);
+        printf(",\"line\":%d,\"severity\":\"%s\",\"rule\":",
+               g_findings[i].line, g_findings[i].is_warning ? "warning" : "error");
+        print_json_escaped(g_findings[i].rule);
+        printf(",\"message\":"); print_json_escaped(g_findings[i].message);
+        printf(",\"fix\":"); print_json_escaped(g_findings[i].fix);
+        putchar('}');
     }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
 
     return ok ? 0 : 1;
 }

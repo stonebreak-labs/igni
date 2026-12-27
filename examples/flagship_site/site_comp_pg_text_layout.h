@@ -96,7 +96,7 @@ static SITE_NOINLINE void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_a
 
     CARD(
         .title    = "Curved & Arched Text (IG_ARC_TEXT / ARC_TEXT)",
-        .subtitle = "Drag Rise (rem) or pick a preset to bend shaped UTF-8 glyphs along an exact circular arc across Vulkan, WebGPU, and WebGL2.",
+        .subtitle = SC_GET_ARR(cw_copy)[38],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.75f)
     ) {
@@ -149,7 +149,7 @@ static SITE_NOINLINE void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_a
 
     CARD(
         .title    = "Baseline Alignment, Tabular Numerals, Weights & Multi-Script",
-        .subtitle = "IG_ALIGN_BASELINE locks mixed-scale runs onto one typographic baseline; OpenType .tabular_nums stops proportional counters from jittering.",
+        .subtitle = SC_GET_ARR(cw_copy)[39],
         .elev     = IG_ELEV_1,
         .gap      = rem(0.75f)
     ) {
@@ -214,7 +214,7 @@ static SITE_NOINLINE void cw_mount_pg_editorial_typography(ig_ctx_t *ctx, site_a
             TEXT("Multi-Font Script Fallback & RGBA8 Color Emoji Atlas",
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .wrap = true
             );
-            TEXT("Latin  \xC2\xB7  \xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E  \xC2\xB7  \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4  \xC2\xB7  \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0  \xC2\xB7  \xF0\x9F\x94\xA5 \xE2\x9A\xA1 \xF0\x9F\x8E\xA8 \xF0\x9F\xA7\xAD",
+            TEXT(SC_GET_ARR(cw_copy)[40],
                 .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .selectable = true
             );
         }
@@ -266,7 +266,7 @@ static SITE_NOINLINE void cw_mount_pg_prose(ig_ctx_t *ctx, site_app_t *app, bool
 
     CARD(
         .title    = "Live Inline Code-Chip Prose",
-        .subtitle = "Backticked tokens render at 88% optical scale with reserved pill insets. Click any linked chip below to inspect its signature.",
+        .subtitle = SC_GET_ARR(cw_copy)[41],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.75f)
     ) {

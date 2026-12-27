@@ -10,52 +10,31 @@
  * redirection to --log, readiness-pipe synchronization, and JSON startup output.
  */
 
-static void wb_detach_sleep_ms(int ms) {
-    struct timespec ts = { ms / 1000, (long)(ms % 1000) * 1000000L };
-    (void)nanosleep(&ts, NULL);
-}
-
-static void wb_detach_json_fputs(FILE *fp, const char *s) {
-    fputc('"', fp);
-    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-        if (*p == '"' || *p == '\\') { fputc('\\', fp); fputc((int)*p, fp); }
-        else if (*p == '\n')         fputs("\\n", fp);
-        else if (*p == '\r')         fputs("\\r", fp);
-        else if (*p == '\t')         fputs("\\t", fp);
-        else if (*p < 0x20u)         fprintf(fp, "\\u%04x", (unsigned)*p);
-        else                         fputc((int)*p, fp);
-    }
-    fputc('"', fp);
-}
+static void wb_detach_sleep_ms(int ms) { ig_tool_sleep_ms(ms); }
+static void wb_detach_json_fputs(FILE *fp, const char *s) { ig_tool_json_fstr(fp, s); }
 
 static void wb_detach_print_result(bool ok, bool json, pid_t pid,
                                    const char *sock, const char *log_path,
                                    const char *err) {
-    if (json) {
-        if (ok) {
-            fprintf(stdout, "{\"ok\":true,\"detached\":true,\"pid\":%ld,\"sock\":", (long)pid);
-            wb_detach_json_fputs(stdout, sock);
-            fputs(",\"log\":", stdout);
-            wb_detach_json_fputs(stdout, log_path);
-            fputs("}\n", stdout);
-        } else {
-            fputs("{\"ok\":false,\"detached\":false,\"sock\":", stdout);
-            wb_detach_json_fputs(stdout, sock);
-            fputs(",\"log\":", stdout);
-            wb_detach_json_fputs(stdout, log_path);
-            fputs(",\"error\":", stdout);
-            wb_detach_json_fputs(stdout, (err && err[0]) ? err : "failed to start detached workbench");
-            fputs("}\n", stdout);
-        }
-        fflush(stdout);
-    } else if (ok) {
-        printf("igni workbench: detached pid=%ld sock=%s log=%s\n",
-               (long)pid, sock ? sock : "", log_path ? log_path : "");
-        fflush(stdout);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    if (ok) {
+        fprintf(stdout, "{\"ok\":true,\"detached\":true,\"pid\":%ld,\"sock\":", (long)pid);
+        wb_detach_json_fputs(stdout, sock);
+        fputs(",\"log\":", stdout);
+        wb_detach_json_fputs(stdout, log_path);
+        fputs("}\n", stdout);
     } else {
-        fprintf(stderr, "igni workbench: %s\n",
-                (err && err[0]) ? err : "failed to start detached workbench");
+        fputs("{\"ok\":false,\"detached\":false,\"sock\":", stdout);
+        wb_detach_json_fputs(stdout, sock);
+        fputs(",\"log\":", stdout);
+        wb_detach_json_fputs(stdout, log_path);
+        fputs(",\"error\":", stdout);
+        wb_detach_json_fputs(stdout, (err && err[0]) ? err : "failed to start detached workbench");
+        fputs("}\n", stdout);
     }
+    ig_toon_cap_end(&tcap);
+    fflush(stdout);
 }
 
 static int wb_sock_connect_timeout(const char *sock_path, int timeout_ms,

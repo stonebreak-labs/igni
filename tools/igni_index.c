@@ -8,6 +8,8 @@
  */
 #define _POSIX_C_SOURCE 200809L
 
+#include "igni_cmds.h"
+#include "igni_toon.h"
 #include <dirent.h>
 #include <fcntl.h>
 #include <stdbool.h>
@@ -21,11 +23,7 @@
 
 /* ==================== Timing, Vector & String Arena ==================== */
 
-static double idx_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
-}
+static double idx_now_ms(void) { return ig_tool_now_ms(); }
 
 static bool vec_grow(void **arr, size_t *cap, size_t cnt, size_t esz) {
     if (cnt < *cap) return true;
@@ -73,32 +71,7 @@ static const char *arena_str(const idx_arena_t *a, uint32_t off) {
 
 /* ==================== Safe RFC 8259 JSON Helpers ==================== */
 
-static void json_str(const char *s) {
-    putchar('"');
-    if (s) {
-        for (const unsigned char *p = (const unsigned char *)s; *p; ) {
-            unsigned char c = *p;
-            if (c == '"' || c == '\\') { putchar('\\'); putchar((int)c); p++; }
-            else if (c == '\n') { fputs("\\n", stdout); p++; }
-            else if (c == '\r') { fputs("\\r", stdout); p++; }
-            else if (c == '\t') { fputs("\\t", stdout); p++; }
-            else if (c == '\b') { fputs("\\b", stdout); p++; }
-            else if (c == '\f') { fputs("\\f", stdout); p++; }
-            else if (c < 0x20u) { printf("\\u%04x", (unsigned)c); p++; }
-            else if (c < 0x80u) { putchar((int)c); p++; }
-            else {
-                size_t seq = 0u;
-                if ((c & 0xE0u) == 0xC0u && c >= 0xC2u && (p[1] & 0xC0u) == 0x80u) seq = 2u;
-                else if ((c & 0xF0u) == 0xE0u && (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u) seq = 3u;
-                else if ((c & 0xF8u) == 0xF0u && c <= 0xF4u &&
-                         (p[1] & 0xC0u) == 0x80u && (p[2] & 0xC0u) == 0x80u && (p[3] & 0xC0u) == 0x80u) seq = 4u;
-                if (seq > 0u) { fwrite(p, 1u, seq, stdout); p += seq; }
-                else { printf("\\u%04x", (unsigned)c); p++; }
-            }
-        }
-    }
-    putchar('"');
-}
+static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static void json_kv_s(const char *k, const char *v, bool comma) {
     if (comma) putchar(',');
@@ -164,14 +137,18 @@ static bool is_widget_macro(const char *s, size_t n) {
         return !word_in_pipe_list(k_non_w, s, n);
     }
     static const char k_short[] =
-        "|ACCORDION|ALERT|AVATAR|BADGE|BOX|BREADCRUMBS|BUTTON|CARD|CHART|CHECKBOX|"
-        "CHIP_FLOW|CODE_BLOCK|CODE_EDITOR|COL|COLOR_PICKER|COMBOBOX|DATA_GRID|"
-        "DATE_PICKER|DIVIDER|DND_LIST|DRAWER|EMPTY_STATE|FOR|FORM_FIELD|GRID|ICON|"
-        "ICON_BUTTON|IMAGE|KV_ROW|MENU_BAR|MODAL|NAV_MENU|NUMBER_INPUT|POPOVER|"
-        "PROGRESS_BAR|PROGRESS_RING|PROSE|RADIO_GROUP|REACTIVE_SLOT|ROUTER|ROW|"
-        "SCROLL|SEGMENTED|SELECT|SHADER_CANVAS|SHADER_PLAYGROUND|SHELL_CMD|SHOW|"
-        "SKELETON|SLIDER|SLIDER_V|SPACER|SPARKLINE|SPINNER|SPLIT_PANE|SWITCH|TABLE|"
-        "TABS|TEXT|TEXTAREA|TEXT_BIND|TEXTFIELD|TEXT_SIG|TOGGLE|TOGGLE_SWITCH|TREE|VLIST|";
+        "|ACCORDION|ACTION|ALERT|ARC_TEXT|AVATAR|BADGE|BOX|BREADCRUMBS|BUTTON|"
+        "CANVAS_2D|CARD|CHART|CHAT_COMPOSER|CHAT_THREAD|CHECKBOX|CHIP_FLOW|"
+        "CODE_BLOCK|CODE_EDITOR|COL|COLOR_PICKER|COMBOBOX|DATA_GRID|DATE_PICKER|"
+        "DIVIDER|DND_LIST|DRAWER|EMPTY_STATE|FOR|FOR_SLICE|FORM_FIELD|GRID|"
+        "HOVER_CARD|ICON|ICON_BUTTON|IMAGE|INLINE_EDIT|KV_ROW|LIST_ITEM|MATCH|"
+        "MATCH_DEFAULT|MENU_BAR|MODAL|NAV_MENU|NUMBER_INPUT|POPOVER|PROGRESS_BAR|"
+        "PROGRESS_RING|PROSE|RADIO_GROUP|REACTIVE_SLOT|RESOURCE_VIEW|ROUTER|ROW|"
+        "SCROLL|SEGMENTED|SELECT|SHADER_CANVAS|SHADER_CANVAS_IN|SHADER_PLAYGROUND|"
+        "SHADER_PLAYGROUND_EDITOR|SHADER_PLAYGROUND_EDITOR_IN|SHADER_PLAYGROUND_IN|"
+        "SHELL_CMD|SHOW|SKELETON|SLIDER|SLIDER_V|SPACER|SPARKLINE|SPINNER|"
+        "SPLIT_PANE|SWITCH|TABLE|TABS|TEXT|TEXTAREA|TEXT_BIND|TEXTFIELD|TEXT_SIG|"
+        "TOGGLE|TOGGLE_SWITCH|TOOL_STEP|TREE|VGRID|VLIST|";
     return word_in_pipe_list(k_short, s, n);
 }
 
@@ -189,7 +166,7 @@ static bool looks_like_hash_route(const char *s, size_t n) {
 typedef enum { IDX_MODE_MAP = 0, IDX_MODE_OUTLINE, IDX_MODE_FIND } idx_mode_t;
 enum {
     KIND_FUNCTION = 0, KIND_STRUCT, KIND_ENUM, KIND_UNION, KIND_TYPEDEF,
-    KIND_MACRO, KIND_ROUTE, KIND_UI_LABEL, KIND_CALL, KIND_REFERENCE
+    KIND_MACRO, KIND_ROUTE, KIND_UI_LABEL, KIND_CALL, KIND_REFERENCE, KIND_PROTO
 };
 
 static const char *nth_nul_str(const char *tab, uint8_t idx, const char *fb) {
@@ -198,7 +175,16 @@ static const char *nth_nul_str(const char *tab, uint8_t idx, const char *fb) {
     return *p ? p : fb;
 }
 static const char *kind_name(uint8_t k) {
-    return nth_nul_str("function\0struct\0enum\0union\0typedef\0macro\0route\0ui_label\0call\0reference\0", k, "symbol");
+    return nth_nul_str("function\0struct\0enum\0union\0typedef\0macro\0route\0ui_label\0call\0reference\0prototype\0", k, "symbol");
+}
+
+static bool is_all_caps_macro(const char *s) {
+    bool has_alpha = false;
+    for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+        if (*p >= 'a' && *p <= 'z') return false;
+        if (*p >= 'A' && *p <= 'Z') has_alpha = true;
+    }
+    return has_alpha;
 }
 static const char *cat_name(uint8_t c) {
     return nth_nul_str("definition\0route\0ui_label\0reference\0", c, "reference");
@@ -206,7 +192,7 @@ static const char *cat_name(uint8_t c) {
 
 typedef struct { uint32_t path_off, lines, functions, structs, widgets, routes; } idx_file_t;
 typedef struct { uint8_t kind; uint32_t name_off, start_line, end_line; } idx_type_t;
-typedef struct { uint32_t name_off, start_line, end_line, widget_start, widget_count; bool is_static; } idx_fn_t;
+typedef struct { uint32_t name_off, start_line, end_line, widget_start, widget_count; bool is_static, is_proto; } idx_fn_t;
 typedef struct { uint32_t route_off, file_off, fn_off, line; } idx_route_t;
 typedef struct { uint8_t kind; uint32_t name_off, file_off, fn_off, line; } idx_shader_t;
 typedef struct {
@@ -690,7 +676,7 @@ static bool scan_file(idx_db_t *db, const char *path) {
                             if (vec_grow((void **)&db->fn_w_offs, &db->fn_w_cap, db->fn_w_cnt, sizeof(uint32_t)))
                                 db->fn_w_offs[db->fn_w_cnt++] = arena_add(&db->arena, fn_w[k].name);
                         if (vec_grow((void **)&db->fns, &db->fn_cap, db->fn_cnt, sizeof(idx_fn_t)))
-                            db->fns[db->fn_cnt++] = (idx_fn_t){ fn_name_off, fn_start, fn_end, ws, (uint32_t)top, fn_static };
+                            db->fns[db->fn_cnt++] = (idx_fn_t){ fn_name_off, fn_start, fn_end, ws, (uint32_t)top, fn_static, false };
                     } else if (is_find) {
                         for (size_t k = fn_match_begin; k < db->match_cnt; k++)
                             if (db->matches[k].fn_off == fn_name_off && db->matches[k].fn_end == 0u) db->matches[k].fn_end = fn_end;
@@ -734,6 +720,26 @@ static bool scan_file(idx_db_t *db, const char *path) {
                         }
                     }
                     type_closed = false;
+                } else if (!d.has_eq && !d.is_typedef && d.cand_ready && d.cand_fn[0] &&
+                           !is_all_caps_macro(d.cand_fn)) {
+                    uint32_t pstart = d.start_line ? d.start_line : d.last_id_line;
+                    uint32_t pno = arena_add(&db->arena, d.cand_fn);
+                    fstat.functions++;
+                    if (is_outline) {
+                        if (vec_grow((void **)&db->fns, &db->fn_cap, db->fn_cnt, sizeof(idx_fn_t)))
+                            db->fns[db->fn_cnt++] = (idx_fn_t){ pno, pstart, line, 0u, 0u, d.is_static, true };
+                    } else if (is_find) {
+                        size_t fl = strlen(d.cand_fn);
+                        if (fl >= db->query_len && ci_contains_n(d.cand_fn, fl, db->query, db->query_len, db->q0_lo)) {
+                            idx_match_t m = {
+                                .tier = ci_eq_n(d.cand_fn, fl, db->query, db->query_len) ? 1u : 2u,
+                                .category = 0u, .kind = KIND_PROTO, .is_static = d.is_static,
+                                .name_off = pno, .file_off = file_off, .line = pstart, .end_line = line,
+                                .snippet_off = make_snippet(db, buf, len, line_start),
+                            };
+                            db_add_match(db, &m);
+                        }
+                    }
                 }
                 memset(&d, 0, sizeof(d));
             }
@@ -777,55 +783,46 @@ static int run_map(const char *root, bool json, uint32_t max_lines) {
         if (db.files[i].lines > max_lines) oversize++;
     }
 
-    if (json) {
-        putchar('{'); json_kv_s("root", root, false);
-        printf(",\"summary\":{\"files\":%zu,\"total_lines\":%llu,\"functions\":%llu,"
-               "\"structs\":%llu,\"routes\":%zu,\"shaders\":%zu,\"oversize_files\":%llu,"
-               "\"max_lines\":%u,\"scan_ms\":%.2f},\"files\":[",
-               db.file_cnt, (unsigned long long)t_lines, (unsigned long long)t_fns,
-               (unsigned long long)t_structs, db.route_cnt, db.shader_cnt,
-               (unsigned long long)oversize, max_lines, scan_ms);
-        for (size_t i = 0u; i < db.file_cnt; i++) {
-            const idx_file_t *f = &db.files[i];
-            if (i > 0u) putchar(',');
-            putchar('{'); json_kv_s("path", arena_str(&db.arena, f->path_off), false);
-            printf(",\"lines\":%u,\"functions\":%u,\"structs\":%u,\"widgets\":%u,\"routes\":%u,\"oversize\":%s}",
-                   f->lines, f->functions, f->structs, f->widgets, f->routes,
-                   (f->lines > max_lines) ? "true" : "false");
-        }
-        printf("],\"routes\":[");
-        for (size_t i = 0u; i < db.route_cnt; i++) {
-            const idx_route_t *r = &db.routes[i];
-            if (i > 0u) putchar(',');
-            putchar('{'); json_kv_s("route", arena_str(&db.arena, r->route_off), false);
-            json_kv_s("file", arena_str(&db.arena, r->file_off), true);
-            printf(",\"line\":%u", r->line);
-            json_kv_s("enclosing_fn", arena_str(&db.arena, r->fn_off), true);
-            putchar('}');
-        }
-        printf("],\"shaders\":[");
-        for (size_t i = 0u; i < db.shader_cnt; i++) {
-            const idx_shader_t *sh = &db.shaders[i];
-            if (i > 0u) putchar(',');
-            putchar('{'); json_kv_s("kind", sh->kind == 0u ? "file" : "register", false);
-            json_kv_s("name", arena_str(&db.arena, sh->name_off), true);
-            json_kv_s("file", arena_str(&db.arena, sh->file_off), true);
-            printf(",\"line\":%u", sh->line);
-            json_kv_s("enclosing_fn", arena_str(&db.arena, sh->fn_off), true);
-            putchar('}');
-        }
-        printf("]}\n");
-    } else {
-        printf("igni index (%s): %zu files, %llu lines, %llu fns, %llu structs, %zu routes, %zu shaders, %llu oversize (>%u) [%.2f ms]\n",
-               root, db.file_cnt, (unsigned long long)t_lines, (unsigned long long)t_fns,
-               (unsigned long long)t_structs, db.route_cnt, db.shader_cnt,
-               (unsigned long long)oversize, max_lines, scan_ms);
-        for (size_t i = 0u; i < db.file_cnt; i++) {
-            const idx_file_t *f = &db.files[i];
-            printf("  %5u L  %3u fn  %3u w  %s%s\n", f->lines, f->functions, f->widgets,
-                   arena_str(&db.arena, f->path_off), (f->lines > max_lines) ? "  [OVERSIZE]" : "");
-        }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    putchar('{'); json_kv_s("root", root, false);
+    printf(",\"summary\":{\"files\":%zu,\"total_lines\":%llu,\"functions\":%llu,"
+           "\"structs\":%llu,\"routes\":%zu,\"shaders\":%zu,\"oversize_files\":%llu,"
+           "\"max_lines\":%u,\"scan_ms\":%.2f},\"files\":[",
+           db.file_cnt, (unsigned long long)t_lines, (unsigned long long)t_fns,
+           (unsigned long long)t_structs, db.route_cnt, db.shader_cnt,
+           (unsigned long long)oversize, max_lines, scan_ms);
+    for (size_t i = 0u; i < db.file_cnt; i++) {
+        const idx_file_t *f = &db.files[i];
+        if (i > 0u) putchar(',');
+        putchar('{'); json_kv_s("path", arena_str(&db.arena, f->path_off), false);
+        printf(",\"lines\":%u,\"functions\":%u,\"structs\":%u,\"widgets\":%u,\"routes\":%u,\"oversize\":%s}",
+               f->lines, f->functions, f->structs, f->widgets, f->routes,
+               (f->lines > max_lines) ? "true" : "false");
     }
+    printf("],\"routes\":[");
+    for (size_t i = 0u; i < db.route_cnt; i++) {
+        const idx_route_t *r = &db.routes[i];
+        if (i > 0u) putchar(',');
+        putchar('{'); json_kv_s("route", arena_str(&db.arena, r->route_off), false);
+        json_kv_s("file", arena_str(&db.arena, r->file_off), true);
+        printf(",\"line\":%u", r->line);
+        json_kv_s("enclosing_fn", arena_str(&db.arena, r->fn_off), true);
+        putchar('}');
+    }
+    printf("],\"shaders\":[");
+    for (size_t i = 0u; i < db.shader_cnt; i++) {
+        const idx_shader_t *sh = &db.shaders[i];
+        if (i > 0u) putchar(',');
+        putchar('{'); json_kv_s("kind", sh->kind == 0u ? "file" : "register", false);
+        json_kv_s("name", arena_str(&db.arena, sh->name_off), true);
+        json_kv_s("file", arena_str(&db.arena, sh->file_off), true);
+        printf(",\"line\":%u", sh->line);
+        json_kv_s("enclosing_fn", arena_str(&db.arena, sh->fn_off), true);
+        putchar('}');
+    }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
     db_free(&db);
     return 0;
 }
@@ -841,44 +838,47 @@ static int run_outline(const char *file, bool json) {
     double scan_ms = idx_now_ms() - t0;
     uint32_t lines = db.file_cnt > 0u ? db.files[0].lines : 0u;
 
-    if (json) {
-        putchar('{'); json_kv_s("file", file, false);
-        printf(",\"lines\":%u,\"scan_ms\":%.2f,\"types\":[", lines, scan_ms);
-        for (size_t i = 0u; i < db.type_cnt; i++) {
-            const idx_type_t *t = &db.types[i];
-            uint32_t tl = (t->end_line >= t->start_line) ? (t->end_line - t->start_line + 1u) : 1u;
-            if (i > 0u) putchar(',');
-            putchar('{'); json_kv_s("kind", kind_name(t->kind), false);
-            json_kv_s("name", arena_str(&db.arena, t->name_off), true);
-            printf(",\"start_line\":%u,\"end_line\":%u,\"lines\":%u}", t->start_line, t->end_line, tl);
-        }
-        printf("],\"functions\":[");
-        for (size_t i = 0u; i < db.fn_cnt; i++) {
-            const idx_fn_t *fn = &db.fns[i];
-            uint32_t fl = (fn->end_line >= fn->start_line) ? (fn->end_line - fn->start_line + 1u) : 1u;
-            if (i > 0u) putchar(',');
-            putchar('{'); json_kv_s("name", arena_str(&db.arena, fn->name_off), false);
-            printf(",\"start_line\":%u,\"end_line\":%u,\"lines\":%u,\"static\":%s,\"widgets\":[",
-                   fn->start_line, fn->end_line, fl, fn->is_static ? "true" : "false");
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    putchar('{'); json_kv_s("file", file, false);
+    printf(",\"lines\":%u,\"scan_ms\":%.2f,\"types\":[", lines, scan_ms);
+    for (size_t i = 0u; i < db.type_cnt; i++) {
+        const idx_type_t *t = &db.types[i];
+        uint32_t tl = (t->end_line >= t->start_line) ? (t->end_line - t->start_line + 1u) : 1u;
+        if (i > 0u) putchar(',');
+        putchar('{'); json_kv_s("kind", kind_name(t->kind), false);
+        json_kv_s("name", arena_str(&db.arena, t->name_off), true);
+        printf(",\"start_line\":%u,\"end_line\":%u,\"lines\":%u}", t->start_line, t->end_line, tl);
+    }
+    printf("],\"functions\":[");
+    for (size_t i = 0u; i < db.fn_cnt; i++) {
+        const idx_fn_t *fn = &db.fns[i];
+        uint32_t fl = (fn->end_line >= fn->start_line) ? (fn->end_line - fn->start_line + 1u) : 1u;
+        if (i > 0u) putchar(',');
+        putchar('{'); json_kv_s("name", arena_str(&db.arena, fn->name_off), false);
+        printf(",\"start_line\":%u,\"end_line\":%u,\"lines\":%u,\"static\":%s,\"proto\":%s,\"widgets\":",
+               fn->start_line, fn->end_line, fl, fn->is_static ? "true" : "false",
+               fn->is_proto ? "true" : "false");
+        if (json) {
+            putchar('[');
             for (uint32_t w = 0u; w < fn->widget_count; w++) {
                 if (w > 0u) putchar(',');
                 json_str(arena_str(&db.arena, db.fn_w_offs[fn->widget_start + w]));
             }
-            printf("]}");
+            putchar(']');
+        } else {
+            char wbuf[256] = "";
+            size_t wp = 0u;
+            for (uint32_t w = 0u; w < fn->widget_count && wp + 2u < sizeof(wbuf); w++) {
+                wp += (size_t)snprintf(wbuf + wp, sizeof(wbuf) - wp, "%s%s",
+                                       w > 0u ? "|" : "", arena_str(&db.arena, db.fn_w_offs[fn->widget_start + w]));
+            }
+            json_str(wbuf);
         }
-        printf("]}\n");
-    } else {
-        printf("Outline: %s (%u lines, %zu types, %zu fns) [%.2f ms]\n", file, lines, db.type_cnt, db.fn_cnt, scan_ms);
-        for (size_t i = 0u; i < db.type_cnt; i++)
-            printf("  %-7s %-36s L%u..%u\n", kind_name(db.types[i].kind),
-                   arena_str(&db.arena, db.types[i].name_off), db.types[i].start_line, db.types[i].end_line);
-        for (size_t i = 0u; i < db.fn_cnt; i++) {
-            const idx_fn_t *fn = &db.fns[i];
-            printf("  %s%-36s L%u..%u (%u L)\n", fn->is_static ? "static " : "       ",
-                   arena_str(&db.arena, fn->name_off), fn->start_line, fn->end_line,
-                   (fn->end_line >= fn->start_line) ? (fn->end_line - fn->start_line + 1u) : 1u);
-        }
+        putchar('}');
     }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
     db_free(&db);
     return 0;
 }
@@ -911,18 +911,20 @@ static int run_find(const char *query, const char *root, bool json, uint32_t lim
     size_t shown = db.match_cnt < (size_t)limit ? db.match_cnt : (size_t)limit;
     double scan_ms = idx_now_ms() - t0;
 
-    if (json) {
-        putchar('{'); json_kv_s("query", query, false); json_kv_s("root", root, true);
-        printf(",\"total_matches\":%zu,\"shown\":%zu,\"limit\":%u,\"scan_ms\":%.2f,\"matches\":[",
-               db.total_matches, shown, limit, scan_ms);
-        for (size_t i = 0u; i < shown; i++) {
-            const idx_match_t *m = &db.matches[i];
-            if (i > 0u) putchar(',');
-            putchar('{');
-            json_kv_s("category", cat_name(m->category), false);
-            json_kv_s("kind", kind_name(m->kind), true);
-            json_kv_s("name", arena_str(&db.arena, m->name_off), true);
-            json_kv_s("file", arena_str(&db.arena, m->file_off), true);
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    putchar('{'); json_kv_s("query", query, false); json_kv_s("root", root, true);
+    printf(",\"total_matches\":%zu,\"shown\":%zu,\"limit\":%u,\"scan_ms\":%.2f,\"matches\":[",
+           db.total_matches, shown, limit, scan_ms);
+    for (size_t i = 0u; i < shown; i++) {
+        const idx_match_t *m = &db.matches[i];
+        if (i > 0u) putchar(',');
+        putchar('{');
+        json_kv_s("category", cat_name(m->category), false);
+        json_kv_s("kind", kind_name(m->kind), true);
+        json_kv_s("name", arena_str(&db.arena, m->name_off), true);
+        json_kv_s("file", arena_str(&db.arena, m->file_off), true);
+        if (json) {
             if (m->category == 0u) {
                 printf(",\"start_line\":%u,\"end_line\":%u", m->line, m->end_line);
                 if (m->kind == KIND_FUNCTION) printf(",\"static\":%s", m->is_static ? "true" : "false");
@@ -933,26 +935,16 @@ static int run_find(const char *query, const char *root, bool json, uint32_t lim
                 json_kv_s("enclosing_widget", arena_str(&db.arena, m->widget_off), true);
                 json_kv_s("snippet", arena_str(&db.arena, m->snippet_off), true);
             }
-            putchar('}');
+        } else {
+            printf(",\"line\":%u,\"end\":%u", m->line, m->end_line);
+            json_kv_s("fn", arena_str(&db.arena, m->fn_off), true);
+            json_kv_s("widget", arena_str(&db.arena, m->widget_off), true);
+            json_kv_s("snippet", arena_str(&db.arena, m->snippet_off), true);
         }
-        printf("]}\n");
-    } else {
-        printf("igni index find \"%s\" (%s): %zu matches (showing %zu) [%.2f ms]\n",
-               query, root, db.total_matches, shown, scan_ms);
-        for (size_t i = 0u; i < shown; i++) {
-            const idx_match_t *m = &db.matches[i];
-            if (m->category == 0u) {
-                printf("  [def:%-8s] %-32s %s:%u..%u\n", kind_name(m->kind),
-                       arena_str(&db.arena, m->name_off), arena_str(&db.arena, m->file_off), m->line, m->end_line);
-            } else {
-                const char *fn = arena_str(&db.arena, m->fn_off), *wg = arena_str(&db.arena, m->widget_off);
-                printf("  [%-9s] %s:%u", cat_name(m->category), arena_str(&db.arena, m->file_off), m->line);
-                if (fn[0]) printf(" in %s (L%u..%u)", fn, m->fn_start, m->fn_end);
-                if (wg[0]) printf(" [%s]", wg);
-                printf("  %s\n", arena_str(&db.arena, m->snippet_off));
-            }
-        }
+        putchar('}');
     }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
     db_free(&db);
     return 0;
 }

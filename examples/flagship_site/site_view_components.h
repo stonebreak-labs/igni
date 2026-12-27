@@ -3,6 +3,7 @@
 
 #include "site_state.h"
 #include "site_benchmarks_data.h"
+#include "site_data/site_copy_blob_z.h"
 #include "site_music_viz.h"
 #if !defined(IG_WASM_CHUNK_SHADER_PG) && !defined(IG_WASM_CHUNK_AI_CHAT) && !defined(IG_WASM_CHUNK_V5_COMP)
 #include "site_view_components_v4.h"

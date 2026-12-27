@@ -79,24 +79,8 @@ typedef struct {
 
 /* ==================== Small Utilities ==================== */
 
-static double bld_now_ms(void) {
-    struct timespec ts;
-    clock_gettime(CLOCK_MONOTONIC, &ts);
-    return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
-}
-
-static void bld_json_str(FILE *fp, const char *s) {
-    fputc('"', fp);
-    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-        if (*p == '"' || *p == '\\') { fputc('\\', fp); fputc((int)*p, fp); }
-        else if (*p == '\n')         fputs("\\n", fp);
-        else if (*p == '\r')         fputs("\\r", fp);
-        else if (*p == '\t')         fputs("\\t", fp);
-        else if (*p < 0x20u)         fprintf(fp, "\\u%04x", (unsigned)*p);
-        else                         fputc((int)*p, fp);
-    }
-    fputc('"', fp);
-}
+static double bld_now_ms(void) { return ig_tool_now_ms(); }
+static void bld_json_str(FILE *fp, const char *s) { ig_tool_json_fstr(fp, s); }
 
 static void bld_argv_free(bld_argv_t *a) {
     for (size_t i = 0u; i < a->count; i++) {
@@ -225,51 +209,11 @@ static void bld_sanitize_ident(const char *stem, char *out, size_t cap) {
 }
 
 static bool bld_find_in_path(const char *prog, char *out, size_t cap) {
-    if (!prog || !prog[0]) return false;
-    if (strchr(prog, '/') != NULL) {
-        if (access(prog, X_OK) == 0) {
-            if (out) snprintf(out, cap, "%s", prog);
-            return true;
-        }
-        return false;
-    }
-    const char *path = getenv("PATH");
-    if (!path || !path[0]) path = "/usr/local/bin:/usr/bin:/bin";
-    const char *p = path;
-    while (*p) {
-        const char *col = strchr(p, ':');
-        size_t dlen = col ? (size_t)(col - p) : strlen(p);
-        if (dlen > 0u && dlen + strlen(prog) + 2u < BLD_PATH_CAP) {
-            char cand[BLD_PATH_CAP];
-            memcpy(cand, p, dlen);
-            cand[dlen] = '/';
-            strcpy(cand + dlen + 1u, prog);
-            if (access(cand, X_OK) == 0) {
-                if (out) snprintf(out, cap, "%s", cand);
-                return true;
-            }
-        }
-        if (!col) break;
-        p = col + 1;
-    }
-    return false;
+    return ig_tool_find_in_path(prog, out, cap);
 }
 
 static uint8_t *bld_read_file_all(const char *path, size_t max_bytes, size_t *out_len) {
-    if (out_len) *out_len = 0u;
-    FILE *fp = fopen(path, "rb");
-    if (!fp) return NULL;
-    if (fseek(fp, 0, SEEK_END) != 0) { fclose(fp); return NULL; }
-    long sz = ftell(fp);
-    if (sz < 0L || (size_t)sz > max_bytes) { fclose(fp); return NULL; }
-    rewind(fp);
-    uint8_t *buf = (uint8_t *)malloc((size_t)sz + 1u);
-    if (!buf) { fclose(fp); return NULL; }
-    size_t rd = (sz > 0L) ? fread(buf, 1u, (size_t)sz, fp) : 0u;
-    fclose(fp);
-    buf[rd] = '\0';
-    if (out_len) *out_len = rd;
-    return buf;
+    return ig_tool_read_file(path, max_bytes, out_len);
 }
 
 static bool bld_file_contains(const char *path, const char *needle) {
@@ -422,10 +366,17 @@ static bool bld_pkg_exists(const char *pkg) {
 }
 
 static void bld_push_common_incs(bld_argv_t *a, const bld_sdk_t *sdk, const bld_opts_t *opts,
-                                 bool has_sh_dir, const char *build_inc, const char *sh_inc) {
+                                 const char *proj_dir, bool has_sh_dir,
+                                 const char *build_inc, const char *sh_inc) {
     if (has_sh_dir) {
         bld_argv_push_fmt(a, "-I", build_inc);
         bld_argv_push_fmt(a, "-I", sh_inc);
+    }
+    if (proj_dir && proj_dir[0]) {
+        bld_argv_push_fmt(a, "-I", proj_dir);
+        char pinc[BLD_PATH_CAP];
+        snprintf(pinc, sizeof(pinc), "%.900s/include", proj_dir);
+        if (bld_dir_exists(pinc)) bld_argv_push_fmt(a, "-I", pinc);
     }
     for (size_t i = 0u; i < opts->extra_inc_count; i++) {
         bld_argv_push_fmt(a, "-I", opts->extra_incs[i]);

@@ -305,13 +305,40 @@ static void ensure_parent_dir(const char *path) {
     (void)mkdir(tmp, 0755);
 }
 
+static void cs_composite_over_backdrop(audit_img_t *fg, const audit_img_t *bg) {
+    if (!fg || !fg->rgba || !bg || !bg->rgba || bg->w == 0u || bg->h == 0u) return;
+    for (uint32_t y = 0u; y < fg->h; y++) {
+        uint32_t by = (uint32_t)(((uint64_t)y * bg->h) / fg->h);
+        if (by >= bg->h) by = bg->h - 1u;
+        for (uint32_t x = 0u; x < fg->w; x++) {
+            uint8_t *p = fg->rgba + ((size_t)y * fg->w + x) * 4u;
+            uint32_t a = p[3];
+            if (a >= 255u) continue;
+            uint32_t bx = (uint32_t)(((uint64_t)x * bg->w) / fg->w);
+            if (bx >= bg->w) bx = bg->w - 1u;
+            const uint8_t *bp = bg->rgba + ((size_t)by * bg->w + bx) * 4u;
+            uint32_t inv = 255u - a;
+            p[0] = (uint8_t)((p[0] * a + bp[0] * inv + 127u) / 255u);
+            p[1] = (uint8_t)((p[1] * a + bp[1] * inv + 127u) / 255u);
+            p[2] = (uint8_t)((p[2] * a + bp[2] * inv + 127u) / 255u);
+            p[3] = 255u;
+        }
+    }
+}
+
 static bool compose_contact_sheet(const char *out_path, const cs_tile_t *tiles, int ntiles,
-                                  const char *banner, bool overall_ok) {
+                                  const char *banner, bool overall_ok,
+                                  const char *backdrop_path) {
     if (!out_path || !out_path[0] || !tiles || ntiles <= 0) return false;
+
+    audit_img_t bg = { 0 };
+    if (backdrop_path && backdrop_path[0]) {
+        (void)ig_minipng_read_rgba(backdrop_path, &bg.w, &bg.h, &bg.rgba);
+    }
 
     audit_img_t *imgs = (audit_img_t *)calloc((size_t)ntiles, sizeof(audit_img_t));
     int *valid_idx = (int *)calloc((size_t)ntiles, sizeof(int));
-    if (!imgs || !valid_idx) { free(imgs); free(valid_idx); return false; }
+    if (!imgs || !valid_idx) { free(bg.rgba); free(imgs); free(valid_idx); return false; }
 
     int nvalid = 0;
     uint32_t tile_w = 520u;
@@ -320,6 +347,7 @@ static bool compose_contact_sheet(const char *out_path, const cs_tile_t *tiles, 
         if (!tiles[i].path[0]) continue;
         if (ig_minipng_read_rgba(tiles[i].path, &imgs[nvalid].w, &imgs[nvalid].h, &imgs[nvalid].rgba) &&
             imgs[nvalid].w > 0u && imgs[nvalid].h > 0u && imgs[nvalid].rgba) {
+            if (bg.rgba) cs_composite_over_backdrop(&imgs[nvalid], &bg);
             uint32_t tw = imgs[nvalid].w > 540u ? 520u : imgs[nvalid].w;
             if (nvalid == 0) tile_w = tw;
             uint32_t th = (uint32_t)(((uint64_t)imgs[nvalid].h * tile_w + imgs[nvalid].w / 2u) / imgs[nvalid].w);
@@ -328,6 +356,7 @@ static bool compose_contact_sheet(const char *out_path, const cs_tile_t *tiles, 
             nvalid++;
         }
     }
+    free(bg.rgba);
     if (nvalid == 0) {
         free(imgs);
         free(valid_idx);
@@ -468,7 +497,8 @@ static int audit_finalize_overlays(const route_result_t *results, int nroutes,
 
 static bool audit_build_contact_sheet(const char *contact_sheet, const route_result_t *results,
                                       int nroutes, const overlay_capture_t *global_ovs,
-                                      int global_ov_count, const audit_summary_t *sum) {
+                                      int global_ov_count, const audit_summary_t *sum,
+                                      const char *backdrop_path) {
     cs_tile_t tiles[MAX_ROUTES * 2 + MAX_GLOBAL_OVERLAYS + 8];
     int ntiles = 0;
     const int max_tiles = (int)(sizeof(tiles) / sizeof(tiles[0]));
@@ -511,7 +541,7 @@ static bool audit_build_contact_sheet(const char *contact_sheet, const route_res
              nroutes, nroutes == 1 ? "" : "S",
              global_ov_count, global_ov_count == 1 ? "" : "S",
              sum->total_defects, sum->total_defects == 1 ? "" : "S");
-    return compose_contact_sheet(contact_sheet, tiles, ntiles, banner, sum->all_ok);
+    return compose_contact_sheet(contact_sheet, tiles, ntiles, banner, sum->all_ok, backdrop_path);
 }
 
 static void audit_emit_json_report(const char *bin_path, const char *size_str,
@@ -615,51 +645,5 @@ static void audit_emit_json_report(const char *bin_path, const char *size_str,
     printf("}\n");
 }
 
-static void audit_emit_text_report(bool explore_mode, const route_result_t *results, int nroutes,
-                                   const char *contact_sheet, bool contact_sheet_written,
-                                   int global_ov_count, const audit_summary_t *sum) {
-    for (int i = 0; i < nroutes; i++) {
-        if (explore_mode) {
-            printf("  [%s] route=%-24s issues=%d roundtrip=%.4f%% (max_delta=%d) flicker=%d tab=%d ctrls=%d ovl=%d defects=%d%s%s\n",
-                   results[i].ok ? "PASS" : "FAIL",
-                   results[i].route, results[i].issue_count,
-                   results[i].roundtrip_pct, results[i].roundtrip_max_delta,
-                   results[i].flicker_frames,
-                   results[i].tab_visited, results[i].controls_tested,
-                   results[i].overlays_tested, results[i].defect_count,
-                   results[i].error[0] ? " err=" : "",
-                   results[i].error);
-            for (int j = 0; j < results[i].defect_count; j++) {
-                const explore_defect_t *d = &results[i].defects[j];
-                printf("      * [WCAG %s | %s] %s (%s): %s%s%s\n",
-                       d->wcag_sc, d->rule, d->control, d->path, d->message,
-                       d->screenshot[0] ? " -> " : "", d->screenshot);
-            }
-        } else {
-            printf("  [%s] route=%-18s issues=%d roundtrip=%.4f%% (max_delta=%d, D<->L=%.1f%%) flicker=%d%s%s\n",
-                   results[i].ok ? "PASS" : "FAIL",
-                   results[i].route, results[i].issue_count,
-                   results[i].roundtrip_pct, results[i].roundtrip_max_delta,
-                   results[i].dark_light_pct,
-                   results[i].flicker_frames,
-                   results[i].error[0] ? " err=" : "",
-                   results[i].error);
-        }
-    }
-    if (contact_sheet_written) {
-        printf("  contact_sheet: %s (%d overlay%s captured)\n",
-               contact_sheet, global_ov_count, global_ov_count == 1 ? "" : "s");
-    }
-    if (explore_mode) {
-        printf("igni audit --explore: %s (%d route%s, controls=%d, overlays=%d, defects=%d, max_roundtrip=%.4f%%, max_delta=%d, flicker=%d)\n",
-               sum->all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
-               sum->total_controls, sum->total_overlays, sum->total_defects,
-               sum->max_rt_pct, sum->max_rt_delta, sum->total_flicker);
-    } else {
-        printf("igni audit: %s (%d route%s, issues=%d, max_roundtrip=%.4f%%, max_delta=%d, flicker=%d)\n",
-               sum->all_ok ? "PASS" : "FAIL", nroutes, nroutes == 1 ? "" : "s",
-               sum->total_issues, sum->max_rt_pct, sum->max_rt_delta, sum->total_flicker);
-    }
-}
 
 #endif /* IGNI_AUDIT_SHEET_H */

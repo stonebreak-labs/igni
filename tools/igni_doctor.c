@@ -14,6 +14,7 @@
 #define _POSIX_C_SOURCE 200809L
 
 #include "igni_cmds.h"
+#include "igni_toon.h"
 
 #include <ctype.h>
 #include <dirent.h>
@@ -54,35 +55,7 @@ static void add_check(const char *name, bool ok, bool required, const char *deta
 }
 
 static bool find_in_path(const char *exe, char *out_path, size_t cap) {
-    if (!exe || !exe[0]) return false;
-    if (strchr(exe, '/')) {
-        if (access(exe, X_OK) == 0) {
-            snprintf(out_path, cap, "%s", exe);
-            return true;
-        }
-        return false;
-    }
-    const char *path = getenv("PATH");
-    if (!path) path = "/usr/local/bin:/usr/bin:/bin";
-    const char *p = path;
-    while (*p) {
-        const char *colon = strchr(p, ':');
-        size_t dlen = colon ? (size_t)(colon - p) : strlen(p);
-        char cand[512];
-        if (dlen == 0u) {
-            snprintf(cand, sizeof(cand), "./%s", exe);
-        } else {
-            if (dlen > 400u) dlen = 400u;
-            snprintf(cand, sizeof(cand), "%.*s/%s", (int)dlen, p, exe);
-        }
-        if (access(cand, X_OK) == 0) {
-            snprintf(out_path, cap, "%.*s", (int)(cap > 0u ? cap - 1u : 0u), cand);
-            return true;
-        }
-        if (!colon) break;
-        p = colon + 1;
-    }
-    return false;
+    return ig_tool_find_in_path(exe, out_path, cap);
 }
 
 static bool has_vulkan_icd(char *detail, size_t cap) {
@@ -367,54 +340,38 @@ int igni_cmd_doctor(int argc, char **argv) {
     }
     bool overall_ok = req_ok && (!wasm_dir || g_drift_count == 0);
 
-    if (json) {
-        printf("{\"ok\":%s,\"version\":\"" IGNI_VERSION "\",\"toolchain_ok\":%s,\"wasm_checked\":%s,",
-               overall_ok ? "true" : "false",
-               req_ok ? "true" : "false",
-               wasm_dir ? "true" : "false");
-        if (wasm_dir) {
-            printf("\"wasm_dir\":");
-            json_str(wasm_dir);
-            putchar(',');
-        }
-        printf("\"issue_count\":%d,\"checks\":[", g_drift_count);
-        for (int i = 0; i < g_check_count; i++) {
-            if (i > 0) putchar(',');
-            printf("{\"name\":"); json_str(g_checks[i].name);
-            printf(",\"ok\":%s,\"required\":%s,\"detail\":",
-                   g_checks[i].ok ? "true" : "false",
-                   g_checks[i].required ? "true" : "false");
-            json_str(g_checks[i].detail);
-            putchar('}');
-        }
-        printf("],\"issues\":[");
-        for (int i = 0; i < g_drift_count; i++) {
-            if (i > 0) putchar(',');
-            printf("{\"file\":"); json_str(g_drift[i].file);
-            printf(",\"line\":%d,\"kind\":", g_drift[i].line);
-            json_str(g_drift[i].kind);
-            printf(",\"detail\":"); json_str(g_drift[i].detail);
-            putchar('}');
-        }
-        printf("]}\n");
-    } else {
-        printf("Igni " IGNI_VERSION_TAG " Doctor\n\nToolchain:\n");
-        for (int i = 0; i < g_check_count; i++) {
-            printf("  [%-4s] %-22s %s\n",
-                   g_checks[i].ok ? "OK" : (g_checks[i].required ? "FAIL" : "WARN"),
-                   g_checks[i].name, g_checks[i].detail);
-        }
-        if (wasm_dir) {
-            printf("\nWebAssembly & Web-Shell Health (%s): %s (%d issue%s)\n",
-                   wasm_dir,
-                   g_drift_count == 0 ? "PASS" : "FAIL",
-                   g_drift_count, g_drift_count == 1 ? "" : "s");
-            for (int i = 0; i < g_drift_count; i++) {
-                printf("  %s:%d [%s] %s\n",
-                       g_drift[i].file, g_drift[i].line, g_drift[i].kind, g_drift[i].detail);
-            }
-        }
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":%s,\"version\":\"" IGNI_VERSION "\",\"toolchain_ok\":%s,\"wasm_checked\":%s,",
+           overall_ok ? "true" : "false",
+           req_ok ? "true" : "false",
+           wasm_dir ? "true" : "false");
+    if (wasm_dir) {
+        printf("\"wasm_dir\":");
+        json_str(wasm_dir);
+        putchar(',');
     }
+    printf("\"issue_count\":%d,\"checks\":[", g_drift_count);
+    for (int i = 0; i < g_check_count; i++) {
+        if (i > 0) putchar(',');
+        printf("{\"name\":"); json_str(g_checks[i].name);
+        printf(",\"ok\":%s,\"required\":%s,\"detail\":",
+               g_checks[i].ok ? "true" : "false",
+               g_checks[i].required ? "true" : "false");
+        json_str(g_checks[i].detail);
+        putchar('}');
+    }
+    printf("],\"issues\":[");
+    for (int i = 0; i < g_drift_count; i++) {
+        if (i > 0) putchar(',');
+        printf("{\"file\":"); json_str(g_drift[i].file);
+        printf(",\"line\":%d,\"kind\":", g_drift[i].line);
+        json_str(g_drift[i].kind);
+        printf(",\"detail\":"); json_str(g_drift[i].detail);
+        putchar('}');
+    }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
 
     return overall_ok ? 0 : 1;
 }

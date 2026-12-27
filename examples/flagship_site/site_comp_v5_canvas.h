@@ -254,7 +254,7 @@ static void cw_mount_playground_canvas_2d(ig_ctx_t *ctx, site_app_t *app, bool c
 
     CARD(
         .title    = "Interactive Node & Signal Graph (IG_CANVAS_2D + ig_viewport_2d_t)",
-        .subtitle = "Streams shadows, gradients, cubic Bezier cables, dashed active paths, shaped text, and hit regions straight into ig_render_plan_t with 0 per-frame heap allocations.",
+        .subtitle = SC_GET_ARR(cw_copy)[43],
         .elev     = IG_ELEV_2,
         .gap      = rem(0.75f)
     ) {

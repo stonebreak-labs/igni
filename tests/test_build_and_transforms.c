@@ -296,7 +296,7 @@ static void test_workbench_shaders_tab(void) {
     char out[16384];
     for (int i = 0; i < 80; i++) {
         if (access(sock, F_OK) == 0) {
-            char *pav[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"ping", NULL };
+            char *pav[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"ping", NULL };
             if (run_cmd_capture(pav, out, sizeof(out)) == 0 && strstr(out, "\"ok\":true") != NULL) {
                 ready = true;
                 break;
@@ -309,7 +309,7 @@ static void test_workbench_shaders_tab(void) {
 
     if (ready) {
         /* 1. List registered shaders */
-        char *av_list[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"shaders", NULL };
+        char *av_list[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"shaders", NULL };
         int rc = run_cmd_capture(av_list, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL, "ctl shaders returns ok:true");
         CHECK(strstr(out, "\"count\":0") == NULL && strstr(out, "\"shaders\":[{") != NULL,
@@ -317,7 +317,7 @@ static void test_workbench_shaders_tab(void) {
         CHECK(strstr(out, "\"isolated\":false") != NULL, "initial isolated == false");
 
         /* 2. Isolate shader 0 (opens Shaders tab + Isolated Stage) */
-        char *av_iso[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"shader-isolate", (char *)"0", NULL };
+        char *av_iso[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"shader-isolate", (char *)"0", NULL };
         rc = run_cmd_capture(av_iso, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"isolated\":true") != NULL,
               "ctl shader-isolate 0 switches to Isolated Stage");
@@ -327,42 +327,42 @@ static void test_workbench_shaders_tab(void) {
         CHECK(rc == 0 && strstr(out, "\"isolated\":true") != NULL, "ctl shaders reflects isolated:true");
 
         /* 4. Live uniform parameter update */
-        char *av_param[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_param[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                              (char *)"shader-param", (char *)"0", (char *)"0", (char *)"0.75", NULL };
         rc = run_cmd_capture(av_param, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "0.75") != NULL,
               "ctl shader-param updates uniform live");
 
         /* 5. DRS scale adjustment & reset */
-        char *av_drs1[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_drs1[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                             (char *)"shader-drs", (char *)"0.50", NULL };
         rc = run_cmd_capture(av_drs1, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"drs_scale\":0.50") != NULL, "ctl shader-drs 0.50 updates scale");
 
-        char *av_drs0[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_drs0[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                             (char *)"shader-drs", (char *)"off", NULL };
         rc = run_cmd_capture(av_drs0, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"drs_scale\":1.00") != NULL, "ctl shader-drs off restores 1.00");
 
         /* 6. Adversarial: malformed GLSL in Workbench Shader Studio + rapid isolate toggle + out-of-range args */
-        char *av_ed[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_ed[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                           (char *)"click-label", (char *)"Live GLSL 450 shader source editor", NULL };
         (void)run_cmd_capture(av_ed, out, sizeof(out));
-        char *av_ty[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_ty[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                           (char *)"type", (char *)"BROKEN_GLSL_TOKEN !!!\n", NULL };
         (void)run_cmd_capture(av_ty, out, sizeof(out));
-        char *av_ap[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_ap[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                           (char *)"click-label", (char *)"Compile and hot-apply edited GLSL shader", NULL };
         rc = run_cmd_capture(av_ap, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL,
               "Workbench Shader Studio survives malformed GLSL Apply Live without crashing");
 
-        char *av_bad_iso[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_bad_iso[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                                (char *)"shader-isolate", (char *)"9999", NULL };
         rc = run_cmd_capture(av_bad_iso, out, sizeof(out));
         CHECK(strstr(out, "\"ok\":false") != NULL, "ctl shader-isolate 9999 returns clean error");
 
-        char *av_bad_par[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_bad_par[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                                (char *)"shader-param", (char *)"0", (char *)"99", (char *)"1.0", NULL };
         rc = run_cmd_capture(av_bad_par, out, sizeof(out));
         CHECK(strstr(out, "\"ok\":false") != NULL, "ctl shader-param out-of-range index returns clean error");
@@ -370,7 +370,7 @@ static void test_workbench_shaders_tab(void) {
         /* Rapid isolate toggle stress (5 cycles) */
         bool rapid_ok = true;
         for (int cyc = 0; cyc < 5; cyc++) {
-            char *av_off_r[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+            char *av_off_r[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                                  (char *)"shader-isolate", (char *)"off", NULL };
             if (run_cmd_capture(av_off_r, out, sizeof(out)) != 0 || !strstr(out, "\"isolated\":false")) rapid_ok = false;
             if (run_cmd_capture(av_iso, out, sizeof(out)) != 0 || !strstr(out, "\"isolated\":true")) rapid_ok = false;
@@ -378,12 +378,12 @@ static void test_workbench_shaders_tab(void) {
         CHECK(rapid_ok, "Workbench rapid shader-isolate toggle (5 cycles) stays responsive");
 
         /* 7. Return to In-Context */
-        char *av_off[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock,
+        char *av_off[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock,
                            (char *)"shader-isolate", (char *)"off", NULL };
         rc = run_cmd_capture(av_off, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"isolated\":false") != NULL, "ctl shader-isolate off restores In-Context");
 
-        char *av_q[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"quit", NULL };
+        char *av_q[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"quit", NULL };
         (void)run_cmd_capture(av_q, out, sizeof(out));
     }
 
@@ -1207,7 +1207,7 @@ static void test_workbench_app_dir_auto_build(void) {
     bool ready = false;
     for (int i = 0; i < 100; i++) {
         if (access(sock, F_OK) == 0) {
-            char *pav[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"ping", NULL };
+            char *pav[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"ping", NULL };
             if (run_cmd_capture(pav, out, sizeof(out)) == 0 && strstr(out, "\"ok\":true") != NULL) {
                 ready = true;
                 break;
@@ -1219,18 +1219,18 @@ static void test_workbench_app_dir_auto_build(void) {
     CHECK(ready, "igni workbench <app_dir> ctl socket ready");
 
     if (ready) {
-        char *av_st[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"workbench-status", NULL };
+        char *av_st[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"workbench-status", NULL };
         int rc = run_cmd_capture(av_st, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"reload_gen\":1") != NULL && strstr(out, "\"has_error\":false") != NULL &&
               strstr(out, "Hot-Reload Demo") != NULL,
               "igni workbench <app_dir> initially auto-builds and loads module (reload_gen:1)");
 
-        char *av_rl[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"reload", NULL };
+        char *av_rl[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"reload", NULL };
         rc = run_cmd_capture(av_rl, out, sizeof(out));
         CHECK(rc == 0 && strstr(out, "\"ok\":true") != NULL && strstr(out, "\"reload_gen\":2") != NULL,
               "igni ctl reload triggers auto-build and hot-reloads to reload_gen:2");
 
-        char *av_q[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--sock", sock, (char *)"quit", NULL };
+        char *av_q[] = { (char *)"./bin/igni", (char *)"ctl", (char *)"--json", (char *)"--sock", sock, (char *)"quit", NULL };
         (void)run_cmd_capture(av_q, out, sizeof(out));
     }
 
