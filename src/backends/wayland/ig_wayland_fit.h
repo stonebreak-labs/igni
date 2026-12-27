@@ -186,6 +186,10 @@ static ig_wl_fit_status_t wl_fit_apply_before_render(ig_wl_backend_t *be, ig_wl_
             else want_h = w->fit_clamp_h;
         }
         target_h = want_h;
+        if (be->set_win_edge_scroll_fn) {
+            bool overflow_y = (nat_h > (float)target_h + 0.5f);
+            be->set_win_edge_scroll_fn(be->ctx, w->handle, overflow_y);
+        }
     }
 
     w->fit_dirty = false;
@@ -242,6 +246,7 @@ bool ig_wl_win_set_fit_content(ig_wl_backend_t *be, ig_win_t win,
     w->fit_dirty         = (fit_w || fit_h);
     if (w->fit_dirty) {
         be->measure_win_content_fn = ig_layout_measure_win_content;
+        be->set_win_edge_scroll_fn = ig_layout_set_win_edge_scroll;
     }
     if (w->fit_dirty && be->ctx) {
         ig_node_t root = ig_win_root(be->ctx, win);

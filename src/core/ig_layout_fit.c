@@ -348,3 +348,23 @@ void ig_layout_measure_win_content(const ig_ctx_t *ctx, ig_win_t win,
     if (out_w) *out_w = res_w;
     if (out_h) *out_h = res_h;
 }
+
+void ig_layout_set_win_edge_scroll(ig_ctx_t *ctx, ig_win_t win, bool enable_y) {
+    uint32_t widx = 0u, ridx = 0u;
+    if (!ig_win_resolve(ctx, win, &widx)) return;
+    if (!ig_node_resolve(ctx, ctx->wins.root[widx], &ridx)) return;
+    uint8_t bits = (uint8_t)(IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW);
+    bool cur = (ctx->nodes.layout_hot[ridx].flags & IG_LH_SCROLL_Y) != 0u;
+    if (cur == enable_y) return;
+    if (enable_y) {
+        ctx->nodes.layout_hot[ridx].flags |= bits;
+    } else {
+        ctx->nodes.layout_hot[ridx].flags &= (uint8_t)~bits;
+        ctx->nodes.layout_out[ridx].scroll_y        = 0.0f;
+        ctx->nodes.layout_out[ridx].scroll_target_y = 0.0f;
+        ctx->nodes.layout_out[ridx].gutter_r        = 0.0f;
+    }
+    ctx->nodes.layout_out[ridx].measure_valid = false;
+    ctx->nodes.layout_out[ridx].place_valid   = false;
+    ig_node_mark_dirty(ctx, ctx->wins.root[widx], IG_DIRTY_LAYOUT | IG_DIRTY_PAINT);
+}

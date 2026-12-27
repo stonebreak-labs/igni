@@ -557,14 +557,49 @@ typedef struct {
 ig_node_t ig_build_drawer(ig_ctx_t *ctx, const ig_drawer_t *spec);
 
 typedef struct {
-    ig_node_t  anchor;
-    ig_side_t  side;     /* default IG_SIDE_BOTTOM */
-    ig_sig_t   open;     /* bool reactive signal */
-    ig_len_t   max_w;    /* default 20rem */
-    const char *a11y_label;
+    ig_node_t        anchor;
+    const ig_node_t *exclude_roots; /* optional extra trigger roots skipped by outside-click dismiss */
+    uint32_t         exclude_count;
+    ig_side_t        side;          /* default IG_SIDE_BOTTOM */
+    ig_align_t       align;         /* default IG_START; IG_CENTER centers under bar pills, IG_END right-aligns */
+    float            offset_px;     /* gap from anchor in px (default 6.0f unless offset_set) */
+    float            radius_rem;    /* optional corner radius override (also clips edge-scrolled frameless cards) */
+    ig_sig_t         open;          /* bool reactive signal */
+    ig_len_t         w;             /* explicit width (e.g. rem(22.75f)) or IG_LEN_AUTO */
+    ig_len_t         h;             /* IG_LEN_AUTO (default = expand-first, scroll-at-edge) or explicit height */
+    ig_len_t         max_w;         /* default 20rem when both w and max_w are IG_LEN_AUTO */
+    ig_len_t         max_h;         /* optional explicit max height */
+    ig_edges_t       pad;           /* custom padding (default 0.85rem when framed, 0 when frameless) */
+    ig_len_t         gap;           /* custom vertical gap (default 0.5rem when framed, 0 when frameless) */
+    bool             frameless;     /* true = omit outer card bg/border/padding/shadow */
+    bool             pad_set;       /* true = honor explicit 0 padding on framed popover */
+    bool             offset_set;    /* true = honor explicit 0.0f offset_px */
+    bool             auto_toggle;   /* true = wire click toggle on anchor automatically */
+    const char      *a11y_label;
 } ig_popover_t;
 
 ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec);
+
+typedef struct {
+    ig_node_t   anchor;
+    ig_side_t   side;         /* default IG_SIDE_BOTTOM */
+    ig_align_t  align;        /* default IG_CENTER */
+    float       offset_px;    /* gap from anchor in px (default 6.0f unless offset_set) */
+    uint32_t    delay_ms;     /* hover delay in ms (0 = default 420u) */
+    ig_sig_t    suppress_sig; /* optional bool signal: hides & suppresses hover card while true */
+    ig_sig_t    open_sig;     /* optional bool signal reflecting/controlling visibility */
+    ig_len_t    w;            /* optional explicit width */
+    ig_len_t    max_w;        /* default 20rem when both w and max_w are IG_LEN_AUTO */
+    ig_edges_t  pad;          /* default pad_xy_rem(0.75f, 0.55f) when framed, 0 when frameless */
+    ig_len_t    gap;          /* default rem(0.35f) when framed, 0 when frameless */
+    bool        frameless;    /* true = omit default popover frame */
+    bool        pad_set;      /* true = honor explicit 0 padding on framed hover card */
+    bool        offset_set;   /* true = honor explicit 0.0f offset_px */
+    bool        interactive;  /* false = IG_PE_NONE preview (default); true = pointer may enter card */
+    const char *a11y_label;
+} ig_hover_card_t;
+
+ig_node_t ig_build_hover_card(ig_ctx_t *ctx, const ig_hover_card_t *spec);
 
 /* Cascading Context Menu & Submenus */
 typedef struct ig_menu_item ig_menu_item_t;
@@ -700,6 +735,7 @@ ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 #define IG_MODAL(...)         IG_CONTAINER_SCOPE_(ig_build_modal, __VA_ARGS__)
 #define IG_DRAWER(...)        IG_CONTAINER_SCOPE_(ig_build_drawer, __VA_ARGS__)
 #define IG_POPOVER(...)       IG_CONTAINER_SCOPE_(ig_build_popover, __VA_ARGS__)
+#define IG_HOVER_CARD(...)    IG_CONTAINER_SCOPE_(ig_build_hover_card, __VA_ARGS__)
 
 #ifdef __cplusplus
 }

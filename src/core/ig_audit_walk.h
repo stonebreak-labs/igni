@@ -14,6 +14,109 @@ typedef struct {
     float input_outer_h;
 } ig_audit_clip_t;
 
+static bool ig_audit_len_is_explicit_zero(uint8_t u, float v) {
+    return (u == (uint8_t)IG_LEN_PX || u == (uint8_t)IG_LEN_REM || u == (uint8_t)IG_LEN_PCT) &&
+           v <= 0.5f;
+}
+
+static float ig_audit_max_flow_descendant_dim(const ig_ctx_t *ctx, uint32_t idx,
+                                              bool check_h, int depth) {
+    if (depth > 4) return 0.0f;
+    const ig_nodes_soa_t *n = &ctx->nodes;
+    float best = 0.0f;
+    for (uint32_t c = n->first_child[idx]; c != IG_INVALID_IDX; c = n->next_sib[c]) {
+        if (!n->alive[c] || ig_node_is_display_hidden(ctx, c)) continue;
+        if ((ig_node_a11y_states(ctx, c) & IG_A11Y_STATE_HIDDEN) != 0u) continue;
+        if (n->style_hot[c].opacity <= 0.05f) continue;
+        if (n->layout_hot[c].pos != (uint8_t)IG_POS_RELATIVE) continue;
+        const ig_layout_out_t *clo = &n->layout_out[c];
+        if (clo->rect.w > 4.0f && clo->rect.h > 4.0f) {
+            float d = check_h ? clo->rect.h : clo->rect.w;
+            if (d > best) best = d;
+        }
+        float sub = ig_audit_max_flow_descendant_dim(ctx, c, check_h, depth + 1);
+        if (sub > best) best = sub;
+    }
+    return best;
+}
+
+static void ig_audit_check_collapse_and_popout(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
+                                               ig_audit_clip_t clip, bool has_portal_bounds,
+                                               ig_rect_t portal_r, bool has_xf, bool is_disabled,
+                                               ig_audit_report_t *rep) {
+    if (has_xf || is_disabled) return;
+    const ig_nodes_soa_t  *n  = &ctx->nodes;
+    const ig_layout_hot_t *li = &n->layout_hot[idx];
+    const ig_layout_out_t *lo = &n->layout_out[idx];
+    const ig_style_hot_t  *st = &n->style_hot[idx];
+    if (st->opacity <= 0.05f) return;
+    ig_node_t h = ig_node_from_idx(ctx, idx);
+
+    if (n->kind[idx] == IG_NODE_BOX && pidx != IG_INVALID_IDX) {
+        const ig_layout_out_t *plo = &n->layout_out[pidx];
+        if (plo->rect.w > 4.0f && plo->rect.h > 4.0f) {
+            const ig_layout_ext_t *lx = ig_node_layout_ext_ro(ctx, idx);
+            bool zero_w = (lo->rect.w <= 0.5f) &&
+                          !ig_audit_len_is_explicit_zero(li->width_u, li->width_val) &&
+                          !(lx && ig_audit_len_is_explicit_zero((uint8_t)ig_len_unit(lx->max_w),
+                                                                ig_len_val(lx->max_w)));
+            bool zero_h = (lo->rect.h <= 0.5f) &&
+                          !ig_audit_len_is_explicit_zero(li->height_u, li->height_val) &&
+                          !(lx && ig_audit_len_is_explicit_zero((uint8_t)ig_len_unit(lx->max_h),
+                                                                ig_len_val(lx->max_h)));
+            if (zero_w || zero_h) {
+                float need = ig_audit_max_flow_descendant_dim(ctx, idx, zero_h, 0);
+                if (need > 4.0f) {
+                    char tag[32], msg[128];
+                    ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                    snprintf(msg, sizeof(msg),
+                             "Box '%s' collapsed to %.1fx%.1fpx while flow content needs %.1fpx %s",
+                             tag, (double)lo->rect.w, (double)lo->rect.h,
+                             (double)need, zero_h ? "height" : "width");
+                    ig_audit_push(rep, IG_AUDIT_ZERO_SIZE_CONTENT, h,
+                                  zero_h ? lo->rect.h : lo->rect.w, need, msg);
+                }
+            }
+        }
+    }
+
+    if ((li->flags & IG_LH_SCROLL_Y) != 0u && lo->rect.w > 0.5f && lo->rect.h > 0.5f) {
+        ig_a11y_role_t role  = ig_node_a11y_role(ctx, idx);
+        ig_a11y_role_t prole = (pidx != IG_INVALID_IDX) ? ig_node_a11y_role(ctx, pidx) : IG_A11Y_ROLE_NONE;
+        if (role != IG_A11Y_ROLE_LIST && role != IG_A11Y_ROLE_MENU &&
+            role != IG_A11Y_ROLE_TREE && role != IG_A11Y_ROLE_TEXTBOX &&
+            role != IG_A11Y_ROLE_COMBOBOX &&
+            prole != IG_A11Y_ROLE_LIST && prole != IG_A11Y_ROLE_MENU &&
+            prole != IG_A11Y_ROLE_COMBOBOX) {
+            uint16_t widx = n->window_idx[idx];
+            float win_h = (widx < ctx->wins.cap && ctx->wins.alive[widx]) ? ctx->wins.h[widx] : 900.0f;
+            float bound_w = has_portal_bounds ? portal_r.w : clip.win_w;
+            float bound_t = has_portal_bounds ? portal_r.y : 0.0f;
+            float bound_b = has_portal_bounds ? (portal_r.y + portal_r.h) : win_h;
+            float bound_h = bound_b - bound_t;
+            bool self_fl = (li->pos == (uint8_t)IG_POS_ANCHORED) ||
+                           (li->pos == (uint8_t)IG_POS_ABSOLUTE && st->z_index > 0);
+            bool par_fl  = (pidx != IG_INVALID_IDX) &&
+                           ((n->layout_hot[pidx].pos == (uint8_t)IG_POS_ANCHORED) ||
+                            (n->layout_hot[pidx].pos == (uint8_t)IG_POS_ABSOLUTE &&
+                             n->style_hot[pidx].z_index > 0)) &&
+                           (lo->rect.h >= n->layout_out[pidx].rect.h - 4.0f);
+            if ((self_fl || par_fl) && lo->rect.w < bound_w - 16.0f && lo->rect.h < bound_h * 0.75f) {
+                float over_y = lo->content_h - lo->rect.h;
+                float room_b = bound_b - (lo->rect.y + lo->rect.h);
+                if (over_y > 1.0f && over_y <= 64.0f && room_b > over_y + 32.0f) {
+                    char tag[32], msg[128];
+                    ig_audit_node_tag(ctx, idx, tag, sizeof(tag));
+                    snprintf(msg, sizeof(msg),
+                             "Popout '%s' scrolls vertically by %.1fpx despite %.0fpx free room below",
+                             tag, (double)over_y, (double)room_b);
+                    ig_audit_push(rep, IG_AUDIT_FIT_POPOUT_SCROLL, h, over_y, 0.0f, msg);
+                }
+            }
+        }
+    }
+}
+
 static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            const ig_tokens_t *tok,
                            ig_audit_clip_t clip, ig_rgba_t eff_bg,
@@ -58,6 +161,8 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
 
     /* Composite effective opaque background for WCAG contrast checking */
     ig_rgba_t cur_bg = ig_audit_resolve_node_bg(ctx, idx, eff_bg, tok);
+    ig_audit_check_collapse_and_popout(ctx, idx, pidx, clip, has_portal_bounds, portal_r,
+                                       has_xf, is_disabled, rep);
 
     /* 0a. Surface visual separation check (IG_AUDIT_SURFACE_UNSEPARATED):
      * Any visible, non-transparent IG_NODE_BOX acting as a distinct surface container must

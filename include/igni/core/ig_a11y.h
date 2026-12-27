@@ -153,7 +153,9 @@ typedef enum {
     IG_AUDIT_CLICK_CANCELLED,
     IG_AUDIT_TICK_LAYOUT_THRASH,
     IG_AUDIT_SHADER_BACKDROP_CONTRAST,
-    IG_AUDIT_BLANK_VECTOR_CANVAS
+    IG_AUDIT_BLANK_VECTOR_CANVAS,
+    IG_AUDIT_ZERO_SIZE_CONTENT,
+    IG_AUDIT_FIT_POPOUT_SCROLL
 } ig_audit_code_t;
 
 typedef struct {
@@ -187,6 +189,9 @@ bool       ig_a11y_dump_locators_json(const ig_ctx_t *ctx, ig_win_t win,
                                        const char *role_filter, uint64_t layout_passes,
                                        ig_str_buf_t *out);
 bool       ig_a11y_dump_scroll_info_json(const ig_ctx_t *ctx, ig_win_t win, ig_str_buf_t *out);
+bool       ig_a11y_dump_diagnose_json(const ig_ctx_t *ctx, ig_win_t win,
+                                       const char *route, uint64_t layout_passes,
+                                       ig_str_buf_t *out);
 ig_node_t ig_a11y_find_by_label(const ig_ctx_t *ctx, ig_win_t win, const char *label_substr);
 ig_node_t ig_a11y_find_by_label_exact(const ig_ctx_t *ctx, ig_win_t win, const char *exact_label);
 ig_node_t ig_a11y_find_focusable_by_label(const ig_ctx_t *ctx, ig_win_t win, const char *label, bool exact);

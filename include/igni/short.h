@@ -80,6 +80,7 @@
 #define MODAL(...)          IG_SH_CALL(IG_MODAL, ig_modal_t, __VA_ARGS__)
 #define DRAWER(...)         IG_SH_CALL(IG_DRAWER, ig_drawer_t, __VA_ARGS__)
 #define POPOVER(...)        IG_SH_CALL(IG_POPOVER, ig_popover_t, __VA_ARGS__)
+#define HOVER_CARD(...)     IG_SH_CALL(IG_HOVER_CARD, ig_hover_card_t, __VA_ARGS__)
 #define FORM_FIELD(...)     IG_SH_FORM_FIELD(__VA_ARGS__)
 
 /* ==================== Core Leaf & Component Builders ==================== */

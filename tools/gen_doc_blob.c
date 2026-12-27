@@ -94,10 +94,10 @@ static const site_doc_page_t k_extra_docs[3] = {
         .title        = "Workbench-First Live Co-Development (igni workbench)",
         .subtitle     = "Sub-2ms route-preserving .so hot-reload studio with Breakpoint/Zoom/Theme switches, Element Inspector, Figma-style Inline Review Comments, and Native A/B Review.",
         .badge        = "Studio",
-        .lead         = "Start every UI design, layout, component, and visual polish task inside `igni workbench` instead of editing blind. Humans and AI agents share the exact same live canvas over `--ctl-sock` with `< 2 ms` route-preserving `.so` hot-reloads, non-blocking `--detach --json` spawns, 5 `<igni/short.h>` app blueprints (`igni init --blueprint`), and side-by-side A/B Review (`Ctrl+Shift+A`, `ig_ab_register()`).",
-        .body_a       = "Toggle Breakpoints (`Full`/`XS`/`SM`/`MD`/`LG`), Zoom (`100%`/`125%`/`150%`), Dark/Light themes, the Element Inspector (`Ctrl+Shift+I`), and Figma-style Inline Review Comments (`Ctrl+Shift+C`). Universal Portal-Root Containment (`ig_node_set_portal_root()`) clamps every modal, drawer, popover, menu, tooltip, and toast cleanly inside the preview stage.",
-        .heading_b    = "Detached Live Studio, Blueprints & Inline Comment Loop",
-        .body_b       = "Scaffold full apps with `igni init my-app --blueprint <ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>`, launch a non-blocking live window with `igni workbench <app> --detach --json`, inspect open review pins with `igni ctl comments --open`, save edits for `< 2 ms` reload, audit, and resolve pins in place.",
+        .lead         = "Start UI layout and polish inside `igni workbench`. Humans and agents share the live canvas over `--ctl-sock` with `< 2 ms` `.so` hot-reloads, recursive `--watch`, `--detach --json`, 5 `<igni/short.h>` blueprints, and A/B Review (`ig_ab_register()`).",
+        .body_a       = "Toggle Breakpoints (`Full`/`XS`..`LG`), Zoom, Dark/Light themes, Inspector (`Ctrl+Shift+I`), and Review Pins (`Ctrl+Shift+C`). Universal Portal-Root Containment clamps every overlay cleanly inside the preview stage.",
+        .heading_b    = "Detached Live Studio & Single-Call Diagnostics",
+        .body_b       = "Scaffold apps with `igni init my-app --blueprint <name>`, spawn `igni workbench <app> --detach --json`, inspect layout/popouts/audit in one call via `igni ctl diagnose`, and resolve review pins live.",
         .code_title   = "workbench_loop.sh",
         .code_snippet =
             "# 1. Launch detached live Workbench (builds synchronously, waits for ctl ready, prints JSON pid/sock)\n"

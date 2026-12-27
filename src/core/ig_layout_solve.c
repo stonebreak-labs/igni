@@ -52,29 +52,45 @@ static void ig_layout_solve_anchored(ig_solve_env_t *env) {
 
         float avail_w = fmaxf(1.0f, bounds.w - margin * 2.0f);
         float avail_h = fmaxf(1.0f, bounds.h - margin * 2.0f);
+        bool auto_scr = (lx && (lx->anchor_flags & IG_ANCHOR_F_AUTO_SCROLL) != 0u);
+        if (auto_scr) {
+            uint8_t scr_bits = (uint8_t)(IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW | IG_LH_AUTO_GUTTER);
+            if ((n->layout_hot[idx].flags & scr_bits) != 0u || n->layout_out[idx].gutter_r > 0.0f) {
+                n->layout_hot[idx].flags &= (uint8_t)~scr_bits;
+                n->layout_out[idx].gutter_r      = 0.0f;
+                n->layout_out[idx].measure_valid = false;
+                n->layout_out[idx].place_valid   = false;
+            }
+        }
         ig_vec2_t ms = ig_measure_node_(env, idx, avail_w, avail_h);
-        float w = ig_clamp_axis_ext(ms.x, lx, true,  bounds.w, env->rem_px);
-        float h = ig_clamp_axis_ext(ms.y, lx, false, bounds.h, env->rem_px);
+        float w = ig_clamp_axis_ext(ms.x, lx, true, bounds.w, env->rem_px);
         float off = lx ? lx->anchor_offset_px : 0.0f;
         ig_side_t side = lx ? (ig_side_t)lx->anchor_side : IG_SIDE_BOTTOM;
         uint8_t a_align = lx ? lx->anchor_align : (uint8_t)IG_START;
         bool flip_clamp = (li->flags & IG_LH_FLIP_CLAMP) != 0u;
-        if (in_portal && flip_clamp) {
-            if (w > avail_w) w = avail_w;
-            if (h > avail_h) h = avail_h;
+        if (flip_clamp && w > avail_w) {
+            w = avail_w;
         }
+        if (w < ms.x - 0.5f && n->layout_hot[idx].height_u == (uint8_t)IG_LEN_AUTO) {
+            ms = ig_measure_node_(env, idx, w, avail_h);
+        }
+        float nat_h = ms.y;
+        float h = ig_clamp_axis_ext(nat_h, lx, false, bounds.h, env->rem_px);
 
         /* Smart portal/viewport flip if requested */
         float bx0 = bounds.x;
         float by0 = bounds.y;
         float bx1 = bounds.x + bounds.w;
         float by1 = bounds.y + bounds.h;
+        bool has_anchor_geom = (arect.w > 0.0f || arect.h > 0.0f || (lx && !ig_node_is_null(lx->anchor)));
+        float room_bot = (by1 - margin) - (arect.y + arect.h + off);
+        float room_top = (arect.y - off) - (by0 + margin);
         if (flip_clamp) {
             if (side == IG_SIDE_BOTTOM && (arect.y + arect.h + off + h > by1 - margin) &&
-                (arect.y - off - h >= by0 + margin)) {
+                ((arect.y - off - h >= by0 + margin) || (auto_scr && room_top > room_bot + 32.0f))) {
                 side = IG_SIDE_TOP;
             } else if (side == IG_SIDE_TOP && (arect.y - off - h < by0 + margin) &&
-                       (arect.y + arect.h + off + h <= by1 - margin)) {
+                       ((arect.y + arect.h + off + h <= by1 - margin) || (auto_scr && room_bot > room_top + 32.0f))) {
                 side = IG_SIDE_BOTTOM;
             } else if (side == IG_SIDE_RIGHT && (arect.x + arect.w + off + w > bx1 - margin) &&
                        (arect.x - off - w >= bx0 + margin)) {
@@ -83,6 +99,26 @@ static void ig_layout_solve_anchored(ig_solve_env_t *env) {
                        (arect.x + arect.w + off + w <= bx1 - margin)) {
                 side = IG_SIDE_RIGHT;
             }
+        }
+
+        if (auto_scr) {
+            float edge_h = avail_h;
+            if (flip_clamp && has_anchor_geom) {
+                if (side == IG_SIDE_BOTTOM && room_bot >= 64.0f)   edge_h = fminf(avail_h, room_bot);
+                else if (side == IG_SIDE_TOP && room_top >= 64.0f) edge_h = fminf(avail_h, room_top);
+            }
+            if (flip_clamp && h > edge_h) h = edge_h;
+            if (nat_h > h + 0.5f) {
+                uint8_t add_f = (uint8_t)(IG_LH_SCROLL_Y | IG_LH_CLIP_OVERFLOW);
+                if (!(lx->anchor_flags & IG_ANCHOR_F_NO_GUTTER)) add_f |= (uint8_t)IG_LH_AUTO_GUTTER;
+                n->layout_hot[idx].flags |= add_f;
+                n->layout_out[idx].place_valid = false;
+            } else {
+                n->layout_out[idx].scroll_y        = 0.0f;
+                n->layout_out[idx].scroll_target_y = 0.0f;
+            }
+        } else if (in_portal && flip_clamp) {
+            if (h > avail_h) h = avail_h;
         }
 
         float px = arect.x, py = arect.y;

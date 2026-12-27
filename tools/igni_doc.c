@@ -140,27 +140,7 @@ static const char *api_kind_name(uint8_t k) {
 
 /* ==================== JSON & Case-Insensitive Helpers ==================== */
 
-static void json_str(const char *s) {
-    putchar('"');
-    if (s) {
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-            switch (*p) {
-                case '"':  fputs("\\\"", stdout); break;
-                case '\\': fputs("\\\\", stdout); break;
-                case '\b': fputs("\\b", stdout);  break;
-                case '\f': fputs("\\f", stdout);  break;
-                case '\n': fputs("\\n", stdout);  break;
-                case '\r': fputs("\\r", stdout);  break;
-                case '\t': fputs("\\t", stdout);  break;
-                default:
-                    if (*p < 0x20u) printf("\\u%04x", (unsigned)*p);
-                    else            putchar((int)*p);
-                    break;
-            }
-        }
-    }
-    putchar('"');
-}
+static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static void json_kv(const char *k, const char *v, bool comma) {
     if (comma) putchar(',');

@@ -3226,6 +3226,7 @@ ig_win_t ig_wl_layer_create(ig_wl_backend_t *be, const ig_wl_layer_desc_t *desc)
     const char *title = (desc->namespace_name && desc->namespace_name[0]) ? desc->namespace_name : "igni-layer";
     if (desc->fit_content_w || desc->fit_content_h) {
         be->measure_win_content_fn = ig_layout_measure_win_content;
+        be->set_win_edge_scroll_fn = ig_layout_set_win_edge_scroll;
     }
     be->pending_layer_desc    = desc;
     be->pending_win_create_ok = false;
@@ -4318,6 +4319,11 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
     } else if (strcmp(line, "scroll-info") == 0) {
         ctl_settle_frame(be);
         ig_a11y_dump_scroll_info_json(ctx, win, &resp);
+        ig_str_buf_append_cstr(&resp, "\n");
+    } else if (strcmp(line, "diagnose") == 0) {
+        ctl_settle_frame(be);
+        ig_layout_stats_t ls = ig_layout_stats(ctx);
+        ig_a11y_dump_diagnose_json(ctx, win, be->current_route, ls.layout_pass_count, &resp);
         ig_str_buf_append_cstr(&resp, "\n");
     } else if (strcmp(line, "clipboard") == 0) {
         ig_str_buf_t cb;

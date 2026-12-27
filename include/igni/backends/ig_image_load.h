@@ -9,8 +9,9 @@ extern "C" {
 #endif
 
 /* ==================== Opt-In Platform Image Loader (Outside libigni_core) ====================
- * Keeps all image codec dependencies (libpng16, optional libjpeg / libwebp on Linux;
- * native browser createImageBitmap() on WebAssembly) strictly outside pure ISO C11 core.
+ * Keeps all image codec & network cache dependencies (libpng16, optional libjpeg / libwebp,
+ * POSIX HTTP + runtime libcurl HTTPS + $XDG_CACHE_HOME SHA-256 disk cache on Linux;
+ * native browser fetch() + createImageBitmap() on WebAssembly) strictly outside ISO C11 core.
  */
 
 typedef void (*ig_image_load_cb_t)(ig_ctx_t *ctx, ig_image_t img,
@@ -24,13 +25,24 @@ ig_image_t ig_image_load_mem(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, ui
 
 /* Cross-platform asynchronous loaders:
  *   - WebAssembly: native browser fetch() + createImageBitmap() -> zero decoder bytes in .wasm!
- *   - Native Linux: decodes immediately via libpng16/JPEG/WebP and invokes `cb` (for local paths
- *     or `file://` URLs in ig_image_load_url_async, and raw encoded bytes in ig_image_load_mem_async).
+ *   - Native Linux: local paths & `file://` decode immediately; `http://` & `https://` URLs
+ *     check `$XDG_CACHE_HOME/igni/img/<sha256>.img` first and fetch/decode off-thread on a
+ *     non-blocking worker pool, delivering `cb` cleanly on the UI thread (scope- & hot-reload-safe).
  */
 bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud);
 bool ig_image_load_mem_async(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud);
+
+/* Extract a vibrant, WCAG-calibrated accent color (sRGB, alpha=1.0) from raw RGBA8 pixels,
+ * ready to pass straight into `ig_set(ctx, accent_sig, col)`.
+ */
+ig_rgba_t ig_image_extract_accent(const uint8_t *rgba, uint32_t w, uint32_t h);
+
+/* Retrieve the WCAG-calibrated accent color automatically extracted when `img` was loaded
+ * via `ig_image_load_file`, `ig_image_load_mem`, or `ig_image_load_url_async`.
+ */
+ig_rgba_t ig_image_last_accent(ig_image_t img);
 
 #ifdef __cplusplus
 }

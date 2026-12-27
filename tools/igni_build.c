@@ -196,8 +196,8 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
             bld_argv_push(cmd, sel_lib);
             if (uses_wb) bld_argv_push(cmd, "-Wl,--no-whole-archive");
         } else {
-            bld_argv_push(cmd, sdk->native_lib);
             if (uses_wb) bld_argv_push(cmd, "-Wl,--whole-archive");
+            bld_argv_push(cmd, sdk->native_lib);
             bld_argv_push(cmd, sdk->core_lib);
             if (uses_wb) bld_argv_push(cmd, "-Wl,--no-whole-archive");
         }

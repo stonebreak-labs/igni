@@ -168,8 +168,8 @@
 #define IG_BENCH_GPU_TIMINGS_LIVE      1
 
 /* ==================== 5. Catalog & Framework Counts (igni schema + headers) ==================== */
-#define IG_BENCH_COMPONENT_COUNT       65u
-#define IG_BENCH_COMPONENT_COUNT_STR   "65"
+#define IG_BENCH_COMPONENT_COUNT       66u
+#define IG_BENCH_COMPONENT_COUNT_STR   "66"
 #define IG_BENCH_TOOL_COUNT            15u
 #define IG_BENCH_TOOL_COUNT_STR        "15"
 #define IG_BENCH_AUDIT_RULE_COUNT      20u
@@ -178,8 +178,8 @@
 #define IG_BENCH_ICON_COUNT_STR        "65"
 #define IG_BENCH_SKILL_COUNT           5u
 #define IG_BENCH_SKILL_COUNT_STR       "5"
-#define IG_BENCH_API_SYM_COUNT         822u
-#define IG_BENCH_API_SYM_COUNT_STR     "822"
+#define IG_BENCH_API_SYM_COUNT         835u
+#define IG_BENCH_API_SYM_COUNT_STR     "835"
 #define IG_BENCH_DOC_CHAPTER_COUNT     19u
 #define IG_BENCH_DOC_CHAPTER_COUNT_STR "19"
 #define IG_BENCH_MATRIX_CASES          1080u

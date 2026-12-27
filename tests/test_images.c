@@ -1143,6 +1143,18 @@ static void test_vk_image_pipeline_and_loader(void) {
     CHECK(ig_image_is_null(ig_image_load_mem(ctx, k_junk, sizeof(k_junk), 0u)), "load_mem rejects unknown format");
     CHECK(ig_image_is_null(ig_image_load_file(ctx, "/nonexistent/ig_qa_bad.png", 0u)), "load_file rejects missing file");
 
+    /* 8. WCAG-calibrated ig_image_extract_accent + disk-cached HTTP ig_image_load_url_async */
+    {
+        uint8_t art[32 * 32 * 4];
+        fill_solid(art, 32u, 32u, 230u, 72u, 28u, 255u); /* vibrant warm orange-red cover */
+        ig_rgba_t acc = ig_image_extract_accent(art, 32u, 32u);
+        ig_rgba_t dark_bg  = { 0.09f, 0.10f, 0.13f, 1.0f };
+        ig_rgba_t light_bg = { 0.95f, 0.96f, 0.98f, 1.0f };
+        CHECK(acc.r > acc.b && acc.a == 1.0f, "ig_image_extract_accent preserves warm orange-red hue");
+        CHECK(ig_wcag_contrast(acc, dark_bg) >= 3.0f && ig_wcag_contrast(acc, light_bg) >= 3.0f,
+              "ig_image_extract_accent clears >= 3.0:1 WCAG contrast on BOTH Dark and Light cards");
+    }
+
     free(fb1);
     free(fb2);
     free(spv_words);

@@ -35,7 +35,7 @@
  * rendering live in the shared pure-ISO-C11 module `src/workbench/ig_workbench_ui.c`.
  */
 
-#define WB_MAX_WATCHES 32u
+#define WB_MAX_WATCHES 256u
 
 typedef struct {
     char path[512];
@@ -641,22 +641,10 @@ static void wb_resolve_auto_app(wb_cli_t *cli, const char *auto_app_path) {
     if (!wb_has_watch(cli, auto_app_path)) {
         wb_add_watch_entry(cli, auto_app_path, false, false);
     }
-    bool is_dir = false;
-    if (wb_is_app_target(auto_app_path, &is_dir) && is_dir) {
-        static const char *const k_sub[2] = { "src", "shaders" };
-        for (int s = 0; s < 2; s++) {
-            char sub[512];
-            snprintf(sub, sizeof(sub), "%.490s/%s", auto_app_path, k_sub[s]);
-            struct stat st;
-            if (stat(sub, &st) == 0 && S_ISDIR(st.st_mode) && !wb_has_watch(cli, sub)) {
-                wb_add_watch_entry(cli, sub, false, false);
-            }
-        }
-    }
 }
 
 int igni_cmd_workbench(int argc, char **argv) {
-    wb_cli_t cli;
+    static wb_cli_t cli;
     memset(&cli, 0, sizeof(cli));
     cli.inotify_fd    = -1;
     cli.sig_pipe[0]   = -1;

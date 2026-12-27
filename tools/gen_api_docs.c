@@ -81,7 +81,7 @@ static void default_cat_and_chapter(const char *hdr_file, const char **out_cat, 
         *out_cat = "Signals"; *out_chap = "signals";
     } else if (strcmp(hdr_file, "ig_resource.h") == 0 || strcmp(hdr_file, "ig_action.h") == 0) {
         *out_cat = "Signals"; *out_chap = "async-data";
-    } else if (strcmp(hdr_file, "ig_channel.h") == 0) {
+    } else if (strcmp(hdr_file, "ig_channel.h") == 0 || strcmp(hdr_file, "ig_json.h") == 0) {
         *out_cat = "App & Events"; *out_chap = "async-data";
     } else if (strcmp(hdr_file, "ig_collections.h") == 0) {
         *out_cat = "Signals"; *out_chap = "control-flow";

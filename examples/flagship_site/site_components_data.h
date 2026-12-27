@@ -7,9 +7,9 @@
 #undef SITE_COMP_COUNT
 #define SITE_COMP_COUNT        18u
 #undef SITE_COMP_CATALOG_MAX
-#define SITE_COMP_CATALOG_MAX  65u
+#define SITE_COMP_CATALOG_MAX  66u
 
-/* ==================== Searchable 65-Component Retained Catalog ==================== */
+/* ==================== Searchable 66-Component Retained Catalog ==================== */
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls & Forms (Pages 1, 2, 3, 13) */
@@ -51,7 +51,8 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Overlays & Universal Nav (Page 9: overlays-nav) */
     { "Frosted Modal",      "Layout & Overlays",      9u, "Focus Trap",   "Focus-trapped frosted backdrop dialog with Escape & scrim dismissal.",         IG_ICON_WINDOW },
     { "Side Drawer",        "Layout & Overlays",      9u, "Slide-In",     "Contextual left/right frosted drawer with Kawase blur and smooth slide.",      IG_ICON_LAYERS },
-    { "Anchored Popover",   "Layout & Overlays",      9u, "Auto-Flip",    "Node-anchored floating popover that flip-clamps cleanly inside viewport.",     IG_ICON_SPARKLES },
+    { "Anchored Popover",   "Layout & Overlays",      9u, "Expand-First", "Expand-first, edge-only-scrolling anchored popover with IG_CENTER align & frameless mode.", IG_ICON_SPARKLES },
+    { "Hover Card",         "Layout & Overlays",      9u, "420ms Card",   "Delayed 420 ms hover preview card anchored to any trigger with suppress_sig & Escape dismiss.", IG_ICON_EYE },
     { "Context Menu",       "Layout & Overlays",      9u, "Cascading",    "Multi-level cascading menu with submenus, icons, and shortcut hints.",         IG_ICON_MENU },
     { "Tooltip",            "Layout & Overlays",      9u, "450ms Delay",  "Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IG_ICON_EYE },
     { "Toast",              "Layout & Overlays",      9u, "Alert",        "Auto-dismissing tone-coded notification stack with IG_A11Y_ROLE_ALERT.",      IG_ICON_ZAP },
@@ -562,7 +563,8 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "    BUTTON(.label = \"Close\", .variant = IG_BTN_SOLID, .on_click = close_fn);\n"
             "}\n"
             "DRAWER(.title = \"Inspector Drawer\", .open = drawer.sig) { /* ... */ }\n"
-            "POPOVER(.anchor = btn_node, .open = pop.sig) { /* ... */ }\n"
+            "HOVER_CARD(.anchor = btn_node, .align = IG_CENTER, .delay_ms = 420, .suppress_sig = pop.sig) { /* ... */ }\n"
+            "POPOVER(.anchor = btn_node, .align = IG_CENTER, .open = pop.sig) { /* ... */ }\n"
             "ig_toast_push(ig_win_toasts(ctx, win), \"Saved cleanly\", IG_TONE_SUCCESS, 2000u);",
         .kb_contract  = "Escape follows strict dismissal hierarchy (Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover). Tab traps strictly inside open Modals and restores focus on close.",
         .wcag_contract= "Tooltips and Popovers clamp inside viewport margins automatically; Modals expose IG_A11Y_ROLE_DIALOG + IG_A11Y_STATE_MODAL; Toasts expose IG_A11Y_ROLE_ALERT.",

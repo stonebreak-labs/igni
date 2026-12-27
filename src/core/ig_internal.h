@@ -60,6 +60,9 @@ typedef struct {
 } ig_layout_hot_t;
 _Static_assert(sizeof(ig_layout_hot_t) == 64u, "ig_layout_hot_t must remain 64 bytes (1 cache line)");
 
+#define IG_ANCHOR_F_AUTO_SCROLL (1u << 0)
+#define IG_ANCHOR_F_NO_GUTTER   (1u << 1)
+
 /* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope/aspect_ratio used) */
 typedef struct {
     ig_len_t   flex_basis;
@@ -79,6 +82,7 @@ typedef struct {
     uint8_t     anchor_side;     /* ig_side_t */
     uint8_t     anchor_align;    /* ig_align_t */
     bool        has_last_anchor_rect;
+    uint8_t     anchor_flags;    /* IG_ANCHOR_F_* */
     uint32_t    grid_pool_idx;   /* IG_INVALID_IDX unless grid tracks defined */
 } ig_layout_ext_t;
 

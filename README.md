@@ -43,7 +43,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
 - **Fine-grained retained signals instead of per-frame rebuilds:** Unlike immediate-mode libraries (Dear ImGui, Raylib) that re-run layout and widget construction every frame, Igni mounts views once into flat Struct-of-Arrays pools. Updating a slider, progress fill, color, or theme mutates only the affected leaf with zero layout passes.
 - **Scope-owned memory (`STATE` / `ig_scope_alloc`):** Every window, conditional branch (`SHOW`), and keyed list row (`FOR`) owns a reactive scope. Unmounting a view frees its nodes, signals, memos, event listeners, and scope-allocated state in one sweep via 32-bit generational handles — no per-widget `free()` and no dangling callbacks.
 - **One `.c` file to native Linux and freestanding WASM (Thin-Host law):** Write one `main()` with `APP_MAIN(...)` / `ig_app_run()` and zero `#ifdef __wasm__` guards. Both Wayland+Vulkan and browser WebGPU/WebGL2 share one pure-C11 core for touch drag & inertial scroll momentum (`ig_input_touch_*`), physical-pixel fractional-DPI text parity, and universal portal-root containment.
-- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, CSS Grid, baseline alignment, and sticky headers in `rem`; 65 retained widgets and 65 built-in 24×24 vector icons (spanning controls, forms, virtualized 100k grids, 2D canvas with pan/zoom, curved text, rich inline code chips, declarative routing, custom shaders, AI chat, and declarative `RESOURCE_VIEW`) alongside scope-owned `ACTION` optimistic mutations, `ig_channel_t` wire channels with recorded-trace chaos replay, `ig_smooth.h` continuous-time smoothing, growable UTF-8 gap-buffer editing, spacing-locked 4-phase LCD/OLED typography with multi-font fallback & Color Emoji, and built-in WCAG/overflow/portal auditing.
+- **Batteries included in plain C11:** Owned Flexbox, Flex-Wrap, CSS Grid, baseline alignment, and sticky headers in `rem`; 66 retained widgets and 65 built-in 24×24 vector icons (spanning controls, forms, virtualized 100k grids, 2D canvas with pan/zoom, curved text, rich inline code chips, declarative routing, custom shaders, AI chat, and declarative `RESOURCE_VIEW`) alongside scope-owned `ACTION` optimistic mutations, `ig_channel_t` wire channels with recorded-trace chaos replay, zero-alloc `ig_json.h` slice parsing, `ig_smooth.h` continuous-time smoothing, growable UTF-8 gap-buffer editing, spacing-locked 4-phase LCD/OLED typography with multi-font fallback & Color Emoji, and built-in WCAG/overflow/portal auditing.
 
 <a id="quick-start"></a>
 ## 🚀 Quick Start
@@ -145,7 +145,7 @@ make -j musl-tools    # Static zero-dependency CLI -> bin/musl/igni (605 KB)
 
 Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-craft](skills/igni-craft/SKILL.md)** — Golden 3-command agent loop (`index -> build -> check`), `igni workbench`-first live dev, clean-code hygiene (`--strict-hygiene`), reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, spacing-locked 4-phase LCD/OLED physical-pixel typography
-- **[igni-components](skills/igni-components/SKILL.md)** — all 65 widgets and 65 icons (including declarative `RESOURCE_VIEW`, scope-owned `ACTION` mutations, `ig_channel_t`, `ig_smooth.h`, curved text, virtualized grids, 2D canvas, auto WASM chunks, live shaders, and AI chat contracts)
+- **[igni-components](skills/igni-components/SKILL.md)** — all 66 widgets and 65 icons (including declarative `RESOURCE_VIEW`, scope-owned `ACTION` mutations, `ig_channel_t`, `ig_json.h`, `ig_smooth.h`, curved text, virtualized grids, 2D canvas, auto WASM chunks, live shaders, and AI chat contracts)
 - **[igni-shaders](skills/igni-shaders/SKILL.md)** — single-source GLSL 450 shaders (`igni shader`), portable ABI (`SH001..SH011`), `ig_smooth.h` monotonic phase integration, linear-light craft, DRS & GPU tiering
 - **[igni-testing](skills/igni-testing/SKILL.md)** — one-command `igni check --stress-text` + Contact-Sheet PNG, `--strict-hygiene`, `verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
@@ -185,9 +185,9 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk --json
 | `igni verify [--stress-text] --bin <app> [--dpi ...] [--wasm <site_dir>]` | Parallel viewport × fractional DPI × font × theme × hostile dynamic-text matrix + Native-vs-Browser WASM parity |
 | `igni audit --bin <app> [--explore] [--screenshots-dir <dir>]` | Headless audit, `0.0000%` Dark↔Light roundtrip, anti-flicker, stateful crawl with opened-overlay capture & semantic defect paths |
 | `igni ctl run --bin <app> --cmd '...'` | Zero-browser driver (pointer, native `touch-swipe`, keyboard, screenshots, PNG diffs) |
-| `igni doc [list\|api\|show\|search\|skills]` | Offline `< 2 ms` terminal docs for all 65 widgets, 5 blueprints, API symbols, guides, and 5 agent skills |
+| `igni doc [list\|api\|show\|search\|skills]` | Offline `< 2 ms` terminal docs for all 66 widgets, 5 blueprints, API symbols, guides, and 5 agent skills |
 | `igni doctor [--wasm <site_dir>] [--json]` | Local toolchain diagnostics and app web-shell (`100dvh`, `visualViewport`) & WASM chunk health checks |
-| `igni schema [--component\|--tokens\|--cli\|--compact]` | RFC 8259 JSON catalog of all 65 widgets, theme tokens, CLI tools, and audit rules |
+| `igni schema [--component\|--tokens\|--cli\|--compact]` | RFC 8259 JSON catalog of all 66 widgets, theme tokens, CLI tools, and audit rules |
 | `igni shader <init\|check\|compile>` | Single-source GLSL 450 linter, WGSL/WebGL2/SPIR-V transpiler & DEFLATE header packer |
 | `igni learn <ingest\|propose>` | Failure-to-guardrail JSONL ledger generating skill and test proposals |
 

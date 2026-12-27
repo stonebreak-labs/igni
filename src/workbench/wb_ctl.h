@@ -46,6 +46,8 @@ bool ig_wb_run_stage_audit(ig_wb_t *wb, ig_wb_audit_summary_t *out) {
             case IG_AUDIT_CHILD_OVERFLOW_Y:
             case IG_AUDIT_TEXT_OVERFLOW:
             case IG_AUDIT_SIBLING_OVERLAP:
+            case IG_AUDIT_ZERO_SIZE_CONTENT:
+            case IG_AUDIT_FIT_POPOUT_SCROLL:
                 out->overflow_issues++;
                 break;
             case IG_AUDIT_CONTRAST_LOW:

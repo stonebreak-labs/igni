@@ -263,13 +263,16 @@ typedef struct {
     ig_node_t  anchor;
     ig_node_t  win_root;
     ig_node_t  prev_focus;
-    uint32_t    down_lid;
-    uint32_t    key_lid;
+    ig_node_t *exclude_roots;
+    uint32_t   exclude_count;
+    uint32_t   down_lid;
+    uint32_t   key_lid;
+    uint32_t   trig_lid;
     ig_sig_t   open;
-    bool        is_open;
-    bool        has_synced;
-    bool        ovl_counted;
-    bool        skip_restore_once;
+    bool       is_open;
+    bool       has_synced;
+    bool       ovl_counted;
+    bool       skip_restore_once;
 } ig_pop_rt_t;
 
 static void ig_pop_cleanup(void *ud) {
@@ -285,10 +288,12 @@ static void ig_pop_cleanup(void *ud) {
             else                           ig_focus_clear(rt->ctx);
         }
     }
+    if (rt->trig_lid && ig_node_is_alive(rt->ctx, rt->anchor))   ig_node_off(rt->ctx, rt->anchor,   rt->trig_lid);
     if (rt->down_lid && ig_node_is_alive(rt->ctx, rt->win_root)) ig_node_off(rt->ctx, rt->win_root, rt->down_lid);
     if (rt->key_lid  && ig_node_is_alive(rt->ctx, rt->win_root)) ig_node_off(rt->ctx, rt->win_root, rt->key_lid);
     if (ig_node_is_alive(rt->ctx, rt->pop)) ig_node_destroy(rt->ctx, rt->pop);
     ig_alloc_t a = rt->alloc;
+    ig_mem_free(&a, rt->exclude_roots);
     ig_mem_free(&a, rt);
 }
 
@@ -333,14 +338,32 @@ static void ig_pop_sync(ig_ctx_t *ctx, void *ud) {
     }
 }
 
+static bool ig_pop_target_excluded(const ig_ctx_t *ctx, const ig_pop_rt_t *rt, ig_node_t target) {
+    if (ig_comp_node_is_descendant_of(ctx, target, rt->pop)) return true;
+    if (!ig_node_is_null(rt->anchor) && ig_comp_node_is_descendant_of(ctx, target, rt->anchor)) return true;
+    for (uint32_t i = 0u; i < rt->exclude_count; i++) {
+        if (!ig_node_is_null(rt->exclude_roots[i]) &&
+            ig_comp_node_is_descendant_of(ctx, target, rt->exclude_roots[i])) {
+            return true;
+        }
+    }
+    return false;
+}
+
 static void ig_pop_outside(ig_ev_t *ev, void *ud) {
     ig_pop_rt_t *rt = (ig_pop_rt_t *)ud;
     if (!ig_sig_get_bool(ev->ctx, rt->open)) return;
-    if (!ig_comp_node_is_descendant_of(ev->ctx, ev->target, rt->pop) &&
-        !ig_comp_node_is_descendant_of(ev->ctx, ev->target, rt->anchor)) {
+    if (ig_comp_ovl_higher_open(ev->ctx, IG_OVL_POPOVER)) return;
+    if (!ig_pop_target_excluded(ev->ctx, rt, ev->target)) {
         rt->skip_restore_once = true;
         ig_sig_set_bool(ev->ctx, rt->open, false);
     }
+}
+
+static void ig_pop_auto_toggle(ig_ev_t *ev, void *ud) {
+    ig_pop_rt_t *rt = (ig_pop_rt_t *)ud;
+    if (!rt || ig_sig_is_null(rt->open)) return;
+    ig_sig_set_bool(ev->ctx, rt->open, !ig_sig_get_bool(ev->ctx, rt->open));
 }
 
 static void ig_pop_key(ig_ev_t *ev, void *ud) {
@@ -453,6 +476,13 @@ static void ig_pop_key(ig_ev_t *ev, void *ud) {
     }
 }
 
+static bool ig_edges_has_any_(ig_edges_t e) {
+    return ig_len_unit(e.top)    != IG_LEN_AUTO || ig_len_val(e.top)    != 0.0f ||
+           ig_len_unit(e.right)  != IG_LEN_AUTO || ig_len_val(e.right)  != 0.0f ||
+           ig_len_unit(e.bottom) != IG_LEN_AUTO || ig_len_val(e.bottom) != 0.0f ||
+           ig_len_unit(e.left)   != IG_LEN_AUTO || ig_len_val(e.left)   != 0.0f;
+}
+
 ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
     if (!spec) return IG_NODE_NULL;
     ig_node_t ref   = !ig_node_is_null(spec->anchor) ? spec->anchor : ig_builder_parent(ctx);
@@ -460,6 +490,13 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
     if (ig_node_is_null(wroot)) return IG_NODE_NULL;
     ig_node_t proot = ig_comp_find_portal_root(ctx, ref);
     if (ig_node_is_null(proot)) proot = wroot;
+
+    bool has_w   = (ig_len_unit(spec->w)     != IG_LEN_AUTO);
+    bool has_h   = (ig_len_unit(spec->h)     != IG_LEN_AUTO);
+    bool has_mw  = (ig_len_unit(spec->max_w) != IG_LEN_AUTO);
+    bool has_mh  = (ig_len_unit(spec->max_h) != IG_LEN_AUTO);
+    bool has_gap = (ig_len_unit(spec->gap)   != IG_LEN_AUTO);
+    bool has_pad = spec->pad_set || ig_edges_has_any_(spec->pad);
 
     ig_node_t pop = ig_node_create(ctx, IG_NODE_BOX);
     ig_node_append(ctx, proot, pop);
@@ -469,23 +506,45 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
         li.pos              = IG_POS_ANCHORED;
         li.anchor           = spec->anchor;
         li.anchor_side      = spec->side;
-        li.anchor_offset_px = 6.0f;
+        li.anchor_align     = (spec->align != IG_ALIGN_AUTO) ? spec->align : IG_START;
+        li.anchor_offset_px = (spec->offset_set || spec->offset_px != 0.0f) ? spec->offset_px : 6.0f;
         li.flip_clamp       = true;
         li.dir              = IG_DIR_COL;
-        li.pad              = ig_pad_rem(0.85f);
-        li.gap_y            = ig_rem(0.5f);
-        li.max_w            = (ig_len_unit(spec->max_w) != IG_LEN_AUTO) ? spec->max_w : ig_rem(20.0f);
+        li.pad              = has_pad ? spec->pad : (spec->frameless ? ig_pad_px(0.0f) : ig_pad_rem(0.85f));
+        li.gap_y            = has_gap ? spec->gap : (spec->frameless ? ig_px(0.0f) : ig_rem(0.5f));
+        if (has_w)  li.width  = spec->w;
+        if (has_h)  li.height = spec->h;
+        if (has_mw) li.max_w  = spec->max_w;
+        else if (!has_w) li.max_w = ig_rem(20.0f);
+        if (has_mh) li.max_h  = spec->max_h;
         ig_node_set_layout(ctx, pop, &li);
+
+        uint32_t pidx = 0u;
+        if (!has_h && ig_node_resolve(ctx, pop, &pidx)) {
+            ig_layout_ext_t *lx = ig_node_layout_ext_ensure(ctx, pidx);
+            if (lx) {
+                lx->anchor_flags = (uint8_t)(IG_ANCHOR_F_AUTO_SCROLL |
+                                             (spec->frameless ? IG_ANCHOR_F_NO_GUTTER : 0u));
+            }
+        }
+
         ig_style_t st = ig_style_default();
-        st.bg_kind          = IG_BG_SOLID;
-        st.bg_tok           = IG_TOK_SURFACE_POPOVER;
-        st.border_w         = 1.0f;
-        st.border_tok       = IG_TOK_BORDER_SUBTLE;
-        st.radius           = ig_radii_all(ctx->tokens.rad_md);
-        st.elev             = IG_ELEV_3;
-        st.inner_rim        = 0.15f;
-        st.backdrop_blur_px = 18.0f;
-        st.z_index          = 580;
+        float rem_px = ctx->tokens.rem_px > 1.0f ? ctx->tokens.rem_px : 14.0f;
+        if (spec->frameless) {
+            st.bg_kind = IG_BG_NONE;
+            if (spec->radius_rem > 0.0f) st.radius = ig_radii_all(spec->radius_rem * rem_px);
+        } else {
+            st.bg_kind          = IG_BG_SOLID;
+            st.bg_tok           = IG_TOK_SURFACE_POPOVER;
+            st.border_w         = 1.0f;
+            st.border_tok       = IG_TOK_BORDER_SUBTLE;
+            st.radius           = ig_radii_all(spec->radius_rem > 0.0f ? spec->radius_rem * rem_px
+                                                                       : ctx->tokens.rad_md);
+            st.elev             = IG_ELEV_3;
+            st.inner_rim        = 0.15f;
+            st.backdrop_blur_px = 18.0f;
+        }
+        st.z_index = 580;
         ig_node_set_style(ctx, pop, &st);
         ig_a11y_set_role(ctx, pop, IG_A11Y_ROLE_DIALOG);
         ig_a11y_set_label(ctx, pop, spec->a11y_label ? spec->a11y_label : "Popover");
@@ -499,6 +558,16 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
         rt->anchor   = spec->anchor;
         rt->win_root = wroot;
         rt->open     = spec->open;
+        if (spec->exclude_roots && spec->exclude_count > 0u) {
+            rt->exclude_roots = (ig_node_t *)ig_mem_calloc(&ctx->alloc, spec->exclude_count, sizeof(ig_node_t));
+            if (rt->exclude_roots) {
+                memcpy(rt->exclude_roots, spec->exclude_roots, (size_t)spec->exclude_count * sizeof(ig_node_t));
+                rt->exclude_count = spec->exclude_count;
+            }
+        }
+        if (spec->auto_toggle && !ig_node_is_null(spec->anchor)) {
+            rt->trig_lid = ig_node_on_passive(ctx, spec->anchor, IG_EV_CLICK, false, ig_pop_auto_toggle, rt);
+        }
         rt->down_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN, true, ig_pop_outside, rt);
         rt->key_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     true, ig_pop_key,     rt);
         ig_on_cleanup(ctx, ig_pop_cleanup, rt);

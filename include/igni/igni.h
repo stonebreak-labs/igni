@@ -41,6 +41,7 @@
 #include "core/ig_smooth.h"
 #include "core/ig_channel.h"
 #include "core/ig_action.h"
+#include "core/ig_json.h"
 
 #endif /* IGNI_H */
 

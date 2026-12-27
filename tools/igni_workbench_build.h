@@ -493,8 +493,10 @@ static void wb_drain_inotify_after_build(wb_cli_t *cli) {
                     if (e->wd < 0 || e->wd != ev->wd) continue;
                     if (e->is_so || e->is_shader) continue;
                     if (e->is_dir) {
-                        if (wb_name_is_c_or_h(ev->name)) cli->build_pending_retrigger = true;
-                    } else if (strcmp(ev->name, e->base) == 0) {
+                        if ((ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0u && wb_name_is_c_or_h(ev->name)) {
+                            cli->build_pending_retrigger = true;
+                        }
+                    } else if ((ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0u && strcmp(ev->name, e->base) == 0) {
                         cli->build_pending_retrigger = true;
                     }
                 }
@@ -697,6 +699,51 @@ static bool wb_name_is_c_or_h(const char *name) {
     return false;
 }
 
+static bool wb_should_skip_subdir(const char *name) {
+    if (!name || !name[0] || name[0] == '.') return true;
+    return strcmp(name, "build") == 0 ||
+           strcmp(name, "bin") == 0 ||
+           strcmp(name, "node_modules") == 0 ||
+           strcmp(name, "site") == 0 ||
+           strcmp(name, "target") == 0 ||
+           strcmp(name, "dist") == 0;
+}
+
+static bool wb_has_dir_watch(const wb_cli_t *cli, const char *dir) {
+    for (uint32_t i = 0u; i < cli->watch_count; i++) {
+        if (cli->watches[i].is_dir && strcmp(cli->watches[i].dir, dir) == 0) return true;
+    }
+    return false;
+}
+
+static void wb_watch_subdirs_rec(wb_cli_t *cli, const char *parent_dir, int depth, bool *found_src) {
+    if (!cli || !parent_dir || !parent_dir[0] || depth > 8) return;
+    DIR *d = opendir(parent_dir);
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d)) != NULL) {
+        if (found_src && wb_name_is_c_or_h(de->d_name)) *found_src = true;
+        if (wb_should_skip_subdir(de->d_name)) continue;
+        if (cli->watch_count >= WB_MAX_WATCHES) continue;
+        char sub[512];
+        if ((size_t)snprintf(sub, sizeof(sub), "%s/%s", parent_dir, de->d_name) >= sizeof(sub)) continue;
+        struct stat st;
+        if (lstat(sub, &st) != 0 || !S_ISDIR(st.st_mode)) continue;
+        if (!wb_has_dir_watch(cli, sub)) {
+            wb_watch_entry_t *e = &cli->watches[cli->watch_count++];
+            memset(e, 0, sizeof(*e));
+            e->is_dir = true;
+            snprintf(e->path, sizeof(e->path), "%s", sub);
+            snprintf(e->dir,  sizeof(e->dir),  "%s", sub);
+            e->wd = (cli->inotify_fd >= 0)
+                  ? inotify_add_watch(cli->inotify_fd, e->dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE)
+                  : -1;
+        }
+        wb_watch_subdirs_rec(cli, sub, depth + 1, found_src);
+    }
+    closedir(d);
+}
+
 static void wb_add_watch_entry(wb_cli_t *cli, const char *path, bool is_so, bool is_shader) {
     if (!cli || !path || !path[0] || cli->watch_count >= WB_MAX_WATCHES) return;
     wb_watch_entry_t *e = &cli->watches[cli->watch_count++];
@@ -714,7 +761,8 @@ static void wb_init_inotify(wb_cli_t *cli) {
     if (cli->so_path[0])     wb_add_watch_entry(cli, cli->so_path, true, false);
     if (cli->shader_path[0]) wb_add_watch_entry(cli, cli->shader_path, false, true);
 
-    for (uint32_t i = 0u; i < cli->watch_count; i++) {
+    uint32_t initial_count = cli->watch_count;
+    for (uint32_t i = 0u; i < initial_count; i++) {
         wb_watch_entry_t *e = &cli->watches[i];
         struct stat st;
         if (!e->is_so && !e->is_shader && stat(e->path, &st) == 0 && S_ISDIR(st.st_mode)) {
@@ -723,6 +771,8 @@ static void wb_init_inotify(wb_cli_t *cli) {
             size_t dl = strlen(e->dir);
             while (dl > 1u && e->dir[dl - 1u] == '/') e->dir[--dl] = '\0';
             e->base[0] = '\0';
+            e->wd = inotify_add_watch(cli->inotify_fd, e->dir, IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);
+            wb_watch_subdirs_rec(cli, e->dir, 1, NULL);
         } else {
             e->is_dir = false;
             snprintf(e->dir, sizeof(e->dir), "%s", e->path);
@@ -735,8 +785,8 @@ static void wb_init_inotify(wb_cli_t *cli) {
                 snprintf(e->base, sizeof(e->base), "%.255s", e->path);
                 snprintf(e->dir, sizeof(e->dir), ".");
             }
+            e->wd = inotify_add_watch(cli->inotify_fd, e->dir, IN_CLOSE_WRITE | IN_MOVED_TO);
         }
-        e->wd = inotify_add_watch(cli->inotify_fd, e->dir, IN_CLOSE_WRITE | IN_MOVED_TO);
     }
 }
 
@@ -789,25 +839,51 @@ static void wb_on_inotify_fd(int fd, short revents, void *ud) {
             size_t avail = (size_t)(len - off) - sizeof(struct inotify_event);
             if (ev->len > avail) break;
             if (ev->len > 0u) {
-                for (uint32_t i = 0u; i < cli->watch_count; i++) {
+                uint32_t n_watches = cli->watch_count;
+                for (uint32_t i = 0u; i < n_watches; i++) {
                     const wb_watch_entry_t *e = &cli->watches[i];
                     if (e->wd < 0 || e->wd != ev->wd) continue;
                     if (e->is_shader) {
-                        if (strcmp(ev->name, e->base) == 0) {
+                        if ((ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0u &&
+                            strcmp(ev->name, e->base) == 0) {
                             cli->pending_shader_reload = true;
                             matched = true;
                         }
                     } else if (e->is_so) {
-                        if (!cli->build_in_flight && strcmp(ev->name, e->base) == 0) {
+                        if ((ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0u &&
+                            !cli->build_in_flight && strcmp(ev->name, e->base) == 0) {
                             cli->pending_so_reload = true;
                             matched = true;
                         }
                     } else if (e->is_dir) {
-                        if (wb_name_is_c_or_h(ev->name)) {
+                        if ((ev->mask & IN_ISDIR) != 0u &&
+                            (ev->mask & (IN_CREATE | IN_MOVED_TO)) != 0u &&
+                            !wb_should_skip_subdir(ev->name) &&
+                            cli->watch_count < WB_MAX_WATCHES) {
+                            char sub[512];
+                            if ((size_t)snprintf(sub, sizeof(sub), "%s/%s", e->dir, ev->name) < sizeof(sub) &&
+                                !wb_has_dir_watch(cli, sub)) {
+                                wb_watch_entry_t *ne = &cli->watches[cli->watch_count++];
+                                memset(ne, 0, sizeof(*ne));
+                                ne->is_dir = true;
+                                snprintf(ne->path, sizeof(ne->path), "%s", sub);
+                                snprintf(ne->dir,  sizeof(ne->dir),  "%s", sub);
+                                ne->wd = inotify_add_watch(cli->inotify_fd, ne->dir,
+                                                           IN_CLOSE_WRITE | IN_MOVED_TO | IN_CREATE);
+                                bool found_src = false;
+                                wb_watch_subdirs_rec(cli, sub, 2, &found_src);
+                                if (found_src || (ev->mask & IN_MOVED_TO) != 0u) {
+                                    cli->pending_src_rebuild = true;
+                                    matched = true;
+                                }
+                            }
+                        } else if ((ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0u &&
+                                   wb_name_is_c_or_h(ev->name)) {
                             cli->pending_src_rebuild = true;
                             matched = true;
                         }
-                    } else if (strcmp(ev->name, e->base) == 0) {
+                    } else if ((ev->mask & (IN_CLOSE_WRITE | IN_MOVED_TO)) != 0u &&
+                               strcmp(ev->name, e->base) == 0) {
                         cli->pending_src_rebuild = true;
                         matched = true;
                     }

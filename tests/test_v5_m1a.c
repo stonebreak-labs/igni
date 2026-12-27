@@ -766,6 +766,197 @@ static void test_persistent_signals(void) {
     ig_ctx_destroy(ctx2);
 }
 
+static bool has_audit_code_v5(const ig_audit_report_t *rep, ig_audit_code_t code) {
+    for (uint32_t i = 0u; i < rep->count; i++) {
+        if (rep->issues[i].code == code) return true;
+    }
+    return false;
+}
+
+static void test_audit_zero_size_popout_scroll_and_diagnose(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win = ig_win_create(ctx, "diag-test", 800.0f, 600.0f, 1.0f);
+    ig_node_t root = ig_win_root(ctx, win);
+
+    IG_MOUNT(ctx, root) {
+        BOX(.fill = true, .bg_tok = IG_TOK_SURFACE_BASE) {
+            /* 1. Collapsed auto outer + pct(100) inner box wrapping sized flow content -> ZERO_SIZE_CONTENT */
+            BOX(.pos = IG_POS_ABSOLUTE, .inset = { .left = px(20.0f), .top = px(48.0f) }, .w = px(320.0f),
+                .h = ig_auto(), .a11y_label = "WeatherOuter") {
+                BOX(.w = pct(100.0f), .h = pct(100.0f), .scroll_y = true,
+                    .a11y_label = "WeatherInner") {
+                    BOX(.w = px(300.0f), .h = px(44.0f), .bg_tok = IG_TOK_SURFACE_CARD,
+                        .inner_rim = 0.15f);
+                }
+            }
+            /* 2. Intentional px(0) collapsed disclosure -> MUST NOT false-positive */
+            BOX(.w = px(200.0f), .h = px(0.0f), .clip_overflow = true, .a11y_label = "IntentionalZero") {
+                BOX(.w = px(180.0f), .h = px(40.0f));
+            }
+            /* 3. Floating popout scrolling by 28px despite >400px room below -> FIT_POPOUT_SCROLL */
+            BOX(.pos = IG_POS_ABSOLUTE, .inset = { .left = px(380.0f), .top = px(48.0f) },
+                .w = px(320.0f), .h = px(120.0f),
+                .scroll_y = true, .z_index = 580, .bg_tok = IG_TOK_SURFACE_POPOVER,
+                .elev = IG_ELEV_3, .inner_rim = 0.15f,
+                .role = IG_A11Y_ROLE_DIALOG, .a11y_label = "ElsewhenPop") {
+                BOX(.w = px(280.0f), .h = px(148.0f));
+            }
+            /* 4. Floating menu with scroll -> MUST NOT false-positive FIT_POPOUT_SCROLL */
+            BOX(.pos = IG_POS_ABSOLUTE, .inset = { .left = px(380.0f), .top = px(200.0f) },
+                .w = px(220.0f), .h = px(100.0f),
+                .scroll_y = true, .z_index = 600, .bg_tok = IG_TOK_SURFACE_POPOVER,
+                .elev = IG_ELEV_3, .inner_rim = 0.15f,
+                .role = IG_A11Y_ROLE_MENU, .a11y_label = "IntentionalMenu") {
+                BOX(.w = px(200.0f), .h = px(128.0f));
+            }
+        }
+    }
+    ig_layout_solve(ctx, win);
+
+    ig_audit_report_t rep;
+    ig_audit_report_init(&rep, ig_alloc_default());
+    (void)ig_audit_window(ctx, win, &rep);
+    CHECK(has_audit_code_v5(&rep, IG_AUDIT_ZERO_SIZE_CONTENT),
+          "diagnose: collapsed auto+scroll_y box triggers ZERO_SIZE_CONTENT");
+    CHECK(has_audit_code_v5(&rep, IG_AUDIT_FIT_POPOUT_SCROLL),
+          "diagnose: under-sized scrolling popout triggers FIT_POPOUT_SCROLL");
+    uint32_t zero_cnt = 0u, pop_cnt = 0u;
+    for (uint32_t i = 0u; i < rep.count; i++) {
+        if (rep.issues[i].code == IG_AUDIT_ZERO_SIZE_CONTENT) zero_cnt++;
+        if (rep.issues[i].code == IG_AUDIT_FIT_POPOUT_SCROLL) pop_cnt++;
+    }
+    CHECK(zero_cnt == 1u, "diagnose: explicit px(0) disclosure does not false-positive ZERO_SIZE_CONTENT");
+    CHECK(pop_cnt == 1u,  "diagnose: IG_A11Y_ROLE_MENU does not false-positive FIT_POPOUT_SCROLL");
+    ig_audit_report_free(&rep);
+
+    ig_str_buf_t diag;
+    ig_str_buf_init(&diag, ig_alloc_default());
+    bool dok = ig_a11y_dump_diagnose_json(ctx, win, "#/bar", 3u, &diag);
+    const char *js = ig_str_buf_cstr(&diag);
+    CHECK(dok && js != NULL, "diagnose: ig_a11y_dump_diagnose_json succeeds");
+    CHECK(strstr(js, "\"route\":\"#/bar\"") != NULL &&
+          strstr(js, "\"ElsewhenPop\"") != NULL &&
+          strstr(js, "\"ZERO_SIZE_CONTENT\"") != NULL &&
+          strstr(js, "\"FIT_POPOUT_SCROLL\"") != NULL,
+          "diagnose: 1-call JSON embeds route, overlays, scroll, zero_size, and audit");
+    ig_str_buf_free(&diag);
+    ig_ctx_destroy(ctx);
+}
+
+static void test_popover_hover_card_and_json(void) {
+    /* 1. Zero-alloc ig_json.h reader */
+    const char *wire =
+        "{\"type\":\"state\",\"playing\":true,\"pos\":42.75,\"idx\":-7,"
+        "\"track\":{\"title\":\"Night\\nDrive \\u266B\",\"artist\":\"Ogre\\u0020Labs\"},"
+        "\"queue\":[{\"id\":101},{\"id\":202},{\"id\":303}]}";
+    ig_jval_t root = ig_json_parse_cstr(wire);
+    CHECK(ig_json_is_valid(root) && root.type == IG_JSON_OBJECT, "ig_json: parses root object");
+    CHECK(ig_json_str_eq(ig_json_get(root, "type"), "state"), "ig_json: zero-copy str_eq match");
+    CHECK(ig_json_bool(ig_json_get(root, "playing"), false) == true, "ig_json: bool true");
+    CHECK(fabs(ig_json_f64(ig_json_get(root, "pos"), 0.0) - 42.75) < 1e-6, "ig_json: f64 parse");
+    CHECK(ig_json_i64(ig_json_get(root, "idx"), 0) == -7, "ig_json: signed i64 parse");
+
+    char tbuf[64] = "", abuf[64] = "";
+    ig_jval_t tr = ig_json_get(root, "track");
+    CHECK(ig_json_str(ig_json_get(tr, "title"), tbuf, sizeof(tbuf)) &&
+          strstr(tbuf, "Night\nDrive ") != NULL && (unsigned char)tbuf[strlen(tbuf) - 1] == 0xABu,
+          "ig_json: unescapes newline + \\u266B UTF-8");
+    CHECK(strcmp(ig_json_str_or(ig_json_get(tr, "artist"), abuf, sizeof(abuf), "?"), "Ogre Labs") == 0,
+          "ig_json: unescapes \\u0020");
+    CHECK(!ig_json_str(ig_json_get(tr, "missing"), abuf, sizeof(abuf)) && strcmp(abuf, "Ogre Labs") == 0,
+          "ig_json: missing field leaves destination buffer untouched");
+
+    ig_jval_t q = ig_json_get(root, "queue");
+    size_t cur = 0u;
+    ig_jval_t el;
+    int64_t sum = 0;
+    uint32_t cnt = 0u;
+    while (ig_json_arr_next(q, &cur, &el)) {
+        sum += ig_json_i64(ig_json_get(el, "id"), 0);
+        cnt++;
+    }
+    CHECK(cnt == 3u && sum == 606, "ig_json: arr_next iterates all 3 items");
+
+    /* 2. POPOVER expand-first + edge-only auto-scroll + IG_CENTER + HOVER_CARD 420ms delay */
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "PopTest", 800.0f, 500.0f, 1.0f);
+    ig_sig_bool_t pop_open = ig_tsig_bool(ctx, false);
+    ig_sig_bool_t hov_open = ig_tsig_bool(ctx, false);
+    ig_node_t pill = IG_NODE_NULL, pop = IG_NODE_NULL, hc = IG_NODE_NULL;
+
+    MOUNT_WIN(ctx, win) {
+        COL(.fill = true, .align_x = IG_CENTER, .pad = pad_rem(0.5f)) {
+            BOX(.w = px(120.0f), .h = px(32.0f), .interactive = true,
+                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 1.0f,
+                .a11y_label = "Media pill") {
+                pill = ig_builder_parent(ctx);
+                TEXT("Now Playing");
+            }
+            HOVER_CARD(.anchor = pill, .align = IG_CENTER, .delay_ms = 420u,
+                       .suppress_sig = pop_open.sig, .open_sig = hov_open.sig) {
+                hc = ig_builder_parent(ctx);
+                TEXT("Hover Track Preview");
+            }
+            POPOVER(.anchor = pill, .align = IG_CENTER, .w = px(300.0f),
+                    .open = pop_open.sig, .frameless = true, .auto_toggle = true) {
+                pop = ig_builder_parent(ctx);
+                BOX(.dir = IG_DIR_COL, .w = pct(100.0f), .h = px(260.0f),
+                    .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.85f, .elev = IG_ELEV_3) {
+                    TEXT("Mini Player Body");
+                }
+            }
+        }
+    }
+    ig_layout_solve(ctx, win);
+    (void)ig_timers_tick(ctx, 10u);
+
+    /* Hover pill -> before 420ms hidden; at 440ms visible & centered! */
+    ig_rect_t pr = ig_node_rect(ctx, pill);
+    float px_mid = pr.x + pr.w * 0.5f;
+    float py_mid = pr.y + pr.h * 0.5f;
+    ig_input_pointer_move(ctx, win, px_mid, py_mid, 10u);
+    (void)ig_timers_tick(ctx, 200u);
+    CHECK(!ig_get(ctx, hov_open), "HOVER_CARD stays hidden at 190ms (< 420ms)");
+    (void)ig_timers_tick(ctx, 440u);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_get(ctx, hov_open), "HOVER_CARD opens after 420ms hover delay");
+    ig_rect_t hcr = ig_node_rect(ctx, hc);
+    CHECK(fabsf((hcr.x + hcr.w * 0.5f) - px_mid) < 1.5f,
+          "HOVER_CARD centers horizontally under pill");
+
+    /* Click pill -> auto_toggle opens POPOVER and suppress_sig immediately hides HOVER_CARD */
+    ig_input_pointer_down(ctx, win, px_mid, py_mid, IG_MOUSE_LEFT, 450u);
+    ig_input_pointer_up(ctx, win, px_mid, py_mid, IG_MOUSE_LEFT, 460u);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_get(ctx, pop_open) && !ig_get(ctx, hov_open),
+          "Clicking pill opens POPOVER and immediately suppresses HOVER_CARD");
+
+    const ig_layout_out_t *popo = ig_node_get_rect_out(ctx, pop);
+    CHECK(popo != NULL && fabsf(popo->rect.w - 300.0f) < 1.0f && fabsf(popo->rect.h - 260.0f) < 1.0f,
+          "Expand-first POPOVER sizes to exact 300x260 natural content");
+    CHECK(fabsf((popo->rect.x + popo->rect.w * 0.5f) - px_mid) < 1.5f,
+          "POPOVER(.align = IG_CENTER) centers horizontally under pill");
+    CHECK(!ig_node_get_layout(ctx, pop)->scroll_y && (popo->content_h - popo->rect.h) <= 0.5f,
+          "Expand-first POPOVER has 0 scrollbar when natural height fits viewport");
+
+    /* Shrink viewport height to 220px -> POPOVER clamps at portal edge & auto-enables vertical scroll! */
+    ig_win_resize(ctx, win, 800.0f, 220.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    popo = ig_node_get_rect_out(ctx, pop);
+    CHECK(popo->rect.h < 220.0f && ig_node_get_layout(ctx, pop)->scroll_y &&
+          (popo->content_h - popo->rect.h) > 40.0f,
+          "POPOVER clamps at viewport edge and auto-enables vertical scroll");
+
+    /* Expand viewport back to 500px -> scrollbar disappears again! */
+    ig_win_resize(ctx, win, 800.0f, 500.0f, 1.0f);
+    ig_layout_solve(ctx, win);
+    popo = ig_node_get_rect_out(ctx, pop);
+    CHECK(fabsf(popo->rect.h - 260.0f) < 1.0f && !ig_node_get_layout(ctx, pop)->scroll_y,
+          "POPOVER restores unconstrained natural height with 0 scroll on viewport expand");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     printf("=== Igni v0.5.0-M1A Core & Regression Suite ===\n");
     test_formatted_signals();
@@ -774,6 +965,8 @@ int main(void) {
     test_selection_and_for_slice();
     test_vgrid_100k_and_scroll_clamp();
     test_persistent_signals();
+    test_audit_zero_size_popout_scroll_and_diagnose();
+    test_popover_hover_card_and_json();
     printf("=== Results: %d/%d passed (%d failed) ===\n",
            g_checks - g_fails, g_checks, g_fails);
     return g_fails == 0 ? 0 : 1;

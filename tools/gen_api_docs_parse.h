@@ -99,6 +99,7 @@ static const char *friendly_variadic_params(const char *mname) {
         { "IG_MODAL",                     "const ig_modal_t *spec" },
         { "IG_DRAWER",                    "const ig_drawer_t *spec" },
         { "IG_POPOVER",                   "const ig_popover_t *spec" },
+        { "IG_HOVER_CARD",                "const ig_hover_card_t *spec" },
         { "IG_TEXTFIELD",                 "const ig_textfield_t *spec" },
         { "IG_CODE_EDITOR",               "const ig_editor_t *spec" },
         { "IG_TOOL_STEP",                 "const ig_tool_step_t *spec" },
@@ -118,6 +119,7 @@ static const char *friendly_variadic_params(const char *mname) {
         { "MODAL",                        "ig_modal_t fields" },
         { "DRAWER",                       "ig_drawer_t fields" },
         { "POPOVER",                      "ig_popover_t fields" },
+        { "HOVER_CARD",                   "ig_hover_card_t fields" },
         { "TEXT",                         "const char *str, ig_text_t fields" },
         { "TEXT_BIND",                    "ig_sig_t str_sig, ig_text_t fields" },
         { "TEXT_SIG",                     "ig_sig_t str_sig, ig_text_t fields" },
@@ -504,6 +506,15 @@ static void parse_header_file(const char *full_path, const char *hdr_file) {
         if (hit_brace && *p == '{') {
             int bd = 0;
             while (*p) {
+                if (*p == '\'' || *p == '"') {
+                    char qc = *p++;
+                    while (*p && *p != qc) {
+                        if (*p == '\\' && p[1]) p += 2;
+                        else p++;
+                    }
+                    if (*p == qc) p++;
+                    continue;
+                }
                 if (*p == '{') bd++;
                 else if (*p == '}') { bd--; if (bd == 0) { p++; break; } }
                 p++;

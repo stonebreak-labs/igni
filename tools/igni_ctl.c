@@ -53,18 +53,7 @@ static bool is_uint_str_ctl(const char *s, size_t len) {
     return true;
 }
 
-static void json_print_escaped(const char *s) {
-    putchar('"');
-    for (const unsigned char *p = (const unsigned char *)(s ? s : ""); *p; p++) {
-        if (*p == '"' || *p == '\\') { putchar('\\'); putchar((int)*p); }
-        else if (*p == '\n')         fputs("\\n", stdout);
-        else if (*p == '\r')         fputs("\\r", stdout);
-        else if (*p == '\t')         fputs("\\t", stdout);
-        else if (*p < 0x20u)         printf("\\u%04x", (unsigned)*p);
-        else                         putchar((int)*p);
-    }
-    putchar('"');
-}
+static void json_print_escaped(const char *s) { ig_tool_json_str(s); }
 
 /* ==================== PNG Load / Save / Diff / Filmstrip ==================== */
 
@@ -1518,6 +1507,7 @@ static void print_help(void) {
         "  ping | state | route [hash] | resize <w> <h> | dpi [scale] | theme <dark|light|toggle|preset 0..3>\n"
         "  font <px> | wait <ms> [step_ms] (alias: tick) | quit\n\n"
         "DISCOVERY & LIVE PERCEPTION:\n"
+        "  diagnose                          1-call JSON snapshot: viewport, route, overlays, scroll, zero_size & audit\n"
         "  locators [role|interactive|all]   Structured JSON of all visible nodes, rects, cursors & tooltip\n"
         "  tooltip                           Active tooltip visibility, text, rect & target_id\n"
         "  focus                             Focused node id, role, label, rect & keyboard_mode\n"

@@ -188,7 +188,8 @@ CORE_HEADERS := \
 	include/igni/core/ig_workbench.h \
 	include/igni/core/ig_smooth.h \
 	include/igni/core/ig_channel.h \
-	include/igni/core/ig_action.h
+	include/igni/core/ig_action.h \
+	include/igni/core/ig_json.h
 
 CORE_INTERNAL := src/core/ig_internal.h src/core/ig_layout_internal.h src/core/ig_audit_walk.h src/core/ig_doc_internal.h src/core/ig_doc_ops.h src/core/ig_code_editor_wrap.h src/core/ig_w4_internal.h src/core/ig_comp_internal.h src/core/ig_canvas_internal.h src/core/ig_canvas_tess.h src/core/ig_agent_parse.h src/core/ig_agent_stream.h src/core/ig_channel_json.h src/core/ig_channel_replay.h src/core/ig_resource_view.h
 WORKBENCH_SRCS := src/workbench/ig_workbench_ui.c $(sort $(wildcard src/workbench/wb_*.h))
@@ -243,6 +244,7 @@ CORE_SRCS := \
 	src/core/ig_comp_tree.c \
 	src/core/ig_comp_dnd.c \
 	src/core/ig_comp_overlays.c \
+	src/core/ig_comp_hovercard.c \
 	src/core/ig_comp_menus.c \
 	src/core/ig_comp_palette.c \
 	src/core/ig_comp_hints.c \
@@ -363,14 +365,14 @@ WASM_OS_CORE_MODS := \
 	comp_listitem comp_dnd comp_arctext gesture smooth channel action \
 	audit a11y_query shader_transpile shader_playground datagrid resource \
 	image history inflate shader_inspect ab_host comp_hints comp_inspector find \
-	comp_forms comp_number comp_datepicker comp_menubar comp_colorpicker comp_avatar comp_chart
+	comp_forms comp_number comp_datepicker comp_menubar comp_colorpicker comp_avatar comp_chart comp_hovercard
 
 WASM_PIC_CORE_MODS := \
 	keymap collections vgrid psig datagrid resource temporal agent agent_ui interactive \
 	canvas canvas_viewport comp_listitem comp_dnd comp_arctext gesture smooth action \
 	shader_transpile shader_playground channel audit a11y_query \
 	image history inflate shader_inspect ab_host comp_hints comp_inspector find \
-	comp_forms comp_number comp_datepicker comp_menubar comp_colorpicker comp_avatar comp_chart
+	comp_forms comp_number comp_datepicker comp_menubar comp_colorpicker comp_avatar comp_chart comp_hovercard
 
 $(WASM_DIR)/wasm_os.o: src/backends/wasm/ig_wasm_os.c src/core/ig_os.c $(CORE_HEADERS) $(CORE_INTERNAL) | $(WASM_DIR)
 	$(CLANG) $(WASM_CORE_CFLAGS) -Isrc/core -c $< -o $@
@@ -896,8 +898,8 @@ $(IGNI_OBJ_DIR)/igni_workbench.o: tools/igni_workbench.c tools/igni_workbench_bu
 
 $(IGNI_BIN): $(IGNI_OBJS) $(CORE_LIB) $(NATIVE_LIB) | $(BIN_DIR)
 	$(CC) $(NATIVE_CFLAGS) -pthread -rdynamic $(IGNI_OBJS) \
-		-Wl,--whole-archive $(CORE_LIB) -Wl,--no-whole-archive \
-		$(NATIVE_LIB) -o $@ $(WL_LIBS) -ldl
+		-Wl,--whole-archive $(CORE_LIB) $(NATIVE_LIB) -Wl,--no-whole-archive \
+		-o $@ $(WL_LIBS) -ldl
 
 tools: $(IGNI_BIN) $(GEN_API_DOCS_BIN)
 

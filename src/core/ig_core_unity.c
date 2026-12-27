@@ -53,6 +53,7 @@
 #include "ig_comp_tree.c"
 #include "ig_comp_dnd.c"
 #include "ig_comp_overlays.c"
+#include "ig_comp_hovercard.c"
 #include "ig_comp_menus.c"
 #include "ig_comp_palette.c"
 #include "ig_comp_hints.c"

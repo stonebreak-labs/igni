@@ -65,6 +65,9 @@ void ig_layout_measure_win_content(const ig_ctx_t *ctx, ig_win_t win,
                                    bool fit_w, bool fit_h,
                                    float *out_w, float *out_h);
 
+/* Toggle vertical edge-scroll on an auto-fit window root only when natural height exceeds workarea cap. */
+void ig_layout_set_win_edge_scroll(ig_ctx_t *ctx, ig_win_t win, bool enable_y);
+
 /* Scope-owned post-layout geometry observer callback.
  * Fires at the end of ig_layout_solve() whenever `node`'s solved rect (x, y, w, h)
  * changes by > 0.5px (or on its first non-empty layout solve). Automatically cleaned up

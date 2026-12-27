@@ -109,20 +109,7 @@ static int           g_app_argc = 0;
 
 /* ==================== Utilities & JSON ==================== */
 
-static void json_str(const char *s) {
-    putchar('"');
-    if (s) {
-        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
-            if (*p == '"' || *p == '\\') { putchar('\\'); putchar((int)*p); }
-            else if (*p == '\n')         fputs("\\n", stdout);
-            else if (*p == '\r')         fputs("\\r", stdout);
-            else if (*p == '\t')         fputs("\\t", stdout);
-            else if (*p < 0x20u)         printf("\\u%04x", (unsigned)*p);
-            else                         putchar((int)*p);
-        }
-    }
-    putchar('"');
-}
+static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static double now_ms(void) {
     struct timespec ts;

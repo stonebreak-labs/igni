@@ -319,6 +319,7 @@ struct ig_wl_backend {
                                                                    float avail_w, float avail_h,
                                                                    bool fit_w, bool fit_h,
                                                                    float *out_w, float *out_h);
+    void                                 (*set_win_edge_scroll_fn)(ig_ctx_t *ctx, ig_win_t win, bool enable_y);
 
     /* Clipboard & External File Drag-and-Drop */
     struct wl_data_device_manager         *data_mgr;

@@ -74,6 +74,7 @@
 #include "../../core/ig_comp_colorpicker.c"
 #include "../../core/ig_comp_avatar.c"
 #include "../../core/ig_comp_chart.c"
+#include "../../core/ig_comp_hovercard.c"
 #include "../../core/ig_agent.c"
 #include "../../core/ig_agent_ui.c"
 #include "../../core/ig_canvas.c"
