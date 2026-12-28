@@ -31,6 +31,15 @@ static void ig_layout_solve_anchored(ig_solve_env_t *env) {
                 } else {
                     arect = ar;
                 }
+            } else if (!ig_node_is_null(lx->anchor) &&
+                       ig_node_a11y_role(ctx, idx) == IG_A11Y_ROLE_TOOLTIP) {
+                lx->anchor               = IG_NODE_NULL;
+                lx->has_last_anchor_rect = false;
+                n->layout_hot[idx].display = (uint8_t)IG_DISPLAY_NONE;
+                ig_layout_clear_hidden_rect(ctx, idx);
+                env->cur_bp_w = prev_bp_w;
+                env->cur_bp   = prev_bp;
+                continue;
             } else if (lx->has_last_anchor_rect) {
                 arect = lx->last_anchor_rect;
             }

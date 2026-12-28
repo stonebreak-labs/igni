@@ -6382,6 +6382,70 @@ static void test_v05_hints_ergonomic_and_non_occluding(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    ig_node_t btn;
+} tip_unmount_ud_t;
+
+static void tip_unmount_mount_child(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    tip_unmount_ud_t *u = (tip_unmount_ud_t *)ud;
+    IG_MOUNT(ctx, parent) {
+        u->btn = IG_ICON_BUTTON(&(ig_icon_btn_t){
+            .icon = IG_ICON_SETTINGS,
+            .a11y_label = "Visualizer",
+            .tooltip = "Visualizer (C)",
+            .variant = IG_BTN_GHOST,
+        });
+    }
+}
+
+static void test_v05_tooltip_clears_on_target_unmount(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "TipUnmount", 480.0f, 320.0f, 1.0f);
+    ig_sig_t  show_sig = ig_sig_bool(ctx, true);
+    tip_unmount_ud_t u = { IG_NODE_NULL };
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_SHOW(show_sig, tip_unmount_mount_child, NULL, &u);
+    }
+    ig_layout_solve(ctx, win);
+
+    ig_tooltip_mgr_t *tm = ig_win_tooltips_peek(ctx, win);
+    CHECK(tm != NULL && !ig_node_is_null(u.btn),
+          "tip_unmount: button with tooltip registers window tooltip manager");
+
+    /* Tab enters keyboard mode and focuses u.btn so its tooltip opens immediately */
+    ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 10u);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_tooltip_is_visible(tm), "tip_unmount: tooltip opens while target is mounted");
+
+    /* Unmount via IG_SHOW -> tooltip must disappear immediately */
+    ig_sig_set_bool(ctx, show_sig, false);
+    ig_layout_solve(ctx, win);
+    CHECK(!ig_tooltip_is_visible(tm),
+          "tip_unmount: unmounting hovered/focused target immediately hides orphan tooltip");
+
+    /* Also verify direct ig_node_destroy on a hovered tooltip target hides tooltip on layout */
+    ig_node_t orphan = IG_NODE_NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        orphan = IG_ICON_BUTTON(&(ig_icon_btn_t){
+            .icon = IG_ICON_SEARCH,
+            .a11y_label = "Direct target",
+            .tooltip = "Direct target",
+            .variant = IG_BTN_GHOST,
+        });
+    }
+    ig_layout_solve(ctx, win);
+    ig_input_key(ctx, win, IG_KEY_TAB, 0u, true, 20u);
+    ig_layout_solve(ctx, win);
+    CHECK(ig_tooltip_is_visible(tm), "tip_unmount: focused direct target shows tooltip");
+    ig_node_destroy(ctx, orphan);
+    ig_layout_solve(ctx, win);
+    CHECK(!ig_tooltip_is_visible(tm),
+          "tip_unmount: destroying direct tooltip target hides orphan tooltip on layout");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -6418,6 +6482,7 @@ int main(void) {
     test_v05_tooling_and_audit_defenses();
     test_v05_scoped_multiapp_palette_and_hints();
     test_v05_hints_ergonomic_and_non_occluding();
+    test_v05_tooltip_clears_on_target_unmount();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

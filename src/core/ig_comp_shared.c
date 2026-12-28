@@ -182,27 +182,32 @@ ig_scope_t ig_comp_win_ensure_svc_scope(ig_ctx_t *ctx, uint32_t widx) {
 
 /* ==================== 26. Viewport-Clamped Tooltip Manager ==================== */
 
+typedef struct ig_tip_bind ig_tip_bind_t;
+
 struct ig_tooltip_mgr {
-    ig_alloc_t alloc;
-    ig_ctx_t  *ctx;
-    ig_win_t   win;
-    ig_node_t  win_root;
-    ig_node_t  portal_root;
-    ig_node_t  tip_box;
-    ig_node_t  tip_txt;
-    ig_node_t  active_target;
-    ig_node_t  pending_target;
-    char       *pending_text;
-    ig_timer_t pending_timer;
-    uint64_t    delay_ms;
+    ig_alloc_t     alloc;
+    ig_ctx_t      *ctx;
+    ig_win_t       win;
+    ig_node_t      win_root;
+    ig_node_t      portal_root;
+    ig_node_t      tip_box;
+    ig_node_t      tip_txt;
+    ig_node_t      active_target;
+    ig_node_t      pending_target;
+    char          *pending_text;
+    ig_timer_t     pending_timer;
+    uint64_t       delay_ms;
+    ig_tip_bind_t *binds_head;
 };
 
-typedef struct {
+struct ig_tip_bind {
     ig_alloc_t        alloc;
     ig_tooltip_mgr_t *mgr;
+    ig_tip_bind_t    *prev;
+    ig_tip_bind_t    *next;
     ig_node_t         target;
-    char              *text;
-} ig_tip_bind_t;
+    char             *text;
+};
 
 static void tip_cancel_pending(ig_tooltip_mgr_t *m) {
     if (!m) return;
@@ -221,6 +226,10 @@ static void tip_mgr_cleanup(void *ud) {
     ig_tooltip_mgr_t *m = (ig_tooltip_mgr_t *)ud;
     if (!m) return;
     tip_cancel_pending(m);
+    for (ig_tip_bind_t *b = m->binds_head; b; b = b->next) {
+        b->mgr = NULL;
+    }
+    m->binds_head = NULL;
     if (m->ctx) {
         for (uint32_t i = 0u; i < m->ctx->wins.count; i++) {
             if (m->ctx->wins.svc_tooltips[i] == m) m->ctx->wins.svc_tooltips[i] = NULL;
@@ -234,6 +243,13 @@ static void tip_mgr_cleanup(void *ud) {
 static void tip_bind_free(void *ud) {
     ig_tip_bind_t *b = (ig_tip_bind_t *)ud;
     if (!b) return;
+    if (b->mgr) {
+        ig_tooltip_hide_for(b->mgr, b->target);
+        if (b->prev) b->prev->next = b->next;
+        else if (b->mgr->binds_head == b) b->mgr->binds_head = b->next;
+        if (b->next) b->next->prev = b->prev;
+        b->mgr = NULL;
+    }
     ig_alloc_t a = b->alloc;
     ig_mem_free(&a, b->text);
     ig_mem_free(&a, b);
@@ -398,7 +414,13 @@ void ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target) {
     }
     if (ig_node_eq(mgr->active_target, target)) {
         mgr->active_target = IG_NODE_NULL;
-        if (ig_node_is_alive(mgr->ctx, mgr->tip_box)) {
+        uint32_t tidx = 0u;
+        if (ig_node_resolve(mgr->ctx, mgr->tip_box, &tidx)) {
+            ig_layout_ext_t *tlx = ig_node_layout_ext_mut_if(mgr->ctx, tidx);
+            if (tlx) {
+                tlx->anchor               = IG_NODE_NULL;
+                tlx->has_last_anchor_rect = false;
+            }
             ig_node_set_display(mgr->ctx, mgr->tip_box, IG_DISPLAY_NONE);
         }
         ig_node_t park = ig_node_is_alive(mgr->ctx, mgr->portal_root) ? mgr->portal_root : mgr->win_root;
@@ -411,6 +433,7 @@ void ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target) {
 
 bool ig_tooltip_is_visible(const ig_tooltip_mgr_t *mgr) {
     if (!mgr || !mgr->ctx) return false;
+    if (!ig_node_is_alive(mgr->ctx, mgr->active_target)) return false;
     uint32_t tidx = 0u;
     if (!ig_node_resolve(mgr->ctx, mgr->tip_box, &tidx)) return false;
     return mgr->ctx->nodes.layout_hot[tidx].display != (uint8_t)IG_DISPLAY_NONE;
@@ -487,6 +510,9 @@ void ig_tooltip_attach(ig_tooltip_mgr_t *mgr, ig_node_t target, const char *text
     b->mgr    = mgr;
     b->target = target;
     b->text   = ig_strdup_alloc(&mgr->alloc, text);
+    b->next   = mgr->binds_head;
+    if (mgr->binds_head) mgr->binds_head->prev = b;
+    mgr->binds_head = b;
     ig_on_cleanup(mgr->ctx, tip_bind_free, b);
     ig_node_on_passive(mgr->ctx, target, IG_EV_POINTER_ENTER, false, tip_enter,      b);
     ig_node_on_passive(mgr->ctx, target, IG_EV_POINTER_LEAVE, false, tip_hide,       b);
