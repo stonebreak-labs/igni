@@ -377,7 +377,7 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
     /* Link into a same-directory temp file and atomically rename() on success so any live
      * Workbench/shell process with res->out_path mmap()'d via dlopen() never SIGSEGVs/SIGBUSes. */
     char tmp_out[BLD_PATH_CAP];
-    snprintf(tmp_out, sizeof(tmp_out), "%s.tmp.%ld", res->out_path, (long)getpid());
+    snprintf(tmp_out, sizeof(tmp_out), "%.980s.tmp.%ld", res->out_path, (long)getpid());
     if (!bld_append_native_link_args(&cmd, opts, sdk, uses_wb, mod_wrapped, cc, use_lld,
                                      tmp_out, res->error, sizeof(res->error))) {
         if (mod_wrapped) bld_cleanup_mod_wrap_shim(mod_shim_dir, mod_shim_file);
@@ -410,7 +410,7 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
     }
     if (rename(tmp_out, res->out_path) != 0) {
         unlink(tmp_out);
-        snprintf(res->error, sizeof(res->error), "atomic rename into '%s' failed", res->out_path);
+        snprintf(res->error, sizeof(res->error), "atomic rename into '%.450s' failed", res->out_path);
         free(raw_err);
         return 1;
     }
