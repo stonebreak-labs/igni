@@ -3,7 +3,7 @@ name: igni-testing
 description: Zero-browser pure-C11 verification with igni check (--stress-text, --ref), detached Workbench hot-reload, single-call igni ctl diagnose, and WASM parity.
 ---
 
-# Igni Testing — Pure-C11 Verification (`605 KB` Static `bin/musl/igni`)
+# Igni Testing — Pure-C11 Verification (`625 KB` Static `bin/musl/igni`)
 
 Never write throwaway Python, Node, Playwright, or multi-PNG bash loops. Use `igni` natively:
 
@@ -20,30 +20,33 @@ Never write throwaway Python, Node, Playwright, or multi-PNG bash loops. Use `ig
 # Inspect the emitted contact_sheet.png (and ref_diff_sheet.png) visually!
 ```
 
-## 2. Live Co-Design (`igni workbench`) & Single-Call Socket Diagnostics (`igni ctl`)
+## 2. Live Co-Design (`igni workbench`) & Single-Call Socket Journeys (`igni ctl`)
 ```bash
-# Detached live studio (recursive inotify --watch + < 2 ms .so reload with on_unmount/on_destroy before dlclose)
-./bin/igni workbench <app> --detach              # add --bare for chrome-free guest .so hosting
+# Detached live studio (auto-builds via `igni build --mod` with `-I`/`-l` forwarding + recursive inotify hot-reload)
+./bin/igni workbench <app-or-entry.c> [-I <dir>] --detach   # add --bare for chrome-free guest .so hosting
 
-# 1-call layout/popout/scroll/audit summary (< 400 tokens; replaces multi-turn tree dumps)
-./bin/igni ctl --sock /tmp/igni-workbench.sock diagnose
+# 1-call live troubleshooting journey (auto-connects to /tmp/igni-workbench.sock; --audit-each audits every mutating step)
+./bin/igni ctl --audit-each --cmd "hover-label 'Trigger'; wait 450; screenshot /tmp/h.png; click-label 'Trigger'; wait 120; screenshot /tmp/p.png; diagnose"
+# Add --keep-going (-k) to run all steps; if Workbench exits/crashes, <sock>.status reports exact exit reason/signal.
 
-# Review pins, A/B picks & clean shutdown
-./bin/igni ctl --sock /tmp/igni-workbench.sock comments --open
-./bin/igni ctl --sock /tmp/igni-workbench.sock comment-resolve <id> "Fixed & verified."
-./bin/igni ctl --sock /tmp/igni-workbench.sock ab
-./bin/igni ctl --sock /tmp/igni-workbench.sock quit
+# Review pins, hot-reload, A/B picks & clean shutdown
+./bin/igni ctl reload
+./bin/igni ctl comments --open
+./bin/igni ctl comment-resolve <id> "Fixed & verified."
+./bin/igni ctl ab
+./bin/igni ctl quit
 ```
 
 ## 3. Interactive State-Effect Journeys & Pre-Release Browser Parity
 ```bash
-# Headless interactive journey (assert real state transitions, tooltip delay & 0 audit defects)
-./bin/igni ctl run --bin ./bin/my-app --size 1280x760 --cmd '
-  assert-audit; click 240 42; wait 120; diagnose; roundtrip-theme; check-flicker; assert-audit
-'
+# Declarative interaction + motion verification (clicks every control & stitches multi-frame filmstrips)
+./bin/igni check ./bin/my-app --size 364x446 --journey refs/my-app/journey.ctl --screenshots-dir /tmp/chk
+
+# Live or headless 1-command motion filmstrip + pixel-change assertion (catches static/frozen animations & idle leaks)
+./bin/igni ctl --cmd "capture-filmstrip /tmp/spin.png 6 180 --min-pct 0.05; capture-filmstrip /tmp/idle.png 4 150 --max-pct 0.0"
 
 # Final sign-off only: Native Vulkan vs Chromium (WebGPU + WebGL2) & Firefox/Zen WASM parity
 ./bin/igni build <app> --wasm --release
-./bin/igni verify --bin ./bin/<app> --wasm ./site --routes "/,#/docs" --browser all --require-webgpu --json
-./bin/igni doctor --wasm ./site --json
+./bin/igni verify --bin ./bin/<app> --wasm ./site --routes "/,#/docs" --browser all --require-webgpu
+./bin/igni doctor --wasm ./site
 ```

@@ -295,7 +295,7 @@ static const site_title_body_t k_sc_home_cli_loops[3] = {
     },
     {
         "One-Command Verification",
-        "`igni check` runs build, strict lint, hostile text wrapping, live-tick click stability, `--ref` visual diffs, and multi-route WCAG audits in one pass, returning JSON and a single contact sheet.",
+        "`igni check` runs build, strict lint, hostile text wrapping, live-tick click stability, `--ref` visual diffs, and multi-route WCAG audits in one pass, returning compact TOON (`--json` opt-in) and a single contact sheet.",
     },
 };
 
@@ -364,17 +364,17 @@ static const char *const k_sc_home_copy[36] = {
 /* ==================== 7. Docs Demos, Icon Names & Music Player Lyrics ==================== */
 
 static const char *const k_sc_docs_cmds[4] = {
-    "igni init my_app --blueprint ide-inspector && igni index my_app --json",
+    "igni init my_app --blueprint ide-inspector && igni index my_app",
     "igni build my_app && igni build my_app --wasm --release",
-    "igni workbench my_app --detach --json",
-    "igni check my_app --stress-text --ref ./refs --screenshots-dir /tmp/chk --json",
+    "igni workbench my_app --live",
+    "igni check my_app --stress-text --ref ./refs",
 };
 
 static const char *const k_sc_docs_descs[4] = {
-    "Scaffolds a production <igni/short.h> blueprint and maps files, routes, shaders, and visible UI labels straight from disk in under 15 ms. Static musl binary: " IG_BENCH_IGNI_MUSL_STR ".",
-    "Compiles native Linux binaries and freestanding WebAssembly in under a second, transpiling custom shaders and splitting lazy route chunks automatically with no Makefile.",
-    "Spawns a non-blocking live Workbench window that hot-reloads compiled views in under 2 ms, with responsive breakpoints, Element Inspector, review pins, and side-by-side A/B diffs.",
-    "Runs build, strict lint (" IG_BENCH_LINT_MS_STR "), hostile text wrapping, live-tick click stability, shader contrast checks, and three-column visual diffs in one pass, writing a single contact sheet.",
+    "Scaffolds a ready-to-run <igni/short.h> app (with a standalone Makefile) and maps its files, routes, shaders, and UI labels straight from disk in under 15 ms.",
+    "Compiles native Linux binaries and freestanding WebAssembly in under a second, discovering local C files, compiling shaders, and splitting lazy route chunks automatically.",
+    "Opens a native Workbench studio with < 2 ms .so hot-reload, responsive breakpoints, Element Inspector, and side-by-side A/B variant comparison.",
+    "Builds, runs strict lint (" IG_BENCH_LINT_MS_STR "), stress-tests text wrapping, audits routes and overlays, diffs against ./refs, and saves a single contact_sheet.png.",
 };
 
 static const char *const k_sc_docs_br[4 * 4] = {

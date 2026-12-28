@@ -178,6 +178,8 @@ static void register_symbol(const char *name, api_kind_t kind, const char *hdr_f
         snprintf(s->header, sizeof(s->header), "<igni/igni.h>");
     } else if (strcmp(hdr_file, "short.h") == 0) {
         snprintf(s->header, sizeof(s->header), "<igni/short.h>");
+    } else if (strncmp(hdr_file, "backends/", 9u) == 0) {
+        snprintf(s->header, sizeof(s->header), "<igni/%s>", hdr_file);
     } else {
         snprintf(s->header, sizeof(s->header), "<igni/core/%s>", hdr_file);
     }
@@ -565,6 +567,16 @@ int main(int argc, char **argv) {
         snprintf(fpath, sizeof(fpath), "%s/%s", core_dir, hdr_names[i]);
         parse_header_file(fpath, hdr_names[i]);
         free(hdr_names[i]);
+    }
+
+    static const char *const k_backend_hdrs[3] = {
+        "ig_channel_posix.h", "ig_image_load.h", "ig_asset_load.h"
+    };
+    for (size_t i = 0u; i < 3u; i++) {
+        char fpath[768], htag[80];
+        snprintf(fpath, sizeof(fpath), "%s/include/igni/backends/%s", root, k_backend_hdrs[i]);
+        snprintf(htag, sizeof(htag), "backends/%s", k_backend_hdrs[i]);
+        parse_header_file(fpath, htag);
     }
 
     /* Verify every curated symbol was actually found in headers (zero phantom docs!) */

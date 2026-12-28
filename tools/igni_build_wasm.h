@@ -422,8 +422,7 @@ static int bld_wasm_build_chunks(const bld_wasm_ctx_t *wc, const bld_paths_t *ch
         snprintf(chunk_wasms->items[chunk_wasms->count++], BLD_PATH_CAP, "%s", c_wasm);
 
         bool obj_rebuilt = false;
-        if (wc->opts->force || (wc->max_in_m > 0 && bld_mtime_ns(c_obj) < wc->max_in_m) ||
-            !bld_depfile_uptodate(c_dep, c_obj)) {
+        if (wc->opts->force || wc->prof_switched || !bld_depfile_uptodate(c_dep, c_obj)) {
             int rc = bld_wasm_compile_tu(wc->clang, csrc, c_obj, c_dep, true, wc->opts->release, chunk_lto,
                                          wc->sdk, wc->opts, wc->proj_dir, wc->has_sh_dir, wc->build_inc, wc->sh_inc,
                                          res->error, sizeof(res->error));
@@ -567,8 +566,7 @@ static int bld_wasm_link_shell(const bld_wasm_ctx_t *wc, const bld_paths_t *srcs
         char obj_path[BLD_PATH_CAP], dep_path[BLD_PATH_CAP];
         snprintf(obj_path, sizeof(obj_path), "%.900s/u_%zu.o", wc->cache_dir, i);
         snprintf(dep_path, sizeof(dep_path), "%.900s/u_%zu.d", wc->cache_dir, i);
-        if (wc->opts->force || (wc->max_in_m > 0 && bld_mtime_ns(obj_path) < wc->max_in_m) ||
-            !bld_depfile_uptodate(dep_path, obj_path)) {
+        if (wc->opts->force || wc->prof_switched || !bld_depfile_uptodate(dep_path, obj_path)) {
             int rc = bld_wasm_compile_tu(wc->clang, srcs->items[i], obj_path, dep_path, false,
                                          wc->opts->release, wc->use_lto, wc->sdk, wc->opts, wc->proj_dir,
                                          wc->has_sh_dir, wc->build_inc, wc->sh_inc,

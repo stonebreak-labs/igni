@@ -17,7 +17,9 @@
  *              [--jobs N] [--json]
  *              [--screenshots-dir <dir>] [--explore-screenshots <dir>]
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"

@@ -27,6 +27,36 @@
 #include <stdlib.h>
 #include <string.h>
 
+static FILE *blob_open_tmp(const char *dst, char *tmp, size_t tmp_cap) {
+    snprintf(tmp, tmp_cap, "%s.tmp", dst);
+    return fopen(tmp, "wb");
+}
+
+static bool blob_commit_if_changed(FILE *fp, const char *tmp, const char *dst) {
+    if (!fp || fclose(fp) != 0) { (void)remove(tmp); return false; }
+    FILE *fa = fopen(tmp, "rb");
+    FILE *fb = fopen(dst, "rb");
+    bool same = false;
+    if (fa && fb) {
+        fseek(fa, 0, SEEK_END); long la = ftell(fa); fseek(fa, 0, SEEK_SET);
+        fseek(fb, 0, SEEK_END); long lb = ftell(fb); fseek(fb, 0, SEEK_SET);
+        if (la >= 0 && la == lb) {
+            unsigned char ba[8192], bb[8192];
+            same = true;
+            for (;;) {
+                size_t ra = fread(ba, 1u, sizeof(ba), fa);
+                size_t rb = fread(bb, 1u, sizeof(bb), fb);
+                if (ra != rb || (ra > 0u && memcmp(ba, bb, ra) != 0)) { same = false; break; }
+                if (ra == 0u) break;
+            }
+        }
+    }
+    if (fa) fclose(fa);
+    if (fb) fclose(fb);
+    if (same) { (void)remove(tmp); return true; }
+    return rename(tmp, dst) == 0;
+}
+
 /* Minimal data-only definitions matching site_state.h so site_*_data.h compile standalone */
 #include <igni/core/ig_types.h>
 #include <igni/core/ig_vector.h>
@@ -303,9 +333,9 @@ static bool emit_docs_blob(const char *out_dir) {
     bool ok = compress_and_verify_shuffled(raw, raw_size, (uint32_t)sizeof(hdr), hdr.strtab_off, &zbuf, &zlen, "site_docs");
     if (!ok) { free(raw); return false; }
 
-    char path[512];
+    char path[512], tmp[528];
     snprintf(path, sizeof(path), "%s/site_docs_blob_z.h", out_dir);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = blob_open_tmp(path, tmp, sizeof(tmp));
     if (!fp) { free(raw); free(zbuf); return false; }
 
     fprintf(fp,
@@ -467,7 +497,7 @@ static bool emit_docs_blob(const char *out_dir) {
         "#include \"site_native_master_blob_z.h\"\n"
         "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_DOCS_BLOB_Z_H */\n", fp);
-    fclose(fp);
+    if (!blob_commit_if_changed(fp, tmp, path)) { free(raw); free(zbuf); return false; }
     printf("gen_site_data_blob: docs  (%u pages, %u steps) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            (unsigned)SITE_DOC_COUNT, total_steps, raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);
@@ -560,9 +590,9 @@ static bool emit_api_blob(const char *out_dir) {
     bool ok = compress_and_verify_shuffled(raw, raw_size, (uint32_t)sizeof(hdr), hdr.strtab_off, &zbuf, &zlen, "site_api");
     if (!ok) { free(raw); return false; }
 
-    char path[512];
+    char path[512], tmp[528];
     snprintf(path, sizeof(path), "%s/site_api_blob_z.h", out_dir);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = blob_open_tmp(path, tmp, sizeof(tmp));
     if (!fp) { free(raw); free(zbuf); return false; }
 
     fprintf(fp,
@@ -696,7 +726,7 @@ static bool emit_api_blob(const char *out_dir) {
         "#include \"site_native_master_blob_z.h\"\n"
         "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_API_BLOB_Z_H */\n", fp);
-    fclose(fp);
+    if (!blob_commit_if_changed(fp, tmp, path)) { free(raw); free(zbuf); return false; }
     printf("gen_site_data_blob: api   (%u syms, %u params) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            (unsigned)SITE_API_SYM_COUNT, total_params, raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);
@@ -822,9 +852,9 @@ static bool emit_components_blob(const char *out_dir) {
     bool ok = compress_and_verify_shuffled(raw, raw_size, (uint32_t)sizeof(hdr), hdr.strtab_off, &zbuf, &zlen, "site_components");
     if (!ok) { free(raw); return false; }
 
-    char path[512];
+    char path[512], tmp[528];
     snprintf(path, sizeof(path), "%s/site_components_blob_z.h", out_dir);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = blob_open_tmp(path, tmp, sizeof(tmp));
     if (!fp) { free(raw); free(zbuf); return false; }
 
     fprintf(fp,
@@ -963,7 +993,7 @@ static bool emit_components_blob(const char *out_dir) {
         "#include \"site_native_master_blob_z.h\"\n"
         "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_COMPONENTS_BLOB_Z_H */\n", fp);
-    fclose(fp);
+    if (!blob_commit_if_changed(fp, tmp, path)) { free(raw); free(zbuf); return false; }
     printf("gen_site_data_blob: comps (%u pages, %u props, %u catalog) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            (unsigned)SITE_COMP_COUNT, total_props, cat_n, raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);
@@ -1021,9 +1051,9 @@ static bool emit_studio_blob(const char *out_dir) {
     bool ok = compress_and_verify_shuffled(raw, raw_size, 0u, 0u, &zbuf, &zlen, "site_studio");
     if (!ok) { free(raw); return false; }
 
-    char path[512];
+    char path[512], tmp[528];
     snprintf(path, sizeof(path), "%s/site_studio_blob_z.h", out_dir);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = blob_open_tmp(path, tmp, sizeof(tmp));
     if (!fp) { free(raw); free(zbuf); return false; }
 
     fprintf(fp,
@@ -1114,7 +1144,7 @@ static bool emit_studio_blob(const char *out_dir) {
         "#include \"site_native_master_blob_z.h\"\n"
         "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_STUDIO_BLOB_Z_H */\n", fp);
-    fclose(fp);
+    if (!blob_commit_if_changed(fp, tmp, path)) { free(raw); free(zbuf); return false; }
     printf("gen_site_data_blob: studio (%u templates) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            (unsigned)SITE_STUDIO_TEMPLATE_COUNT, raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);
@@ -1200,9 +1230,9 @@ static bool emit_studio_demos_blob(const char *out_dir) {
     bool ok = compress_and_verify_shuffled(raw, raw_size, 0u, 0u, &zbuf, &zlen, "site_studio_demos");
     if (!ok) { free(raw); return false; }
 
-    char path[512];
+    char path[512], tmp[528];
     snprintf(path, sizeof(path), "%s/site_studio_demos_blob_z.h", out_dir);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = blob_open_tmp(path, tmp, sizeof(tmp));
     if (!fp) { free(raw); free(zbuf); return false; }
 
     fprintf(fp,
@@ -1326,7 +1356,7 @@ static bool emit_studio_demos_blob(const char *out_dir) {
         "#include \"site_native_master_blob_z.h\"\n"
         "#endif /* __wasm__ */\n\n"
         "#endif /* IGNI_SITE_STUDIO_DEMOS_BLOB_Z_H */\n", fp);
-    fclose(fp);
+    if (!blob_commit_if_changed(fp, tmp, path)) { free(raw); free(zbuf); return false; }
     printf("gen_site_data_blob: studio_demos (3 sessions, 8 C11 sources) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);

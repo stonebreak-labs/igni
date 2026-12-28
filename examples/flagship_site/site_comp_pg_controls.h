@@ -168,14 +168,23 @@ static SITE_NOINLINE void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bo
         .gap  = rem(0.85f)
     ) {
         CARD(.title = "All Button Variants", .elev = IG_ELEV_1, .gap = rem(0.55f)) {
+            TEXT("Tactile Elevated (default: shadow + top rim + sheen)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             ROW(.gap = rem(0.45f), .wrap = true) {
-                BUTTON(.label = "Solid",    .icon = IG_ICON_ZAP,   .variant = IG_BTN_SOLID,   .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Tinted",   .icon = IG_ICON_PLAY,  .variant = IG_BTN_TINTED,  .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Surface",  .variant = IG_BTN_SURFACE, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Outline",  .variant = IG_BTN_OUTLINE, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Ghost",    .variant = IG_BTN_GHOST,   .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Danger",   .icon = IG_ICON_CLOSE, .variant = IG_BTN_DANGER,  .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Disabled", .variant = IG_BTN_SURFACE, .disabled = true);
+                BUTTON(.label = "Solid",        .icon = IG_ICON_ZAP,      .variant = IG_BTN_SOLID,   .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Solid Accent", .icon = IG_ICON_SPARKLES, .variant = IG_BTN_SOLID,   .tone = IG_TONE_ACCENT, .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Tinted",       .icon = IG_ICON_PLAY,     .variant = IG_BTN_TINTED,  .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Surface",      .variant = IG_BTN_SURFACE, .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Outline",      .variant = IG_BTN_OUTLINE, .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Ghost",        .variant = IG_BTN_GHOST,   .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Danger",       .icon = IG_ICON_CLOSE,    .variant = IG_BTN_DANGER,  .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Disabled",     .variant = IG_BTN_SURFACE, .disabled = true);
+            }
+            TEXT("Zero-Elevation Flat (.flat = true: no shadow/rim/sheen; hairline on Tinted/active)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+            ROW(.gap = rem(0.45f), .wrap = true) {
+                BUTTON(.label = "Flat Tinted",  .icon = IG_ICON_PLAY, .variant = IG_BTN_TINTED,  .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Flat Surface", .variant = IG_BTN_SURFACE, .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Flat Accent",  .variant = IG_BTN_SOLID,   .tone = IG_TONE_ACCENT, .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
+                BUTTON(.label = "Flat Outline", .variant = IG_BTN_OUTLINE, .tone = IG_TONE_ACCENT, .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
             }
         }
         CARD(.title = "Icon Buttons & Badges", .elev = IG_ELEV_1, .gap = rem(0.55f)) {
@@ -184,7 +193,9 @@ static SITE_NOINLINE void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bo
                 ICON_BUTTON(.icon = IG_ICON_COPY,     .a11y_label = "Copy action",     .tooltip = "Tinted Icon Button",  .variant = IG_BTN_TINTED,  .on_click = cw_btn_on_icon_action, .ud = app);
                 ICON_BUTTON(.icon = IG_ICON_SETTINGS, .a11y_label = "Settings action", .tooltip = "Surface Icon Button", .variant = IG_BTN_SURFACE, .on_click = cw_btn_on_icon_action, .ud = app);
                 ICON_BUTTON(.icon = IG_ICON_EYE,      .a11y_label = "Inspect action",  .tooltip = "Outline Icon Button", .variant = IG_BTN_OUTLINE, .on_click = cw_btn_on_icon_action, .ud = app);
+                ICON_BUTTON(.icon = IG_ICON_ZAP,      .a11y_label = "Flat tinted action", .tooltip = "Zero-Elevation Flat Icon Button (.flat = true)", .variant = IG_BTN_TINTED, .flat = true, .on_click = cw_btn_on_icon_action, .ud = app);
             }
+            TEXT("Default Badges (subtle top rim + neutral border)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             ROW(.gap = rem(0.22f), .wrap = true) {
                 BADGE(.text = "DEFAULT", .tone = IG_TONE_DEFAULT);
                 BADGE(.text = "ACCENT",  .tone = IG_TONE_ACCENT);
@@ -192,6 +203,13 @@ static SITE_NOINLINE void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bo
                 BADGE(.text = "WARNING", .tone = IG_TONE_WARNING);
                 BADGE(.text = "DANGER",  .tone = IG_TONE_DANGER);
                 BADGE(.text = "MUTED",   .tone = IG_TONE_MUTED);
+            }
+            TEXT("Zero-Elevation Flat Badges (.flat = true: no rim + tone hairline)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+            ROW(.gap = rem(0.22f), .wrap = true) {
+                BADGE(.text = "ACCENT",  .tone = IG_TONE_ACCENT,  .flat = true);
+                BADGE(.text = "SUCCESS", .tone = IG_TONE_SUCCESS, .flat = true);
+                BADGE(.text = "WARNING", .tone = IG_TONE_WARNING, .flat = true);
+                BADGE(.text = "DANGER",  .tone = IG_TONE_DANGER,  .flat = true);
             }
         }
     }

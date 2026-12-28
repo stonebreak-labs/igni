@@ -5,12 +5,12 @@ description: Single-source GLSL 450 fragment shaders (IG_SHADER_CANVAS), locked 
 
 # Igni Custom GPU Shaders (`IG_SHADER_CANVAS`)
 
-Author **one** GLSL 450 `.frag` file; `igni build` (or `igni shader`) compiles it to Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00. Never hand-edit generated `*_shader.h` headers or duplicate `.wgsl` files.
+Author **one** GLSL 450 `.frag` file (`shaders/*.frag` or project-local `*.frag`); `igni build` (or `igni shader`) compiles it to Vulkan SPIR-V, WebGPU WGSL, and WebGL2 GLSL ES 3.00. Never hand-edit generated `*_shader.h` headers or duplicate `.wgsl` files.
 
 ## 1. CLI & C11 Wiring
 ```bash
 ./bin/igni shader init <app>/shaders/fx.frag
-./bin/igni shader check --json <app>/shaders/fx.frag
+./bin/igni shader check <app>/shaders/fx.frag
 ./bin/igni shader compile <app>/shaders/fx.frag --out <app>/fx_shader.h --prefix fx
 ```
 ```c

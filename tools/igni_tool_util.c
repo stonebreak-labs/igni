@@ -5,7 +5,9 @@
  * to eliminate duplicated JSON escaping, file I/O, PATH lookup, timing, CSV splitting,
  * and TOON formatting across all 15 CLI subcommands.
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"

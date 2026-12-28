@@ -46,7 +46,8 @@ enum {
     IG_INIT_TMPL_WASM_HTML = 29,
     IG_INIT_TMPL_LEARN_HELP = 30,
     IG_INIT_TMPL_WASM_SETTLE_JS = 31,
-    IG_INIT_TMPL_COUNT = 32
+    IG_INIT_TMPL_SHORT_REF = 32,
+    IG_INIT_TMPL_COUNT = 33
 };
 
 static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
@@ -385,10 +386,11 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "               -fno-asynchronous-unwind-tables -fno-unwind-tables -fmerge-all-constants -DIG_NO_CTL\n"
     "REL_LDFLAGS := -Oz -flto=auto -Wl,--gc-sections -Wl,--as-needed -Wl,--build-id=none -s\n"
     "endif\n"
-    "WASM_CFLAGS := --target=wasm32 -std=c11 -Oz -flto -ffunction-sections -fdata-sections \\\n"
+    "WASM_CFLAGS := --target=wasm32 -std=c11 -Oz -flto -mbulk-memory -msign-ext -mnontrapping-fptoint \\\n"
+    "               -mmutable-globals -msimd128 -ffunction-sections -fdata-sections \\\n"
     "               -fmerge-all-constants -nostdlib -fno-builtin -ffreestanding $(STRICT_C11)\n"
     "WASM_OPT_FLAGS := -Oz --enable-bulk-memory --enable-sign-ext --enable-nontrapping-float-to-int \\\n"
-    "                  --enable-mutable-globals --enable-multivalue --enable-reference-types\n"
+    "                  --enable-mutable-globals --enable-multivalue --enable-reference-types --enable-simd\n"
     "IGNI_WASM_DIR := $(if $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_core_unity.o),$(IGNI_DIR)/share/igni/wasm,$(if $(wildcard $(IGNI_DIR)/build/wasm/wasm_core_unity.o),$(IGNI_DIR)/build/wasm,))\n"
     "IGNI_WASM_INC := $(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/wasm_libc $(IGNI_DIR)/include/igni/backends/wasm/wasm_libc $(IGNI_DIR)/src/backends/wasm/wasm_libc))\n"
     "IGNI_HOST_DIR := $(patsubst %/igni_host.js,%,$(firstword $(wildcard $(IGNI_DIR)/share/igni/wasm/igni_host.js $(IGNI_DIR)/site/igni_host.js)))\n"
@@ -493,7 +495,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  ]",
 
     /* IG_INIT_TMPL_SCHEMA_AUDIT_RULES */
-    "  \"audit_rule_count\": 20,\n"
+    "  \"audit_rule_count\": 21,\n"
     "  \"audit_rules\": [\n"
     "    {\"code\": \"OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Element extends beyond window horizontal viewport bounds\"},\n"
     "    {\"code\": \"CHILD_OVERFLOW_X\", \"category\": \"geometry\", \"description\": \"Child extends past non-scrollable parent horizontal bounds\"},\n"
@@ -514,7 +516,8 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    {\"code\": \"CARD_CRAFT\", \"category\": \"design-system\", \"description\": \"Resting SURFACE_CARD violates Stonebreak Core discipline (boxy BORDER_SUBTLE stroke, missing inner_rim, or divergent sibling card radii/rims)\"},\n"
     "    {\"code\": \"THEME_LADDER\", \"category\": \"design-system\", \"description\": \"Resolved ig_tokens_t surface ladder breaks monotonic CIE L* steps, popover/card separation, or strictly darker recessed bg_dark\"},\n"
     "    {\"code\": \"FORM_LABEL_UNBOUND\", \"category\": \"wcag\", \"description\": \"IG_FORM_FIELD label is not programmatically linked to an interactive descendant control (WCAG 1.3.1 / 3.3.2)\"},\n"
-    "    {\"code\": \"IMAGE_ALT_MISSING\", \"category\": \"wcag\", \"description\": \"Visible non-decorative image or avatar lacks accessible alt text (WCAG 1.1.1)\"}\n"
+    "    {\"code\": \"IMAGE_ALT_MISSING\", \"category\": \"wcag\", \"description\": \"Visible non-decorative image or avatar lacks accessible alt text (WCAG 1.1.1)\"},\n"
+    "    {\"code\": \"IMAGE_BLUR_NO_MIPMAP\", \"category\": \"visual\", \"description\": \"Blurred IMAGE missing IG_IMAGE_MIPMAP flag (causes ghosted multi-tap rings)\"}\n"
     "  ]",
 
     /* IG_INIT_TMPL_SCHEMA_TOKENS_HEAD */
@@ -542,17 +545,17 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  \"tools\": [\n"
     "    {\"name\": \"igni index\", \"summary\": \"Sub-15ms pure-C11 codebase map, outline, route, shader & UI-label lookup (index [dir], outline <file>, find <query>, --json)\"},\n"
     "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<igni/short.h> by default, --canonical, --template hello|dashboard|editor, --blueprint ide-inspector|media-shader|utility-popout|data-saas|ai-workstation)\"},\n"
-    "    {\"name\": \"igni build\", \"summary\": \"Sub-second -O0 pure-C11 incremental builder for native, --release, --mod (.so), and --wasm targets with automatic shaders/*.frag compilation & WASM chunks/*.c splitting\"},\n"
+    "    {\"name\": \"igni build\", \"summary\": \"Sub-second -O0 pure-C11 incremental builder for native, --release, --mod (.so, atomic rename), and --wasm targets with -I/-l/--strict, multi-TU #include discovery, structured TOON diagnostics, auto shaders/*.frag & WASM chunks/*.c splitting\"},\n"
     "    {\"name\": \"igni run\", \"summary\": \"Incrementally build via igni build and directly execute native binary or serve --wasm on localhost\"},\n"
-    "    {\"name\": \"igni workbench\", \"summary\": \"Zero-config igni workbench-first live hot-reload co-development studio (<2ms .so reloads, <app_dir> --live, --detach --json non-blocking window spawn, --shader live GLSL 450 playground, inotify auto-rebuild, breakpoint/zoom/theme toggles, Element Inspector, inline review comments, native A/B review & live --ctl-sock collaboration)\"},\n"
-    "    {\"name\": \"igni check\", \"summary\": \"One-command mechanical gate chaining igni build + igni lint (--strict-hygiene & anti-off-road/anti-demo-bypass rules) + igni verify (--stress-text) + 1152ms dynamic live-tick remount/click-cancelled gate + async chaos, menu-toggle, reopen toast-replay & 30 Hz shader temporal-jitter gates + igni audit --explore (capturing opened overlays, rendered-pixel shader/vector contrast & semantic defect paths) + --ref 3-column visual diff + single labeled Contact-Sheet PNG\"},\n"
-    "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system, deep 2-hop call-graph anti-off-road (RAW_BOX_SLIDER, VECTOR_RAW_PX_STROKE, MANUAL_HOVER_BOILERPLATE, COARSE_REACTIVE_SLOT, DEMO_MODE_BYPASS, UNDEBOUNCED_RPC), hygiene (--strict-hygiene, DYNAMIC_TEXT_UNBOUNDED, FILE_TOO_LARGE, FUNCTION_TOO_LARGE) & core-isolation linter (--json)\"},\n"
+    "    {\"name\": \"igni workbench\", \"summary\": \"Zero-config live hot-reload co-development studio (<2ms .so reloads, two-scope state_scope/mod_scope isolation, --bare, --live, --detach, -I/-l forwarding, --shader live GLSL 450 playground, inotify auto-rebuild, Element Inspector, pins, A/B review & <sock>.status telemetry)\"},\n"
+    "    {\"name\": \"igni check\", \"summary\": \"One-command gate for dirs/bins/.so chaining igni build + igni lint (--strict-hygiene) + igni verify (--stress-text) + 1152ms dynamic live-tick/chaos/shader-jitter gates + --journey <file.ctl> + igni audit --explore + --ref 3-col visual diff + always-on Contact-Sheet PNG\"},\n"
+    "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system, deep 2-hop call-graph anti-off-road (RAW_BOX_SLIDER, VECTOR_RAW_PX_STROKE, MANUAL_HOVER_BOILERPLATE, COARSE_REACTIVE_SLOT, DEMO_MODE_BYPASS, UNDEBOUNCED_RPC, SYNC_IO_UI_THREAD), hygiene (--strict-hygiene) & core-isolation linter (--json)\"},\n"
     "    {\"name\": \"igni shader\", \"summary\": \"Single-source GLSL 450 fragment shader scaffolder, portable-subset linter (SH001..SH011 including anti-phase-jump checks), WGSL/WebGL2/SPIR-V transpiler, minifier & DEFLATE C11 header packer (init, check, compile, --json)\"},\n"
     "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --stress-text, --json) plus pure-C11 Native-vs-Browser mechanical parity gate (--wasm <site_dir>, --routes, --browser auto|chromium|zen|all, --settled-hash, --max-rect-delta, --max-mae, --max-region-mae, --no-zoom-out, --require-webgpu, --require-zen)\"},\n"
     "    {\"name\": \"igni audit\", \"summary\": \"1-command multi-route headless audit + Dark<->Light roundtrip + anti-flicker + --explore zero-script stateful WCAG 2.2 AA UI explorer with opened-overlay capture\"},\n"
-    "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver & one-command headless runner (run, dpi, route, locators, hover-label, move-sweep, drag-label, touch-down/move/up/cancel, touch-tap, touch-swipe, wait, screenshot-node, screenshot-full, comments, ab, ab-select, ab-pick, ab-clear, assertions, trace, PNG diff/filmstrip)\"},\n"
-    "    {\"name\": \"igni doc\", \"summary\": \"<2ms terminal reference for docs, 5 app blueprints (blueprint/<name>), all 65 components & all 5 agent skills (list, api, show, search, skills)\"},\n"
-    "    {\"name\": \"igni schema\", \"summary\": \"Queryable RFC 8259 JSON schema & 65-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
+    "    {\"name\": \"igni ctl\", \"summary\": \"Playwright-grade pure-C11 live driver (auto-connects to /tmp/igni-workbench.sock) & headless runner (run, --cmd, --audit-each, --keep-going, capture-filmstrip, dpi, route, locators, hover/click/drag/touch/scroll, screenshot-node/full, comments, ab, assertions, trace, PNG diff)\"},\n"
+    "    {\"name\": \"igni doc\", \"summary\": \"<3ms offline terminal reference generated from headers & docs: <igni/short.h> cheat-sheet (short), 5 blueprints, all 66 components, C11 types/structs/enums/callbacks & all 5 agent skills (short, list, api, show, search, skills)\"},\n"
+    "    {\"name\": \"igni schema\", \"summary\": \"Queryable TOON/JSON schema & 66-component catalog (--component, --tokens, --cli, --audit-rules, --compact)\"},\n"
     "    {\"name\": \"igni doctor\", \"summary\": \"Local C11/Wayland/Vulkan/WASM toolchain diagnostics and generic --wasm <site_dir> web-shell & shared-memory chunk health checks (100dvh, visualViewport, overscroll-behavior, physPx text parity, Thin-Host touch law, chunk import/export ABI)\"},\n"
     "    {\"name\": \"igni learn\", \"summary\": \"Failure-to-guardrail JSONL ledger (ingest, propose) generating SKILL.md & test proposals\"}\n"
     "  ]\n"
@@ -904,8 +907,9 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "SESSION & ONE-COMMAND HEADLESS RUNNER (TOON default; --json for RFC 8259 JSON):\n"
     "  igni ctl [--json] run --bin <app> [--subcmd <cmd>] [--size WxH] [--dpi S] [--route HASH] [--theme dark|light]\n"
     "               [--font-px N] [--cmd \"cmd1; cmd2; ...\"] [--batch file.ctl|-]\n"
-    "  igni ctl [--json] --sock <path> <command> [args...]   (or env IGNI_CTL_SOCK)\n"
-    "  igni ctl [--json] --sock <path> batch <file.ctl|->\n"
+    "  igni ctl [--json] [--sock <path>] [--audit-each] [--keep-going] --cmd \"cmd1; cmd2; ...\"  (auto-uses /tmp/igni-workbench.sock)\n"
+    "  igni ctl [--json] [--sock <path>] <command> [args...]   (or env IGNI_CTL_SOCK)\n"
+    "  igni ctl [--json] [--sock <path>] batch <file.ctl|->\n"
     "  ping | state | route [hash] | resize <w> <h> | dpi [scale] | theme <dark|light|toggle|preset 0..3>\n"
     "  font <px> | wait <ms> [step_ms] (alias: tick) | quit\n\n"
     "DISCOVERY & LIVE PERCEPTION:\n"
@@ -923,6 +927,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  focus-label [--exact] <label> | key <Ctrl+K|Shift+Tab|Enter|...> | type <text> | ime-preedit <text>\n\n"
     "VISUAL CAPTURE, ASSERTIONS & WORKBENCH:\n"
     "  screenshot <out.png> | screenshot-node [--exact] <label> <out.png> [pad_px] | screenshot-page <pfx> [max] | screenshot-full <out.png>\n"
+    "  capture-filmstrip <out.png> <frames> <step_ms> [--node <lbl>] [--min-pct F] [--max-pct F]  (alias: motion-strip)\n"
     "  frame-hash | igni ctl [--json] diff <a.png> <b.png> [--min-pct F] [--max-pct F] [--out diff.png] | filmstrip <out.png> <f1.png ...>\n"
     "  assert-visible|assert-not-visible|wait-visible|wait-hidden [--exact] <label> [timeout_ms] | assert-cursor [--exact] <label> <cursor>\n"
     "  assert-tooltip-hidden | assert-tooltip-visible [substr] | assert-pixel-changed <a.png> <b.png> [--min-pct 0.05]\n"
@@ -961,6 +966,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  --routes <list>           Comma-separated routes to verify & explore\n"
     "  --size <WxH>              Viewport size for audit & live-tick gate (default 1280x760)\n"
     "  --app-arg <ARG>           Extra arg forwarded to target app (repeatable, up to 16)\n"
+    "  --journey <file.ctl>      Run declarative interaction & motion filmstrip journey (repeatable, up to 8)\n"
     "  --backdrop <png>          Composite transparent/frosted overlays over backdrop image\n"
     "  --wasm <site-dir>         Also run native-vs-browser WASM parity gate\n"
     "  --stress-text             Forward --stress-text to igni verify\n"
@@ -982,7 +988,9 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  --wasm           Build freestanding wasm32 module + auto chunks/*.c & wasm_exports.rsp\n"
     "  --out, -o PATH   Explicit output file path\n"
     "  --sdk DIR        Explicit Igni SDK root\n"
-    "  --include, -I D  Additional include directory\n"
+    "  --include, -I D  Additional include directory (searched for companion .c TUs & header mtimes)\n"
+    "  -l LIB           Extra link library (repeatable, up to 16)\n"
+    "  --strict         Enable -Werror -Wshadow -Wstrict-prototypes\n"
     "  --exports FILE   Optional extra WASM export symbols file\n"
     "  --force, -f      Force rebuild even if up-to-date\n"
     "  --verbose, -v    Print compiler & linker commands\n"
@@ -1109,6 +1117,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  igni index find <query> [dir] [--json] [--limit <N>]  Symbol, route & UI-label lookup\n",
     /* [27] igni doc --help */
     "Usage:\n"
+    "  igni doc short [--json]     Auto-generated <igni/short.h> macro & field cheat-sheet\n"
     "  igni doc list [--json]\n"
     "  igni doc api [--category <cat>] [--json]\n"
     "  igni doc show <topic|symbol|type|component|skill> [...] [--json]\n"
@@ -1144,6 +1153,8 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "if(a==='Loading route module'||a==='Loading route'||t==='Loading route chunk...'||t==='Loading view...'){l=true;break;}"
     "if(t.indexOf('Compiling in WASM')!==-1)c=true;}"
     "return{settled:(!l&&!c)};})())",
+    /* [32] igni doc short (dynamically generated from include/igni/short.h + gdt in gen_doc_blob.c) */
+    "",
 };
 
 #endif /* IGNI_INIT_TEMPLATES_H */

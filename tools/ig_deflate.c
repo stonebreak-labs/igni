@@ -203,22 +203,22 @@ static void huff_make_codes(const uint8_t *lens, int nsyms, uint16_t *codes_out)
 }
 #endif /* !IGNI_COMPACT_DEFLATE */
 
-static const uint16_t k_len_base[29] = {
+static const uint16_t df_len_base[29] = {
     3,4,5,6,7,8,9,10,11,13,15,17,19,23,27,31,
     35,43,51,59,67,83,99,115,131,163,195,227,258
 };
-static const uint8_t k_len_extra[29] = {
+static const uint8_t df_len_extra[29] = {
     0,0,0,0,0,0,0,0,1,1,1,1,2,2,2,2,3,3,3,3,4,4,4,4,5,5,5,5,0
 };
-static const uint16_t k_dist_base[30] = {
+static const uint16_t df_dist_base[30] = {
     1,2,3,4,5,7,9,13,17,25,33,49,65,97,129,193,
     257,385,513,769,1025,1537,2049,3073,4097,6145,8193,12289,16385,24577
 };
-static const uint8_t k_dist_extra[30] = {
+static const uint8_t df_dist_extra[30] = {
     0,0,0,0,1,1,2,2,3,3,4,4,5,5,6,6,7,7,8,8,9,9,10,10,11,11,12,12,13,13
 };
 #ifndef IGNI_COMPACT_DEFLATE
-static const uint8_t k_cl_order[19] = {
+static const uint8_t df_cl_order[19] = {
     16,17,18,0,8,7,9,6,10,5,11,4,12,3,13,2,14,1,15
 };
 #endif
@@ -230,7 +230,7 @@ static void ensure_deflate_luts(void) {
     if (s_lut_ready) return;
     for (uint32_t m = 3u; m <= 258u; m++) {
         for (int i = 28; i >= 0; i--) {
-            if (m >= k_len_base[i]) { s_len_to_idx[m] = (uint8_t)i; break; }
+            if (m >= df_len_base[i]) { s_len_to_idx[m] = (uint8_t)i; break; }
         }
     }
     s_lut_ready = true;
@@ -238,8 +238,8 @@ static void ensure_deflate_luts(void) {
 
 static int encode_len_sym(uint32_t mlen, uint32_t *extra_bits, uint32_t *extra_val) {
     int i = (mlen >= 3u && mlen <= 258u) ? (int)s_len_to_idx[mlen] : 0;
-    *extra_bits = k_len_extra[i];
-    *extra_val  = mlen - k_len_base[i];
+    *extra_bits = df_len_extra[i];
+    *extra_val  = mlen - df_len_base[i];
     return 257 + i;
 }
 
@@ -247,7 +247,7 @@ static int dist_to_sym(uint32_t dist) {
     int lo = 0, hi = 29;
     while (lo < hi) {
         int mid = (lo + hi + 1) >> 1;
-        if (dist >= k_dist_base[mid]) lo = mid;
+        if (dist >= df_dist_base[mid]) lo = mid;
         else hi = mid - 1;
     }
     return lo;
@@ -255,8 +255,8 @@ static int dist_to_sym(uint32_t dist) {
 
 static int encode_dist_sym(uint32_t dist, uint32_t *extra_bits, uint32_t *extra_val) {
     int i = dist_to_sym(dist);
-    *extra_bits = k_dist_extra[i];
-    *extra_val  = dist - k_dist_base[i];
+    *extra_bits = df_dist_extra[i];
+    *extra_val  = dist - df_dist_base[i];
     return i;
 }
 
@@ -365,14 +365,14 @@ static void deflate_emit_huff_tokens(ig_bitw_t *bw, const uint8_t *src, size_t b
     huff_make_codes(cl_lens, 19, cl_codes);
 
     int ncl = 19;
-    while (ncl > 4 && cl_lens[k_cl_order[ncl - 1]] == 0u) ncl--;
+    while (ncl > 4 && cl_lens[df_cl_order[ncl - 1]] == 0u) ncl--;
 
     bw_put(bw, is_final ? 1u : 0u, 1);
     bw_put(bw, 2u, 2);
     bw_put(bw, (uint32_t)(nlit - 257), 5);
     bw_put(bw, (uint32_t)(ndist - 1),  5);
     bw_put(bw, (uint32_t)(ncl - 4),    4);
-    for (int i = 0; i < ncl; i++) bw_put(bw, cl_lens[k_cl_order[i]], 3);
+    for (int i = 0; i < ncl; i++) bw_put(bw, cl_lens[df_cl_order[i]], 3);
     for (int i = 0; i < nrle; i++) {
         uint8_t s = rle_sym[i];
         bw_put(bw, cl_codes[s], cl_lens[s]);
@@ -597,8 +597,8 @@ static void deflate_emit_block_dp(ig_bitw_t *bw, const uint8_t *src, size_t blk_
 
     for (int i = 0; i < 256; i++) lit_qcost[i] = 8u * 4u;
     lit_qcost[256] = 10u * 4u;
-    for (int i = 0; i < 29; i++)  lit_qcost[257 + i] = (uint32_t)(7u + k_len_extra[i]) * 4u;
-    for (int i = 0; i < 30; i++)  dist_qcost[i] = (uint32_t)(5u + k_dist_extra[i]) * 4u;
+    for (int i = 0; i < 29; i++)  lit_qcost[257 + i] = (uint32_t)(7u + df_len_extra[i]) * 4u;
+    for (int i = 0; i < 30; i++)  dist_qcost[i] = (uint32_t)(5u + df_dist_extra[i]) * 4u;
 
     for (int pass = 0; pass < 5; pass++) {
         for (uint32_t m = 3u; m <= 258u; m++) {
@@ -660,11 +660,11 @@ static void deflate_emit_block_dp(ig_bitw_t *bw, const uint8_t *src, size_t blk_
             }
             for (int i = 0; i < 29; i++) {
                 uint32_t bl = lit_lens[257 + i] ? lit_lens[257 + i] : 14u;
-                lit_qcost[257 + i] = (bl + k_len_extra[i]) * 4u;
+                lit_qcost[257 + i] = (bl + df_len_extra[i]) * 4u;
             }
             for (int i = 0; i < 30; i++) {
                 uint32_t bl = dist_lens[i] ? dist_lens[i] : 13u;
-                dist_qcost[i] = (bl + k_dist_extra[i]) * 4u;
+                dist_qcost[i] = (bl + df_dist_extra[i]) * 4u;
             }
         }
     }

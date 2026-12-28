@@ -1341,7 +1341,7 @@ static void test_schema_cli(void) {
         char *av[] = { "./bin/igni", "schema", "--audit-rules", "--json", NULL };
         proc_res_t r = run_exec(av);
         CHECK(r.rc == 0 && r.out && is_valid_json(r.out) &&
-              strstr(r.out, "\"audit_rule_count\": 20") != NULL &&
+              strstr(r.out, "\"audit_rule_count\": 21") != NULL &&
               strstr(r.out, "SIBLING_OVERLAP") != NULL &&
               strstr(r.out, "NON_TEXT_CONTRAST") != NULL &&
               strstr(r.out, "FOCUS_RING_CONTRAST") != NULL &&
@@ -1352,8 +1352,21 @@ static void test_schema_cli(void) {
               strstr(r.out, "CARD_CRAFT") != NULL &&
               strstr(r.out, "THEME_LADDER") != NULL &&
               strstr(r.out, "FORM_LABEL_UNBOUND") != NULL &&
-              strstr(r.out, "IMAGE_ALT_MISSING") != NULL,
-              "igni schema --audit-rules returns all 20 WCAG 2.2 AA, layout & design-system audit rules");
+              strstr(r.out, "IMAGE_ALT_MISSING") != NULL &&
+              strstr(r.out, "IMAGE_BLUR_NO_MIPMAP") != NULL,
+              "igni schema --audit-rules returns all 21 WCAG 2.2 AA, layout, visual & design-system audit rules");
+        proc_free(&r);
+    }
+    {
+        char *av[] = { "./bin/igni", "doc", "short", NULL };
+        proc_res_t r = run_exec(av);
+        CHECK(r.rc == 0 && r.out &&
+              strstr(r.out, "auto-generated from include/igni/short.h") != NULL &&
+              strstr(r.out, "BUTTON(ig_btn_t): .label") != NULL &&
+              strstr(r.out, "BADGE(ig_badge_t): .text") != NULL &&
+              strstr(r.out, "SLIDER_V(ig_slider_v_t): .label") != NULL &&
+              strstr(r.out, "VIEW(ctx)") != NULL,
+              "igni doc short serves source-generated <igni/short.h> reference with live struct fields");
         proc_free(&r);
     }
 }

@@ -26,7 +26,6 @@ static void add_drift(const char *file, int line, const char *kind, const char *
     snprintf(d->detail, sizeof(d->detail), "%s", detail);
 }
 
-static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static int run_exec_capture(char *const argv[], char *out, size_t out_cap) {
     int pfd[2];

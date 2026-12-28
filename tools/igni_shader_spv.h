@@ -78,7 +78,7 @@ static uint8_t *try_spirv_opt_pass(const char *spv_in, char *const opt_flags[], 
         unlink(tmp_out);
         return NULL;
     }
-    uint8_t *bytes = read_whole_file(tmp_out, out_len);
+    uint8_t *bytes = sh_read_whole_file(tmp_out, out_len);
     unlink(tmp_out);
     if (!bytes || *out_len < 20u || (*out_len & 3u) != 0u) {
         free(bytes);
@@ -145,7 +145,7 @@ static bool compile_spirv_glslc(const char *in_path, uint8_t **out_bytes, size_t
     sb_free(&err_sb);
 
     size_t spv_len = 0u;
-    uint8_t *spv = read_whole_file(tmp_spv, &spv_len);
+    uint8_t *spv = sh_read_whole_file(tmp_spv, &spv_len);
     if (!spv || spv_len < 20u || (spv_len & 3u) != 0u) {
         unlink(tmp_spv);
         free(spv);

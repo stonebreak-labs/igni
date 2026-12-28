@@ -106,6 +106,7 @@ void ig_cs_blit_downscale(uint8_t *dst, uint32_t dw, uint32_t dh,
 /* Shared CLI utilities & RFC 8259 JSON primitives (owned by tools/igni_tool_util.c). */
 void ig_tool_json_fstr(FILE *fp, const char *s);
 void ig_tool_json_str(const char *s);
+static inline void json_str(const char *s) { ig_tool_json_str(s); }
 const char *ig_tool_json_skip_str(const char *p);
 int ig_tool_json_parse_str(const char *p, char *out, unsigned long cap);
 const char *ig_tool_json_find_key(const char *start, const char *end, const char *key);

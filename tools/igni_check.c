@@ -14,7 +14,9 @@
  *              [--screenshots-dir <dir>] [--contact-sheet <path.png>]
  *              [--release] [--sdk <dir>] [--json]
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include <ctype.h>
 #include <dirent.h>
@@ -33,9 +35,11 @@
 #include <time.h>
 #include <unistd.h>
 
-#define CHK_MAX_FINDINGS 24
-#define CHK_MAX_ROUTES   32
-#define CHK_MAX_APP_ARGS 16
+#define CHK_MAX_FINDINGS   24
+#define CHK_MAX_ROUTES     32
+#define CHK_MAX_APP_ARGS   16
+#define CHK_MAX_JOURNEYS   8
+#define CHK_MAX_FILMSTRIPS 8
 
 typedef struct {
     char step[16];
@@ -368,20 +372,27 @@ typedef struct {
     const char *size_str, *backdrop_path;
     const char *app_args[CHK_MAX_APP_ARGS];
     int         app_argc;
+    const char *journeys[CHK_MAX_JOURNEYS];
+    int         journey_count;
+    char        filmstrips[CHK_MAX_FILMSTRIPS][256];
+    int         filmstrip_count;
     double      max_diff_mae;
     bool        stress_text, dynamic_gate, release_mode, json_mode;
     bool        is_dir, is_csrc, is_bin, is_so;
     char        self_exe[512], bin_path[512], eff_sheet[512], build_out[512], reported_sheet[512];
     bool        build_ok, build_skip, lint_ok, lint_skip, verify_ok, verify_skip;
-    bool        audit_ok, audit_skip, ref_ok, wasm_ok, wasm_skip;
-    double      build_ms, lint_ms, verify_ms, audit_ms, wasm_ms, total_ms;
+    bool        audit_ok, audit_skip, ref_ok, wasm_ok, wasm_skip, journey_ok, journey_skip;
+    double      build_ms, lint_ms, verify_ms, audit_ms, wasm_ms, journey_ms, total_ms;
     int         lint_files, lint_findings, verify_passed, verify_total, verify_failed;
     int         audit_routes, audit_controls, audit_overlays, audit_ov_cap, audit_defects;
     int         wasm_passed, wasm_total, wasm_failed;
+    int         journey_total, journey_passed, journey_failed, journey_steps;
     refdiff_report_t ref_rep;
     chk_finding_t    findings[CHK_MAX_FINDINGS];
     int              finding_count;
 } chk_state_t;
+
+#include "igni_check_journey.h"
 
 static void chk_step_build_and_lint(chk_state_t *st) {
     if (st->is_bin || st->is_so) {
@@ -776,7 +787,19 @@ static void chk_emit_verdict(const chk_state_t *st, bool all_ok) {
     printf(",\"wasm\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"passed\":%d,\"total\":%d,\"failed\":%d}",
            st->wasm_ok ? "true" : "false", st->wasm_skip ? "true" : "false", st->wasm_ms,
            st->wasm_passed, st->wasm_total, st->wasm_failed);
-    printf("},\"findings\":[");
+    printf(",\"journey\":{\"ok\":%s,\"skipped\":%s,\"elapsed_ms\":%.1f,\"passed\":%d,\"total\":%d,\"failed\":%d,\"steps\":%d}",
+           st->journey_ok ? "true" : "false", st->journey_skip ? "true" : "false", st->journey_ms,
+           st->journey_passed, st->journey_total, st->journey_failed, st->journey_steps);
+    printf("}");
+    if (st->filmstrip_count > 0) {
+        printf(",\"filmstrips\":[");
+        for (int fi = 0; fi < st->filmstrip_count; fi++) {
+            if (fi > 0) putchar(',');
+            chk_json_str(st->filmstrips[fi]);
+        }
+        putchar(']');
+    }
+    printf(",\"findings\":[");
     for (int i = 0; i < st->finding_count; i++) {
         if (i > 0) putchar(',');
         printf("{\"step\":"); chk_json_str(st->findings[i].step);
@@ -795,8 +818,8 @@ int igni_cmd_check(int argc, char **argv) {
     memset(&st, 0, sizeof(st));
     st.max_diff_mae = 0.25;
     st.dynamic_gate = true;
-    st.build_ok = st.lint_ok = st.verify_ok = st.audit_ok = st.ref_ok = st.wasm_ok = true;
-    st.wasm_skip = true;
+    st.build_ok = st.lint_ok = st.verify_ok = st.audit_ok = st.ref_ok = st.wasm_ok = st.journey_ok = true;
+    st.wasm_skip = st.journey_skip = true;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
@@ -810,6 +833,12 @@ int igni_cmd_check(int argc, char **argv) {
                 return 2;
             }
             st.app_args[st.app_argc++] = argv[++i];
+        } else if (strcmp(argv[i], "--journey") == 0 && i + 1 < argc) {
+            if (st.journey_count >= CHK_MAX_JOURNEYS) {
+                fprintf(stderr, "igni check: too many --journey options (max %d)\n", CHK_MAX_JOURNEYS);
+                return 2;
+            }
+            st.journeys[st.journey_count++] = argv[++i];
         } else if (strcmp(argv[i], "--wasm") == 0 && i + 1 < argc)            st.wasm_dir = argv[++i];
         else if (strcmp(argv[i], "--backdrop") == 0 && i + 1 < argc)          st.backdrop_path = argv[++i];
         else if (strcmp(argv[i], "--screenshots-dir") == 0 && i + 1 < argc)   st.screenshots_dir = argv[++i];
@@ -881,9 +910,10 @@ int igni_cmd_check(int argc, char **argv) {
     chk_step_build_and_lint(&st);
     chk_step_verify(&st);
     chk_step_audit_ref_wasm(&st);
+    chk_step_journeys(&st);
     st.total_ms = chk_now_ms() - t_all0;
 
-    bool all_ok = st.build_ok && st.lint_ok && st.verify_ok && st.audit_ok && st.ref_ok && st.wasm_ok;
+    bool all_ok = st.build_ok && st.lint_ok && st.verify_ok && st.audit_ok && st.ref_ok && st.wasm_ok && st.journey_ok;
     chk_emit_verdict(&st, all_ok);
     return all_ok ? 0 : 1;
 }

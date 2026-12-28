@@ -810,9 +810,11 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
 
         site_register_palette_cmds(app);
 
+        ig_shader_set_dynamic_scale(ctx, true, 60.0f, 0.55f);
+
         BOX(
             .dir = IG_DIR_COL, .fill = true,
-            .bg_tok = IG_TOK_SURFACE_BASE,
+            .bg_tok = IG_TOK_NONE,
             .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Igni Flagship Site"
         ) {
             /* ── Whole-Page Stonebreak Atmospheric Ambient GPU Backdrop (0% idle CPU/GPU at rest!) ── */

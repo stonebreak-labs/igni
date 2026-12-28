@@ -322,7 +322,7 @@ static void test_actionable_defect_semantic_path(void) {
             "        }) {\n"
             "            IG_BOX(&(ig_box_t){\n"
             "                .pad = ig_pad_rem(1.0f),\n"
-            "                .bg_color = { 0x1Au, 0x1Du, 0x24u, 0xFFu },\n"
+            "                .bg_color = { 0.10f, 0.11f, 0.14f, 1.0f },\n"
             "                .role   = IG_A11Y_ROLE_DIALOG, .a11y_label = \"Model & Runtime\",\n"
             "            }) {\n"
             "                ig_node_t st_txt = IG_TEXT(\"status\", &(ig_text_t){\n"

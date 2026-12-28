@@ -12,8 +12,12 @@
  *   - tools/igni_build_wasm.h     : WASM chunks, import parser, exports, link & HTTP server
  *   - tools/igni_build.c          : native/mod build orchestration & CLI entrypoints
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
+#ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE   700
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -39,6 +43,7 @@
 #include <unistd.h>
 
 #include "igni_build_common.h"
+#include "igni_build_diag.h"
 #include "igni_build_deps.h"
 #include "igni_build_wasm.h"
 
@@ -135,14 +140,31 @@ static void bld_push_native_release_ldflags(bld_argv_t *cmd, const char *cc, boo
 }
 
 static bool bld_native_is_uptodate(const bld_opts_t *opts, const bld_sdk_t *sdk,
-                                   const char *proj_dir, const bld_paths_t *srcs,
-                                   bool uses_wb, int64_t max_in_m, const char *out_path) {
+                                   const char *proj_dir, const char *sh_inc,
+                                   const bld_paths_t *srcs, bool uses_wb,
+                                   int64_t max_in_m, const char *out_path) {
     for (size_t i = 0u; i < srcs->count; i++) {
         int64_t m = bld_mtime_ns(srcs->items[i]);
         if (m > max_in_m) max_in_m = m;
     }
     int64_t mh = bld_max_hdr_mtime(proj_dir);
     if (mh > max_in_m) max_in_m = mh;
+    if (sh_inc && sh_inc[0] && bld_dir_exists(sh_inc)) {
+        int64_t sm = bld_max_hdr_mtime(sh_inc);
+        if (sm > max_in_m) max_in_m = sm;
+    }
+    if (sdk->inc_dir[0]) {
+        int64_t sh = bld_max_hdr_mtime(sdk->inc_dir);
+        if (sh > max_in_m) max_in_m = sh;
+    }
+    if (sdk->build_inc[0] && bld_dir_exists(sdk->build_inc)) {
+        int64_t bm = bld_max_tree_mtime(sdk->build_inc, ".h", "clang", "gcc", 0);
+        if (bm > max_in_m) max_in_m = bm;
+    }
+    for (size_t i = 0u; i < opts->extra_inc_count; i++) {
+        int64_t em = bld_max_hdr_mtime(opts->extra_incs[i]);
+        if (em > max_in_m) max_in_m = em;
+    }
     if (opts->target == BLD_TARGET_NATIVE) {
         const char *sel_lib = bld_selected_native_lib(opts, sdk, uses_wb);
         if (sel_lib) {
@@ -175,6 +197,9 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
         }
         bld_argv_push(cmd, "-o");
         bld_argv_push(cmd, out_path);
+        for (size_t i = 0u; i < opts->extra_lib_count; i++) {
+            bld_argv_push_fmt(cmd, "-l", opts->extra_libs[i]);
+        }
         bld_argv_push(cmd, "-pthread");
         bld_argv_push(cmd, "-lm");
         bld_argv_push(cmd, "-ldl");
@@ -201,6 +226,8 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
         (void)bld_pkg_config_append(cmd, "--cflags", k_wl_pkgs, 7u);
         if (opts->release) {
             bld_push_native_release_ldflags(cmd, cc, use_lld);
+        } else {
+            bld_argv_push(cmd, "-Wl,--gc-sections");
         }
         bld_argv_push(cmd, "-o");
         bld_argv_push(cmd, out_path);
@@ -219,6 +246,9 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
             const char *p = "libwebp";
             (void)bld_pkg_config_append(cmd, "--libs", &p, 1u);
         }
+        for (size_t i = 0u; i < opts->extra_lib_count; i++) {
+            bld_argv_push_fmt(cmd, "-l", opts->extra_libs[i]);
+        }
         bld_argv_push(cmd, "-pthread");
         bld_argv_push(cmd, "-lm");
         bld_argv_push(cmd, "-ldl");
@@ -229,6 +259,8 @@ static bool bld_append_native_link_args(bld_argv_t *cmd, const bld_opts_t *opts,
         (void)bld_pkg_config_append(cmd, "--cflags", &p, 1u);
         if (opts->release) {
             bld_push_native_release_ldflags(cmd, cc, use_lld);
+        } else {
+            bld_argv_push(cmd, "-Wl,--gc-sections");
         }
         bld_argv_push(cmd, "-o");
         bld_argv_push(cmd, out_path);
@@ -251,7 +283,7 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
         res->elapsed_ms = bld_now_ms() - t0;
         return 1;
     }
-    if (bld_native_is_uptodate(opts, sdk, proj_dir, srcs, uses_wb, max_in_m, res->out_path)) {
+    if (bld_native_is_uptodate(opts, sdk, proj_dir, sh_inc, srcs, uses_wb, max_in_m, res->out_path)) {
         res->ok         = true;
         res->skipped    = true;
         res->elapsed_ms = bld_now_ms() - t0;
@@ -279,6 +311,11 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
     bld_argv_push(&cmd, "-std=c11");
     bld_argv_push(&cmd, "-Wall");
     bld_argv_push(&cmd, "-Wextra");
+    if (opts->strict) {
+        bld_argv_push(&cmd, "-Werror");
+        bld_argv_push(&cmd, "-Wshadow");
+        bld_argv_push(&cmd, "-Wstrict-prototypes");
+    }
     if (use_lld) bld_argv_push(&cmd, "-fuse-ld=lld");
     if (opts->release) {
         bld_argv_push(&cmd, is_clang ? "-Oz" : "-Os");
@@ -304,6 +341,18 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
     if (opts->target == BLD_TARGET_MOD) {
         bld_argv_push(&cmd, "-fPIC");
         bld_argv_push(&cmd, "-shared");
+        if (opts->depfile && opts->depfile[0]) {
+            bld_argv_push(&cmd, "-MMD");
+            bld_argv_push(&cmd, "-MF");
+            bld_argv_push(&cmd, opts->depfile);
+            bld_argv_push(&cmd, "-MT");
+            bld_argv_push(&cmd, res->out_path);
+        }
+#ifdef IGNI_WB_SANITIZED
+        bld_argv_push(&cmd, "-O1");
+        bld_argv_push(&cmd, "-fsanitize=address,undefined");
+        bld_argv_push(&cmd, "-fno-omit-frame-pointer");
+#endif
     }
 
     bld_push_common_incs(&cmd, sdk, opts, proj_dir, has_sh_dir, build_inc, sh_inc);
@@ -325,8 +374,12 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
         else if (sdk->wb_ui_src[0]) bld_argv_push(&cmd, sdk->wb_ui_src);
     }
 
+    /* Link into a same-directory temp file and atomically rename() on success so any live
+     * Workbench/shell process with res->out_path mmap()'d via dlopen() never SIGSEGVs/SIGBUSes. */
+    char tmp_out[BLD_PATH_CAP];
+    snprintf(tmp_out, sizeof(tmp_out), "%s.tmp.%ld", res->out_path, (long)getpid());
     if (!bld_append_native_link_args(&cmd, opts, sdk, uses_wb, mod_wrapped, cc, use_lld,
-                                     res->out_path, res->error, sizeof(res->error))) {
+                                     tmp_out, res->error, sizeof(res->error))) {
         if (mod_wrapped) bld_cleanup_mod_wrap_shim(mod_shim_dir, mod_shim_file);
         bld_argv_free(&cmd);
         res->elapsed_ms = bld_now_ms() - t0;
@@ -334,16 +387,34 @@ static int bld_run_native_build(const bld_opts_t *opts, const bld_sdk_t *sdk,
     }
 
     if (opts->verbose) bld_argv_print(&cmd, stderr);
-    char cerr[512];
-    int rc = bld_exec_tool(cmd.items, opts->json, cerr, sizeof(cerr));
+    char *raw_err = (char *)calloc(1u, 65536u);
+    int rc = bld_exec_tool(cmd.items, true, raw_err, raw_err ? 65536u : 0u);
     if (mod_wrapped) bld_cleanup_mod_wrap_shim(mod_shim_dir, mod_shim_file);
     res->last_cmd   = cmd;
     res->elapsed_ms = bld_now_ms() - t0;
+    if (raw_err && raw_err[0]) {
+        bld_parse_compiler_diags(raw_err, res);
+        if (opts->verbose) fputs(raw_err, stderr);
+    }
     if (rc != 0) {
-        snprintf(res->error, sizeof(res->error), "compiler exited with status %d%s%.440s",
-                 rc, cerr[0] ? ": " : "", cerr);
+        unlink(tmp_out);
+        if (res->diag_count > 0u) {
+            snprintf(res->error, sizeof(res->error), "compile failed (%u diagnostic%s)",
+                     res->diag_count, res->diag_count == 1u ? "" : "s");
+        } else {
+            snprintf(res->error, sizeof(res->error), "compiler exited with status %d%s%.440s",
+                     rc, (raw_err && raw_err[0]) ? ": " : "", raw_err ? raw_err : "");
+        }
+        free(raw_err);
         return rc;
     }
+    if (rename(tmp_out, res->out_path) != 0) {
+        unlink(tmp_out);
+        snprintf(res->error, sizeof(res->error), "atomic rename into '%s' failed", res->out_path);
+        free(raw_err);
+        return 1;
+    }
+    free(raw_err);
     res->ok = true;
     return 0;
 }
@@ -354,7 +425,9 @@ static int bld_run_build(const bld_opts_t *opts, bld_result_t *res) {
 
     char proj_dir[BLD_PATH_CAP];
     bld_paths_t srcs;
-    if (!bld_discover_sources(opts->input_path, opts->target, proj_dir, sizeof(proj_dir),
+    if (!bld_discover_sources(opts->input_path, opts->target,
+                              opts->extra_incs, opts->extra_inc_count,
+                              proj_dir, sizeof(proj_dir),
                               res->app_name, sizeof(res->app_name), &srcs)) {
         snprintf(res->error, sizeof(res->error),
                  "no C source files found in '%s' (expected main.c, *_mod.c, src/*.c, or a .c file)",
@@ -438,6 +511,20 @@ static void bld_print_result(const bld_opts_t *opts, const bld_result_t *res) {
         fputs(",\"error\":", stdout);
         bld_json_str(stdout, res->error);
     }
+    if (res->diag_count > 0u) {
+        fputs(",\"diagnostics\":[", stdout);
+        for (uint32_t i = 0u; i < res->diag_count; i++) {
+            const bld_diag_t *d = &res->diags[i];
+            if (i > 0u) fputc(',', stdout);
+            fputs("{\"file\":", stdout); bld_json_str(stdout, d->file);
+            fprintf(stdout, ",\"line\":%u,\"col\":%u,\"severity\":", d->line, d->col);
+            bld_json_str(stdout, d->severity);
+            fputs(",\"message\":", stdout); bld_json_str(stdout, d->message);
+            fputs(",\"hint\":", stdout); bld_json_str(stdout, d->hint);
+            fputc('}', stdout);
+        }
+        fputc(']', stdout);
+    }
     fputs("}\n", stdout);
     ig_toon_cap_end(&tcap);
 }
@@ -448,6 +535,12 @@ static void bld_print_run_help(void)   { igni_print_blob_tmpl(19); }
 static void bld_add_inc(bld_opts_t *opts, const char *dir) {
     if (dir && dir[0] && opts->extra_inc_count < 16u) {
         opts->extra_incs[opts->extra_inc_count++] = dir;
+    }
+}
+
+static void bld_add_lib(bld_opts_t *opts, const char *lib) {
+    if (lib && lib[0] && opts->extra_lib_count < 16u) {
+        opts->extra_libs[opts->extra_lib_count++] = lib;
     }
 }
 
@@ -462,6 +555,8 @@ int igni_cmd_build(int argc, char **argv) {
             return 0;
         } else if (strcmp(argv[i], "--release") == 0) {
             opts.release = true;
+        } else if (strcmp(argv[i], "--strict") == 0) {
+            opts.strict = true;
         } else if (strcmp(argv[i], "--mod") == 0) {
             opts.target = BLD_TARGET_MOD;
         } else if (strcmp(argv[i], "--wasm") == 0) {
@@ -474,8 +569,14 @@ int igni_cmd_build(int argc, char **argv) {
             bld_add_inc(&opts, argv[++i]);
         } else if (strncmp(argv[i], "-I", 2u) == 0 && argv[i][2]) {
             bld_add_inc(&opts, argv[i] + 2);
+        } else if (strcmp(argv[i], "-l") == 0 && i + 1 < argc) {
+            bld_add_lib(&opts, argv[++i]);
+        } else if (strncmp(argv[i], "-l", 2u) == 0 && argv[i][2]) {
+            bld_add_lib(&opts, argv[i] + 2);
         } else if (strcmp(argv[i], "--exports") == 0 && i + 1 < argc) {
             opts.exports_file = argv[++i];
+        } else if (strcmp(argv[i], "--depfile") == 0 && i + 1 < argc) {
+            opts.depfile = argv[++i];
         } else if (strcmp(argv[i], "--force") == 0 || strcmp(argv[i], "-f") == 0) {
             opts.force = true;
         } else if (strcmp(argv[i], "--verbose") == 0 || strcmp(argv[i], "-v") == 0) {

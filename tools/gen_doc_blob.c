@@ -381,15 +381,144 @@ int main(int argc, char **argv) {
             "\nRun `igni help <command>` or `igni <command> --help` for detailed flags.\n");
     }
 
+    static gdt_db_t gdt;
+    gdt_collect_all(&gdt);
+
+    /* Dynamically generate `igni doc short` directly from include/igni/short.h + parsed C11 types (0 drift) */
+    size_t short_cap = 32768u;
+    char *short_ref_buf = (char *)calloc(1u, short_cap);
+    if (short_ref_buf) {
+        size_t slen = 0u;
+        int wn = snprintf(short_ref_buf, short_cap,
+            "# <igni/short.h> Reference (auto-generated from include/igni/short.h)\n"
+            "All builder macros accept designated struct initializers (e.g. BUTTON(.label = \"Go\", .variant = IG_BTN_SOLID)).\n"
+            "Wrap modular sub-view helpers in VIEW(ctx) { ... } (never leak _ig_ctx). Run `igni doc <struct_t>` for full field types.\n");
+        if (wn > 0) slen += (size_t)wn;
+        FILE *sf = fopen("include/igni/short.h", "rb");
+        if (sf) {
+            char line[512];
+            bool skip_sec = false;
+            while (fgets(line, (int)sizeof(line), sf)) {
+                size_t ll = strlen(line);
+                while (ll > 0u && (line[ll - 1u] == '\n' || line[ll - 1u] == '\r')) line[--ll] = '\0';
+                /* Section banner lines starting with 20 '=' characters */
+                const char *eq = strstr(line, "/* ====================");
+                if (eq) {
+                    const char *t = eq + 23;
+                    while (*t == '=' || *t == ' ') t++;
+                    const char *e = strstr(t, "====");
+                    if (e) {
+                        while (e > t && e[-1] == ' ') e--;
+                        char title[128];
+                        size_t tl = (size_t)(e - t);
+                        if (tl >= sizeof(title)) tl = sizeof(title) - 1u;
+                        memcpy(title, t, tl); title[tl] = '\0';
+                        skip_sec = (strstr(title, "Optional-Spec Dispatch") != NULL);
+                        if (!skip_sec && slen + tl + 16u < short_cap) {
+                            slen += (size_t)snprintf(short_ref_buf + slen, short_cap - slen, "\n## %s\n", title);
+                        }
+                    }
+                    continue;
+                }
+                if (skip_sec || strncmp(line, "#define ", 8u) != 0) continue;
+                const char *p = line + 8;
+                while (*p == ' ' || *p == '\t') p++;
+                if (strncmp(p, "IGNI_", 5u) == 0 || strncmp(p, "IG_SH_", 6u) == 0) continue;
+                /* Extract macro name + param signature */
+                const char *ne = p;
+                while (*ne && (isalnum((unsigned char)*ne) || *ne == '_')) ne++;
+                char mname[64];
+                size_t nl = (size_t)(ne - p);
+                if (nl == 0u || nl >= sizeof(mname)) continue;
+                memcpy(mname, p, nl); mname[nl] = '\0';
+                const char *rhs = ne;
+                char params[64] = "";
+                if (*rhs == '(') {
+                    const char *pe = strchr(rhs, ')');
+                    if (pe) {
+                        size_t pl = (size_t)(pe - rhs + 1);
+                        if (pl >= sizeof(params)) pl = sizeof(params) - 1u;
+                        memcpy(params, rhs, pl); params[pl] = '\0';
+                        rhs = pe + 1;
+                    }
+                }
+                while (*rhs == ' ' || *rhs == '\t') rhs++;
+                /* Detect target struct typedef (ig_*_t) from IG_SH_CALL / IG_SH_2ARG / IG_SH_TEXT / IG_SH_FORM_FIELD */
+                char stype[64] = "";
+                bool two_arg = false;
+                if (strncmp(rhs, "IG_SH_CALL(", 11u) == 0 || strncmp(rhs, "IG_SH_2ARG(", 11u) == 0) {
+                    two_arg = (strncmp(rhs, "IG_SH_2ARG(", 11u) == 0);
+                    const char *c1 = strchr(rhs + 11, ',');
+                    if (c1) {
+                        c1++;
+                        while (*c1 == ' ' || *c1 == '\t') c1++;
+                        const char *c2 = c1;
+                        while (*c2 && (isalnum((unsigned char)*c2) || *c2 == '_')) c2++;
+                        size_t sl2 = (size_t)(c2 - c1);
+                        if (sl2 > 0u && sl2 < sizeof(stype)) { memcpy(stype, c1, sl2); stype[sl2] = '\0'; }
+                    }
+                } else if (strncmp(rhs, "IG_SH_TEXT_E_", 13u) == 0) {
+                    two_arg = true;
+                    snprintf(stype, sizeof(stype), "ig_text_t");
+                } else if (strncmp(rhs, "IG_SH_FORM_FIELD", 16u) == 0) {
+                    snprintf(stype, sizeof(stype), "ig_form_field_t");
+                } else if (strstr(rhs, "IG_SH_IN(") != NULL) {
+                    const char *ig = strstr(rhs, "ig_");
+                    if (ig) {
+                        const char *ie = ig;
+                        while (*ie && (isalnum((unsigned char)*ie) || *ie == '_')) ie++;
+                        size_t sl2 = (size_t)(ie - ig);
+                        if (sl2 > 2u && sl2 < sizeof(stype)) { memcpy(stype, ig, sl2); stype[sl2] = '\0'; }
+                    }
+                }
+                if (stype[0]) {
+                    /* Look up live parsed fields in gdt (following typedef alias ig_slider_v_t -> ig_slider_t) */
+                    const char *lookup_ty = (strcmp(stype, "ig_slider_v_t") == 0) ? "ig_slider_t" : stype;
+                    const gdt_type_t *gt = NULL;
+                    for (uint32_t ti = 0u; ti < gdt.type_count; ti++) {
+                        if (gdt.types[ti].kind == 0u && strcmp(gdt.types[ti].name, lookup_ty) == 0) {
+                            gt = &gdt.types[ti]; break;
+                        }
+                    }
+                    const char *arg0 = two_arg ? (strcmp(mname, "TEXT") == 0 ? "str, "
+                                                : strcmp(mname, "TEXT_BIND") == 0 || strcmp(mname, "TEXT_SIG") == 0 ? "sig, "
+                                                : strcmp(mname, "ICON") == 0 ? "icon, "
+                                                : strcmp(mname, "IMAGE") == 0 ? "img, "
+                                                : strcmp(mname, "ACTION") == 0 ? "fn, " : "first, ") : "";
+                    if (slen + 256u < short_cap) {
+                        slen += (size_t)snprintf(short_ref_buf + slen, short_cap - slen,
+                                                 "  %s(%s%s): ", mname, arg0, stype);
+                        if (gt && gt->member_count > 0u) {
+                            uint32_t shown = gt->member_count > 10u ? 10u : gt->member_count;
+                            for (uint32_t mi = 0u; mi < shown && slen + 48u < short_cap; mi++) {
+                                const gdt_member_t *mb = &gdt.members[gt->member_start + mi];
+                                slen += (size_t)snprintf(short_ref_buf + slen, short_cap - slen,
+                                                         "%s.%s", mi > 0u ? " " : "", mb->name);
+                            }
+                            if (gt->member_count > shown && slen + 24u < short_cap) {
+                                slen += (size_t)snprintf(short_ref_buf + slen, short_cap - slen,
+                                                         " (+%u)", gt->member_count - shown);
+                            }
+                        }
+                        if (slen + 2u < short_cap) { short_ref_buf[slen++] = '\n'; short_ref_buf[slen] = '\0'; }
+                    }
+                } else if (rhs[0] && rhs[0] != '\\' && slen + 160u < short_cap) {
+                    slen += (size_t)snprintf(short_ref_buf + slen, short_cap - slen,
+                                             "  %s%s -> %.96s\n", mname, params, rhs);
+                }
+            }
+            fclose(sf);
+        }
+    }
+
     uint32_t init_recs[IG_INIT_TMPL_COUNT];
     for (int i = 0; i < IG_INIT_TMPL_COUNT; i++) {
-        const char *txt = (i == IG_INIT_TMPL_MAIN_HELP) ? main_help_buf : k_igni_init_templates[i];
+        const char *txt = (i == IG_INIT_TMPL_MAIN_HELP) ? main_help_buf
+                        : (i == IG_INIT_TMPL_SHORT_REF) ? (short_ref_buf ? short_ref_buf : "")
+                        : k_igni_init_templates[i];
         uint8_t dom = (i <= 4 || i == 13) ? IG_SP_DOM_CODE : IG_SP_DOM_PROSE;
         ig_sp_bind(&sp, &init_recs[i], txt, dom);
     }
-
-    static gdt_db_t gdt;
-    gdt_collect_all(&gdt);
     ig_type_rec_t *ty_recs = (ig_type_rec_t *)calloc(gdt.type_count ? gdt.type_count : 1u, sizeof(ig_type_rec_t));
     char **ty_mstrs = (char **)calloc(gdt.type_count ? gdt.type_count : 1u, sizeof(char *));
     for (uint32_t i = 0u; i < gdt.type_count; i++) {
@@ -425,6 +554,7 @@ int main(int argc, char **argv) {
         }
     }
     sp_finalize(&sp);
+    free(short_ref_buf);
     for (uint32_t i = 0u; i < gdt.type_count; i++) {
         ty_recs[i].name_kind = (ty_recs[i].name_kind & 0x3FFFFFFFu) | ((gdt.types[i].kind & 3u) << 30);
         free(ty_mstrs[i]);
@@ -491,10 +621,12 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    /* 5. Emit C header */
-    FILE *fp = fopen(out_path, "wb");
+    /* 5. Emit C header (write-if-changed to preserve mtime when identical) */
+    char tmp_path[528];
+    snprintf(tmp_path, sizeof(tmp_path), "%s.tmp", out_path);
+    FILE *fp = fopen(tmp_path, "wb");
     if (!fp) {
-        fprintf(stderr, "ERROR: cannot write %s\n", out_path);
+        fprintf(stderr, "ERROR: cannot write %s\n", tmp_path);
         free(zbuf);
         return 1;
     }
@@ -514,7 +646,39 @@ int main(int argc, char **argv) {
         if ((i % 16u) == 15u || i + 1u == zlen) fputc('\n', fp);
     }
     fprintf(fp, "};\n\n#endif /* IGNI_DOC_BLOB_Z_H */\n");
-    fclose(fp);
+    if (fclose(fp) != 0) {
+        (void)remove(tmp_path);
+        free(zbuf);
+        return 1;
+    }
+    {
+        FILE *fa = fopen(tmp_path, "rb");
+        FILE *fb = fopen(out_path, "rb");
+        bool same = false;
+        if (fa && fb) {
+            fseek(fa, 0, SEEK_END); long la = ftell(fa); fseek(fa, 0, SEEK_SET);
+            fseek(fb, 0, SEEK_END); long lb = ftell(fb); fseek(fb, 0, SEEK_SET);
+            if (la >= 0 && la == lb) {
+                unsigned char ba[8192], bb[8192];
+                same = true;
+                for (;;) {
+                    size_t ra = fread(ba, 1u, sizeof(ba), fa);
+                    size_t rb = fread(bb, 1u, sizeof(bb), fb);
+                    if (ra != rb || (ra > 0u && memcmp(ba, bb, ra) != 0)) { same = false; break; }
+                    if (ra == 0u) break;
+                }
+            }
+        }
+        if (fa) fclose(fa);
+        if (fb) fclose(fb);
+        if (same) {
+            (void)remove(tmp_path);
+        } else if (rename(tmp_path, out_path) != 0) {
+            fprintf(stderr, "ERROR: cannot rename %s -> %s\n", tmp_path, out_path);
+            free(zbuf);
+            return 1;
+        }
+    }
     free(zbuf);
 
     printf("gen_doc_blob: %u docs, %u comp pages, %u components, %u API syms, %u C11 types (%u members) -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",

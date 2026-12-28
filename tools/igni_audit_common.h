@@ -120,7 +120,6 @@ typedef struct {
 
 /* ==================== JSON & Utility Helpers ==================== */
 
-static void json_str(const char *s) { ig_tool_json_str(s); }
 static void sleep_ms(int ms) { ig_tool_sleep_ms(ms); }
 static bool str_icontains(const char *hay, const char *needle) { return ig_tool_str_icontains(hay, needle); }
 

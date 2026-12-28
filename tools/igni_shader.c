@@ -13,7 +13,9 @@
  * (`include/igni/core/ig_shader_transpile.h` / `src/core/ig_shader_transpile.c`).
  * Direct fork/exec of `glslc -Os` for Vulkan SPIR-V (zero /bin/sh).
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -159,7 +161,7 @@ static void diags_print_json_array(const sh_diags_t *d, FILE *fp) {
 
 /* ==================== File I/O & Direct fork/exec glslc ==================== */
 
-static uint8_t *read_whole_file(const char *path, size_t *out_len) {
+static uint8_t *sh_read_whole_file(const char *path, size_t *out_len) {
     return ig_tool_read_file(path, 32u * 1024u * 1024u, out_len);
 }
 
@@ -486,7 +488,7 @@ static int cmd_shader_check(int argc, char **argv) {
 
     for (int fi = 0; fi < nfiles; fi++) {
         size_t slen = 0u;
-        uint8_t *raw = read_whole_file(files[fi], &slen);
+        uint8_t *raw = sh_read_whole_file(files[fi], &slen);
         if (!raw) {
             diag_add(&diags, files[fi], 1, 1, false, "SH000", "cannot read input shader file", "");
             continue;
@@ -661,7 +663,7 @@ static int cmd_shader_compile(int argc, char **argv) {
     bool use_wgsl_z = false, use_gl2_z = false, use_spv_z = false;
     int rc = 1;
 
-    raw = read_whole_file(in_path, &src_len);
+    raw = sh_read_whole_file(in_path, &src_len);
     if (!raw) { diag_add(&diags, in_path, 1, 1, false, "SH000", "cannot read input shader file", ""); goto fail; }
     bool transpiled = ig_shader_transpile_glsl((const char *)raw, src_len, in_path, true, &tres);
     diags_append_transpile(&diags, in_path, &tres);

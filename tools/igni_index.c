@@ -6,7 +6,9 @@
  *   igni index outline <file> [--json]
  *   igni index find <query> [dir] [--json] [--limit <N>]
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -71,7 +73,6 @@ static const char *arena_str(const idx_arena_t *a, uint32_t off) {
 
 /* ==================== Safe RFC 8259 JSON Helpers ==================== */
 
-static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static void json_kv_s(const char *k, const char *v, bool comma) {
     if (comma) putchar(',');
@@ -81,8 +82,8 @@ static void json_kv_s(const char *k, const char *v, bool comma) {
 
 /* ==================== Fast Character & Classification Helpers ==================== */
 
-static inline bool is_id_start(unsigned char c) { return ((unsigned)(c | 0x20u) - (unsigned)'a') < 26u || c == '_'; }
-static inline bool is_id_cont(unsigned char c)  { return is_id_start(c) || ((unsigned)c - (unsigned)'0') < 10u; }
+static inline bool idx_is_id_start(unsigned char c) { return ((unsigned)(c | 0x20u) - (unsigned)'a') < 26u || c == '_'; }
+static inline bool idx_is_id_cont(unsigned char c)  { return idx_is_id_start(c) || ((unsigned)c - (unsigned)'0') < 10u; }
 static inline unsigned char ascii_lo(unsigned char c) { return (c >= 'A' && c <= 'Z') ? (unsigned char)(c + 32u) : c; }
 static inline bool str_eq_n(const char *s, size_t n, const char *lit) { return strlen(lit) == n && memcmp(s, lit, n) == 0; }
 
@@ -439,7 +440,7 @@ static bool scan_file(idx_db_t *db, const char *path) {
             at_line_start = false;
             uint32_t pp_line = line; size_t pp_ls = line_start;
             i++; while (i < len && (buf[i] == ' ' || buf[i] == '\t')) i++;
-            size_t ds = i; while (i < len && is_id_cont((unsigned char)buf[i])) i++;
+            size_t ds = i; while (i < len && idx_is_id_cont((unsigned char)buf[i])) i++;
             size_t dl = i - ds;
 
             if (str_eq_n(buf + ds, dl, "if") || str_eq_n(buf + ds, dl, "ifdef") || str_eq_n(buf + ds, dl, "ifndef")) {
@@ -451,7 +452,7 @@ static bool scan_file(idx_db_t *db, const char *path) {
                 if (pp_sp > 0) pp_sp--;
             } else if (is_find && str_eq_n(buf + ds, dl, "define")) {
                 while (i < len && (buf[i] == ' ' || buf[i] == '\t')) i++;
-                size_t ms = i; while (i < len && is_id_cont((unsigned char)buf[i])) i++;
+                size_t ms = i; while (i < len && idx_is_id_cont((unsigned char)buf[i])) i++;
                 size_t ml = i - ms;
                 if (ml >= db->query_len && ci_contains_n(buf + ms, ml, db->query, db->query_len, db->q0_lo)) {
                     idx_match_t m = {
@@ -483,9 +484,9 @@ static bool scan_file(idx_db_t *db, const char *path) {
         if (wsp > 0 && wstack[wsp - 1].pending_block && c != '{') wsp--;
 
         /* Identifiers are the most frequent tokens — check first */
-        if (is_id_start(c)) {
+        if (idx_is_id_start(c)) {
             uint32_t iline = line; size_t ils = line_start, ist = i;
-            i++; while (i < len && is_id_cont((unsigned char)buf[i])) i++;
+            i++; while (i < len && idx_is_id_cont((unsigned char)buf[i])) i++;
             if (brace_depth > 0 && !is_find && !(c >= 'A' && c <= 'Z') && c != 'i') continue;
             size_t ilen = i - ist; const char *id = buf + ist;
 
@@ -621,7 +622,7 @@ static bool scan_file(idx_db_t *db, const char *path) {
         }
 
         if (c >= '0' && c <= '9') {
-            i++; while (i < len && (is_id_cont((unsigned char)buf[i]) || buf[i] == '.')) i++;
+            i++; while (i < len && (idx_is_id_cont((unsigned char)buf[i]) || buf[i] == '.')) i++;
             continue;
         }
 

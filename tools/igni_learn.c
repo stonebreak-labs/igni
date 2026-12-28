@@ -9,7 +9,9 @@
  *   igni learn ingest <json-file|-> [--ledger <path>] [--json]
  *   igni learn propose [--ledger <path>] [--json]
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -33,7 +35,7 @@ typedef struct {
     int  occurrences;
 } learn_rec_t;
 
-static void json_str(const char *s, FILE *fp) { ig_tool_json_fstr(fp, s); }
+static void lrn_json_fstr(const char *s, FILE *fp) { ig_tool_json_fstr(fp, s); }
 
 static char *read_all_stream(FILE *fp, size_t *out_len) {
     size_t cap = 4096u, len = 0u;
@@ -298,13 +300,13 @@ static int cmd_ingest(const char *input_path, const char *ledger_path, bool json
         }
         if (ex_n < MAX_EVENTS) existing[ex_n++] = parsed[i];
         fprintf(out, "{\"ts\":%ld,\"source\":", ts);
-        json_str(parsed[i].source, out);
+        lrn_json_fstr(parsed[i].source, out);
         fputs(",\"rule\":", out);
-        json_str(parsed[i].rule, out);
+        lrn_json_fstr(parsed[i].rule, out);
         fputs(",\"pattern\":", out);
-        json_str(parsed[i].pattern, out);
+        lrn_json_fstr(parsed[i].pattern, out);
         fputs(",\"fix\":", out);
-        json_str(parsed[i].fix, out);
+        lrn_json_fstr(parsed[i].fix, out);
         fputs("}\n", out);
         added++;
     }
@@ -312,7 +314,7 @@ static int cmd_ingest(const char *input_path, const char *ledger_path, bool json
 
     ig_toon_cap_t tcap;
     ig_toon_cap_begin(&tcap, !json);
-    printf("{\"ok\":true,\"ledger\":"); json_str(ledger_path, stdout);
+    printf("{\"ok\":true,\"ledger\":"); lrn_json_fstr(ledger_path, stdout);
     printf(",\"parsed\":%d,\"added\":%d,\"deduped\":%d,\"total_ledger\":%d}\n",
            parsed_n, added, deduped, ex_n);
     ig_toon_cap_end(&tcap);
@@ -341,19 +343,19 @@ static int cmd_propose(const char *ledger_path, bool json) {
 
     ig_toon_cap_t tcap;
     ig_toon_cap_begin(&tcap, !json);
-    printf("{\"ok\":true,\"ledger\":"); json_str(ledger_path, stdout);
+    printf("{\"ok\":true,\"ledger\":"); lrn_json_fstr(ledger_path, stdout);
     printf(",\"entries\":%d,\"proposals\":[", n);
     for (int g = 0; g < gcount; g++) {
         const char *skill = "", *guard = "", *test = "";
         suggest_skill_and_test(groups[g].rule, &skill, &guard, &test);
         if (g > 0) putchar(',');
-        printf("{\"rule\":"); json_str(groups[g].rule, stdout);
-        printf(",\"source\":"); json_str(groups[g].source, stdout);
+        printf("{\"rule\":"); lrn_json_fstr(groups[g].rule, stdout);
+        printf(",\"source\":"); lrn_json_fstr(groups[g].source, stdout);
         printf(",\"count\":%d,\"target_skill\":", groups[g].occurrences);
-        json_str(skill, stdout);
-        printf(",\"guardrail\":"); json_str(guard, stdout);
-        printf(",\"regression_test\":"); json_str(test, stdout);
-        printf(",\"sample_pattern\":"); json_str(groups[g].pattern, stdout);
+        lrn_json_fstr(skill, stdout);
+        printf(",\"guardrail\":"); lrn_json_fstr(guard, stdout);
+        printf(",\"regression_test\":"); lrn_json_fstr(test, stdout);
+        printf(",\"sample_pattern\":"); lrn_json_fstr(groups[g].pattern, stdout);
         putchar('}');
     }
     printf("]}\n");

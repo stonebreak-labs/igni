@@ -1,4 +1,6 @@
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #include "igni_cmds.h"
 #include "igni_toon.h"
 #include "../examples/flagship_site/site_benchmarks_data.h"
@@ -55,7 +57,7 @@ static int parse_catalog_tsv(char *tsv, schema_comp_t *out, int cap) {
     return n;
 }
 
-static bool str_icontains(const char *hay, const char *needle) {
+static bool sch_str_icontains(const char *hay, const char *needle) {
     if (ig_tool_str_icontains(hay, needle)) return true;
     if (!hay || !needle || !needle[0]) return false;
     /* Also match ignoring spaces, underscores, and hyphens (e.g. DatePicker -> Date Picker) */
@@ -162,10 +164,10 @@ int igni_cmd_schema(int argc, char **argv) {
             int matches[128];
             int nm = 0;
             for (int i = 0; i < n_cat; i++) {
-                if (str_icontains(catalog[i].name, comp_q) ||
-                    str_icontains(catalog[i].wiki_slug, comp_q) ||
-                    str_icontains(catalog[i].macro, comp_q) ||
-                    str_icontains(catalog[i].category, comp_q)) {
+                if (sch_str_icontains(catalog[i].name, comp_q) ||
+                    sch_str_icontains(catalog[i].wiki_slug, comp_q) ||
+                    sch_str_icontains(catalog[i].macro, comp_q) ||
+                    sch_str_icontains(catalog[i].category, comp_q)) {
                     matches[nm++] = i;
                 }
             }

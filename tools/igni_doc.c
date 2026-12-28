@@ -13,7 +13,9 @@
  *   igni doc search <query> [--json]
  *   igni doc skills [--json]
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -49,7 +51,7 @@ typedef struct {
 } doc_store_t;
 
 static doc_store_t g_store;
-static unsigned int s_init_tmpl_offs[32];
+static unsigned int s_init_tmpl_offs[64];
 
 static const char *blob_str(uint32_t off) {
     if (off == IG_DOC_STR_NULL || !g_store.hdr || off >= g_store.hdr->strtab_size) return NULL;
@@ -111,7 +113,7 @@ static void doc_store_free(void) {
 char *igni_blob_inflate(const unsigned int **out_offs) {
     if (!doc_store_load()) return NULL;
     uint32_t n = g_store.hdr->init_tmpl_count;
-    if (n == 0u || n > 32u) { doc_store_free(); return NULL; }
+    if (n == 0u || n > 64u) { doc_store_free(); return NULL; }
     size_t total = 0u;
     for (uint32_t i = 0u; i < n; i++) {
         const char *s = blob_str(g_store.init_tmpls[i]);
@@ -136,7 +138,7 @@ char *igni_blob_inflate(const unsigned int **out_offs) {
 void igni_print_blob_tmpl(int idx) {
     const unsigned int *offs = NULL;
     char *blob = igni_blob_inflate(&offs);
-    if (blob && offs && idx >= 0 && idx < 32) {
+    if (blob && offs && idx >= 0 && idx < 64) {
         fputs(blob + offs[idx], stdout);
     }
     free(blob);
@@ -152,7 +154,6 @@ static const char *api_kind_name(uint8_t k) {
 
 /* ==================== JSON & Case-Insensitive Helpers ==================== */
 
-static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static void json_kv(const char *k, const char *v, bool comma) {
     if (comma) putchar(',');
@@ -184,7 +185,7 @@ static bool str_norm_ieq(const char *a, const char *b) {
     return *a == '\0' && *b == '\0';
 }
 
-static bool str_icontains(const char *hay, const char *needle) {
+static bool doc_str_icontains(const char *hay, const char *needle) {
     return ig_tool_str_icontains(hay, needle);
 }
 
@@ -204,7 +205,7 @@ static int           g_skill_count = 0;
 static bool          g_skills_loaded = false;
 static const char   *g_doc_argv0 = NULL;
 
-static char *read_whole_file(const char *path, size_t *out_len) {
+static char *doc_read_whole_file(const char *path, size_t *out_len) {
     return (char *)ig_tool_read_file(path, 2u * 1024u * 1024u, out_len);
 }
 
@@ -323,7 +324,7 @@ static void load_skills(const char *argv0) {
         char spath[768];
         snprintf(spath, sizeof(spath), "%.460s/%.200s/SKILL.md", skills_dir, ent->d_name);
         size_t len = 0u;
-        char *content = read_whole_file(spath, &len);
+        char *content = doc_read_whole_file(spath, &len);
         if (!content) continue;
         skill_entry_t *se = &g_skills[g_skill_count++];
         snprintf(se->path, sizeof(se->path), "%.511s", spath);
@@ -596,7 +597,7 @@ static int cmd_api(const char *cat_filter, bool json) {
     for (uint32_t i = 0u; i < h->api_sym_count; i++) {
         const ig_api_sym_rec_t *s = &g_store.api_syms[i];
         const char *cat = blob_str(s->category);
-        if (cat_filter && cat_filter[0] && !str_icontains(cat, cat_filter)) continue;
+        if (cat_filter && cat_filter[0] && !doc_str_icontains(cat, cat_filter)) continue;
         if (matched > 0u) putchar(',');
         putchar('{');
         json_kv("name",      blob_str(s->name),         false);
@@ -709,10 +710,33 @@ static void print_doc_page(const ig_doc_rec_t *p, bool json) {
 static int cmd_show(const char *topic, bool json) {
     const ig_doc_blob_hdr_t *h = g_store.hdr;
 
-    /* 0. Intuitive handbook topic aliases */
-    if (str_ieq(topic, "custom_components") || str_ieq(topic, "custom-component") ||
-        str_ieq(topic, "containers")        || str_ieq(topic, "slotted-containers")) {
-        topic = "custom-components";
+    /* 0. Intuitive handbook, typedef & <igni/short.h> macro aliases */
+    static const struct { const char *alias; const char *target; } k_aliases[] = {
+        { "custom_components",  "custom-components" },       { "custom-component", "custom-components" },
+        { "containers",         "custom-components" },       { "slotted-containers", "custom-components" },
+        { "ig_icon_button_t",   "ig_icon_btn_t"     },       { "ig_button_t", "ig_btn_t" },
+        { "ig_slider_v_t",      "ig_slider_t"       },       { "ig_mouse_btn_t", "ig_ev_t" },
+        { "IG_MOUSE_LEFT",      "ig_ev_t"           },       { "IG_MOUSE_MIDDLE", "ig_ev_t" },
+        { "IG_MOUSE_RIGHT",     "ig_ev_t"           },       { "ig_frame_loop", "ig_on_frame" },
+        { "ig_frame_loop_create","ig_on_frame"      },       { "ig_bind_transform", "ig_bind_rotate" },
+        { "ig_bind_rot",        "ig_bind_rotate"    },       { "ig_json_array_len", "ig_json_arr_next" },
+        { "ig_json_len",        "ig_json_arr_next"  },       { "ig_json_at", "ig_json_arr_next" },
+        { "ig_smooth_feed",     "ig_smooth_feed_packet" },   { "ig_smooth_val_feed", "ig_smooth_feed_packet" },
+        { "ig_shader_canvas_t", "ig_shader_canvas_spec_t" }, { "ig_app_spec_t", "ig_app_desc_t" },
+        { "ig_smooth_t",        "ig_smooth_val_t"   },       { "ig_key_mod_t", "IG_MOD_SHIFT" },
+        { "ig_role_t",          "ig_a11y_role_t"    },       { "ig_action_complete", "ig_action_resolve" },
+        { "ig_action_fail",     "ig_action_reject"  },       { "ig_image_spec", "ig_image_spec_t" },
+        { "TOGGLE",             "IG_TOGGLE_SWITCH"  },       { "TOGGLE_SWITCH", "IG_TOGGLE_SWITCH" },
+        { "SLIDER",             "IG_SLIDER"         },       { "SLIDER_V", "IG_SLIDER_V" },
+        { "SWITCH",             "IG_SWITCH"         },       { "SHOW", "IG_SHOW" },
+        { "BOX",                "ig_box_t"          },       { "ROW", "ig_row_t" },
+        { "COL",                "ig_col_t"          },       { "BUTTON", "ig_btn_t" },
+        { "ICON_BUTTON",        "ig_icon_btn_t"     },       { "TEXT", "ig_text_t" },
+        { "TEXT_BIND",          "ig_text_t"         },       { "BADGE", "ig_badge_t" },
+        { "IMAGE",              "ig_image_spec_t"   },       { "SHADER_CANVAS", "ig_shader_canvas_spec_t" },
+    };
+    for (size_t ai = 0u; ai < sizeof(k_aliases) / sizeof(k_aliases[0]); ai++) {
+        if (str_ieq(topic, k_aliases[ai].alias)) { topic = k_aliases[ai].target; break; }
     }
 
     /* 1. Exact doc page slug or title (including blueprint/<name> or bare <name>) */
@@ -794,27 +818,85 @@ static int cmd_show(const char *topic, bool json) {
 
     /* 5. Substring fallback across API symbols & components */
     for (uint32_t i = 0u; i < h->api_sym_count; i++) {
-        if (str_icontains(blob_str(g_store.api_syms[i].name), topic)) {
+        if (doc_str_icontains(blob_str(g_store.api_syms[i].name), topic)) {
             print_api_sym(&g_store.api_syms[i], json);
             return 0;
         }
     }
     for (uint32_t i = 0u; i < h->comp_cat_count; i++) {
         const ig_comp_cat_rec_t *c = &g_store.comp_cat[i];
-        if (str_icontains(blob_str(c->name), topic)) {
+        if (doc_str_icontains(blob_str(c->name), topic)) {
             uint32_t pi = (c->page_idx < h->comp_page_count) ? c->page_idx : 0u;
             print_comp_page(&g_store.comp_pages[pi], c, json);
             return 0;
         }
     }
 
-    if (json) {
-        printf("{\"ok\":false,\"error\":\"topic not found\",\"topic\":");
-        json_str(topic);
-        printf("}\n");
-    } else {
-        fprintf(stderr, "igni doc: topic '%s' not found (run `igni doc list`).\n", topic);
+    /* Ranked "did you mean" suggestions across API symbols, C11 types, components & docs */
+    const char *sugg[5] = { NULL, NULL, NULL, NULL, NULL };
+    int sugg_score[5]   = { 0, 0, 0, 0, 0 };
+    int sugg_n = 0;
+    char qtok[64];
+    snprintf(qtok, sizeof(qtok), "%s", topic);
+    for (char *p = qtok; *p; p++) *p = (char)tolower((unsigned char)*p);
+    /* Split query on '_'/'-' and score candidate overlap + prefix */
+    for (uint32_t pass = 0u; pass < 3u; pass++) {
+        uint32_t cnt = pass == 0u ? h->api_sym_count : (pass == 1u ? h->type_count : h->comp_cat_count);
+        for (uint32_t i = 0u; i < cnt; i++) {
+            const char *cand = pass == 0u ? blob_str(g_store.api_syms[i].name)
+                             : (pass == 1u ? blob_str(g_store.types[i].name_kind & 0x3FFFFFFFu)
+                                           : blob_str(g_store.comp_cat[i].name));
+            if (!cand || !cand[0]) continue;
+            int sc = 0;
+            const char *t = qtok;
+            while (*t) {
+                while (*t == '_' || *t == '-' || *t == ' ') t++;
+                const char *e = t;
+                while (*e && *e != '_' && *e != '-' && *e != ' ') e++;
+                size_t tl = (size_t)(e - t);
+                if (tl >= 2u && strcmp(t, "ig") != 0 && !(tl == 1u && *t == 't')) {
+                    char tok[48];
+                    if (tl >= sizeof(tok)) tl = sizeof(tok) - 1u;
+                    memcpy(tok, t, tl); tok[tl] = '\0';
+                    if (strcmp(tok, "ig") != 0 && strcmp(tok, "t") != 0 && doc_str_icontains(cand, tok)) {
+                        sc += (int)tl * 3;
+                    }
+                }
+                t = e;
+            }
+            if (sc <= 0) continue;
+            bool dup = false;
+            for (int k = 0; k < sugg_n; k++) if (str_ieq(sugg[k], cand)) { dup = true; break; }
+            if (dup) continue;
+            if (sugg_n < 5) {
+                sugg[sugg_n] = cand; sugg_score[sugg_n] = sc; sugg_n++;
+            } else {
+                int min_i = 0;
+                for (int k = 1; k < 5; k++) if (sugg_score[k] < sugg_score[min_i]) min_i = k;
+                if (sc > sugg_score[min_i]) { sugg[min_i] = cand; sugg_score[min_i] = sc; }
+            }
+        }
     }
+    for (int a = 0; a < sugg_n; a++) {
+        for (int b = a + 1; b < sugg_n; b++) {
+            if (sugg_score[b] > sugg_score[a]) {
+                int ts = sugg_score[a]; sugg_score[a] = sugg_score[b]; sugg_score[b] = ts;
+                const char *tc = sugg[a]; sugg[a] = sugg[b]; sugg[b] = tc;
+            }
+        }
+    }
+
+    ig_toon_cap_t tcap;
+    ig_toon_cap_begin(&tcap, !json);
+    printf("{\"ok\":false,\"error\":\"topic not found\",\"topic\":");
+    json_str(topic);
+    printf(",\"did_you_mean\":[");
+    for (int k = 0; k < sugg_n; k++) {
+        if (k > 0) putchar(',');
+        json_str(sugg[k]);
+    }
+    printf("]}\n");
+    ig_toon_cap_end(&tcap);
     return 1;
 }
 
@@ -832,10 +914,10 @@ static int cmd_search(const char *query, bool json) {
         const char *slug = blob_str(p->slug);
         const char *tit  = blob_str(p->title);
         const char *sub  = blob_str(p->subtitle);
-        if (str_icontains(slug, query) || str_icontains(tit, query) ||
-            str_icontains(sub, query) || str_icontains(blob_str(p->lead), query) ||
-            str_icontains(blob_str(p->body_a), query) || str_icontains(blob_str(p->body_b), query) ||
-            str_icontains(blob_str(p->code_snippet), query)) {
+        if (doc_str_icontains(slug, query) || doc_str_icontains(tit, query) ||
+            doc_str_icontains(sub, query) || doc_str_icontains(blob_str(p->lead), query) ||
+            doc_str_icontains(blob_str(p->body_a), query) || doc_str_icontains(blob_str(p->body_b), query) ||
+            doc_str_icontains(blob_str(p->code_snippet), query)) {
             if (hits++ > 0) putchar(',');
             printf("{\"kind\":"); json_str(is_blueprint_slug(slug) ? "blueprint" : "doc");
             printf(",\"id\":");   json_str(slug);
@@ -852,8 +934,8 @@ static int cmd_search(const char *query, bool json) {
         const char *cname = blob_str(c->name);
         const char *csum  = blob_str(c->summary);
         const char *pslug = blob_str(pg->slug);
-        if (str_icontains(cname, query) || str_icontains(blob_str(c->category), query) ||
-            str_icontains(csum, query) || str_icontains(pslug, query)) {
+        if (doc_str_icontains(cname, query) || doc_str_icontains(blob_str(c->category), query) ||
+            doc_str_icontains(csum, query) || doc_str_icontains(pslug, query)) {
             if (hits++ > 0) putchar(',');
             printf("{\"kind\":\"component\",\"id\":"); json_str(cname);
             if (json) { printf(",\"page\":"); json_str(pslug); }
@@ -869,9 +951,9 @@ static int cmd_search(const char *query, bool json) {
         const char *shdr  = blob_str(s->header);
         const char *ssig  = blob_str(s->signature);
         const char *ssum  = blob_str(s->summary);
-        if (str_icontains(sname, query) || str_icontains(blob_str(s->category), query) ||
-            str_icontains(shdr, query) || str_icontains(ssig, query) ||
-            str_icontains(ssum, query)) {
+        if (doc_str_icontains(sname, query) || doc_str_icontains(blob_str(s->category), query) ||
+            doc_str_icontains(shdr, query) || doc_str_icontains(ssig, query) ||
+            doc_str_icontains(ssum, query)) {
             if (hits++ > 0) putchar(',');
             if (json) {
                 printf("{\"kind\":\"api\",\"symbol_kind\":"); json_str(api_kind_name(s->kind));
@@ -890,9 +972,9 @@ static int cmd_search(const char *query, bool json) {
     }
 
     for (int i = 0; i < g_skill_count; i++) {
-        if (str_icontains(g_skills[i].name, query) ||
-            str_icontains(g_skills[i].description, query) ||
-            str_icontains(g_skills[i].content, query)) {
+        if (doc_str_icontains(g_skills[i].name, query) ||
+            doc_str_icontains(g_skills[i].description, query) ||
+            doc_str_icontains(g_skills[i].content, query)) {
             if (hits++ > 0) putchar(',');
             printf("{\"kind\":\"skill\",\"id\":"); json_str(g_skills[i].name);
             printf(",\"title\":");                 json_str(g_skills[i].name);
@@ -908,21 +990,22 @@ static int cmd_search(const char *query, bool json) {
 
 static int cmd_show_many(const char *const *topics, int ntopics, bool json) {
     if (ntopics == 1) return cmd_show(topics[0], json);
-    int rc = 0;
+    int found = 0;
     if (json) {
         printf("{\"ok\":true,\"count\":%d,\"items\":[", ntopics);
         for (int i = 0; i < ntopics; i++) {
             if (i > 0) putchar(',');
-            if (cmd_show(topics[i], true) != 0) rc = 1;
+            if (cmd_show(topics[i], true) == 0) found++;
         }
         printf("]}\n");
     } else {
         for (int i = 0; i < ntopics; i++) {
             if (i > 0) fputs("---\n", stdout);
-            if (cmd_show(topics[i], false) != 0) rc = 1;
+            if (cmd_show(topics[i], false) == 0) found++;
         }
     }
-    return rc;
+    /* Succeed if at least 1 topic matched (missing items carry inline ok:false + did_you_mean) */
+    return (found > 0) ? 0 : 1;
 }
 
 int igni_cmd_doc(int argc, char **argv) {
@@ -955,6 +1038,17 @@ int igni_cmd_doc(int argc, char **argv) {
     int rc = 0;
     if (npos == 0 || strcmp(pos[0], "list") == 0) {
         rc = cmd_list(json);
+    } else if (strcmp(pos[0], "short") == 0) {
+        const char *short_ref = (g_store.hdr && g_store.hdr->init_tmpl_count > 32u)
+                              ? blob_str(g_store.init_tmpls[32]) : "";
+        if (json) {
+            printf("{\"ok\":true,\"kind\":\"short_ref\",\"content\":");
+            json_str(short_ref);
+            printf("}\n");
+        } else {
+            fputs(short_ref, stdout);
+        }
+        rc = 0;
     } else if (strcmp(pos[0], "api") == 0) {
         rc = cmd_api(cat_filter ? cat_filter : (npos >= 2 ? pos[1] : NULL), json);
     } else if (strcmp(pos[0], "skills") == 0) {

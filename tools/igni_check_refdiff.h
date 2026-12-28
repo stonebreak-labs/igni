@@ -378,6 +378,14 @@ static void refdiff_run(const char *ref_path, const char *cur_dir, const char *p
                 snprintf(rp, sizeof(rp), "%.350s/%.140s", ref_path, nm);
                 snprintf(cp, sizeof(cp), "%.350s/%.140s", cur_dir, nm);
                 if (access(cp, R_OK) != 0) {
+                    /* Single-route apps emit default_{dark,light}.png; match home_{dark,light}.png cleanly */
+                    if (strncmp(nm, "home_", 5u) == 0) {
+                        snprintf(cp, sizeof(cp), "%.350s/default_%.130s", cur_dir, nm + 5u);
+                    } else if (strncmp(nm, "default_", 8u) == 0) {
+                        snprintf(cp, sizeof(cp), "%.350s/home_%.130s", cur_dir, nm + 8u);
+                    }
+                }
+                if (access(cp, R_OK) != 0) {
                     if (!rep->error[0]) {
                         snprintf(rep->error, sizeof(rep->error),
                                  "missing current capture for reference '%.120s'", nm);

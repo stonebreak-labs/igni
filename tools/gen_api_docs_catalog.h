@@ -989,7 +989,62 @@ static const curated_meta_t k_curated[] = {
     { "IG_PAD_REM_CONST",             "Layout",       "short-syntax", "ISO C11 constant brace-initializer for uniform rem ig_edges_t in static const tables." },
     { "IG_PAD_XY_REM_CONST",          "Layout",       "short-syntax", "ISO C11 constant brace-initializer for symmetric x/y rem ig_edges_t in static const tables." },
     { "IG_PAD_TRBL_REM_CONST",        "Layout",       "short-syntax", "ISO C11 constant brace-initializer for per-edge rem ig_edges_t in static const tables." },
-    { "IG_PAD_PX_CONST",              "Layout",       "short-syntax", "ISO C11 constant brace-initializer for uniform px ig_edges_t in static const tables." }
+    { "IG_PAD_PX_CONST",              "Layout",       "short-syntax", "ISO C11 constant brace-initializer for uniform px ig_edges_t in static const tables." },
+
+    /* ---- Key Modifier Bitmasks (<igni/core/ig_event.h>) ---- */
+    { "IG_MOD_SHIFT",                 "App & Events", "components",   "Modifier bitmask for Shift in ig_ev_t.mods (1u << 0)." },
+    { "IG_MOD_CTRL",                  "App & Events", "components",   "Modifier bitmask for Control in ig_ev_t.mods (1u << 1)." },
+    { "IG_MOD_ALT",                   "App & Events", "components",   "Modifier bitmask for Alt in ig_ev_t.mods (1u << 2)." },
+    { "IG_MOD_SUPER",                 "App & Events", "components",   "Modifier bitmask for Super/Meta in ig_ev_t.mods (1u << 3)." },
+    { "ig_ev_key_char",               "App & Events", "components",   "Extracts the printable Unicode codepoint from a key event even when Ctrl/Alt/Super is held." },
+    { "ig_ev_wheel_delta",            "App & Events", "components",   "Returns the primary scroll wheel delta, falling back to wheel_x when Shift+Scroll swaps axes." },
+
+    /* ---- Opt-In Backend Adapters (include/igni/backends) ---- */
+    { "ig_channel_posix_attach_unix", "App & Events", "backends",     "Attaches a non-blocking POSIX AF_UNIX stream socket transport to an ig_channel_t." },
+    { "ig_channel_posix_attach_fd",   "App & Events", "backends",     "Attaches an already-open non-blocking file descriptor transport to an ig_channel_t." },
+    { "ig_channel_posix_fd",          "App & Events", "backends",     "Returns the active POSIX socket/file descriptor for poll()/epoll integration, or -1." },
+    { "ig_channel_posix_poll_events", "App & Events", "backends",     "Returns the poll() event mask (POLLIN | optional POLLOUT) needed by the POSIX channel." },
+    { "ig_channel_posix_pump",        "App & Events", "backends",     "Drains non-blocking socket reads/writes and feeds inbound bytes into ig_channel_t framing." },
+    { "ig_channel_replay_load_file",  "App & Events", "backends",     "Loads a recorded NDJSON trace file and attaches it to ig_channel_t with optional chaos." },
+    { "ig_channel_posix_connect_or_replay", "App & Events", "backends", "Connects live to a Unix socket when reachable, else seamlessly replays a recorded NDJSON trace over the exact same callbacks." },
+    { "ig_image_load_cb_t",           "Rendering",    "backends",     "UI-thread completion callback for ig_image_load_url_async() and ig_image_load_mem_async()." },
+    { "ig_image_load_file",           "Rendering",    "backends",     "Synchronously decodes a local PNG/JPEG/WebP file and uploads it as a GPU ig_image_t." },
+    { "ig_image_load_mem",            "Rendering",    "backends",     "Synchronously decodes in-memory PNG/JPEG/WebP bytes and uploads them as a GPU ig_image_t." },
+    { "ig_image_load_url_async",      "Rendering",    "backends",     "Asynchronously loads local paths or http(s):// image URLs with SHA-256 disk caching and scope-safe UI delivery." },
+    { "ig_image_load_mem_async",      "Rendering",    "backends",     "Asynchronously decodes in-memory image bytes and delivers an uploaded ig_image_t on the UI thread." },
+    { "ig_image_extract_accent",      "Rendering",    "backends",     "Extracts a vibrant WCAG-calibrated accent color (sRGB, alpha=1.0) from raw RGBA8 pixels." },
+    { "ig_image_last_accent",         "Rendering",    "backends",     "Returns the WCAG-calibrated dominant accent color automatically extracted when img was loaded." },
+    { "ig_svg_color_mode_t",          "Rendering",    "backends",     "Color tinting policy for SVG rasterization (preserve colors, monochrome, or auto-theme)." },
+    { "ig_svg_rasterize_rgba8",       "Rendering",    "backends",     "Rasterizes an SVG document into an RGBA8 pixel buffer at the requested physical dimensions." },
+    { "ig_svg_free_rgba8",            "Rendering",    "backends",     "Frees an RGBA8 pixel buffer allocated by ig_svg_rasterize_rgba8()." },
+    { "ig_svg_load_mem",              "Rendering",    "backends",     "Rasterizes an in-memory SVG buffer and uploads it directly as a GPU ig_image_t." },
+    { "ig_svg_load_file",             "Rendering",    "backends",     "Loads, rasterizes, and uploads a local SVG file as a GPU ig_image_t." },
+    { "ig_font_has_codepoint",        "Text",         "backends",     "Returns true when the named Fontconfig font family covers the requested Unicode codepoint." },
+    { "ig_font_has_codepoints",       "Text",         "backends",     "Returns true when the named font family covers every codepoint in an array." },
+    { "ig_font_pick_covering_family", "Text",         "backends",     "Selects the first candidate font family that covers all required Unicode codepoints." },
+
+    /* ---- Direct Paint-Only Transform & Icon Bindings (<igni/core/ig_signal.h>) ---- */
+    { "ig_bind_translate_x",          "Signals",      "canvas-motion","Binds an f32 signal to a node's paint-only X translation in pixels (0 layout passes)." },
+    { "ig_bind_translate_y",          "Signals",      "canvas-motion","Binds an f32 signal to a node's paint-only Y translation in pixels (0 layout passes)." },
+    { "ig_bind_scale",                "Signals",      "canvas-motion","Binds an f32 signal to a node's paint-only uniform scale transform (0 layout passes)." },
+    { "ig_bind_rotate",               "Signals",      "canvas-motion","Binds an f32 signal to a node's paint-only rotation angle in radians (0 layout passes)." },
+    { "ig_bind_width_rem",            "Signals",      "signals",      "Binds an f32 signal to a node's width in rem units." },
+    { "ig_bind_height_rem",           "Signals",      "signals",      "Binds an f32 signal to a node's height in rem units." },
+    { "ig_bind_icon",                 "Signals",      "signals",      "Binds an i32 signal to swap a vector icon node's ig_icon_t dynamically." },
+
+    /* ---- 2D Vector Path Builders (<igni/core/ig_vector.h>) ---- */
+    { "ig_path_init",                 "Rendering",    "canvas-motion","Initializes a growable 2D vector path builder with the given allocator." },
+    { "ig_path_free",                 "Rendering",    "canvas-motion","Releases memory owned by an ig_path_t vector path builder." },
+    { "ig_path_clear",                "Rendering",    "canvas-motion","Resets an ig_path_t to empty while retaining its allocated capacity." },
+    { "ig_path_move_to",              "Rendering",    "canvas-motion","Starts a new vector subpath at viewBox coordinate (x, y)." },
+    { "ig_path_line_to",              "Rendering",    "canvas-motion","Appends a straight line segment to viewBox coordinate (x, y)." },
+    { "ig_path_quad_to",              "Rendering",    "canvas-motion","Appends a quadratic Bezier curve with control point (cx, cy) to (x, y)." },
+    { "ig_path_cubic_to",             "Rendering",    "canvas-motion","Appends a cubic Bezier curve with control points (c1x, c1y), (c2x, c2y) to (x, y)." },
+    { "ig_path_arc",                  "Rendering",    "canvas-motion","Appends a circular arc centered at (cx, cy) with radius r from a0_rad to a1_rad." },
+    { "ig_path_rect",                 "Rendering",    "canvas-motion","Appends an axis-aligned rectangle subpath at (x, y, w, h)." },
+    { "ig_path_rounded_rect",         "Rendering",    "canvas-motion","Appends a rounded rectangle subpath with corner radius r." },
+    { "ig_path_circle",               "Rendering",    "canvas-motion","Appends a closed circle subpath centered at (cx, cy) with radius r." },
+    { "ig_path_close",                "Rendering",    "canvas-motion","Closes the active vector subpath back to its starting point." }
 };
 
 static const int k_curated_count = (int)(sizeof(k_curated) / sizeof(k_curated[0]));

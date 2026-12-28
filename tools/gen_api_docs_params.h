@@ -327,6 +327,12 @@ static const char *param_desc_for(const char *pname, const char *ptype) {
         if (strcmp(pname, "g") == 0 && strstr(ptype, "drag_gesture"))  return "Drag gesture recognizer state struct.";
         if (strcmp(pname, "l") == 0 && strstr(ptype, "ig_len_t"))      return "Encoded 4-byte zero-bitfield ig_len_t length value.";
         if (strcmp(pname, "u") == 0 && strstr(ptype, "ig_len_unit"))   return "Length unit tag (AUTO, PX, REM, PCT, FR, GROW, or FIT).";
+        if (strcmp(pname, "key") == 0 && strstr(ptype, "char"))        return "Object field or lookup key string.";
+        if (strcmp(pname, "cursor") == 0 && strstr(ptype, "size_t"))   return "In/out iteration byte cursor (initialize to 0).";
+        if (strcmp(pname, "in") == 0 && strstr(ptype, "float"))        return "Input float sample array.";
+        if (strcmp(pname, "cfg") == 0 && strstr(ptype, "smooth"))      return "Continuous-time smoothing configuration (NULL for defaults).";
+        if (strcmp(pname, "cfg") == 0 && strstr(ptype, "peak_hold"))   return "Kinematic peak-hold configuration (NULL for defaults).";
+        if (strcmp(pname, "cfg") == 0 && strstr(ptype, "chaos"))       return "Optional deterministic network-chaos configuration (NULL to disable).";
     }
     if (strcmp(pname, "b") == 0) return "Bottom padding extent in rem.";
     size_t n = sizeof(k_param_descs) / sizeof(k_param_descs[0]);

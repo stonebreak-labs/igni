@@ -605,7 +605,7 @@ static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
             );
             ROW(.gap = rem(0.45f), .align_y = IG_CENTER, .wrap = true) {
                 BADGE(.text = k_badges[idx], .tone = IG_TONE_ACCENT);
-                TEXT("All " IG_BENCH_TOOL_COUNT_STR " commands ship in one static C11 binary \xE2\x80\x94 zero Python, zero Node, and structured JSON output.", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+                TEXT("All " IG_BENCH_TOOL_COUNT_STR " commands ship in one " IG_BENCH_IGNI_MUSL_STR " static C11 binary with readable TOON output by default (--json opt-in).", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             }
         }
     }

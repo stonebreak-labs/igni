@@ -35,25 +35,25 @@
       "Scaffold a pure-C11 Igni project + standalone Makefile (<igni/short.h> default, 5 blueprints)", \
       "Scaffold a starter app or 1 of 5 production blueprints") \
     X(build, \
-      "build [path] [--release|--mod|--wasm] [--out <path>] [--sdk <dir>] [--verbose] [--json]", \
-      "Zero-config multi-TU (#include discovery) -O0 native, --release, --mod .so & --wasm builder", \
+      "build [path] [--release|--mod|--wasm] [--strict] [-I <dir>] [-l <lib>] [--out <path>] [--json]", \
+      "Zero-config multi-TU (#include discovery across -I) -O0 native, --release, --mod .so & --wasm builder", \
       "Build multi-TU native, release, .so module, or chunked WASM") \
     X(run, \
       "run [path] [--release|--wasm] [--port <N>] [-- app_args...]", \
       "Incrementally build and run a native app directly (or serve --wasm locally)", \
       "Incrementally build and launch native or WASM app") \
     X(workbench, \
-      "workbench (<app_dir> | --module <mod.so> | --shader <file.frag>) [--bare] [--live|--detach]", \
-      "Sub-second .so (on_unmount/on_destroy) & GLSL 450 hot-reload studio with Inspector & A/B review", \
+      "workbench (<app_dir|entry.c> | --module <mod.so> | --shader <file.frag>) [-I <dir>] [-l <lib>] [--bare] [--live|--detach]", \
+      "Sub-second .so (state_scope/mod_scope + on_unmount/on_destroy) & GLSL 450 hot-reload studio", \
       "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
     X(check, \
-      "check <app-dir|bin|mod.so> [--routes <list>] [--size <WxH>] [--backdrop <png>] [--ref <png>] [--wasm <dir>] [--stress-text] [--json]", \
-      "One-command gate for dirs/bins/.so: build + strict-hygiene lint + verify + audit + always-on contact_sheet.png", \
+      "check <app-dir|bin|mod.so> [--routes <list>] [--size <WxH>] [--journey <file.ctl>] [--backdrop <png>] [--ref <png>] [--wasm <dir>] [--stress-text] [--json]", \
+      "One-command gate for dirs/bins/.so: build + strict-hygiene lint + verify + audit + --journey + contact_sheet.png", \
       "Build, lint, verify, audit .so/apps & stitch contact_sheet.png") \
     X(lint, \
       "lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files-or-dirs...>", \
-      "Recursive token-aware design-system, call-graph anti-slop, hygiene & core-isolation C11 linter", \
-      "Catch raw pixels, demo bypasses, oversize views & OS leaks") \
+      "Recursive token-aware design-system, call-graph anti-slop, UI-thread IO & core-isolation C11 linter", \
+      "Catch raw pixels, demo bypasses, UI-thread IO & OS leaks") \
     X(verify, \
       "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--stress-text] [--wasm <site_dir> [--routes r1,r2]]", \
       "Parallel warm-worker WCAG/overflow/--stress-text matrix & multi-route Native-vs-Browser WASM parity", \
@@ -63,12 +63,12 @@
       "Multi-route headless audit, Dark<->Light roundtrip, flicker, --backdrop & --explore overlay capture", \
       "Crawl routes & overlays for WCAG, flicker & theme roundtrip") \
     X(ctl, \
-      "ctl [run --bin <app> | --sock <path> <cmd...>]", \
-      "Playwright-grade live socket driver, TOON/JSON assertions & PNG diff/filmstrip", \
-      "Drive live windows, touch swipes, assertions & PNG diffs") \
+      "ctl [run --bin <app> | [--sock <path>] [--audit-each] [--keep-going] --cmd \"...\" | <cmd...>]", \
+      "Playwright-grade live socket driver (auto-connects to Workbench), assertions & motion filmstrips", \
+      "Drive live windows, touch swipes, assertions & filmstrips") \
     /* Reference & Health */ \
     X(doc, \
-      "doc [list|api|show <t1> <t2>...|search|skills] [query]", \
+      "doc [short|list|api|show <t1> <t2>...|search|skills] [query]", \
       IG_CLI_DOC_SUMMARY_, \
       "Read offline C11 types, API docs, widgets & skills in <3 ms") \
     X(doctor, \

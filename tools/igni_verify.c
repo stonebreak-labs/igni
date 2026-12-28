@@ -16,7 +16,9 @@
  *     --themes dark,light \
  *     [--wcag-200] [--out-dir /tmp/pngs] [--jobs N] [--one-shot] [--quiet] [--json]
  */
+#ifndef _XOPEN_SOURCE
 #define _XOPEN_SOURCE 700
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -110,10 +112,9 @@ static int           g_app_argc = 0;
 
 /* ==================== Utilities & JSON ==================== */
 
-static void json_str(const char *s) { ig_tool_json_str(s); }
 
 static double now_ms(void) { return ig_tool_now_ms(); }
-static void sleep_ms(int ms) { ig_tool_sleep_ms(ms); }
+static void vf_sleep_ms(int ms) { ig_tool_sleep_ms(ms); }
 
 static int split_csv(const char *s, char out[][32], int max_n) {
     int n = 0;
@@ -229,7 +230,7 @@ static void fill_failure(case_result_t *r, int rc, const char *buf) {
 
 /* ==================== Pipelined AF_UNIX Control Socket Client ==================== */
 
-static int ctl_open_write(const char *sock, const char *cmd) {
+static int vf_ctl_open_write(const char *sock, const char *cmd) {
 #ifdef SOCK_CLOEXEC
     int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
 #else
@@ -302,8 +303,8 @@ static bool ctl_read_close(int fd, char *resp, size_t resp_cap) {
     return len > 0u;
 }
 
-static bool ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_cap) {
-    int fd = ctl_open_write(sock, cmd);
+static bool vf_ctl_send(const char *sock, const char *cmd, char *resp, size_t resp_cap) {
+    int fd = vf_ctl_open_write(sock, cmd);
     if (fd < 0) {
         if (resp && resp_cap > 0u) resp[0] = '\0';
         return false;
@@ -454,7 +455,7 @@ typedef struct {
 static void warm_worker_stop(warm_worker_t *w) {
     if (w->alive && w->pid > 0) {
         char resp[256];
-        (void)ctl_send(w->sock, "quit", resp, sizeof(resp));
+        (void)vf_ctl_send(w->sock, "quit", resp, sizeof(resp));
         bool reaped = false;
         for (int i = 0; i < 100; i++) {
             int st = 0;
@@ -462,7 +463,7 @@ static void warm_worker_stop(warm_worker_t *w) {
                 reaped = true;
                 break;
             }
-            sleep_ms(2);
+            vf_sleep_ms(2);
         }
         if (!reaped) {
             kill(w->pid, SIGKILL);
@@ -526,7 +527,7 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
     bool ready = false;
     for (int attempt = 0; attempt < 750; attempt++) {
         /* Probe directly with `route` (or `ping` fallback) so boot saves a roundtrip */
-        if (ctl_send(w->sock, "route", resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
+        if (vf_ctl_send(w->sock, "route", resp, sizeof(resp)) && strstr(resp, "\"ok\":true")) {
             ready = true;
             break;
         }
@@ -536,7 +537,7 @@ static bool warm_worker_start(warm_worker_t *w, const matrix_case_t *seed) {
             unlink(w->sock);
             return false;
         }
-        sleep_ms(attempt < 250 ? 2 : 10);
+        vf_sleep_ms(attempt < 250 ? 2 : 10);
     }
 
     if (!ready) {
@@ -682,7 +683,7 @@ static bool warm_worker_run_group(warm_worker_t *w, const work_group_t *grp) {
 
     while (recvd < ncmds) {
         while (!pipe_broken && sent < ncmds && (sent - recvd) < PIPE_WIN) {
-            fds[sent] = ctl_open_write(w->sock, cmds[sent].text);
+            fds[sent] = vf_ctl_open_write(w->sock, cmds[sent].text);
             if (fds[sent] < 0) {
                 pipe_broken = true;
                 w->alive = false;

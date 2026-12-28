@@ -511,6 +511,7 @@ static void gdt_collect_all(gdt_db_t *db) {
         free(names[i]);
     }
     gdt_scan_header(db, "include/igni/igni.h", "igni.h");
+    gdt_scan_header(db, "include/igni/backends/ig_asset_load.h", "backends/ig_asset_load.h");
 }
 
 #endif /* IGNI_GEN_DOC_TYPES_H */

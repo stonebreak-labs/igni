@@ -13,9 +13,9 @@
 
 static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     /* Controls & Forms (Pages 1, 2, 3, 13) */
-    { "Button",             "Controls & Forms",       1u, "6 Variants",   "SOLID, TINTED, SURFACE, OUTLINE, GHOST & DANGER with WCAG auto-ink.",          IG_ICON_ZAP },
-    { "Icon Button",        "Controls & Forms",       1u, "WCAG 2.5.8",   "Square or circular icon button with mandatory accessible label & tooltip.",    IG_ICON_SPARKLES },
-    { "Badge",              "Controls & Forms",       1u, "6 Tones",      "Semantic status pill with optional reactive string signal binding.",           IG_ICON_CHECK },
+    { "Button",             "Controls & Forms",       1u, "6 Variants",   "6 variants with tactile elevation by default or zero-elevation .flat = true for dense toolbars/HUDs.", IG_ICON_ZAP },
+    { "Icon Button",        "Controls & Forms",       1u, "WCAG 2.5.8",   "Square or circular icon button with tactile or .flat zero-elevation depth & mandatory a11y label.",    IG_ICON_SPARKLES },
+    { "Badge",              "Controls & Forms",       1u, "6 Tones",      "Semantic status pill (subtle rim by default or .flat = true zero-elevation tone hairline).",           IG_ICON_CHECK },
     { "Spring Checkbox",    "Controls & Forms",       2u, "144Hz",        "Animated checkmark bound to a bool signal; zero layout work on toggle.",       IG_ICON_CHECK },
     { "Toggle Switch",      "Controls & Forms",       2u, "Spring",       "Physical thumb-slide toggle with optional sublabel and Space/Enter activation.", IG_ICON_SLIDERS },
     { "Radio Group",        "Controls & Forms",       2u, "Exclusive",    "Horizontal or vertical radio options bound to an i32 reactive index signal.",  IG_ICON_PLAY },
@@ -103,7 +103,8 @@ static const site_comp_prop_t g_props_buttons[] = {
     { "active_sig",         "ig_sig_t (bool)",   "IG_SIG_NULL",     "Paint-only active/pressed toggle highlight (0 layout passes)." },
     { "disabled / _sig",    "bool / bool sig",   "false",           "Blocks pointer/keyboard activation and publishes A11Y_DISABLED." },
     { "on_click",           "ig_ev_fn",          "NULL",            "Scope-owned click & Space/Enter handler (auto-unregistered)." },
-    { "tone / tone_sig",    "ig_tone_t / i32",   "IG_TONE_DEFAULT", "Badge/button semantic tone: DEFAULT, ACCENT, SUCCESS, WARNING, DANGER, MUTED." },
+    { "tone / tone_sig",    "ig_tone_t / i32",   "IG_TONE_DEFAULT", "Semantic tone (DEFAULT, ACCENT, SUCCESS, WARNING, DANGER, MUTED); ACCENT on SOLID paints accent fill." },
+    { "flat",               "bool",              "false",           "Zero-elevation surface: strips drop shadow, top specular rim & gloss sheen (hairline border on TINTED/active buttons & badges) for dense bars/HUDs." },
 };
 
 static const site_comp_prop_t g_props_selection[] = {
@@ -344,8 +345,9 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .subtitle     = "Six semantic button variants, circular & custom-vector icon buttons, 65 built-in 24x24 icons, and reactive badges.",
         .badge        = "65 Icons",
         .overview     = "BUTTON computes foreground ink automatically via ig_wcag_on_color() across every theme preset. "
-                        "ICON_BUTTON supports .shape = IG_BTN_CIRCLE, explicit .size_rem / .icon_rem, custom 24x24 .on_paint_vec callbacks scaled via IG_STROKE_VIEWBOX, "
-                        "and 65 curated built-in 24x24 vector icons covering media transport, desktop chrome, and telemetry.",
+                        "By default, filled buttons carry Stonebreak tactile elevation (IG_ELEV_1 drop shadow, top specular rim & gloss sheen) and badges carry a subtle top rim; "
+                        "pass .flat = true on BUTTON, ICON_BUTTON, or BADGE for a zero-elevation surface (no shadow/rim/sheen, crisp hairline border on TINTED/active controls & badges) suited to dense toolbars and status strips. "
+                        "ICON_BUTTON also supports .shape = IG_BTN_CIRCLE, .size_rem / .icon_rem, custom 24x24 .on_paint_vec callbacks, and 65 built-in vector icons.",
         .code_title   = "components/buttons_example.c",
         .code_snippet =
             "ROW(.gap = rem(0.5f), .wrap = true) {\n"

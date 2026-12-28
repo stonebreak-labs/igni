@@ -17,7 +17,7 @@
 | **3. Public C11 Surfaces** | `include/igni/{igni,short}.h`, `igni.pc` | Explicit collision-free `<igni/igni.h>` (`ig_build_*`, `ig_node_*`, zero bitfields, `-std=c11 -Wpedantic` clean) + opt-in `<igni/short.h>` (`BOX`, `ROW`, `COL`, `COMPONENT`, `CONTAINER`). |
 | **4. Thin Backends** | `include/igni/backends/`, `src/backends/{wayland,vulkan,wasm}/`, `shaders/`, `protocols/` | Thin `ig_backend_vtable_t` hosts forwarding OS events/DMA-BUF feedback and executing `ig_render_plan_t` in linear `RGBA16F` 4× MSAA: Native Wayland+Vulkan (live `VkDevice` hot-swap + `ig_channel_posix.h`) and Freestanding `wasm32` (`site/igni_{host,webgpu,webgl2,web_os}.js`). |
 | **5. Shipped CLI & Skills** | `bin/igni`, `bin/musl/igni`, `src/workbench/`, `skills/igni-*` | 15-subcommand 0-dep static `igni` CLI, shared C11 Workbench Studio UI (`< 2 ms` `.so` hot-reload + `#/studio`), and 5 generic consumer skills (`0` internal repo paths). |
-| **6. Internal SDK Pipelines** | `Makefile`, `tools/{check_sdk_drift,gen_*}.c`, `tests/`, `examples/*`, `.github/workflows/*` | Repo-only 5-toolchain CI gates, `make check-drift`, API/doc/Studio/benchmark codegen, and dogfooded apps (`examples/{hello_app,notes,sysmon,workbench_demo,flagship_site}`). |
+|**6. Internal SDK Pipelines**|`build.c`, `tools/build_*.h`, `Makefile` (shim), `tools/{check_sdk_drift,gen_*}.c`, `tests/`, `examples/*`, `.github/workflows/*`|Zero-dep pure-C11 parallel build driver (8-shard dev core + single-TU release/WASM/CLI, `-MMD` depfiles), 5-toolchain CI gates, `make check-drift`, API/doc/Studio/benchmark codegen, and dogfooded apps (`examples/{hello_app,notes,sysmon,workbench_demo,flagship_site}`).|
 
 **Public SDK Rules:** Never overfit public struct fields to internal `examples/` counts; keep `COMPONENT`/`CONTAINER` custom widgets first-class peers (`0` private `_ig_ctx` leaks); maintain `-std=c11 -Wall -Wextra -Werror -Wpedantic -Wshadow -Wstrict-prototypes` header cleanliness; and never leak `examples/flagship_site`, `ROADMAP.md`, or internal `make` targets into shipped CLI/docs/skills.
 
@@ -25,12 +25,13 @@
 
 ## 2. Consumer App Loop & 4-Part Definition of Done
 
-Use `./bin/igni` for all apps (including `examples/*`):
+Use `./bin/igni` for all apps (TOON-first compact default across all 15 commands; pass `--json` when lossless JSON is needed):
 ```bash
-./bin/igni index <subdir> --json                              # + outline <file.c> / find <query>
-./bin/igni build <app> [--mod | --wasm | --release]
-./bin/igni workbench <app> --live                             # or --detach --json + igni ctl diagnose
-./bin/igni check <app> --stress-text --screenshots-dir /tmp/chk --json
+./bin/igni index <subdir>                                     # + outline <file.c> / find <query> (incl. .h prototypes)
+./bin/igni doc <type_or_sym> [...]                            # batched < 3 ms C11 struct/enum/callback & widget docs
+./bin/igni build <app> [--mod | --wasm | --release]           # auto-discovers #include "..." companion TUs
+./bin/igni workbench <app> --live [--bare]                    # or --detach + igni ctl diagnose
+./bin/igni check <app> --stress-text [--backdrop <png>]       # .so-native + always-on contact_sheet.png
 ```
 
 Every user-facing SDK/CLI/shader feature ships across **all 4 surfaces in the same slice** (never invent throwaway `*_showcase` demos):
@@ -43,15 +44,16 @@ Every user-facing SDK/CLI/shader feature ships across **all 4 surfaces in the sa
 
 ## 3. SDK Maintainer Pipelines, Codegen & Budgets (`make`)
 
-Artifacts isolate per toolchain under `build/{gcc,clang,musl,asan,wasm,release-*}/`:
+Build orchestration lives in pure C11 (`build.c` + `tools/build_*.h`, invoked via the 62-line `Makefile` shim with automatic `nproc` worker-pool parallelism and `-MMD` header depfiles); artifacts isolate under `build/{clang,gcc,musl,asan,wasm,release-*}/`:
 - **Build & Test Gates:**
-  - `make -j$(nproc) all tools musl-tools wasm-sdk-objs`: Libraries, `bin/igni`, static `bin/musl/igni`, and non-LTO + LTO WASM SDK archives.
+  - `make dev` (`~0.6 s` incremental, `~28 ms` warm no-op): Clang+LLD `-O0 -g` 8-shard core (`src/core/ig_core_u0..u7.c`), native backend, `bin/igni`, `bin/igni-hello`, and `igni.pc`.
+  - `make all tools musl-tools wasm-sdk-objs`: Full SDK (incl. FatLTO `libigni_release.a` + examples), `bin/igni`, single-TU static `bin/musl/igni`, and non-LTO + LTO WASM SDK archives.
   - `make check-drift` (`./bin/check_sdk_drift`): Enforces `<= 24 KB` docs, zero consumer skill leakage, 100% public API doc coverage, catalog counts, `IgShaderUbo` parity, Thin-Host JS hygiene, and dead-code leak tripwires.
-  - `make -j$(nproc) check-fast` (`< 10 s` warm): GCC core/Wayland/Vulkan/`v0.5` suites + `make bench-m1` + `igni lint` + `make check-drift` + 40-case site matrix.
-  - `make -j$(nproc) check`: Full 5-toolchain gate (`gcc`, `clang`, `musl-gcc -static`, Clang ASan+UBSan+LSan, `wasm32`) + `--explore` across all apps + `make wasm`.
-  - `make release` & `make install PREFIX=/tmp/igni-sdk-smoke`: Stripped `-Oz -flto` binaries and SDK staging smoke test.
+  - `make check-fast`: Dev core/Wayland/Vulkan/`v0.5` suites + `make bench-m1` + `igni lint` + `make check-drift` + 40-case site matrix.
+  - `make check`: Full 5-toolchain gate (`gcc`, `clang`, `musl-gcc -static`, Clang ASan+UBSan+LSan, `wasm32`) + `--explore` across all apps + `make wasm`.
+  - `make release` & `make install PREFIX=/tmp/igni-sdk-smoke`: Stripped single-TU `-Oz -flto` binaries and SDK staging smoke test.
 - **Header / Doc / Studio Sync (run in order after public header, spec, or skill edits):**
-  `make update-api-docs && make studio-sdk && make -j$(nproc) all tools musl-tools wasm-sdk-objs && make site-data`
+  `make update-api-docs && make studio-sdk && make all tools musl-tools wasm-sdk-objs site-data`
 - **Dynamic Benchmarks & Hard Caps (never hand-edit numbers or raise caps unilaterally):**
   - `make update-benchmarks` (`tools/gen_benchmarks.c` → `site_benchmarks_data.h`), followed by `make site-data && ./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm` (`make update-benchmarks-ci` in CI).
   - `make bench-tools` (10 CLI latency budgets) & `make bench-m1` (`< 25 ms` 100k mount, `< 120 ns` paint-only update, `<= 8` dirty-subtree visits, `< 25 µs/frame` 100k vscroll, `64 B`/`40 B` hot slabs). Halt and escalate to the user before raising any `*_MAX_BYTES`/perf cap.

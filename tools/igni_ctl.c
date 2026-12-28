@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "igni_cmds.h"
 #include "igni_toon.h"
 #include <ctype.h>
@@ -36,6 +38,7 @@ typedef struct {
 static uint32_t g_tmp_seq = 0u;
 
 static void sleep_ms_ctl(int ms) { ig_tool_sleep_ms(ms); }
+static void ctl_print_connect_error(const char *sock);
 
 static int64_t now_ms_ctl(void) {
     struct timespec ts;
@@ -52,6 +55,23 @@ static bool is_uint_str_ctl(const char *s, size_t len) {
 }
 
 static void json_print_escaped(const char *s) { ig_tool_json_str(s); }
+
+static void json_fprint_escaped(FILE *fp, const char *s) {
+    fputc('"', fp);
+    if (s) {
+        for (const unsigned char *p = (const unsigned char *)s; *p; p++) {
+            unsigned char c = *p;
+            if      (c == '"')  fputs("\\\"", fp);
+            else if (c == '\\') fputs("\\\\", fp);
+            else if (c == '\n') fputs("\\n", fp);
+            else if (c == '\r') fputs("\\r", fp);
+            else if (c == '\t') fputs("\\t", fp);
+            else if (c < 0x20u) fprintf(fp, "\\u%04x", (unsigned)c);
+            else                fputc((int)c, fp);
+        }
+    }
+    fputc('"', fp);
+}
 
 /* ==================== PNG Load / Save / Diff / Filmstrip ==================== */
 
@@ -370,7 +390,7 @@ static bool parse_json_string_at(const char *p, char *out, size_t cap, const cha
     return true;
 }
 
-static bool extract_json_str(const char *json, const char *key, char *out, size_t cap) {
+static bool ctl_extract_json_str(const char *json, const char *key, char *out, size_t cap) {
     char pat[64];
     snprintf(pat, sizeof(pat), "\"%s\":\"", key);
     const char *p = strstr(json, pat);
@@ -486,7 +506,7 @@ static int run_check_flicker(const char *sock, int frames) {
             return 1;
         }
         char h[64] = "";
-        bool got = extract_json_str(resp, "hash", h, sizeof(h));
+        bool got = ctl_extract_json_str(resp, "hash", h, sizeof(h));
         free(resp);
         if (!got) {
             printf("{\"ok\":false,\"error\":\"missing hash in response\",\"frame\":%d}\n", i);
@@ -659,8 +679,8 @@ static int ctl_query_visible_locator(const char *sock, const char *needle, bool 
                 char lbl[256] = "", txt[256] = "";
                 bool in_vp = false;
                 uint64_t id = 0u;
-                (void)extract_json_str(obj, "label", lbl, sizeof(lbl));
-                (void)extract_json_str(obj, "text", txt, sizeof(txt));
+                (void)ctl_extract_json_str(obj, "label", lbl, sizeof(lbl));
+                (void)ctl_extract_json_str(obj, "text", txt, sizeof(txt));
                 (void)extract_json_bool(obj, "in_viewport", &in_vp);
                 (void)extract_json_u64(obj, "id", &id);
                 bool matched = exact
@@ -855,7 +875,7 @@ static int run_assert_cursor(const char *sock, const char *args) {
     bool h_ok = false;
     (void)extract_json_bool(resp, "ok", &h_ok);
     char actual[64] = "";
-    (void)extract_json_str(resp, "cursor", actual, sizeof(actual));
+    (void)ctl_extract_json_str(resp, "cursor", actual, sizeof(actual));
     free(resp);
 
     bool ok = h_ok && (strcmp(actual, expected) == 0);
@@ -879,7 +899,7 @@ static int run_assert_tooltip(const char *sock, bool want_visible, const char *r
     bool vis = false;
     char txt[512] = "";
     (void)extract_json_bool(resp, "visible", &vis);
-    (void)extract_json_str(resp, "text", txt, sizeof(txt));
+    (void)ctl_extract_json_str(resp, "text", txt, sizeof(txt));
     free(resp);
 
     bool ok = (vis == want_visible);
@@ -936,6 +956,8 @@ static int run_diff_line(const char *args) {
     }
     return cmd_diff(argc, argv_buf);
 }
+
+#include "igni_ctl_motion.h"
 
 static int run_screenshot_full(const char *sock, const char *args) {
     const char *p = args;
@@ -1014,7 +1036,7 @@ static int run_screenshot_full(const char *sock, const char *args) {
             slice[len] = '\0';
             fold_paths[n_folds][0] = '\0';
             fold_sy[n_folds] = 0.0;
-            if (extract_json_str(slice, "path", fold_paths[n_folds], sizeof(fold_paths[n_folds]))) {
+            if (ctl_extract_json_str(slice, "path", fold_paths[n_folds], sizeof(fold_paths[n_folds]))) {
                 (void)extract_json_f64(slice, "scroll_y", &fold_sy[n_folds]);
                 n_folds++;
             }
@@ -1187,7 +1209,57 @@ static int run_wait_text(const char *sock, const char *args) {
     return 1;
 }
 
-/* ==================== Command Dispatch, Batch & One-Command Runner ==================== */
+/* ==================== Structured Crash/Exit Telemetry & Command Dispatch ==================== */
+
+static void ctl_print_connect_error(const char *sock) {
+    char st_path[560];
+    char status[64] = "", reason[64] = "", detail[256] = "", logp[256] = "";
+    int code = 0;
+    long pid = 0;
+    bool have_status = false;
+    if (sock && sock[0]) {
+        snprintf(st_path, sizeof(st_path), "%s.status", sock);
+        FILE *sf = fopen(st_path, "rb");
+        if (sf) {
+            have_status = true;
+            char ln[384];
+            while (fgets(ln, (int)sizeof(ln), sf)) {
+                size_t ll = strlen(ln);
+                while (ll > 0u && (ln[ll - 1u] == '\n' || ln[ll - 1u] == '\r')) ln[--ll] = '\0';
+                if (strncmp(ln, "status=", 7) == 0) snprintf(status, sizeof(status), "%.63s", ln + 7);
+                else if (strncmp(ln, "reason=", 7) == 0) snprintf(reason, sizeof(reason), "%.63s", ln + 7);
+                else if (strncmp(ln, "detail=", 7) == 0) snprintf(detail, sizeof(detail), "%.255s", ln + 7);
+                else if (strncmp(ln, "log=", 4) == 0)    snprintf(logp, sizeof(logp), "%.255s", ln + 4);
+                else if (strncmp(ln, "code=", 5) == 0)   code = atoi(ln + 5);
+                else if (strncmp(ln, "pid=", 4) == 0)    pid = atol(ln + 4);
+            }
+            fclose(sf);
+        }
+    }
+    fprintf(stderr, "{\"ok\":false,\"error\":\"%s\",\"sock\":",
+            have_status ? "workbench exited/crashed" : "connect/send failed");
+    json_fprint_escaped(stderr, sock ? sock : "");
+    if (have_status) {
+        fprintf(stderr, ",\"status\":"); json_fprint_escaped(stderr, status);
+        fprintf(stderr, ",\"reason\":"); json_fprint_escaped(stderr, reason);
+        fprintf(stderr, ",\"code\":%d,\"pid\":%ld,\"detail\":", code, pid);
+        json_fprint_escaped(stderr, detail);
+        if (logp[0]) { fprintf(stderr, ",\"log\":"); json_fprint_escaped(stderr, logp); }
+    }
+    fprintf(stderr, "}\n");
+}
+
+static bool ctl_step_mutates_ui(const char *line) {
+    return strncmp(line, "click", 5) == 0 ||
+           strncmp(line, "key", 3) == 0 ||
+           strncmp(line, "type ", 5) == 0 ||
+           strncmp(line, "route ", 6) == 0 ||
+           strncmp(line, "theme ", 6) == 0 ||
+           strncmp(line, "drag", 4) == 0 ||
+           strncmp(line, "scroll", 6) == 0 ||
+           strncmp(line, "size ", 5) == 0 ||
+           strncmp(line, "resize ", 7) == 0;
+}
 
 static int exec_single_ctl_line(const char *sock, const char *line) {
     while (*line && isspace((unsigned char)*line)) line++;
@@ -1197,7 +1269,7 @@ static int exec_single_ctl_line(const char *sock, const char *line) {
         /* Non-fatal inspect-only audit: prints JSON report without aborting batch/run */
         char *resp = NULL;
         if (!sock_send_line(sock, "audit", &resp)) {
-            fprintf(stderr, "{\"ok\":false,\"error\":\"connect/send failed\",\"sock\":\"%s\"}\n", sock);
+            ctl_print_connect_error(sock);
             free(resp);
             return 1;
         }
@@ -1268,15 +1340,25 @@ static int exec_single_ctl_line(const char *sock, const char *line) {
     if (strncmp(line, "screenshot-full ", 16) == 0) {
         return run_screenshot_full(sock, line + 16);
     }
+    if (strncmp(line, "capture-filmstrip ", 18) == 0) {
+        return run_capture_filmstrip(sock, line + 18);
+    }
+    if (strncmp(line, "motion-strip ", 13) == 0) {
+        return run_capture_filmstrip(sock, line + 13);
+    }
 
     char *resp = NULL;
     if (!sock_send_line(sock, line, &resp)) {
-        fprintf(stderr, "{\"ok\":false,\"error\":\"connect/send failed\",\"sock\":\"%s\"}\n", sock);
+        ctl_print_connect_error(sock);
         free(resp);
         return 1;
     }
     fputs(resp, stdout);
-    bool fail = (strstr(resp, "\"ok\":false") != NULL);
+    /* Check only top-level {"ok":false...} so inspect commands like `diagnose`
+     * with nested {"audit":{"ok":false}} never falsely abort --cmd/batch chains. */
+    const char *p = resp;
+    while (*p && isspace((unsigned char)*p)) p++;
+    bool fail = (strncmp(p, "{\"ok\":false", 11u) == 0);
     free(resp);
     return fail ? 1 : 0;
 }
@@ -1316,7 +1398,8 @@ static int run_batch(const char *sock, const char *script_path) {
     return failures == 0 ? 0 : 1;
 }
 
-static int run_cmd_string(const char *sock, const char *cmd_str, int *out_steps, int *out_failures) {
+static int run_cmd_string_ex(const char *sock, const char *cmd_str, bool keep_going, bool audit_each,
+                             int *out_steps, int *out_failures) {
     const char *p = cmd_str;
     while (*p) {
         while (*p && (isspace((unsigned char)*p) || *p == ';')) p++;
@@ -1345,13 +1428,37 @@ static int run_cmd_string(const char *sock, const char *cmd_str, int *out_steps,
         single[len] = '\0';
         if (single[0] && single[0] != '#') {
             (*out_steps)++;
-            if (exec_single_ctl_line(sock, single) != 0) {
+            int rc = exec_single_ctl_line(sock, single);
+            if (rc != 0) {
                 (*out_failures)++;
-                return 1;
+                if (!keep_going) return 1;
+            } else if (audit_each && ctl_step_mutates_ui(single)) {
+                char *aresp = NULL;
+                if (!sock_send_line(sock, "audit", &aresp)) {
+                    ctl_print_connect_error(sock);
+                    free(aresp);
+                    (*out_failures)++;
+                    if (!keep_going) return 1;
+                } else {
+                    if (strstr(aresp, "\"issue_count\":0") == NULL) {
+                        fprintf(stderr, "{\"ok\":false,\"error\":\"audit-each failed after step\",\"step\":");
+                        json_print_escaped(single);
+                        fprintf(stderr, ",\"audit\":%s}\n", aresp);
+                        (*out_failures)++;
+                        free(aresp);
+                        if (!keep_going) return 1;
+                    } else {
+                        free(aresp);
+                    }
+                }
             }
         }
     }
-    return 0;
+    return (*out_failures == 0) ? 0 : 1;
+}
+
+static int run_cmd_string(const char *sock, const char *cmd_str, int *out_steps, int *out_failures) {
+    return run_cmd_string_ex(sock, cmd_str, false, false, out_steps, out_failures);
 }
 
 static int cmd_run(int argc, char **argv) {
@@ -1495,7 +1602,7 @@ static int cmd_run(int argc, char **argv) {
 }
 
 
-static void print_help(void) { igni_print_blob_tmpl(15); }
+static void ctl_print_help(void) { igni_print_blob_tmpl(15); }
 
 static bool cmd_needs_arg_quoting(const char *cmd) {
     return strcmp(cmd, "drag-label") == 0 ||
@@ -1512,7 +1619,7 @@ static bool cmd_needs_arg_quoting(const char *cmd) {
 
 static int ctl_dispatch_inner(int argc, char **argv) {
     if (argc < 2) {
-        print_help();
+        ctl_print_help();
         return 2;
     }
     if (strcmp(argv[1], "diff") == 0)      return cmd_diff(argc - 2, argv + 2);
@@ -1525,6 +1632,9 @@ static int ctl_dispatch_inner(int argc, char **argv) {
         sock = argv[argi + 1];
         argi += 2;
     }
+    if ((!sock || !sock[0]) && access("/tmp/igni-workbench.sock", F_OK) == 0) {
+        sock = "/tmp/igni-workbench.sock";
+    }
     if (argi < argc && strcmp(argv[argi], "assert-pixel-changed") == 0) {
         char line[2048];
         size_t pos = 0u;
@@ -1536,9 +1646,42 @@ static int ctl_dispatch_inner(int argc, char **argv) {
         return run_assert_pixel_changed(line);
     }
 
+    if ((!sock || !sock[0]) && access("/tmp/igni-workbench.sock.status", F_OK) == 0 && argi < argc) {
+        ctl_print_connect_error("/tmp/igni-workbench.sock");
+        return 1;
+    }
     if (!sock || !sock[0] || argi >= argc) {
         fprintf(stderr, "Missing --sock <path> or command (run `igni ctl --help`)\n");
         return 2;
+    }
+
+    bool keep_going = false;
+    bool audit_each = false;
+    while (argi < argc && (strcmp(argv[argi], "--keep-going") == 0 ||
+                           strcmp(argv[argi], "-k") == 0 ||
+                           strcmp(argv[argi], "--audit-each") == 0)) {
+        if (strcmp(argv[argi], "--audit-each") == 0) audit_each = true;
+        else keep_going = true;
+        argi++;
+    }
+    if (argi < argc && strcmp(argv[argi], "--cmd") == 0) {
+        int steps = 0, failures = 0;
+        for (int i = argi; i < argc && (keep_going || failures == 0); i++) {
+            if (strcmp(argv[i], "--keep-going") == 0 || strcmp(argv[i], "-k") == 0) {
+                keep_going = true;
+            } else if (strcmp(argv[i], "--audit-each") == 0) {
+                audit_each = true;
+            } else if (strcmp(argv[i], "--cmd") == 0 && i + 1 < argc) {
+                (void)run_cmd_string_ex(sock, argv[++i], keep_going, audit_each, &steps, &failures);
+            }
+        }
+        if (steps == 0) {
+            fprintf(stderr, "igni ctl --cmd: missing command string\n");
+            return 2;
+        }
+        printf("{\"ok\":%s,\"steps\":%d,\"failures\":%d}\n",
+               failures == 0 ? "true" : "false", steps, failures);
+        return failures == 0 ? 0 : 1;
     }
 
     if (strcmp(argv[argi], "batch") == 0) {
@@ -1567,7 +1710,7 @@ static int ctl_dispatch_inner(int argc, char **argv) {
 
 int igni_cmd_ctl(int argc, char **argv) {
     if (argc < 2 || strcmp(argv[1], "-h") == 0 || strcmp(argv[1], "--help") == 0) {
-        print_help();
+        ctl_print_help();
         return (argc < 2) ? 2 : 0;
     }
     bool json_mode = false;

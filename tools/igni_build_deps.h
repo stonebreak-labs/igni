@@ -390,7 +390,17 @@ static bool bld_seen_has_or_add(char (*seen)[PATH_MAX], size_t *count, size_t ca
     return false;
 }
 
+static bool bld_path_in_any_tree(const char *rp, const char *proj_real,
+                                 char (*inc_reals)[PATH_MAX], size_t inc_n) {
+    if (bld_path_in_tree(rp, proj_real)) return true;
+    for (size_t i = 0u; i < inc_n; i++) {
+        if (inc_reals[i][0] && bld_path_in_tree(rp, inc_reals[i])) return true;
+    }
+    return false;
+}
+
 static void bld_try_add_tu(const char *cand, const char *proj_real,
+                           char (*inc_reals)[PATH_MAX], size_t inc_n,
                            char (*seen_src)[PATH_MAX], size_t *seen_src_n,
                            char (*queue)[PATH_MAX], size_t *qn,
                            char (*seen_q)[PATH_MAX], size_t *seen_q_n,
@@ -398,28 +408,40 @@ static void bld_try_add_tu(const char *cand, const char *proj_real,
     if (!cand || !cand[0] || srcs->count >= BLD_MAX_SRCS) return;
     if (!bld_file_exists(cand) || strstr(cand, "_test.c") != NULL) return;
     char rp[PATH_MAX];
-    if (!realpath(cand, rp) || !bld_path_in_tree(rp, proj_real)) return;
+    if (!realpath(cand, rp) || !bld_path_in_any_tree(rp, proj_real, inc_reals, inc_n)) return;
     if (bld_seen_has_or_add(seen_src, seen_src_n, BLD_MAX_SRCS, rp)) return;
     if (bld_has_ext(rp, "_mod.c") || bld_src_has_ident(rp, "ig_workbench_entry")) return;
     bool has_main = false, ta = false;
     bld_detect_main_arity(rp, &has_main, &ta);
     if (has_main) return;
-    snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%s", rp);
+    snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%.1023s", rp);
     if (*qn < 256u && !bld_seen_has_or_add(seen_q, seen_q_n, 256u, rp)) {
         snprintf(queue[(*qn)++], PATH_MAX, "%s", rp);
     }
 }
 
-static void bld_discover_include_tus(const char *proj_dir, bld_paths_t *srcs) {
+static void bld_discover_include_tus(const char *proj_dir,
+                                     const char *const *extra_incs, size_t extra_inc_count,
+                                     bld_paths_t *srcs) {
     if (!proj_dir || !proj_dir[0] || !srcs || srcs->count == 0u) return;
     char proj_real[PATH_MAX];
     if (!realpath(proj_dir, proj_real)) return;
+
+    char (*inc_reals)[PATH_MAX] = (char (*)[PATH_MAX])calloc(16u, PATH_MAX);
+    size_t inc_n = 0u;
+    if (inc_reals) {
+        for (size_t i = 0u; i < extra_inc_count && inc_n < 16u; i++) {
+            if (extra_incs[i] && extra_incs[i][0] && realpath(extra_incs[i], inc_reals[inc_n])) {
+                inc_n++;
+            }
+        }
+    }
 
     char (*queue)[PATH_MAX]    = (char (*)[PATH_MAX])calloc(256u, PATH_MAX);
     char (*seen_q)[PATH_MAX]   = (char (*)[PATH_MAX])calloc(256u, PATH_MAX);
     char (*seen_src)[PATH_MAX] = (char (*)[PATH_MAX])calloc(BLD_MAX_SRCS, PATH_MAX);
     if (!queue || !seen_q || !seen_src) {
-        free(queue); free(seen_q); free(seen_src);
+        free(inc_reals); free(queue); free(seen_q); free(seen_src);
         return;
     }
 
@@ -462,19 +484,23 @@ static void bld_discover_include_tus(const char *proj_dir, bld_paths_t *srcs) {
             memcpy(rel, p, (size_t)(e - p));
             rel[e - p] = '\0';
 
-            const char *bases[4] = { cur_dir, proj_real, NULL, NULL };
+            const char *bases[20];
+            size_t nb = 0u;
             char b_src[PATH_MAX], b_inc[PATH_MAX];
             snprintf(b_src, sizeof(b_src), "%.4000s/src", proj_real);
             snprintf(b_inc, sizeof(b_inc), "%.4000s/include", proj_real);
-            bases[2] = b_src;
-            bases[3] = b_inc;
+            bases[nb++] = cur_dir;
+            bases[nb++] = proj_real;
+            bases[nb++] = b_src;
+            bases[nb++] = b_inc;
+            for (size_t ii = 0u; ii < inc_n && nb < 20u; ii++) bases[nb++] = inc_reals[ii];
 
             char hrp[PATH_MAX] = "";
-            for (int bi = 0; bi < 4; bi++) {
+            for (size_t bi = 0u; bi < nb; bi++) {
                 char cand[PATH_MAX];
                 int wn = snprintf(cand, sizeof(cand), "%.3800s/%.255s", bases[bi], rel);
                 if (wn > 0 && (size_t)wn < sizeof(cand) && bld_file_exists(cand)) {
-                    if (realpath(cand, hrp) && bld_path_in_tree(hrp, proj_real)) break;
+                    if (realpath(cand, hrp) && bld_path_in_any_tree(hrp, proj_real, inc_reals, inc_n)) break;
                     hrp[0] = '\0';
                 }
             }
@@ -486,7 +512,7 @@ static void bld_discover_include_tus(const char *proj_dir, bld_paths_t *srcs) {
             if (hl > 2u && strcmp(hrp + hl - 2u, ".h") == 0) {
                 char c_cand[PATH_MAX];
                 snprintf(c_cand, sizeof(c_cand), "%.*s.c", (int)(hl - 2u), hrp);
-                bld_try_add_tu(c_cand, proj_real, seen_src, &seen_src_n,
+                bld_try_add_tu(c_cand, proj_real, inc_reals, inc_n, seen_src, &seen_src_n,
                                queue, &qn, seen_q, &seen_q_n, srcs);
                 if (strncmp(hrp, inc_prefix, inc_plen) == 0) {
                     const char *sub = hrp + inc_plen;
@@ -494,7 +520,7 @@ static void bld_discover_include_tus(const char *proj_dir, bld_paths_t *srcs) {
                     if (sl > 2u) {
                         snprintf(c_cand, sizeof(c_cand), "%.3800s/src/%.*s.c",
                                  proj_real, (int)(sl - 2u), sub);
-                        bld_try_add_tu(c_cand, proj_real, seen_src, &seen_src_n,
+                        bld_try_add_tu(c_cand, proj_real, inc_reals, inc_n, seen_src, &seen_src_n,
                                        queue, &qn, seen_q, &seen_q_n, srcs);
                     }
                 }
@@ -506,12 +532,14 @@ static void bld_discover_include_tus(const char *proj_dir, bld_paths_t *srcs) {
     if (srcs->count > seed_count + 1u) {
         qsort(srcs->items[seed_count], srcs->count - seed_count, BLD_PATH_CAP, bld_cmp_path);
     }
+    free(inc_reals);
     free(queue);
     free(seen_q);
     free(seen_src);
 }
 
 static bool bld_discover_sources(const char *input, bld_target_t target,
+                                 const char *const *extra_incs, size_t extra_inc_count,
                                  char *proj_dir, size_t proj_cap,
                                  char *app_name, size_t name_cap, bld_paths_t *srcs) {
     srcs->count = 0u;
@@ -520,7 +548,7 @@ static bool bld_discover_sources(const char *input, bld_target_t target,
         bld_dirname(in, proj_dir, proj_cap);
         bld_derive_name(in, app_name, name_cap);
         snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%s", in);
-        bld_discover_include_tus(proj_dir, srcs);
+        bld_discover_include_tus(proj_dir, extra_incs, extra_inc_count, srcs);
         return true;
     }
     if (!bld_dir_exists(in)) return false;
@@ -549,7 +577,7 @@ static bool bld_discover_sources(const char *input, bld_target_t target,
     }
     if (srcs->count == 0u) {
         char main_c[BLD_PATH_CAP];
-        snprintf(main_c, sizeof(main_c), "%s/main.c", proj_dir);
+        snprintf(main_c, sizeof(main_c), "%.1000s/main.c", proj_dir);
         if (bld_file_exists(main_c)) {
             snprintf(srcs->items[srcs->count++], BLD_PATH_CAP, "%s", main_c);
             if (target == BLD_TARGET_MOD && !found_mod_entry) {
@@ -569,7 +597,7 @@ static bool bld_discover_sources(const char *input, bld_target_t target,
         }
     }
     char src_dir[BLD_PATH_CAP];
-    snprintf(src_dir, sizeof(src_dir), "%s/src", proj_dir);
+    snprintf(src_dir, sizeof(src_dir), "%.1000s/src", proj_dir);
     if (bld_dir_exists(src_dir)) {
         bld_scan_ext(src_dir, ".c", true, srcs);
     }
@@ -577,7 +605,7 @@ static bool bld_discover_sources(const char *input, bld_target_t target,
         bld_scan_ext(proj_dir, ".c", true, srcs);
     }
     if (srcs->count > 0u) {
-        bld_discover_include_tus(proj_dir, srcs);
+        bld_discover_include_tus(proj_dir, extra_incs, extra_inc_count, srcs);
     }
     return srcs->count > 0u;
 }
@@ -590,17 +618,17 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_sdk_t *s
                                         uint32_t *compiled_out, char *err_buf, size_t err_cap) {
     *has_shader_dir = false;
     *compiled_out   = 0u;
-    char sh_dir[BLD_PATH_CAP];
-    snprintf(sh_dir, sizeof(sh_dir), "%s/shaders", proj_dir);
-    if (!bld_dir_exists(sh_dir)) return true;
-
     bld_paths_t frags;
     frags.count = 0u;
-    bld_scan_ext(sh_dir, ".frag", false, &frags);
+    char sh_dir[BLD_PATH_CAP];
+    snprintf(sh_dir, sizeof(sh_dir), "%.1000s/shaders", proj_dir);
+    if (bld_dir_exists(sh_dir)) bld_scan_ext(sh_dir, ".frag", false, &frags);
+    size_t sh_dir_count = frags.count;
+    bld_scan_ext(proj_dir, ".frag", false, &frags);
     if (frags.count == 0u) return true;
 
     char out_dir[BLD_PATH_CAP];
-    snprintf(out_dir, sizeof(out_dir), "%s/build/shaders", proj_dir);
+    snprintf(out_dir, sizeof(out_dir), "%.1000s/build/shaders", proj_dir);
     bool have_glslc = (opts->target != BLD_TARGET_WASM) && bld_find_in_path("glslc", NULL, 0u);
     bool in_sdk = false;
     if (sdk->build_inc[0]) {
@@ -621,7 +649,15 @@ static bool bld_compile_project_shaders(const char *proj_dir, const bld_sdk_t *s
         if (dot) *dot = '\0';
 
         char out_h[BLD_PATH_CAP];
-        snprintf(out_h, sizeof(out_h), "%.880s/%.120s.h", out_dir, stem);
+        bool is_local_frag = (i >= sh_dir_count);
+        if (is_local_frag) {
+            char sib_h[BLD_PATH_CAP];
+            snprintf(sib_h, sizeof(sib_h), "%.880s/%.110s_shader.h", proj_dir, stem);
+            if (bld_file_exists(sib_h)) snprintf(out_h, sizeof(out_h), "%s", sib_h);
+            else snprintf(out_h, sizeof(out_h), "%.880s/%.120s.h", out_dir, stem);
+        } else {
+            snprintf(out_h, sizeof(out_h), "%.880s/%.120s.h", out_dir, stem);
+        }
 
         int64_t mf = bld_mtime_ns(frag);
         int64_t mh = bld_mtime_ns(out_h);

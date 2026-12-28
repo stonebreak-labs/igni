@@ -23,7 +23,9 @@
  * Escape hatch (optical/hardware constants only):
  *   Add an inline `ig-lint-ok: <reason>` block comment on the relevant line.
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "igni_toon.h"
@@ -463,7 +465,8 @@ static void check_dynamic_text_call(const char *path, const lex_result_t *lr,
             tok_eq(&lr->items[j + 2u], "=")) {
             const token_t *f = &lr->items[j + 1u], *v = &lr->items[j + 3u];
             if ((tok_eq(f, "overflow") && tok_eq(v, "IG_TEXT_ELLIPSIS")) ||
-                ((tok_eq(f, "wrap") || tok_eq(f, "fixed_box")) && (tok_eq(v, "true") || tok_eq(v, "1")))) {
+                ((tok_eq(f, "wrap") || tok_eq(f, "fixed_box") || tok_eq(f, "tabular_nums")) &&
+                 (tok_eq(v, "true") || tok_eq(v, "1")))) {
                 bounded = true;
                 break;
             }
@@ -480,7 +483,9 @@ static void check_dynamic_text_call(const char *path, const lex_result_t *lr,
 
 static void check_hygiene_limits(const char *path, const lex_result_t *lr) {
     char msg[160], fix[320];
-    if (g_max_file_lines > 0 && lr->total_lines > g_max_file_lines && !range_has_ok(lr, 1, 10)) {
+    size_t plen = path ? strlen(path) : 0u;
+    bool gen_shader_hdr = (plen > 9u && strcmp(path + plen - 9u, "_shader.h") == 0);
+    if (!gen_shader_hdr && g_max_file_lines > 0 && lr->total_lines > g_max_file_lines && !range_has_ok(lr, 1, 10)) {
         snprintf(msg, sizeof(msg), "File has %d lines (> %d)", lr->total_lines, g_max_file_lines);
         snprintf(fix, sizeof(fix),
                  "NEVER delete features or controls to shrink line count — split logical sections into #include'd <app>_<section>.h sub-headers (or chunks/<route>.c route modules) <= %d lines, or add /* ig-lint-ok: <reason> */ in top 10 lines.",
@@ -669,6 +674,16 @@ static void lint_file(const char *path, bool inherited_short_names) {
         }
 
         if (internal_file && !component_file) continue;
+
+        /* 2a. SYNC_IO_UI_THREAD: synchronous popen()/system() stalls the UI/Wayland event loop */
+        if (!component_file && !line_is_ok(&lr, t->line) &&
+            (tok_eq(t, "popen") || tok_eq(t, "system")) &&
+            i + 1u < lr.count && tok_eq(&lr.items[i + 1u], "(")) {
+            add_finding_ex(path, t->line, "SYNC_IO_UI_THREAD",
+                           "Synchronous popen()/system() call in UI source can stall the Wayland event loop (>25ms)",
+                           "Run subprocesses off-thread (pthread/pipe + ig_async_post) or add /* ig-lint-ok: <reason> */ if already off-thread.",
+                           true);
+        }
 
         /* 2b. CARD_RAW_BORDER: flat BOX(...) / (ig_box_t){ ... } / (ig_style_t){ ... } / .style = { ... }
          * pairing SURFACE_CARD + BORDER_SUBTLE. Checked across both user views AND core component files. */

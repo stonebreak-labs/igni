@@ -238,9 +238,9 @@ static bool emit_native_master_blob(const char *out_dir) {
                                            &zbuf, &zlen, "site_native_master");
     if (!ok) { free(raw); return false; }
 
-    char path[512];
+    char path[512], tmp[528];
     snprintf(path, sizeof(path), "%s/site_native_master_blob_z.h", out_dir);
-    FILE *fp = fopen(path, "wb");
+    FILE *fp = blob_open_tmp(path, tmp, sizeof(tmp));
     if (!fp) { free(raw); free(zbuf); return false; }
 
     fprintf(fp,
@@ -641,7 +641,7 @@ static bool emit_native_master_blob(const char *out_dir) {
         (unsigned)SC_IDX_SWAMP_LYRICS,     (unsigned)SC_CNT_SWAMP_LYRICS,
         (unsigned)SC_IDX_CW_COPY,          (unsigned)SC_CNT_CW_COPY);
 
-    fclose(fp);
+    if (!blob_commit_if_changed(fp, tmp, path)) { free(raw); free(zbuf); return false; }
     printf("gen_site_data_blob: native_master -> %u B raw -> %zu B DEFLATE (%.1f%%)\n",
            raw_size, zlen, 100.0 * (double)zlen / (double)raw_size);
     free(raw);

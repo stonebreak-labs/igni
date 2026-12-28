@@ -10,6 +10,7 @@
 #define BLD_MAX_SHADERS 64u
 #define BLD_MAX_ARGS    512u
 #define BLD_PATH_CAP    1024u
+#define BLD_MAX_DIAGS   32u
 
 typedef enum {
     BLD_TARGET_NATIVE = 0,
@@ -52,16 +53,29 @@ typedef struct {
     const char  *out_path;
     const char  *sdk_override;
     const char  *exports_file;
+    const char  *depfile;
     const char  *extra_incs[16];
     size_t       extra_inc_count;
+    const char  *extra_libs[16];
+    size_t       extra_lib_count;
     bld_target_t target;
     bool         release;
+    bool         strict;
     bool         force;
     bool         verbose;
     bool         json;
     int          port;
     bool         serve_once;
 } bld_opts_t;
+
+typedef struct {
+    char     file[256];
+    uint32_t line;
+    uint32_t col;
+    char     severity[16];
+    char     message[256];
+    char     hint[160];
+} bld_diag_t;
 
 typedef struct {
     bool   ok;
@@ -75,6 +89,8 @@ typedef struct {
     uint32_t chunks_skipped;
     double elapsed_ms;
     bld_argv_t last_cmd;
+    bld_diag_t diags[BLD_MAX_DIAGS];
+    uint32_t   diag_count;
 } bld_result_t;
 
 /* ==================== Small Utilities ==================== */

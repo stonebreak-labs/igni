@@ -5,7 +5,9 @@
  * dispatching all 15 developer, indexing, shader, verification & agent-native commands directly
  * in-process — zero wrapper shims, zero Python, zero shell delegation.
  */
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 
 #include "igni_cmds.h"
 #include "../examples/flagship_site/site_benchmarks_data.h"
@@ -67,18 +69,18 @@ static void print_version(void) {
     printf("igni %s (Igni pure-C11 toolchain — Stonebreak Labs)\n", IGNI_VERSION);
 }
 
-static void print_help(void) { igni_print_blob_tmpl(28); }
+static void igni_main_print_help(void) { igni_print_blob_tmpl(28); }
 
 int main(int argc, char **argv) {
     (void)signal(SIGPIPE, SIG_IGN);
     if (argc < 2) {
-        print_help();
+        igni_main_print_help();
         return 0;
     }
 
     const char *cmd = argv[1];
     if (strcmp(cmd, "-h") == 0 || strcmp(cmd, "--help") == 0) {
-        print_help();
+        igni_main_print_help();
         return 0;
     }
     if (strcmp(cmd, "-V") == 0 || strcmp(cmd, "--version") == 0) {
@@ -87,7 +89,7 @@ int main(int argc, char **argv) {
     }
     if (strcmp(cmd, "help") == 0) {
         if (argc < 3) {
-            print_help();
+            igni_main_print_help();
             return 0;
         }
         const igni_cmd_entry_t *target = find_cmd(argv[2]);
