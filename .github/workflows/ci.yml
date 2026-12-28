@@ -7,6 +7,10 @@ on:
     branches: ["main"]
   workflow_dispatch:
 
+permissions:
+  contents: read
+  packages: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -15,14 +19,14 @@ jobs:
   gcc-and-wasm:
     name: GCC Core, Budgets & Freestanding WASM
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/igni-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Install freestanding wasm32 & musl toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld binaryen musl-tools
 
       - name: Run single-source GCC core, budgets & WASM CI gate
         run: make -j$(nproc) WASM_LD=wasm-ld ci-gcc-wasm
@@ -30,14 +34,14 @@ jobs:
   clang-musl-asan:
     name: Clang, Static musl, Sanitizers, Lint & Drift
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/igni-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Install musl & Clang toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang lld musl-tools
 
       - name: Run single-source Clang, musl, ASan+UBSan+LSan, lint & drift CI gate
         run: make -j$(nproc) ci-clang-musl-asan
@@ -53,17 +57,14 @@ jobs:
           - arch: linux-arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/igni-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
-
-      - name: Install Wayland, Vulkan, FreeType, HarfBuzz & shader toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config clang lld musl-tools libwayland-dev libwayland-bin wayland-protocols \
-            libvulkan-dev glslc spirv-tools libxkbcommon-dev \
-            libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
 
       - name: Run single-source Native Linux & SDK CI gate
         run: make -j$(nproc) ci-native

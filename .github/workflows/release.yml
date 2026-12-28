@@ -13,6 +13,7 @@ on:
 
 permissions:
   contents: write
+  packages: read
   pages: write
   id-token: write
 
@@ -24,6 +25,11 @@ jobs:
   site-and-benchmarks:
     name: Verify, Benchmark & Build WebAssembly Site
     runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/igni-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     outputs:
       version: ${{ steps.meta.outputs.version }}
       is_tag: ${{ steps.meta.outputs.is_tag }}
@@ -51,12 +57,6 @@ jobs:
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
-
-      - name: Install C11, musl & freestanding wasm32 toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential clang lld binaryen musl-tools brotli gzip
 
       - name: Run core verification & drift gates
         run: |
@@ -111,6 +111,11 @@ jobs:
           - arch: linux-arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
+    container:
+      image: ghcr.io/${{ github.repository_owner }}/igni-ci:latest
+      credentials:
+        username: ${{ github.actor }}
+        password: ${{ secrets.GITHUB_TOKEN }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -124,15 +129,6 @@ jobs:
             VER="dev-$(git rev-parse --short HEAD)"
           fi
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
-
-      - name: Install native Linux, musl & clang toolchain
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            build-essential pkg-config clang lld musl-tools \
-            libwayland-dev libwayland-bin wayland-protocols \
-            libvulkan-dev glslc spirv-tools libxkbcommon-dev \
-            libfreetype-dev libharfbuzz-dev libfontconfig-dev libpng-dev
 
       - name: Verify core tests & build stripped release binaries + SDK
         run: |

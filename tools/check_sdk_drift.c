@@ -720,19 +720,25 @@ static void check_ci_workflow_drift(const char *root) {
         "ci-gcc-wasm",
         "ci-clang-musl-asan",
         "ci-native",
-        "spirv-tools",
+        "igni-ci:latest",
         "actions/checkout@v7"
     };
     static const char *const k_rel_req[] = {
         "check_sdk_drift --check-wasm-chunks",
         "make check-drift",
-        "spirv-tools",
+        "igni-ci:latest",
         "215040",
         "actions/checkout@v7"
     };
-    static const struct { const char *path; const char *const *req; size_t nreq; } k_wf[2] = {
+    static const char *const k_df_req[] = {
+        "spirv-tools",
+        "binaryen",
+        "musl-tools"
+    };
+    static const struct { const char *path; const char *const *req; size_t nreq; } k_wf[3] = {
         { ".github/workflows/ci.yml",      k_ci_req,  sizeof(k_ci_req) / sizeof(k_ci_req[0]) },
-        { ".github/workflows/release.yml", k_rel_req, sizeof(k_rel_req) / sizeof(k_rel_req[0]) }
+        { ".github/workflows/release.yml", k_rel_req, sizeof(k_rel_req) / sizeof(k_rel_req[0]) },
+        { ".github/ci.Dockerfile",         k_df_req,  sizeof(k_df_req) / sizeof(k_df_req[0]) }
     };
     static const char *const k_banned[] = {
         "249856",
@@ -742,7 +748,7 @@ static void check_ci_workflow_drift(const char *root) {
         "actions/checkout@v4",
         "upload-pages-artifact@v3"
     };
-    for (size_t wi = 0u; wi < 2u; wi++) {
+    for (size_t wi = 0u; wi < 3u; wi++) {
         char p[512];
         snprintf(p, sizeof(p), "%s/%s", root, k_wf[wi].path);
         char *txt = read_file_text(p);
