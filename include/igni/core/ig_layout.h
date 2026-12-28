@@ -99,6 +99,12 @@ typedef struct {
     uint32_t active_anims;
     uint32_t alive_nodes;
     uint32_t alive_scopes;
+    uint32_t alive_signals;
+    uint32_t alive_effects;
+    uint32_t active_list_stores;
+    uint32_t active_actions_pending;
+    uint32_t slot_remounts_total;
+    uint32_t slot_remounts_recent;
 } ig_perf_stats_t;
 
 ig_perf_stats_t ig_ctx_perf_stats(const ig_ctx_t *ctx);

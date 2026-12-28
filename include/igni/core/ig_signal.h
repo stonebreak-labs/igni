@@ -17,6 +17,7 @@ ig_scope_t ig_scope_create(ig_ctx_t *ctx, ig_scope_t parent);
 void        ig_scope_push(ig_ctx_t *ctx, ig_scope_t scope);
 void        ig_scope_pop(ig_ctx_t *ctx);
 ig_scope_t ig_scope_current(const ig_ctx_t *ctx);
+ig_scope_t ig_scope_root(const ig_ctx_t *ctx);
 void        ig_scope_dispose(ig_ctx_t *ctx, ig_scope_t scope);
 bool        ig_scope_is_alive(const ig_ctx_t *ctx, ig_scope_t scope);
 uint32_t    ig_scope_alive_count(const ig_ctx_t *ctx);
@@ -130,6 +131,22 @@ static inline bool ig_tsig_fmt(ig_ctx_t *ctx, ig_sig_str_t s, const char *fmt, .
 }
 
 #if !defined(__cplusplus)
+static inline ig_sig_t ig_sig_unwrap_raw_(ig_sig_t s)       { return s; }
+static inline ig_sig_t ig_sig_unwrap_bool_(ig_sig_bool_t s) { return s.sig; }
+static inline ig_sig_t ig_sig_unwrap_i32_(ig_sig_i32_t s)   { return s.sig; }
+static inline ig_sig_t ig_sig_unwrap_f32_(ig_sig_f32_t s)   { return s.sig; }
+static inline ig_sig_t ig_sig_unwrap_str_(ig_sig_str_t s)   { return s.sig; }
+static inline ig_sig_t ig_sig_unwrap_rgba_(ig_sig_rgba_t s) { return s.sig; }
+
+#define IG_SIG(s) _Generic((s), \
+    ig_sig_t:      ig_sig_unwrap_raw_, \
+    ig_sig_bool_t: ig_sig_unwrap_bool_, \
+    ig_sig_i32_t:  ig_sig_unwrap_i32_, \
+    ig_sig_f32_t:  ig_sig_unwrap_f32_, \
+    ig_sig_str_t:  ig_sig_unwrap_str_, \
+    ig_sig_rgba_t: ig_sig_unwrap_rgba_ \
+)((s))
+
 #define ig_get(ctx, s) _Generic((s), \
     ig_sig_bool_t: ig_tsig_get_bool, \
     ig_sig_i32_t:  ig_tsig_get_i32,  \
@@ -179,12 +196,24 @@ static inline ig_sig_rgba_t ig_tmemo_rgba(ig_ctx_t *ctx, ig_memo_rgba_fn fn, voi
     ig_sig_rgba_t s = { ig_memo_rgba(ctx, fn, ud) }; return s;
 }
 
-/* Lightweight zero-churn reactive string formatting memos (reuses memo ig_str_buf_t) */
+/* Lightweight zero-churn reactive string formatting & derived combinator memos */
 ig_sig_t ig_memo_fmt_i32(ig_ctx_t *ctx, ig_sig_t i32_sig, const char *fmt);
 ig_sig_t ig_memo_fmt_f32(ig_ctx_t *ctx, ig_sig_t f32_sig, const char *fmt);
 ig_sig_t ig_memo_fmt_bool(ig_ctx_t *ctx, ig_sig_t bool_sig,
                           const char *true_str, const char *false_str);
 ig_sig_t ig_fmt_sig(ig_ctx_t *ctx, ig_sig_t src_sig, const char *fmt);
+
+/* 1-line SolidJS-style derived signal combinators (0 custom callbacks, dead-code-stripped) */
+ig_sig_t ig_memo_not(ig_ctx_t *ctx, ig_sig_t bool_sig);
+ig_sig_t ig_memo_and(ig_ctx_t *ctx, ig_sig_t a_bool_sig, ig_sig_t b_bool_sig);
+ig_sig_t ig_memo_or(ig_ctx_t *ctx, ig_sig_t a_bool_sig, ig_sig_t b_bool_sig);
+ig_sig_t ig_memo_eq_i32(ig_ctx_t *ctx, ig_sig_t i32_sig, int32_t match_val);
+ig_sig_t ig_memo_eq_sig_i32(ig_ctx_t *ctx, ig_sig_t a_i32_sig, ig_sig_t b_i32_sig);
+ig_sig_t ig_memo_eq_str(ig_ctx_t *ctx, ig_sig_t str_sig, const char *literal);
+ig_sig_t ig_memo_eq_sig_str(ig_ctx_t *ctx, ig_sig_t a_str_sig, ig_sig_t b_str_sig);
+ig_sig_t ig_memo_select_i32(ig_ctx_t *ctx, ig_sig_t cond_bool_sig, int32_t true_val, int32_t false_val);
+ig_sig_t ig_memo_select_str(ig_ctx_t *ctx, ig_sig_t cond_bool_sig, const char *true_str, const char *false_str);
+ig_sig_t ig_memo_select_rgba(ig_ctx_t *ctx, ig_sig_t cond_bool_sig, ig_rgba_t true_col, ig_rgba_t false_col);
 
 static inline ig_sig_str_t ig_tmemo_fmt_i32(ig_ctx_t *ctx, ig_sig_i32_t s, const char *fmt) {
     ig_sig_str_t out = { ig_memo_fmt_i32(ctx, s.sig, fmt) }; return out;

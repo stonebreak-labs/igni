@@ -268,6 +268,10 @@ ig_scope_t ig_scope_current(const ig_ctx_t *ctx) {
     return ctx->root_scope;
 }
 
+ig_scope_t ig_scope_root(const ig_ctx_t *ctx) {
+    return ctx ? ctx->root_scope : IG_SCOPE_NULL;
+}
+
 bool ig_scope_is_alive(const ig_ctx_t *ctx, ig_scope_t scope) {
     return ig_scope_resolve(ctx, scope, NULL);
 }
@@ -1308,6 +1312,157 @@ ig_sig_t ig_fmt_sig(ig_ctx_t *ctx, ig_sig_t src_sig, const char *fmt) {
     return ig_fmt_memo_create(ctx, src_sig, k, fmt, NULL, false);
 }
 
+/* ==================== 1-Line SolidJS-Style Derived Memo Combinators ==================== */
+
+typedef struct {
+    ig_sig_t  a;
+    ig_sig_t  b;
+    int32_t   i0;
+    int32_t   i1;
+    ig_rgba_t c0;
+    ig_rgba_t c1;
+    char     *s0;
+    char     *s1;
+} ig_comb_memo_t;
+
+static char *ig_comb_scope_strdup_(ig_ctx_t *ctx, const char *s) {
+    const char *src = s ? s : "";
+    size_t n = strlen(src);
+    char *dst = (char *)ig_scope_alloc(ctx, n + 1u);
+    if (dst) memcpy(dst, src, n + 1u);
+    return dst;
+}
+
+static bool ig_comb_not_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    return !ig_sig_get_bool(ctx, m->a);
+}
+static bool ig_comb_and_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    bool av = ig_sig_get_bool(ctx, m->a);
+    bool bv = ig_sig_get_bool(ctx, m->b);
+    return av && bv;
+}
+static bool ig_comb_or_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    bool av = ig_sig_get_bool(ctx, m->a);
+    bool bv = ig_sig_get_bool(ctx, m->b);
+    return av || bv;
+}
+static bool ig_comb_eq_i32_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    return ig_sig_get_i32(ctx, m->a) == m->i0;
+}
+static bool ig_comb_eq_sig_i32_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    return ig_sig_get_i32(ctx, m->a) == ig_sig_get_i32(ctx, m->b);
+}
+static bool ig_comb_eq_str_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    const char *cur = ig_sig_get_str(ctx, m->a);
+    return cur && m->s0 && strcmp(cur, m->s0) == 0;
+}
+static bool ig_comb_eq_sig_str_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    const char *av = ig_sig_get_str(ctx, m->a);
+    const char *bv = ig_sig_get_str(ctx, m->b);
+    return av && bv && strcmp(av, bv) == 0;
+}
+static int32_t ig_comb_sel_i32_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    return ig_sig_get_bool(ctx, m->a) ? m->i0 : m->i1;
+}
+static void ig_comb_sel_str_fn_(ig_ctx_t *ctx, ig_str_buf_t *out, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    ig_str_buf_set_cstr(out, ig_sig_get_bool(ctx, m->a) ? (m->s0 ? m->s0 : "") : (m->s1 ? m->s1 : ""));
+}
+static ig_rgba_t ig_comb_sel_rgba_fn_(ig_ctx_t *ctx, void *ud) {
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ud;
+    return ig_sig_get_bool(ctx, m->a) ? m->c0 : m->c1;
+}
+
+ig_sig_t ig_memo_not(ig_ctx_t *ctx, ig_sig_t bool_sig) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = bool_sig;
+    return ig_memo_bool(ctx, ig_comb_not_fn_, m);
+}
+
+ig_sig_t ig_memo_and(ig_ctx_t *ctx, ig_sig_t a_bool_sig, ig_sig_t b_bool_sig) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = a_bool_sig; m->b = b_bool_sig;
+    return ig_memo_bool(ctx, ig_comb_and_fn_, m);
+}
+
+ig_sig_t ig_memo_or(ig_ctx_t *ctx, ig_sig_t a_bool_sig, ig_sig_t b_bool_sig) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = a_bool_sig; m->b = b_bool_sig;
+    return ig_memo_bool(ctx, ig_comb_or_fn_, m);
+}
+
+ig_sig_t ig_memo_eq_i32(ig_ctx_t *ctx, ig_sig_t i32_sig, int32_t match_val) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = i32_sig; m->i0 = match_val;
+    return ig_memo_bool(ctx, ig_comb_eq_i32_fn_, m);
+}
+
+ig_sig_t ig_memo_eq_sig_i32(ig_ctx_t *ctx, ig_sig_t a_i32_sig, ig_sig_t b_i32_sig) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = a_i32_sig; m->b = b_i32_sig;
+    return ig_memo_bool(ctx, ig_comb_eq_sig_i32_fn_, m);
+}
+
+ig_sig_t ig_memo_eq_str(ig_ctx_t *ctx, ig_sig_t str_sig, const char *literal) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = str_sig; m->s0 = ig_comb_scope_strdup_(ctx, literal);
+    return ig_memo_bool(ctx, ig_comb_eq_str_fn_, m);
+}
+
+ig_sig_t ig_memo_eq_sig_str(ig_ctx_t *ctx, ig_sig_t a_str_sig, ig_sig_t b_str_sig) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = a_str_sig; m->b = b_str_sig;
+    return ig_memo_bool(ctx, ig_comb_eq_sig_str_fn_, m);
+}
+
+ig_sig_t ig_memo_select_i32(ig_ctx_t *ctx, ig_sig_t cond_bool_sig, int32_t true_val, int32_t false_val) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = cond_bool_sig; m->i0 = true_val; m->i1 = false_val;
+    return ig_memo_i32(ctx, ig_comb_sel_i32_fn_, m);
+}
+
+ig_sig_t ig_memo_select_str(ig_ctx_t *ctx, ig_sig_t cond_bool_sig, const char *true_str, const char *false_str) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = cond_bool_sig;
+    m->s0 = ig_comb_scope_strdup_(ctx, true_str);
+    m->s1 = ig_comb_scope_strdup_(ctx, false_str);
+    return ig_memo_str(ctx, ig_comb_sel_str_fn_, m);
+}
+
+ig_sig_t ig_memo_select_rgba(ig_ctx_t *ctx, ig_sig_t cond_bool_sig, ig_rgba_t true_col, ig_rgba_t false_col) {
+    if (!ctx) return IG_SIG_NULL;
+    ig_comb_memo_t *m = (ig_comb_memo_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_comb_memo_t));
+    if (!m) return IG_SIG_NULL;
+    m->a = cond_bool_sig; m->c0 = true_col; m->c1 = false_col;
+    return ig_memo_rgba(ctx, ig_comb_sel_rgba_fn_, m);
+}
+
 /* ==================== Getters & Setters ==================== */
 
 bool ig_sig_get_bool(ig_ctx_t *ctx, ig_sig_t sig) {
@@ -1795,6 +1950,14 @@ static void ig_slot_effect(ig_ctx_t *ctx, void *ud) {
 
     ig_untrack_begin(ctx);
     if (!ig_scope_is_null(st->child_scope)) {
+        ctx->slot_remounts_total++;
+        uint64_t now = ctx->now_ms;
+        if (now < ctx->slot_remount_window_ms || (now - ctx->slot_remount_window_ms) >= 1000u) {
+            ctx->slot_remount_window_ms = now;
+            ctx->slot_remounts_recent   = 1u;
+        } else {
+            ctx->slot_remounts_recent++;
+        }
         ig_scope_dispose(ctx, st->child_scope);
         st->child_scope = IG_SCOPE_NULL;
     }

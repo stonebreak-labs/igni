@@ -12,3 +12,4 @@
 #include "ig_smooth.c"
 #include "ig_channel.c"
 #include "ig_action.c"
+#include "ig_store.c"

@@ -7,6 +7,8 @@
 #include "igni/backends/ig_image_load.h"
 #include "igni/core/ig_async.h"
 #include "igni/core/ig_backend.h"
+#include "igni/core/ig_builder.h"
+#include "igni/core/ig_resource.h"
 #include "igni/core/ig_signal.h"
 
 #include <string.h>
@@ -195,28 +197,51 @@ extern void ig_wasm_js_image_load_mem(uint32_t req_id, const uint8_t *bytes_ptr,
 #define IG_WASM_MAX_IMG_REQS 64u
 
 typedef struct {
-    bool               active;
-    uint32_t           req_id;
-    ig_ctx_t          *ctx;
-    uint32_t           flags;
-    ig_image_load_cb_t cb;
-    void              *ud;
+    bool                    active;
+    bool                    cancelled;
+    uint32_t                req_id;
+    ig_ctx_t               *ctx;
+    uint32_t                flags;
+    ig_image_load_cb_t      cb;
+    ig_image_load_cancel_fn on_cancel;
+    void                   *ud;
 } ig_wasm_img_req_t;
 
 static ig_wasm_img_req_t g_img_reqs[IG_WASM_MAX_IMG_REQS];
 static uint32_t          g_next_img_req_id = 1u;
 
-static uint32_t wasm_alloc_img_req(ig_ctx_t *ctx, uint32_t flags, ig_image_load_cb_t cb, void *ud) {
+static void wasm_img_scope_cleanup_(void *ud) {
+    uint32_t rid = (uint32_t)(uintptr_t)ud;
+    for (uint32_t i = 0u; i < IG_WASM_MAX_IMG_REQS; i++) {
+        if (g_img_reqs[i].active && g_img_reqs[i].req_id == rid) {
+            ig_ctx_t *ctx = g_img_reqs[i].ctx;
+            ig_image_load_cancel_fn on_cancel = g_img_reqs[i].on_cancel;
+            void *cb_ud = g_img_reqs[i].ud;
+            g_img_reqs[i].cancelled = true;
+            g_img_reqs[i].cb        = NULL;
+            g_img_reqs[i].on_cancel = NULL;
+            g_img_reqs[i].ctx       = NULL;
+            if (on_cancel) on_cancel(ctx, cb_ud);
+            return;
+        }
+    }
+}
+
+static uint32_t wasm_alloc_img_req(ig_ctx_t *ctx, uint32_t flags,
+                                   ig_image_load_cb_t cb, ig_image_load_cancel_fn on_cancel,
+                                   void *ud) {
     for (uint32_t i = 0u; i < IG_WASM_MAX_IMG_REQS; i++) {
         if (!g_img_reqs[i].active) {
             uint32_t id = g_next_img_req_id++;
             if (id == 0u) id = g_next_img_req_id++;
-            g_img_reqs[i].active = true;
-            g_img_reqs[i].req_id = id;
-            g_img_reqs[i].ctx    = ctx;
-            g_img_reqs[i].flags  = flags;
-            g_img_reqs[i].cb     = cb;
-            g_img_reqs[i].ud     = ud;
+            g_img_reqs[i].active    = true;
+            g_img_reqs[i].cancelled = false;
+            g_img_reqs[i].req_id    = id;
+            g_img_reqs[i].ctx       = ctx;
+            g_img_reqs[i].flags     = flags;
+            g_img_reqs[i].cb        = cb;
+            g_img_reqs[i].on_cancel = on_cancel;
+            g_img_reqs[i].ud        = ud;
             return id;
         }
     }
@@ -230,6 +255,7 @@ void ig_wasm_on_image_loaded(uint32_t req_id, uint32_t web_handle_id,
         if (g_img_reqs[i].active && g_img_reqs[i].req_id == req_id) {
             ig_wasm_img_req_t r = g_img_reqs[i];
             memset(&g_img_reqs[i], 0, sizeof(g_img_reqs[i]));
+            if (r.cancelled || !r.ctx) return;
             ig_image_t img = IG_IMAGE_NULL;
             bool success = false;
             if (ok != 0u && web_handle_id != 0u && w > 0u && h > 0u && r.ctx) {
@@ -265,22 +291,40 @@ ig_image_t ig_image_load_mem(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, ui
     return IG_IMAGE_NULL;
 }
 
-bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
-                              ig_image_load_cb_t cb, void *ud) {
+bool ig_image_load_url_async_ex(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                                 const ig_image_load_url_opts_t *opts,
+                                 ig_image_load_cb_t cb, void *ud) {
     if (!ctx || !url || !url[0]) return false;
-    uint32_t rid = wasm_alloc_img_req(ctx, flags, cb, ud);
+    uint32_t rid = wasm_alloc_img_req(ctx, flags, cb, opts ? opts->on_cancel : NULL, ud);
     if (rid == 0u) return false;
+    bool pushed = (opts && !ig_scope_is_null(opts->owner_scope) && ig_scope_is_alive(ctx, opts->owner_scope));
+    if (pushed) ig_scope_push(ctx, opts->owner_scope);
+    ig_on_cleanup(ctx, wasm_img_scope_cleanup_, (void *)(uintptr_t)rid);
+    if (pushed) ig_scope_pop(ctx);
     ig_wasm_js_image_load_url(rid, url, (uint32_t)strlen(url), flags);
     return true;
+}
+
+bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                              ig_image_load_cb_t cb, void *ud) {
+    return ig_image_load_url_async_ex(ctx, url, flags, NULL, cb, ud);
 }
 
 bool ig_image_load_mem_async(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud) {
     if (!ctx || !bytes || len == 0u || len > (size_t)UINT32_MAX) return false;
-    uint32_t rid = wasm_alloc_img_req(ctx, flags, cb, ud);
+    uint32_t rid = wasm_alloc_img_req(ctx, flags, cb, NULL, ud);
     if (rid == 0u) return false;
     ig_wasm_js_image_load_mem(rid, bytes, (uint32_t)len, flags);
     return true;
+}
+
+uint32_t ig_image_load_active_count(void) {
+    uint32_t cnt = 0u;
+    for (uint32_t i = 0u; i < IG_WASM_MAX_IMG_REQS; i++) {
+        if (g_img_reqs[i].active && !g_img_reqs[i].cancelled) cnt++;
+    }
+    return cnt;
 }
 
 #else /* Native Linux Host Loader (libpng16 + optional libjpeg/libwebp + async HTTP/HTTPS disk cache) */
@@ -1032,10 +1076,11 @@ typedef struct {
     ig_ctx_t          *ctx;
     char              *url;
     char               cache_path[600];
-    uint32_t           flags;
-    ig_image_load_cb_t cb;
-    void              *ud;
-    uint8_t           *rgba;
+    uint32_t                flags;
+    ig_image_load_cb_t      cb;
+    ig_image_load_cancel_fn on_cancel;
+    void                   *ud;
+    uint8_t                *rgba;
     uint32_t           w;
     uint32_t           h;
     ig_rgba_t          accent;
@@ -1076,16 +1121,24 @@ static void ig_img_job_release_locked_(ig_img_job_t *j) {
 
 static void ig_img_scope_cleanup_cb_(void *ud) {
     uint32_t id = (uint32_t)(uintptr_t)ud;
+    ig_ctx_t *ctx = NULL;
+    ig_image_load_cancel_fn on_cancel = NULL;
+    void *cb_ud = NULL;
     pthread_mutex_lock(&g_img_mu);
     ig_img_job_t *j = ig_img_job_resolve_locked_(id);
     if (j) {
+        ctx         = j->ctx;
+        on_cancel   = j->on_cancel;
+        cb_ud       = j->ud;
         j->cancelled = true;
         j->ctx       = NULL;
+        j->on_cancel = NULL;
         if (!j->queued && !j->in_worker) {
             ig_img_job_release_locked_(j);
         }
     }
     pthread_mutex_unlock(&g_img_mu);
+    if (on_cancel) on_cancel(ctx, cb_ud);
 }
 
 /* ==================== In-Memory Decoded RGBA LRU Cache (0ms Tab Revisits) ==================== */
@@ -1298,8 +1351,9 @@ static void ig_img_ensure_workers_locked_(void) {
     }
 }
 
-bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
-                              ig_image_load_cb_t cb, void *ud) {
+bool ig_image_load_url_async_ex(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                                 const ig_image_load_url_opts_t *opts,
+                                 ig_image_load_cb_t cb, void *ud) {
     if (!ctx || !url || !url[0]) return false;
 
     /* 0. Fast-path in-memory decoded RGBA LRU hit (0ms synchronous delivery, zero disk/network/decode!) */
@@ -1402,6 +1456,7 @@ bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
     snprintf(j->cache_path, sizeof(j->cache_path), "%s", cache_path);
     j->flags      = flags;
     j->cb         = cb;
+    j->on_cancel  = opts ? opts->on_cancel : NULL;
     j->ud         = ud;
     j->rgba       = NULL;
     j->w          = 0u;
@@ -1412,8 +1467,26 @@ bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
     pthread_cond_signal(&g_img_cv);
     pthread_mutex_unlock(&g_img_mu);
 
+    bool pushed = (opts && !ig_scope_is_null(opts->owner_scope) && ig_scope_is_alive(ctx, opts->owner_scope));
+    if (pushed) ig_scope_push(ctx, opts->owner_scope);
     ig_on_cleanup(ctx, ig_img_scope_cleanup_cb_, (void *)(uintptr_t)id);
+    if (pushed) ig_scope_pop(ctx);
     return true;
+}
+
+bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                              ig_image_load_cb_t cb, void *ud) {
+    return ig_image_load_url_async_ex(ctx, url, flags, NULL, cb, ud);
+}
+
+uint32_t ig_image_load_active_count(void) {
+    uint32_t cnt = 0u;
+    pthread_mutex_lock(&g_img_mu);
+    for (uint32_t i = 0u; i < IG_IMG_JOB_SLOTS; i++) {
+        if (g_img_jobs[i].active && !g_img_jobs[i].cancelled) cnt++;
+    }
+    pthread_mutex_unlock(&g_img_mu);
+    return cnt;
 }
 
 bool ig_image_load_mem_async(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, uint32_t flags,
@@ -1427,3 +1500,336 @@ bool ig_image_load_mem_async(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, ui
 }
 
 #endif /* __wasm__ */
+
+/* ==================== Declarative Context-Owned URL Image Builder (IMAGE .url / .url_sig) ==================== */
+
+#define IG_URL_IMG_CACHE_CAP 128u
+#define IG_URL_IMG_MAX_LEN   512u
+
+typedef struct {
+    char       url[IG_URL_IMG_MAX_LEN];
+    ig_image_t img;
+    ig_rgba_t  accent;
+    ig_sig_t   sig_img;     /* i32: ig_image_t */
+    ig_sig_t   sig_loading; /* bool */
+    ig_sig_t   sig_empty;   /* bool */
+    uint32_t   lru;
+    uint32_t   gen;
+    bool       loading;
+    bool       used;
+} ig_url_img_slot_t;
+
+typedef struct {
+    ig_ctx_t          *ctx;
+    ig_scope_t         owner_scope;
+    uint32_t           lru_clock;
+    ig_url_img_slot_t  slots[IG_URL_IMG_CACHE_CAP];
+} ig_url_img_cache_t;
+
+typedef struct {
+    ig_url_img_cache_t *cache;
+    uint32_t            slot_idx;
+    uint32_t            gen;
+} ig_url_img_cb_t;
+
+static void ig_url_img_cache_cleanup_(void *ud) {
+    ig_url_img_cache_t *cache = (ig_url_img_cache_t *)ud;
+    if (!cache || !cache->ctx) return;
+    for (uint32_t i = 0u; i < IG_URL_IMG_CACHE_CAP; i++) {
+        if (!ig_image_is_null(cache->slots[i].img)) {
+            ig_image_destroy(cache->ctx, cache->slots[i].img);
+            cache->slots[i].img = IG_IMAGE_NULL;
+        }
+        cache->slots[i].used    = false;
+        cache->slots[i].loading = false;
+    }
+    cache->ctx = NULL;
+}
+
+static ig_url_img_cache_t *ig_url_img_cache_get_(ig_ctx_t *ctx) {
+    if (!ctx) return NULL;
+    ig_ctx_key_t key = IG_CONTEXT_KEY("ig_url_img_cache_v1");
+    ig_scope_t root = ig_scope_root(ctx);
+    if (ig_scope_is_null(root)) return NULL;
+    ig_scope_push(ctx, root);
+    ig_url_img_cache_t *cache = (ig_url_img_cache_t *)ig_use_context(ctx, key);
+    if (!cache) {
+        cache = (ig_url_img_cache_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_url_img_cache_t));
+        if (cache) {
+            cache->ctx         = ctx;
+            cache->owner_scope = root;
+            for (uint32_t i = 0u; i < IG_URL_IMG_CACHE_CAP; i++) {
+                cache->slots[i].sig_img     = ig_sig_i32(ctx, 0);
+                cache->slots[i].sig_loading = ig_sig_bool(ctx, false);
+                cache->slots[i].sig_empty   = ig_sig_bool(ctx, true);
+            }
+            ig_provide(ctx, key, cache);
+            ig_on_cleanup(ctx, ig_url_img_cache_cleanup_, cache);
+        }
+    }
+    ig_scope_pop(ctx);
+    return cache;
+}
+
+static void ig_url_img_on_cancel_(ig_ctx_t *ctx, void *ud) {
+    ig_url_img_cb_t *cb = (ig_url_img_cb_t *)ud;
+    if (!cb || !cb->cache || cb->slot_idx >= IG_URL_IMG_CACHE_CAP) return;
+    ig_url_img_slot_t *s = &cb->cache->slots[cb->slot_idx];
+    if (s->gen == cb->gen) {
+        s->loading = false;
+        if (ctx && ig_sig_is_alive(ctx, s->sig_loading)) {
+            IG_BATCH(ctx) {
+                ig_sig_set_bool(ctx, s->sig_loading, false);
+                ig_sig_set_bool(ctx, s->sig_empty, ig_image_is_null(s->img));
+            }
+        }
+    }
+}
+
+static void ig_url_img_on_loaded_(ig_ctx_t *ctx, ig_image_t img,
+                                  uint32_t w, uint32_t h, bool ok, void *ud) {
+    (void)w; (void)h;
+    ig_url_img_cb_t *cb = (ig_url_img_cb_t *)ud;
+    if (!cb || !cb->cache || !cb->cache->ctx || cb->cache->ctx != ctx ||
+        cb->slot_idx >= IG_URL_IMG_CACHE_CAP) {
+        if (ok && !ig_image_is_null(img) && ctx) ig_image_destroy(ctx, img);
+        return;
+    }
+    ig_url_img_slot_t *s = &cb->cache->slots[cb->slot_idx];
+    if (s->gen != cb->gen) {
+        if (ok && !ig_image_is_null(img)) ig_image_destroy(ctx, img);
+        return;
+    }
+    s->loading = false;
+    if (ok && !ig_image_is_null(img)) {
+        if (!ig_image_is_null(s->img)) ig_image_destroy(ctx, s->img);
+        s->img    = img;
+        s->accent = ig_image_last_accent(img);
+        IG_BATCH(ctx) {
+            ig_sig_set_i32(ctx, s->sig_img, (int32_t)img);
+            ig_sig_set_bool(ctx, s->sig_loading, false);
+            ig_sig_set_bool(ctx, s->sig_empty, false);
+        }
+    } else {
+        if (!ig_image_is_null(img)) ig_image_destroy(ctx, img);
+        IG_BATCH(ctx) {
+            ig_sig_set_bool(ctx, s->sig_loading, false);
+            ig_sig_set_bool(ctx, s->sig_empty, ig_image_is_null(s->img));
+        }
+    }
+}
+
+static ig_url_img_slot_t *ig_url_img_acquire_(ig_ctx_t *ctx, const char *url) {
+    if (!ctx || !url || !url[0]) return NULL;
+    size_t ulen = strlen(url);
+    if (ulen >= IG_URL_IMG_MAX_LEN) return NULL;
+    ig_url_img_cache_t *cache = ig_url_img_cache_get_(ctx);
+    if (!cache) return NULL;
+
+    int empty = -1, victim = -1;
+    uint32_t oldest = 0xFFFFFFFFu;
+    for (uint32_t i = 0u; i < IG_URL_IMG_CACHE_CAP; i++) {
+        ig_url_img_slot_t *s = &cache->slots[i];
+        if (s->used && strcmp(s->url, url) == 0) {
+            s->lru = ++cache->lru_clock;
+            return s;
+        }
+        if (!s->used && empty < 0) empty = (int)i;
+        if (s->used && !s->loading && s->lru < oldest) {
+            oldest = s->lru;
+            victim = (int)i;
+        }
+    }
+    int idx = (empty >= 0) ? empty : (victim >= 0 ? victim : 0);
+    ig_url_img_slot_t *s = &cache->slots[idx];
+    if (!ig_image_is_null(s->img)) {
+        ig_image_destroy(ctx, s->img);
+        s->img = IG_IMAGE_NULL;
+    }
+    memcpy(s->url, url, ulen + 1u);
+    s->used    = true;
+    s->loading = true;
+    s->lru     = ++cache->lru_clock;
+    s->gen++;
+    s->accent  = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    IG_BATCH(ctx) {
+        ig_sig_set_i32(ctx, s->sig_img, 0);
+        ig_sig_set_bool(ctx, s->sig_loading, true);
+        ig_sig_set_bool(ctx, s->sig_empty, false);
+    }
+
+    ig_scope_push(ctx, cache->owner_scope);
+    ig_url_img_cb_t *cb = (ig_url_img_cb_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_url_img_cb_t));
+    ig_scope_pop(ctx);
+    if (!cb) {
+        s->loading = false;
+        IG_BATCH(ctx) {
+            ig_sig_set_bool(ctx, s->sig_loading, false);
+            ig_sig_set_bool(ctx, s->sig_empty, true);
+        }
+        return s;
+    }
+    cb->cache    = cache;
+    cb->slot_idx = (uint32_t)idx;
+    cb->gen      = s->gen;
+
+    ig_image_load_url_opts_t opts;
+    opts.owner_scope = cache->owner_scope;
+    opts.on_cancel   = ig_url_img_on_cancel_;
+    if (!ig_image_load_url_async_ex(ctx, url, IG_IMAGE_MIPMAP, &opts, ig_url_img_on_loaded_, cb)) {
+        s->loading = false;
+        IG_BATCH(ctx) {
+            ig_sig_set_bool(ctx, s->sig_loading, false);
+            ig_sig_set_bool(ctx, s->sig_empty, true);
+        }
+    }
+    return s;
+}
+
+typedef struct {
+    ig_sig_t           url_sig;
+    const char        *static_url;
+    ig_sig_t           img_sig;
+    ig_sig_t           loading_sig;
+    ig_sig_t           empty_sig;
+    ig_sig_t           accent_out_sig;
+    ig_url_img_slot_t *cur_slot;
+} ig_url_img_view_rt_t;
+
+static void ig_url_img_view_fx_(ig_ctx_t *ctx, void *ud) {
+    ig_url_img_view_rt_t *rt = (ig_url_img_view_rt_t *)ud;
+    if (!rt) return;
+    const char *url = !ig_sig_is_null(rt->url_sig)
+                    ? ig_sig_get_str(ctx, rt->url_sig)
+                    : rt->static_url;
+    ig_url_img_slot_t *s = NULL;
+    if (url && url[0]) {
+        IG_UNTRACK(ctx) { s = ig_url_img_acquire_(ctx, url); }
+    }
+    rt->cur_slot = s;
+    if (!s) {
+        IG_BATCH(ctx) {
+            ig_sig_set_i32(ctx, rt->img_sig, 0);
+            ig_sig_set_bool(ctx, rt->loading_sig, false);
+            ig_sig_set_bool(ctx, rt->empty_sig, true);
+        }
+        return;
+    }
+    int32_t img_id = ig_sig_get_i32(ctx, s->sig_img);
+    bool    ld     = ig_sig_get_bool(ctx, s->sig_loading);
+    bool    em     = ig_sig_get_bool(ctx, s->sig_empty);
+    IG_BATCH(ctx) {
+        ig_sig_set_i32(ctx, rt->img_sig, img_id);
+        ig_sig_set_bool(ctx, rt->loading_sig, ld);
+        ig_sig_set_bool(ctx, rt->empty_sig, em);
+        if (!ig_sig_is_null(rt->accent_out_sig) && img_id != 0 && s->accent.a > 0.5f) {
+            ig_sig_set_rgba(ctx, rt->accent_out_sig, s->accent);
+        }
+    }
+}
+
+ig_node_t ig_build_image_url_(ig_ctx_t *ctx, const ig_image_spec_t *spec) {
+    if (!ctx || !spec) return IG_NODE_NULL;
+    ig_sig_t img_sig     = ig_sig_i32(ctx, 0);
+    ig_sig_t loading_sig = ig_sig_bool(ctx, false);
+    ig_sig_t empty_sig   = ig_sig_bool(ctx, true);
+
+    ig_url_img_view_rt_t *rt = (ig_url_img_view_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_url_img_view_rt_t));
+    if (rt) {
+        rt->url_sig        = spec->url_sig;
+        rt->static_url     = spec->url;
+        rt->img_sig        = img_sig;
+        rt->loading_sig    = loading_sig;
+        rt->empty_sig      = empty_sig;
+        rt->accent_out_sig = spec->accent_out_sig;
+        ig_effect_create(ctx, ig_url_img_view_fx_, rt);
+    }
+
+    bool need_wrap = spec->placeholder_skeleton || (spec->fallback_icon != IG_ICON_NONE);
+    if (!need_wrap) {
+        ig_image_spec_t inner = *spec;
+        inner.url       = NULL;
+        inner.url_sig   = IG_SIG_NULL;
+        inner.image_sig = img_sig;
+        return ig_build_image_plain_(ctx, 0u, &inner);
+    }
+
+    ig_box_t wb;
+    memset(&wb, 0, sizeof(wb));
+    wb.w              = spec->w;
+    wb.h              = spec->h;
+    wb.pos            = spec->pos;
+    wb.inset          = spec->inset;
+    wb.aspect_ratio   = spec->aspect_ratio;
+    wb.radius_rem     = spec->radius_rem;
+    wb.z_index        = spec->z_index;
+    wb.pointer_events = spec->pointer_events;
+    wb.bg_tok         = IG_TOK_SURFACE_ELEVATED;
+    wb.clip_overflow  = true;
+    wb.align_x        = IG_CENTER;
+    wb.align_y        = IG_CENTER;
+    ig_node_t wrap = ig_build_box_push_(ctx, &wb);
+    if (ig_node_is_null(wrap)) return wrap;
+
+    ig_edges_t inset0 = { ig_px(0.0f), ig_px(0.0f), ig_px(0.0f), ig_px(0.0f) };
+    if (spec->placeholder_skeleton) {
+        ig_box_t sb;
+        memset(&sb, 0, sizeof(sb));
+        sb.pos            = IG_POS_ABSOLUTE;
+        sb.inset          = inset0;
+        sb.w              = ig_pct(100.0f);
+        sb.h              = ig_pct(100.0f);
+        sb.visible_sig    = loading_sig;
+        sb.pointer_events = IG_PE_NONE;
+        if (!ig_node_is_null(ig_build_box_rich_(ctx, &sb, true))) {
+            ig_skeleton_t sk;
+            memset(&sk, 0, sizeof(sk));
+            sk.kind       = IG_SKELETON_RECT;
+            sk.w          = ig_pct(100.0f);
+            sk.h          = ig_pct(100.0f);
+            sk.radius_rem = spec->radius_rem;
+            sk.active_sig = loading_sig;
+            sk.decorative = true;
+            ig_build_skeleton(ctx, &sk);
+            ig_builder_pop(ctx);
+        }
+    }
+
+    if (spec->fallback_icon != IG_ICON_NONE) {
+        ig_box_t fb;
+        memset(&fb, 0, sizeof(fb));
+        fb.pos            = IG_POS_ABSOLUTE;
+        fb.inset          = inset0;
+        fb.w              = ig_pct(100.0f);
+        fb.h              = ig_pct(100.0f);
+        fb.align_x        = IG_CENTER;
+        fb.align_y        = IG_CENTER;
+        fb.visible_sig    = empty_sig;
+        fb.pointer_events = IG_PE_NONE;
+        if (!ig_node_is_null(ig_build_box_rich_(ctx, &fb, true))) {
+            ig_icon_spec_t ic;
+            memset(&ic, 0, sizeof(ic));
+            ic.size_rem = 1.35f;
+            ic.fg_tok   = IG_TOK_FG_TERTIARY;
+            ig_build_icon(ctx, spec->fallback_icon, &ic);
+            ig_builder_pop(ctx);
+        }
+    }
+
+    ig_image_spec_t inner = *spec;
+    inner.url                  = NULL;
+    inner.url_sig              = IG_SIG_NULL;
+    inner.image_sig            = img_sig;
+    inner.pos                  = IG_POS_ABSOLUTE;
+    inner.inset                = inset0;
+    inner.w                    = ig_pct(100.0f);
+    inner.h                    = ig_pct(100.0f);
+    inner.aspect_ratio         = 0.0f;
+    inner.z_index              = 0;
+    inner.placeholder_skeleton = false;
+    inner.fallback_icon        = IG_ICON_NONE;
+    ig_build_image_plain_(ctx, 0u, &inner);
+
+    ig_builder_pop(ctx);
+    return wrap;
+}

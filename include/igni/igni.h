@@ -42,6 +42,7 @@
 #include "core/ig_channel.h"
 #include "core/ig_action.h"
 #include "core/ig_json.h"
+#include "core/ig_store.h"
 
 #endif /* IGNI_H */
 

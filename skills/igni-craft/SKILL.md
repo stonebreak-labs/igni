@@ -15,7 +15,7 @@ igni index callers <fn> [dir] [--depth N]        # direct & callback call graph 
 igni index signals [query] [dir]                 # reactive signal creates/reads/writes/binds
 igni index includes <file|dir> [--depth N]       # transitive #include graph
 igni doc short                                   # auto-generated <igni/short.h> macro & field cheat-sheet
-igni doc show ig_box_t ig_popover_t ig_align_t ig_ev_fn
+igni doc show state-management ig_box_t ig_list_store_t ig_action_t
 igni schema --compact
 
 # 2. Build & Hot-Reload (< 1 s -O0; auto #include "..." multi-TU across -I dirs & structured TOON diagnostics)
@@ -82,13 +82,20 @@ static void on_mount(ig_ctx_t *ctx, ig_win_t win, void *ud) {
 }
 ```
 
-## 3. Hard Hygiene & Craft Invariants (`igni lint --strict-hygiene` & `ig_audit_window`)
+## 3. SolidJS State Management Laws (Consult `igni doc show state-management` Before Coding)
+Never invent custom state adapters, shadow caches, or hand-rolled vector icon painters when Igni ships them natively:
+- **Signals ARE the state (`0` mirror structs):** Store reactive values directly in `SIG_BOOL`/`SIG_I32`/`SIG_F32`/`SIG_STR`/`SIG_RGBA` and write incoming JSON straight into them inside `BATCH(ctx)` via `ig_sig_sync_{str,bool,i32,f32}(ctx, sig, &json, "key", action_lease)`. Never build a monolithic `sync_signals()` mirror adapter (`igni lint` flags `SYNC_ADAPTER_MONOLITH`).
+- **1-line derived memos & 70 built-in icons:** Express active icons, row highlights, and booleans with `MEMO_SELECT_I32`, `MEMO_EQ_SIG_STR`, `MEMO_NOT`, `MEMO_AND`, `MEMO_OR` + paired built-in icons (`IG_ICON_HEART`/`HEART_FILL`, `IG_ICON_PIN`/`PIN_FILL`, `IG_ICON_THUMB_UP`/`UP_FILL`, `IG_ICON_THUMB_DOWN`/`DOWN_FILL`, `IG_ICON_STAR`/`STAR_FILL`; `igni lint` flags `CUSTOM_VEC_FOR_BUILTIN_ICON`). Pass `IG_SIG(s)` wherever an untyped `ig_sig_t` is needed.
+- **Keyed collections (`ig_list_store_t` + `FOR_STORE`) & declarative async `IMAGE`:** Reconcile daemon/API arrays directly via `ig_list_store_reconcile` / `ig_list_store_reconcile_json` and bind fields lazily with `ig_store_row_{str,bool,i32,f32}` (`0` row remounts on edit/reorder). Bind remote/local thumbnails declaratively via `IMAGE(0u, .url_sig = ..., .placeholder_skeleton = true, .fallback_icon = ..., .accent_out_sig = ...)` instead of hand-rolling `art_cache[]` or calling `ig_image_load_url_async` inside transient scopes (`ASYNC_LOAD_IN_TRANSIENT_SCOPE`).
+- **Lease-guarded optimistic actions:** Use `ig_action_t` with `.reconcile` / `.timeout_ms` + `ig_action_clear_lease()` on entity switches; action toasts automatically resolve to the triggering node's nearest `.portal_root`. Share stores via `PROVIDE` / `USE_CTX`.
+
+## 4. Hard Hygiene & Craft Invariants (`igni lint --strict-hygiene` & `ig_audit_window`)
 - **Modular split:** `<= 1,000` lines/file, `<= 220` lines/function (split via `#include "<app>_<sec>.h"` and `VIEW(ctx)` helpers; never delete features to shrink LOC).
-- **Zero tick remounts & zero perf smells:** Never wrap interactive lists, menus, canvases, or shaders in `REACTIVE_SLOT`; drive updates via signals (`IG_DIRTY_PAINT`, `0` layout passes), `SHOW`, `SWITCH`, `FOR_SLICE`, `VLIST`, or `VGRID`. `igni lint` statically flags `SIGNAL_EFFECT_CYCLE` (1/2-hop effect loops), `TICK_OR_FRAME_REMOUNT`, `ALLOC_IN_HOT_CALLBACK`, and `OPAQUE_HOVER_ALPHA_MISMATCH`; `igni check` / `igni audit --dynamic-gate` catches `INFINITE_EFFECT_LOOP`, `IDLE_WAKEUP_STORM`, `HOVER_THRASH`, `HOVER_FLASH_DEFECT`, `SCROLL_LAYOUT_THRASH`, and `TAB_SWITCH_THRASH` automatically.
+- **Zero tick remounts & zero perf smells:** Never wrap interactive lists, menus, canvases, or shaders in `REACTIVE_SLOT`; drive updates via signals (`IG_DIRTY_PAINT`, `0` layout passes), `SHOW`, `SWITCH`, `FOR_STORE`, `FOR_SLICE`, `VLIST`, or `VGRID`. `igni lint` statically flags `SIGNAL_EFFECT_CYCLE`, `TICK_OR_FRAME_REMOUNT`, `ALLOC_IN_HOT_CALLBACK`, `OPAQUE_HOVER_ALPHA_MISMATCH`, `SYNC_ADAPTER_MONOLITH`, `ASYNC_LOAD_IN_TRANSIENT_SCOPE`, and `CUSTOM_VEC_FOR_BUILTIN_ICON`; `igni check` / `igni audit --dynamic-gate` catches `INFINITE_EFFECT_LOOP`, `IDLE_WAKEUP_STORM`, `HOVER_THRASH`, `HOVER_FLASH_DEFECT`, `SCROLL_LAYOUT_THRASH`, and `TAB_SWITCH_THRASH` automatically.
 - **Single wire codepath & non-blocking UI thread:** Use `ig_channel_posix_connect_or_replay` / `ig_channel_attach_replay_mem` (`0` `if (demo_mode)` branches) + zero-alloc `ig_json.h`, `ACTION` (`ig_action_t`) for async mutations, `RESOURCE_VIEW` for async views, `.debounce_ms` on search `TEXTFIELD`s, `ig_smooth.h` for `10–60 Hz` streams, and `ig_ev_key_char(ev)` / `ig_ev_wheel_delta(ev)` for portable input. Never call synchronous `popen()`/`system()` on the UI thread (`SYNC_IO_UI_THREAD`), and always load blurred `IMAGE`s (`blur_px > 0`) with `IG_IMAGE_MIPMAP` (`IMAGE_BLUR_NO_MIPMAP`).
 - **Responsive `rem` & WCAG 2.2 AA+:** Size in `rem`/`pct`/`grow` (`ig_px(N)` only for `<= 6 px` hairlines/rings); bound every dynamic text (`.wrap = true`, `.overflow = IG_TEXT_ELLIPSIS`, or `.tabular_nums = true` for fixed counters); give every `ICON_BUTTON` `.a11y_label` (`>= 24x24 px` targets); use semantic tokens (`SURFACE_BASE -> CARD -> ELEVATED -> POPOVER` + `.inner_rim`, `FG_PRIMARY`/`SECONDARY`/`TERTIARY`, never `fg_muted` for text and never 4-sided `BORDER_SUBTLE` on elevated cards).
 
-## 4. Tactile Native UX Craft (What Separates Great Native Apps from Flat Prototypes)
+## 5. Tactile Native UX Craft (What Separates Great Native Apps from Flat Prototypes)
 Design every interactive surface deliberately — use Igni's declarative 1-field primitives instead of rolling brittle callbacks:
 - **Zero-flicker opaque cards & micro-motion:** Pair opaque cards (`.bg_tok = IG_TOK_SURFACE_CARD`) with `.hover_bg_tok = IG_TOK_SURFACE_CARD_HOVER` (never translucent `IG_TOK_SURFACE_HOVER`), plus subtle GPU `.hover_lift_px = 1.5f..2.0f` and `.press_scale = 0.985f` (`0` layout passes, premultiplied alpha interpolation).
 - **Alive async states & instant tab switches:** Use `IG_SKELETON` (world-space GPU diagonal `IG_BG_SHIMMER`, calm-motion safe) + `RESOURCE_VIEW(.transition = IG_TRANS_FADE_UP)` (built-in 2px hairline refresh bar during `REFRESHING`) + keyed SWR `ig_resource_desc_t.cache_cap` so revisiting tabs swaps in `0 ms` while uncached keys immediately show shimmer skeletons instead of freezing on stale UI. Thumbnails loaded via `ig_image_load_url_async` hit the built-in decoded RGBA LRU automatically.

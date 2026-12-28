@@ -455,6 +455,7 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
             cli->state_scope = IG_SCOPE_NULL;
         }
         (void)ig_async_drain(cli->ctx);
+        ig_toast_clear_consumed_keys(cli->ctx);
         if (old_mod && old_mod->on_destroy) {
             old_mod->on_destroy(cli->ctx, cli->mod_state);
         }

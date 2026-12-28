@@ -114,7 +114,7 @@ enum {
     SC_CNT_DOCS_SRCS        = 2u,
 
     SC_IDX_ICON_NAMES       = SC_IDX_DOCS_SRCS + SC_CNT_DOCS_SRCS,
-    SC_CNT_ICON_NAMES       = 65u,
+    SC_CNT_ICON_NAMES       = 70u,
 
     SC_IDX_SWAMP_LYRICS     = SC_IDX_ICON_NAMES + SC_CNT_ICON_NAMES,
     SC_CNT_SWAMP_LYRICS     = 5u * 5u,
@@ -214,7 +214,7 @@ static void sc_bind_all_copy_(strpool_t *sp_ptr, uint32_t *offs) {
     }
     for (uint32_t i = 0u; i < 16u; i++) ig_sp_bind(sp_ptr, &offs[SC_IDX_DOCS_BR + i],   k_sc_docs_br[i],   IG_SP_DOM_PROSE);
     for (uint32_t i = 0u; i < 2u;  i++) ig_sp_bind(sp_ptr, &offs[SC_IDX_DOCS_SRCS + i], k_sc_docs_srcs[i], IG_SP_DOM_CODE);
-    for (uint32_t i = 0u; i < 65u; i++) ig_sp_bind(sp_ptr, &offs[SC_IDX_ICON_NAMES + i], k_sc_icon_names[i], IG_SP_DOM_IDENT);
+    for (uint32_t i = 0u; i < 70u; i++) ig_sp_bind(sp_ptr, &offs[SC_IDX_ICON_NAMES + i], k_sc_icon_names[i], IG_SP_DOM_IDENT);
     for (uint32_t i = 0u; i < 5u; i++) {
         for (uint32_t j = 0u; j < 5u; j++) {
             ig_sp_bind(sp_ptr, &offs[SC_IDX_SWAMP_LYRICS + i * 5u + j], k_sc_swamp_lyrics[i][j], IG_SP_DOM_PROSE);

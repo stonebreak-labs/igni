@@ -1,6 +1,7 @@
 #ifndef IGNI_FLAGSHIP_SITE_DOCS_DEMOS_MOUNT_H
 #define IGNI_FLAGSHIP_SITE_DOCS_DEMOS_MOUNT_H
-/* ── Mount Embedded Demos for Chapters 01–07 (indices 0..6) ── */
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
+/* ── Mount Embedded Demos for Chapters 01–08 (indices 0..7) ── */
 static SITE_NOINLINE void docs_demo_short_syntax_(ig_ctx_t *ctx) {
     VIEW(ctx) {
         doc_short_rt_t *rt = (doc_short_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(doc_short_rt_t));
@@ -196,7 +197,12 @@ static SITE_NOINLINE void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app,
                     IG_FOR(app->doc2_list_sig, doc2_for_count, doc2_for_key, doc2_for_mount_row, app);
                 }
                 break;
-            case 6u:
+            case 6u: /* Ch. 07: state-management */
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
+                doc_mount_demo_state_mgmt(ctx, app, compact);
+#endif
+                break;
+            case 7u: /* Ch. 08: layout */
                 docs_demo_layout_grid_(ctx, app);
                 break;
             default:
@@ -204,8 +210,10 @@ static SITE_NOINLINE void docs_mount_demo_part_a(ig_ctx_t *ctx, site_app_t *app,
         }
     }
 }
+#endif /* !IG_WASM_CHUNK_DOCS_ADV */
 
-/* ── Mount Embedded Demos for Chapters 08–16 (indices 7..15) ── */
+/* ── Mount Embedded Demos for Chapters 09–20 (indices 8..19) ── */
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
 static SITE_NOINLINE void docs_demo_rendering_(ig_ctx_t *ctx, site_app_t *app, float win_w, bool compact) {
     VIEW(ctx) {
         static const char *const k_el[4] = { "Elev 0", "Elev 1", "Elev 2", "Elev 3" };
@@ -327,16 +335,19 @@ static SITE_NOINLINE void docs_demo_backends_table_(ig_ctx_t *ctx) {
         }
     }
 }
+#endif /* !IG_WASM_CHUNK_DOCS_ADV */
 
 static SITE_NOINLINE void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                                                  float win_w, bool compact) {
+    (void)win_w; (void)compact;
     VIEW(ctx) {
     switch (idx) {
-            case 7u:
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
+            case 8u:
                 docs_demo_rendering_(ctx, app, win_w, compact);
                 break;
 
-            case 8u: /* Ch. 09: text-engine */
+            case 9u: /* Ch. 10: text-engine */
                 ROW(.gap = rem(0.5f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
                     TEXT_BIND(app->doc5_metrics_txt, .role = IG_TYPE_CODE, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true);
                     ROW(.gap = rem(0.4f), .wrap = true) {
@@ -352,7 +363,7 @@ static SITE_NOINLINE void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app,
                 );
                 break;
 
-            case 9u: { /* Ch. 10: components — Live Tabbed Panels via IG_SWITCH */
+            case 10u: { /* Ch. 11: components — Live Tabbed Panels via IG_SWITCH */
                 static const char *const k_tb[3] = { "Controls", "Progress", "Overlays" };
                 TABS(.labels = k_tb, .count = 3u, .active = app->doc6_tab, .a11y_label = "Component demo tabs");
                 IG_SWITCH(app->doc6_tab) {
@@ -364,11 +375,11 @@ static SITE_NOINLINE void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app,
                 break;
             }
 
-            case 10u:
+            case 11u:
                 docs_demo_routing_(ctx);
                 break;
 
-            case 11u: /* Ch. 12: wcag */
+            case 12u: /* Ch. 13: wcag */
                 COL(.w = pct(100.0f)) {
                     TEXT_BIND(app->doc7_wcag_txt, .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true);
                 }
@@ -382,33 +393,37 @@ static SITE_NOINLINE void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app,
                 }
                 break;
 
-            case 12u:
+            case 13u:
                 docs_demo_backends_table_(ctx);
                 break;
+#endif /* !IG_WASM_CHUNK_DOCS_ADV */
 
-            case 14u: /* Ch. 15: async-data */
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_DOCS_ADV)
+            case 15u: /* Ch. 16: async-data */
                 doc_mount_demo_async_data(ctx, app);
                 doc_mount_demo_m5_async_suite(ctx, app);
                 break;
 
-            case 15u: /* Ch. 16: platform-apis */
+            case 16u: /* Ch. 17: platform-apis */
                 doc_mount_demo_platform_apis(ctx, app);
                 break;
 
-            case 16u: /* Ch. 17: canvas-motion */
+            case 17u: /* Ch. 18: canvas-motion */
                 doc_mount_demo_canvas_motion(ctx, app, compact);
                 doc_mount_demo_m5_smooth_card(ctx, app);
                 break;
 
-            case 17u: /* Ch. 18: native-ux-craft */
+            case 18u: /* Ch. 19: native-ux-craft */
                 doc_mount_demo_native_craft(ctx, app, compact);
                 break;
 
-            case 18u: /* Ch. 19: custom-components */
+            case 19u: /* Ch. 20: custom-components */
                 doc_mount_demo_custom_components(ctx, app, compact);
                 break;
+#endif
 
-            case 13u: /* Ch. 14: igni-cli */
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
+            case 14u: /* Ch. 15: igni-cli */
             default: {
                 doc_cli_rt_t *rt = (doc_cli_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(doc_cli_rt_t));
                 if (rt) {
@@ -422,6 +437,9 @@ static SITE_NOINLINE void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app,
                 }
                 break;
             }
+#else
+            default: break;
+#endif
         }
     }
 }
@@ -441,15 +459,20 @@ static void docs_mount_embedded_demo_ex(ig_ctx_t *ctx, site_app_t *app, uint32_t
         .backdrop_blur = 20.0f,
         .gap           = rem(0.75f)
     ) {
-        if (idx <= 6u) {
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
+        if (idx <= 7u) {
             docs_mount_demo_part_a(ctx, app, idx, compact);
         } else {
             docs_mount_demo_part_b(ctx, app, idx, win_w, compact);
         }
+#else
+        docs_mount_demo_part_b(ctx, app, idx, win_w, compact);
+#endif
     }
     }
 }
 
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
 /* ==================== Central Searchable API Reference (#/docs/api) ==================== */
 
 static void docs_api_on_search_change(ig_ctx_t *ctx, ig_doc_t doc, void *ud) {
@@ -791,4 +814,5 @@ static void docs_api_mount_results(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 }
 
 /* ==================== Docs Navigation, Editorial Handbook Page & Sidebar ==================== */
+#endif /* !IG_WASM_CHUNK_DOCS_ADV */
 #endif /* IGNI_FLAGSHIP_SITE_DOCS_DEMOS_MOUNT_H */

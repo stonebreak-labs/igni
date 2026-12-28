@@ -4,16 +4,23 @@
 #include "site_state.h"
 #include "site_benchmarks_data.h"
 #include "site_data/site_api_blob_z.h"
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_DOCS_ADV)
 #include "site_view_docs_v4.h"
 #include "site_docs_demo_canvas.h"
 #include "site_docs_demo_craft.h"
 #include "site_docs_demo_m5.h"
 #include "site_docs_demo_custom.h"
+#endif
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
+#include "site_docs_demo_state.h"
+#endif
 
 #include <ctype.h>
 
 #include "site_docs_quickdoc.h"
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
 #include "site_docs_demos_core.h"
+#endif
 #include "site_docs_demos_mount.h"
 
 
@@ -81,6 +88,7 @@ static void docs_topics_btn_sync(ig_ctx_t *ctx, void *ud) {
     ig_node_set_display(ctx, rt->btn, open ? IG_DISPLAY_NONE : IG_DISPLAY_FLEX);
 }
 
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
 static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_app_t *app, docs_rt_t *drt) {
     const site_doc_page_t *pg = site_get_doc_page(SITE_DOC_API_IDX);
     bool compact = (ig_node_breakpoint(ctx, parent) <= IG_BP_SM);
@@ -196,6 +204,7 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
         (void)ig_effect_create(ctx, docs_topics_btn_sync, trt);
     }
 }
+#endif /* !IG_WASM_CHUNK_DOCS_ADV */
 
 static void docs_mount_chapter_body(ig_ctx_t *ctx, site_app_t *app, uint32_t idx,
                                     const site_doc_page_t *pg, const site_doc_guide_t *guide,
@@ -381,11 +390,15 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     uint32_t idx = (idx_i >= 0 && (uint32_t)idx_i < SITE_DOC_COUNT) ? (uint32_t)idx_i : 0u;
     docs_rt_t *drt = (docs_rt_t *)ig_use_context(ctx, docs_rt_ctx_key());
 
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
     /* Route #/docs/api renders the dedicated searchable API Reference */
     if (idx == SITE_DOC_API_IDX) {
         docs_mount_api_reference_page(ctx, parent, app, drt);
         return;
     }
+#else
+    (void)drt;
+#endif
 
     const site_doc_page_t  *pg    = site_get_doc_page(idx);
     const site_doc_guide_t *guide = site_get_doc_guide(idx);

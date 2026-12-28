@@ -23,6 +23,7 @@
 #include "../../core/ig_smooth.c"
 #include "../../core/ig_channel.c"
 #include "../../core/ig_action.c"
+#include "../../core/ig_store.c"
 #include "../../core/ig_audit.c"
 #include "../../core/ig_a11y_query.c"
 #include "../../core/ig_shader_transpile.c"

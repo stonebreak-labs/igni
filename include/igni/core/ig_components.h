@@ -648,9 +648,11 @@ ig_node_t         ig_tooltip_active_target(const ig_tooltip_mgr_t *mgr);
 typedef struct ig_toast_mgr ig_toast_mgr_t;
 
 ig_toast_mgr_t *ig_toast_mgr_create(ig_ctx_t *ctx, ig_win_t win);
+ig_toast_mgr_t *ig_toast_mgr_for_node(ig_ctx_t *ctx, ig_win_t win, ig_node_t anchor);
 void             ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uint64_t duration_ms);
 bool             ig_toast_push_keyed(ig_toast_mgr_t *mgr, uint64_t event_key, const char *msg,
                                      ig_tone_t tone, uint32_t duration_ms);
+void             ig_toast_clear_consumed_keys(ig_ctx_t *ctx);
 uint32_t         ig_toast_active_count(const ig_toast_mgr_t *mgr);
 
 /* Fuzzy Command Palette (Ctrl+K / ':') */

@@ -278,22 +278,27 @@ typedef struct {
 typedef struct {
     const char         *a11y_label;
     const char         *alt;            /* accessible alt text (takes precedence over a11y_label when set) */
+    const char         *url;            /* optional static local path / file:// / http(s):// URL (context LRU cached) */
     ig_rgba_t           tint;
     ig_edges_t          inset;          /* optional top/right/bottom/left insets */
     ig_len_t            w;
     ig_len_t            h;
     ig_sig_t            image_sig;      /* optional reactive i32 signal storing an ig_image_t handle */
+    ig_sig_t            url_sig;        /* optional reactive str signal with image URL (0 manual art_cache!) */
+    ig_sig_t            accent_out_sig; /* optional rgba signal updated with WCAG-calibrated image accent on load */
     float               aspect_ratio;   /* optional width/height ratio (e.g. 16.0f/9.0f) when one dim is AUTO */
     float               radius_rem;
     float               blur_px;        /* 0 = sharp; >0 = GPU blurred image backdrop radius in logical px */
     float               saturation;     /* 0 = neutral (1.0) unless has_saturation == true */
     int16_t             z_index;
+    ig_icon_t           fallback_icon;  /* optional fallback icon shown when URL is empty or fails to load */
     ig_pos_mode_t       pos;            /* IG_POS_RELATIVE (0), IG_POS_ABSOLUTE, IG_POS_STICKY */
     ig_pointer_events_t pointer_events; /* IG_PE_AUTO (0), IG_PE_NONE, IG_PE_BOX_ONLY */
     ig_image_fit_t      fit;
     bool                decorative;     /* true = purely decorative (aria-hidden, exempt from WCAG 1.1.1 alt) */
     bool                dimmed;
     bool                has_saturation; /* set true to apply saturation == 0.0 (grayscale) */
+    bool                placeholder_skeleton; /* true = show calm shimmer skeleton while URL image loads */
 } ig_image_spec_t;
 
 /* Builder stack state (instance-owned inside ig_ctx_t — zero static globals!) */
@@ -642,9 +647,12 @@ ig_node_t ig_build_slider(ig_ctx_t *ctx, const ig_slider_t *spec);
 ig_node_t ig_build_icon(ig_ctx_t *ctx, ig_icon_t icon, const ig_icon_spec_t *spec);
 ig_node_t ig_build_image(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec);
 ig_node_t ig_build_image_plain_(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec);
+ig_node_t ig_build_image_url_(ig_ctx_t *ctx, const ig_image_spec_t *spec);
 IG_ALWAYS_INLINE_ ig_node_t ig_build_image_dispatch_(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec) {
     bool is_sticky = spec && spec->pos == IG_POS_STICKY;
     if (is_sticky) ig_sticky_register_(ctx);
+    bool has_url = spec && ((spec->url && spec->url[0]) || !ig_sig_is_null(spec->url_sig));
+    if (has_url) return ig_build_image_url_(ctx, spec);
     return ig_build_image_plain_(ctx, img_id, spec);
 }
 #define ig_build_image(ctx, id, ...) ig_build_image_dispatch_((ctx), (id), __VA_ARGS__)

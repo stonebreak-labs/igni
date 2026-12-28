@@ -1273,7 +1273,7 @@ int main(int argc, char **argv) {
         "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
         "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
         "#/components/lists-collections,#/components/canvas-2d,"
-        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/native-ux-craft,#/docs/custom-components,#/benchmarks,#/studio";
+        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/state-management,#/docs/native-ux-craft,#/docs/custom-components,#/benchmarks,#/studio";
     uint32_t explore_routes = 1u;
     for (const char *rp = k_audit_routes; *rp; rp++) {
         if (*rp == ',') explore_routes++;

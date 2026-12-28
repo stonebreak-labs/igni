@@ -651,7 +651,7 @@ bool ig_a11y_dump_diagnose_json(const ig_ctx_t *ctx, ig_win_t win,
     else              ig_str_buf_append_cstr(out, "{\"ok\":true,\"issue_count\":0,\"issues\":[]}");
     {
         ig_perf_stats_t ps = ig_ctx_perf_stats(ctx);
-        char pbuf[384];
+        char pbuf[512];
         snprintf(pbuf, sizeof(pbuf),
                  ",\"perf\":{\"signal_writes\":%llu,\"effect_runs\":%llu,"
                  "\"effect_max_flush_depth\":%u,\"effect_cycle_trips\":%u,"
@@ -659,14 +659,20 @@ bool ig_a11y_dump_diagnose_json(const ig_ctx_t *ctx, ig_win_t win,
                  "\"scopes_created\":%llu,\"scopes_disposed\":%llu,"
                  "\"layout_passes\":%llu,\"layout_nodes_visited\":%llu,"
                  "\"paint_dirty_frames\":%llu,\"render_plan_rebuilds\":%llu,"
-                 "\"active_frame_cbs\":%u,\"active_anims\":%u}}",
+                 "\"active_frame_cbs\":%u,\"active_anims\":%u,"
+                 "\"alive_signals\":%u,\"alive_effects\":%u,"
+                 "\"active_list_stores\":%u,\"active_actions_pending\":%u,"
+                 "\"slot_remounts_total\":%u,\"slot_remounts_recent\":%u}}",
                  (unsigned long long)ps.signal_writes, (unsigned long long)ps.effect_runs,
                  ps.effect_max_flush_depth, ps.effect_cycle_trips,
                  (unsigned long long)ps.nodes_created, (unsigned long long)ps.nodes_destroyed,
                  (unsigned long long)ps.scopes_created, (unsigned long long)ps.scopes_disposed,
                  (unsigned long long)ps.layout_passes, (unsigned long long)ps.layout_nodes_visited,
                  (unsigned long long)ps.paint_dirty_frames, (unsigned long long)ps.render_plan_rebuilds,
-                 ps.active_frame_cbs, ps.active_anims);
+                 ps.active_frame_cbs, ps.active_anims,
+                 ps.alive_signals, ps.alive_effects,
+                 ps.active_list_stores, ps.active_actions_pending,
+                 ps.slot_remounts_total, ps.slot_remounts_recent);
         ig_str_buf_append_cstr(out, pbuf);
     }
 

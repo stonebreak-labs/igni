@@ -410,6 +410,43 @@ static const uint8_t k_ic_cpu[] = {
     IC_SEG(17.5f, 9.5f, 20.5f, 9.5f), IC_SEG(17.5f, 14.5f, 20.5f, 14.5f), IC_OP_END
 };
 
+/* ── Paired Filled Feedback Icons (66..70) ── */
+
+static const uint8_t k_ic_thumb_up_fill[] = {
+    IC_FILL,
+    IC_RR(3.5f, 10.5f, 3.6f, 9.5f, 1.0f),
+    IC_M(8.2f, 11.0f), IC_L(11.4f, 4.5f), IC_Q(13.2f, 4.5f, 13.2f, 6.5f),
+    IC_L(12.9f, 10.0f), IC_L(18.5f, 10.0f), IC_Q(20.5f, 10.0f, 20.2f, 12.0f),
+    IC_L(19.0f, 18.2f), IC_Q(18.7f, 20.0f, 16.8f, 20.0f), IC_L(8.2f, 20.0f), IC_Z, IC_OP_END
+};
+static const uint8_t k_ic_thumb_down[] = {
+    IC_SW(1.8f),
+    IC_RR(16.5f, 4.0f, 4.0f, 9.5f, 1.0f),
+    IC_M(16.5f, 13.0f), IC_L(13.0f, 19.5f), IC_Q(11.2f, 19.5f, 11.2f, 17.5f),
+    IC_L(11.5f, 14.0f), IC_L(5.5f, 14.0f), IC_Q(3.5f, 14.0f, 3.8f, 12.0f),
+    IC_L(5.0f, 5.8f), IC_Q(5.3f, 4.0f, 7.2f, 4.0f), IC_L(16.5f, 4.0f), IC_OP_END
+};
+static const uint8_t k_ic_thumb_down_fill[] = {
+    IC_FILL,
+    IC_RR(16.9f, 4.0f, 3.6f, 9.5f, 1.0f),
+    IC_M(15.8f, 13.0f), IC_L(12.6f, 19.5f), IC_Q(10.8f, 19.5f, 10.8f, 17.5f),
+    IC_L(11.1f, 14.0f), IC_L(5.5f, 14.0f), IC_Q(3.5f, 14.0f, 3.8f, 12.0f),
+    IC_L(5.0f, 5.8f), IC_Q(5.3f, 4.0f, 7.2f, 4.0f), IC_L(15.8f, 4.0f), IC_Z, IC_OP_END
+};
+static const uint8_t k_ic_star_fill[] = {
+    IC_FILL,
+    IC_M(12.0f, 3.5f), IC_L(14.5f, 8.8f), IC_L(20.4f, 9.6f), IC_L(16.1f, 13.6f),
+    IC_L(17.2f, 19.5f), IC_L(12.0f, 16.6f), IC_L(6.8f, 19.5f), IC_L(7.9f, 13.6f),
+    IC_L(3.6f, 9.6f), IC_L(9.5f, 8.8f), IC_Z, IC_OP_END
+};
+static const uint8_t k_ic_pin_fill[] = {
+    IC_SW(1.8f),
+    IC_SEG(11.2f, 12.8f, 4.5f, 19.5f),
+    IC_FILL,
+    IC_M(14.5f, 4.0f), IC_L(20.0f, 9.5f), IC_L(18.8f, 10.7f), IC_L(14.5f, 12.5f),
+    IC_L(14.5f, 16.0f), IC_L(8.0f, 9.5f), IC_L(11.5f, 9.5f), IC_L(13.3f, 5.2f), IC_Z, IC_OP_END
+};
+
 static const uint8_t *const k_icon_table[IG_ICON_COUNT] = {
     [IG_ICON_PLUS]          = k_ic_plus,
     [IG_ICON_MINUS]         = k_ic_minus,
@@ -475,7 +512,12 @@ static const uint8_t *const k_icon_table[IG_ICON_COUNT] = {
     [IG_ICON_WIFI]          = k_ic_wifi,
     [IG_ICON_BLUETOOTH]     = k_ic_bluetooth,
     [IG_ICON_BATTERY]       = k_ic_battery,
-    [IG_ICON_CPU]           = k_ic_cpu
+    [IG_ICON_CPU]           = k_ic_cpu,
+    [IG_ICON_THUMB_UP_FILL] = k_ic_thumb_up_fill,
+    [IG_ICON_THUMB_DOWN]    = k_ic_thumb_down,
+    [IG_ICON_THUMB_DOWN_FILL] = k_ic_thumb_down_fill,
+    [IG_ICON_STAR_FILL]     = k_ic_star_fill,
+    [IG_ICON_PIN_FILL]      = k_ic_pin_fill
 };
 
 static float ig_ic_deg_rad(const uint8_t *p) {

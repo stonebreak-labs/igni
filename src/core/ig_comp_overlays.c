@@ -632,6 +632,7 @@ struct ig_toast_mgr {
     ig_toast_item_t items[8];
     uint64_t         next_seq;
     uint32_t         active_count;
+    struct ig_toast_mgr *next;
 };
 
 static void toast_dismiss(ig_toast_item_t *it) {
@@ -718,6 +719,11 @@ static void toast_mgr_cleanup(void *ud) {
     ig_toast_mgr_t *m = (ig_toast_mgr_t *)ud;
     if (!m) return;
     if (m->ctx) {
+        ig_toast_mgr_t **pp = (ig_toast_mgr_t **)&m->ctx->toast_mgr_head;
+        while (*pp) {
+            if (*pp == m) { *pp = m->next; break; }
+            pp = &(*pp)->next;
+        }
         for (uint32_t i = 0u; i < m->ctx->wins.count; i++) {
             if (m->ctx->wins.svc_toasts[i] == m) m->ctx->wins.svc_toasts[i] = NULL;
         }
@@ -793,6 +799,8 @@ ig_toast_mgr_t *ig_toast_mgr_create(ig_ctx_t *ctx, ig_win_t win) {
     m->win       = win;
     m->win_root  = wroot;
     m->host_root = proot;
+    m->next      = (ig_toast_mgr_t *)ctx->toast_mgr_head;
+    ctx->toast_mgr_head = m;
     (void)toast_ensure_stack(m);
     m->focus_lid = ig_node_on(ctx, wroot, IG_EV_FOCUS, true, toast_focus_cap, m);
     ig_on_cleanup(ctx, toast_mgr_cleanup, m);
@@ -900,6 +908,34 @@ void ig_toast_push(ig_toast_mgr_t *mgr, const char *message, ig_tone_t tone, uin
 bool ig_toast_push_keyed(ig_toast_mgr_t *mgr, uint64_t event_key, const char *msg,
                          ig_tone_t tone, uint32_t duration_ms) {
     return toast_push_internal(mgr, event_key, msg, tone, (uint64_t)duration_ms);
+}
+
+void ig_toast_clear_consumed_keys(ig_ctx_t *ctx) {
+    if (!ctx) return;
+    memset(ctx->consumed_toast_keys, 0, sizeof(ctx->consumed_toast_keys));
+    ctx->consumed_toast_head = 0u;
+}
+
+ig_toast_mgr_t *ig_toast_mgr_for_node(ig_ctx_t *ctx, ig_win_t win, ig_node_t anchor) {
+    if (!ctx) return NULL;
+    ig_node_t proot = IG_NODE_NULL;
+    if (!ig_node_is_null(anchor) && ig_node_is_alive(ctx, anchor)) {
+        proot = ig_comp_find_portal_root(ctx, anchor);
+    }
+    if (!ig_node_is_null(proot) && ig_node_is_alive(ctx, proot)) {
+        for (ig_toast_mgr_t *m = (ig_toast_mgr_t *)ctx->toast_mgr_head; m; m = m->next) {
+            if (ig_node_eq(m->host_root, proot)) return m;
+        }
+        ig_toast_mgr_t *svc = ig_win_toasts(ctx, win);
+        if (svc) {
+            svc->host_root = proot;
+            if (ig_node_is_alive(ctx, svc->stack) && !ig_node_eq(ig_node_parent(ctx, svc->stack), proot)) {
+                ig_node_append(ctx, proot, svc->stack);
+            }
+        }
+        return svc;
+    }
+    return ig_win_toasts(ctx, win);
 }
 
 uint32_t ig_toast_active_count(const ig_toast_mgr_t *mgr) {

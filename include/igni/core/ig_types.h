@@ -565,8 +565,14 @@ enum {
     IG_ICON_BLUETOOTH,
     IG_ICON_BATTERY,
     IG_ICON_CPU,
+    /* Paired Filled Feedback Icons (v0.5.0) */
+    IG_ICON_THUMB_UP_FILL,
+    IG_ICON_THUMB_DOWN,
+    IG_ICON_THUMB_DOWN_FILL,
+    IG_ICON_STAR_FILL,
+    IG_ICON_PIN_FILL,
     IG_ICON_USER_BASE = 1000,
-    IG_ICON_COUNT = IG_ICON_CPU + 1
+    IG_ICON_COUNT = IG_ICON_PIN_FILL + 1
 };
 typedef uint16_t ig_icon_t;
 

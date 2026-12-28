@@ -92,6 +92,8 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     bs.action_arg   = spec ? spec->action_arg : NULL;
     bs.flat         = spec ? spec->flat : false;
     bs.stop_click_propagation = spec ? spec->stop_click_propagation : false;
+    bs.flat         = spec ? spec->flat : false;
+    bs.stop_click_propagation = spec ? spec->stop_click_propagation : false;
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     if (spec && spec->stop_click_propagation && !ig_node_is_null(btn)) {
         ig_node_on(ctx, btn, IG_EV_CLICK, false, ig_icbtn_stop_prop_cb, NULL);

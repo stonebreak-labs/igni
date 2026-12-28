@@ -632,7 +632,8 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "    \"editorial_typography\": [\"ig_subpixel_policy_t\", \"ig_theme_set_subpixel_policy\", \"IG_ALIGN_BASELINE\", \".tabular_nums\", \".letter_spacing_em\", \".weight\", \"IG_ARC_TEXT\", \"multi_font_script_fallback\", \"rgba8_color_emoji_atlas\", \"zwp_text_input_v3_ime\"],\n"
     "    \"native_pacing_and_input\": [\"vblank_locked_wl_surface_frame\", \"fit_content_h\", \"fit_content_w\", \"ig_layout_measure_win_content\", \"ev->wheel_steps\", \"ig_input_wheel_v120\", \"ig_wheel_stepper_t\", \"ig_drag_gesture_t\", \"ig_long_press_t\", \"ig_pinch_gesture_t\", \"IG_KEY_CHAR\", \"ev->click_count\", \"IG_EV_POINTER_CANCEL\", \"ig_asset_load.h\"],\n"
     "    \"agent_cli_v0_5\": [\"short.h_default\", \"5_app_blueprints\", \"igni_workbench_--detach\", \"igni_check_live_tick_remount_gate\", \"igni_check_--ref\", \"rendered_pixel_shader_vector_audit\", \"RAW_BOX_SLIDER\", \"VECTOR_RAW_PX_STROKE\", \"MANUAL_HOVER_BOILERPLATE\", \"COARSE_REACTIVE_SLOT\"],\n"
-    "    \"async_actions_and_channels\": [\"IG_ACTION\", \"ACTION\", \"ig_action_t\", \"ig_action_is_leased\", \".action\", \"IG_RESOURCE_VIEW\", \"RESOURCE_VIEW\", \".debounce_ms\", \".clear_on_source_change\", \"ig_channel_t\", \"ig_channel_attach_replay_mem\", \"ig_channel_posix_connect_or_replay\", \"ig_chaos_cfg_t\", \"ig_ctx_set_chaos\", \"ig_toast_push_keyed\", \"menu_trigger_toggle_anchor_survival\"],\n"
+    "    \"async_actions_and_channels\": [\"IG_ACTION\", \"ACTION\", \"ig_action_t\", \"ig_action_is_leased\", \"ig_action_clear_lease\", \".action\", \"IG_RESOURCE_VIEW\", \"RESOURCE_VIEW\", \".debounce_ms\", \".clear_on_source_change\", \"ig_channel_t\", \"ig_channel_attach_replay_mem\", \"ig_channel_posix_connect_or_replay\", \"ig_chaos_cfg_t\", \"ig_ctx_set_chaos\", \"ig_toast_push_keyed\", \"ig_toast_mgr_for_node\", \"menu_trigger_toggle_anchor_survival\"],\n"
+    "    \"state_stores_and_wire_sync\": [\"IG_SIG\", \"IG_FOR_STORE\", \"FOR_STORE\", \"IG_STORE_AT\", \"IG_ROW_AT\", \"ig_list_store_t\", \"ig_list_store_reconcile_json\", \"ig_store_row_str\", \"ig_sig_sync_str\", \"ig_memo_select_i32\", \"ig_memo_eq_sig_str\"],\n"
     "    \"stream_smoothing_and_gpu_hotswap\": [\"ig_smooth.h\", \"ig_smooth_val_t\", \"ig_smooth_bank_t\", \"ig_peak_hold_t\", \"ig_phase_accum_t\", \"ig_phase_step\", \"live_dmabuf_main_device_gpu_hotswap\"]\n"
     "  },\n"
     "  \"custom_components\": {\n"
@@ -668,7 +669,7 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
 
     /* IG_INIT_TMPL_SCHEMA_CATALOG (TSV: name\tmacro\tcategory\twiki_slug\trole\tsummary\n) */
     "Button\tIG_BUTTON\tControls\tbuttons\tbutton\t6 semantic variants with WCAG auto-ink, reactive label_sig/tone_sig/disabled_sig & tactile states\n"
-    "Icon Button\tIG_ICON_BUTTON\tControls\tbuttons\tbutton\tSquare or circular (IG_BTN_CIRCLE) icon action with 65 built-in vectors, custom .on_paint_vec, WCAG 2.5.8 sizing, mandatory a11y_label & auto-tooltip\n"
+    "Icon Button\tIG_ICON_BUTTON\tControls\tbuttons\tbutton\tSquare or circular (IG_BTN_CIRCLE) icon action with 70 built-in vectors, custom .on_paint_vec, WCAG 2.5.8 sizing, mandatory a11y_label & auto-tooltip\n"
     "Badge\tIG_BADGE\tControls\tbuttons\ttext\tSemantic tone pill supporting static text or reactive label_sig/tone_sig bindings\n"
     "Spring Checkbox\tIG_CHECKBOX\tSelection\tselection\tcheckbox\t144Hz spring-animated checkbox bound to a bool signal with 0 layout work\n"
     "Toggle Switch\tIG_TOGGLE_SWITCH\tSelection\tselection\tswitch\tPhysical thumb-slide toggle with optional sublabel and keyboard activation\n"

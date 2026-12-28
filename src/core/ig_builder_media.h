@@ -126,7 +126,8 @@ ig_node_t ig_build_image_plain_(ig_ctx_t *ctx, uint32_t img_id, const ig_image_s
 }
 
 ig_node_t (ig_build_image)(ig_ctx_t *ctx, uint32_t img_id, const ig_image_spec_t *spec) {
-    return ig_build_image_dispatch_(ctx, img_id, spec);
+    if (spec && spec->pos == IG_POS_STICKY) ig_sticky_register_(ctx);
+    return ig_build_image_plain_(ctx, img_id, spec);
 }
 
 ig_node_t ig_build_spacer(ig_ctx_t *ctx) {

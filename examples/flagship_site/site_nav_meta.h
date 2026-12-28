@@ -13,7 +13,7 @@
 #define SITE_COMP_COUNT        18u
 #define SITE_COMP_CATALOG_MAX  66u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         20u
+#define SITE_DOC_COUNT         21u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 typedef struct {
@@ -29,6 +29,7 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "architecture",  "Nodes, Handles & Scopes",                      "Architecture"  },
     { "signals",       "Signals, Memos & Effects",                     "Signals"       },
     { "control-flow",  "Conditional Views, Lists & Virtualization",    "Control Flow"  },
+    { "state-management", "State Management: Single-Source Stores & Wire Sync", "State Mgmt" },
     { "layout",        "Layout, Flexbox, Grid & rem",                  "Layout"        },
     { "rendering",     "Themes, Surfaces & Custom GPU Shaders",        "Rendering"     },
     { "text-engine",   "Text, Forms & Code Editing",                   "Text Engine"   },
@@ -77,6 +78,11 @@ static inline uint32_t site_find_doc_slug(const char *slug) {
     if (strcmp(slug, "reactivity") == 0)             eff = "signals";
     else if (strcmp(slug, "accessibility") == 0)     eff = "wcag";
     else if (strcmp(slug, "backends-devtools") == 0) eff = "backends";
+    else if (strcmp(slug, "state") == 0 ||
+             strcmp(slug, "state_management") == 0 ||
+             strcmp(slug, "store") == 0 ||
+             strcmp(slug, "list-store") == 0 ||
+             strcmp(slug, "reconcile") == 0)          eff = "state-management";
     else if (strcmp(slug, "native_ux_craft") == 0 ||
              strcmp(slug, "native-ux") == 0 ||
              strcmp(slug, "ux-craft") == 0)          eff = "native-ux-craft";

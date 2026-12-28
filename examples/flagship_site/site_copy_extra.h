@@ -405,7 +405,7 @@ static const char *const k_sc_docs_srcs[2] = {
     "}"
 };
 
-static const char *const k_sc_icon_names[65] = {
+static const char *const k_sc_icon_names[70] = {
     "IG_ICON_PLUS", "IG_ICON_MINUS", "IG_ICON_CLOSE", "IG_ICON_CHECK",
     "IG_ICON_CHEVRON_RIGHT", "IG_ICON_CHEVRON_DOWN", "IG_ICON_SEARCH", "IG_ICON_SETTINGS",
     "IG_ICON_SUN_MOON", "IG_ICON_PLAY", "IG_ICON_PAUSE", "IG_ICON_FOLDER",
@@ -422,7 +422,9 @@ static const char *const k_sc_icon_names[65] = {
     "IG_ICON_PIN", "IG_ICON_MORE_HORIZ", "IG_ICON_MORE_VERT", "IG_ICON_MAXIMIZE",
     "IG_ICON_MINIMIZE", "IG_ICON_GLOBE", "IG_ICON_CALENDAR", "IG_ICON_CLOCK",
     "IG_ICON_CLOUD", "IG_ICON_WIFI", "IG_ICON_BLUETOOTH", "IG_ICON_BATTERY",
-    "IG_ICON_CPU"
+    "IG_ICON_CPU",
+    "IG_ICON_THUMB_UP_FILL", "IG_ICON_THUMB_DOWN", "IG_ICON_THUMB_DOWN_FILL",
+    "IG_ICON_STAR_FILL", "IG_ICON_PIN_FILL"
 };
 
 static const char *const k_sc_swamp_lyrics[5][5] = {

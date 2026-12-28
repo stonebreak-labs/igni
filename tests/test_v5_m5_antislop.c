@@ -1128,6 +1128,43 @@ static void test_check_runtime_perf_smell_gate(int pid) {
     unlink(bin); unlink(src); rmdir(bdir); rmdir(dir);
 }
 
+static void test_lint_state_hygiene_rules(const char *igni_bin, int pid) {
+    char f_bad[128];
+    snprintf(f_bad, sizeof(f_bad), "/tmp/ig_state_hyg_%d.c", pid);
+    write_text(f_bad,
+        "#include <igni/short.h>\n"
+        "static void sb_sync_signals(ig_ctx_t *ctx, app_t *c) {\n"
+        "    ig_set(ctx, c->s0, 1);  ig_set(ctx, c->s1, 1);  ig_set(ctx, c->s2, 1);\n"
+        "    ig_set(ctx, c->s3, 1);  ig_set(ctx, c->s4, 1);  ig_set(ctx, c->s5, 1);\n"
+        "    ig_set(ctx, c->s6, 1);  ig_set(ctx, c->s7, 1);  ig_set(ctx, c->s8, 1);\n"
+        "    ig_set(ctx, c->s9, 1);  ig_set(ctx, c->s10, 1); ig_set(ctx, c->s11, 1);\n"
+        "    ig_set(ctx, c->s12, 1); ig_set(ctx, c->s13, 1); ig_set(ctx, c->s14, 1);\n"
+        "}\n"
+        "static void mount_tab(ig_ctx_t *ctx, ig_node_t p, void *ud) {\n"
+        "    (void)p; (void)ud;\n"
+        "    ig_image_load_url_async(ctx, \"http://example.com/a.png\", 0u, on_img, NULL);\n"
+        "    ICON_BUTTON(.on_paint_vec = draw_heart_vec, .a11y_label = \"Like\");\n"
+        "}\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_sig_t cond, void *ud) {\n"
+        "    SHOW(cond, mount_tab, NULL, ud);\n"
+        "}\n");
+
+    char *av[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_bad, NULL };
+    char *out = NULL;
+    int rc = run_exec(av, &out);
+    CHECK(rc == 1 && out && is_valid_json(out) &&
+          strstr(out, "\"SYNC_ADAPTER_MONOLITH\"") != NULL &&
+          strstr(out, "igni doc show state-management") != NULL,
+          "SYNC_ADAPTER_MONOLITH catches >= 15 signal sync monolith and directs to igni doc show state-management");
+    CHECK(out && strstr(out, "\"ASYNC_LOAD_IN_TRANSIENT_SCOPE\"") != NULL,
+          "ASYNC_LOAD_IN_TRANSIENT_SCOPE catches bare ig_image_load_url_async inside SHOW mount");
+    CHECK(out && strstr(out, "\"CUSTOM_VEC_FOR_BUILTIN_ICON\"") != NULL &&
+          strstr(out, "igni doc show ig_icon_t") != NULL,
+          "CUSTOM_VEC_FOR_BUILTIN_ICON catches custom heart vector and directs to igni doc show ig_icon_t");
+    free(out);
+    unlink(f_bad);
+}
+
 int main(void) {
     int pid = (int)getpid();
     const char *bins[2] = { "./bin/igni", "./bin/musl/igni" };
@@ -1140,6 +1177,7 @@ int main(void) {
         test_lint_undebounced_input_rpc(bins[b], pid + b * 10);
         test_shader_sh011(bins[b], pid + b * 10);
         test_lint_perf_smell_rules(bins[b], pid + b * 10);
+        test_lint_state_hygiene_rules(bins[b], pid + b * 10);
     }
     test_check_bad_menu_and_toasts(pid);
     test_check_bad_menu_orphan_and_shader_jitter(pid);

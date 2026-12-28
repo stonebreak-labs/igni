@@ -11,29 +11,35 @@ struct ig_action {
     uint64_t           act_id;
     uint64_t           active_token;
 
-    ig_act_policy_t    policy;
-    ig_act_run_fn      run;
-    ig_act_opt_fn      optimistic;
-    ig_act_rollback_fn rollback;
-    ig_act_done_fn     on_done;
-    size_t             arg_size;
-    uint32_t           lease_settle_ms;
-    ig_win_t           win;
-    char              *toast_start;
-    char              *toast_done;
-    char              *toast_error;
-    ig_tone_t          toast_tone;
-    void              *ud;
+    ig_act_policy_t      policy;
+    ig_act_run_fn        run;
+    ig_act_opt_fn        optimistic;
+    ig_act_rollback_fn   rollback;
+    ig_act_done_fn       on_done;
+    ig_act_reconcile_fn  reconcile;
+    size_t               arg_size;
+    uint32_t             lease_settle_ms;
+    uint32_t             timeout_ms;
+    ig_win_t             win;
+    ig_toast_mgr_t      *toast_mgr;
+    ig_node_t            create_portal_node;
+    ig_node_t            last_trigger_node;
+    char                *toast_start;
+    char                *toast_done;
+    char                *toast_error;
+    ig_tone_t            toast_tone;
+    void                *ud;
 
-    void              *active_arg_buf;
-    const void        *active_arg_ptr;
-    bool               pending;
-    bool               in_optimistic;
-    bool               has_lease;
-    uint64_t           lease_until_ms;
-    uint64_t           last_start_toast_token;
-    uint64_t           last_finish_toast_token;
-    bool               disposed;
+    void                *active_arg_buf;
+    const void          *active_arg_ptr;
+    ig_timer_t           timeout_timer;
+    bool                 pending;
+    bool                 in_optimistic;
+    bool                 has_lease;
+    uint64_t             lease_until_ms;
+    uint64_t             last_start_toast_token;
+    uint64_t             last_finish_toast_token;
+    bool                 disposed;
 
     ig_sig_t           pending_sig;    /* bool */
     ig_sig_t           error_sig;      /* str */
@@ -90,6 +96,21 @@ static ig_win_t ig_act_resolve_win(ig_ctx_t *ctx, ig_win_t win) {
     return IG_WIN_NULL;
 }
 
+static void ig_act_set_pending_(ig_ctx_t *ctx, ig_action_t *act, bool pending) {
+    if (!act || act->pending == pending) return;
+    act->pending = pending;
+    if (ctx) {
+        if (pending) ctx->active_actions_pending++;
+        else if (ctx->active_actions_pending > 0u) ctx->active_actions_pending--;
+    }
+}
+
+static void ig_act_cancel_timeout_(ig_ctx_t *ctx, ig_action_t *act) {
+    if (!ctx || !act || ig_timer_is_null(act->timeout_timer)) return;
+    ig_timer_cancel(ctx, act->timeout_timer);
+    act->timeout_timer = IG_TIMER_NULL;
+}
+
 static void ig_act_emit_toast(ig_ctx_t *ctx, ig_action_t *act, const char *msg,
                               ig_tone_t tone, uint64_t token, bool is_start) {
     if (!ctx || !act || !msg || !msg[0] || token == 0u) return;
@@ -100,17 +121,24 @@ static void ig_act_emit_toast(ig_ctx_t *ctx, ig_action_t *act, const char *msg,
         if (act->last_finish_toast_token == token) return;
         act->last_finish_toast_token = token;
     }
-    ig_win_t w = ig_act_resolve_win(ctx, act->win);
-    if (ig_win_is_null(w)) return;
-    ig_toast_mgr_t *tm = ig_win_toasts(ctx, w);
+    ig_toast_mgr_t *tm = act->toast_mgr;
+    if (!tm) {
+        ig_win_t w = ig_act_resolve_win(ctx, act->win);
+        if (ig_win_is_null(w)) return;
+        ig_node_t anchor = ig_node_is_alive(ctx, act->last_trigger_node)
+                         ? act->last_trigger_node
+                         : act->create_portal_node;
+        tm = ig_toast_mgr_for_node(ctx, w, anchor);
+    }
     if (tm) ig_toast_push(tm, msg, tone, 3200u);
 }
 
 static void ig_act_cleanup(void *ud) {
     ig_action_t *act = (ig_action_t *)ud;
     if (!act) return;
+    ig_act_cancel_timeout_(act->ctx, act);
+    ig_act_set_pending_(act->ctx, act, false);
     act->disposed = true;
-    act->pending  = false;
     act->active_token++;
     ig_alloc_t a = act->alloc;
     ig_mem_free(&a, act->active_arg_buf);
@@ -118,6 +146,19 @@ static void ig_act_cleanup(void *ud) {
     ig_mem_free(&a, act->toast_done);
     ig_mem_free(&a, act->toast_error);
     ig_mem_free(&a, act);
+}
+
+static void ig_act_timeout_cb_(ig_ctx_t *ctx, void *ud) {
+    ig_action_t *act = (ig_action_t *)ud;
+    if (!ctx || !act || act->disposed || !act->pending) return;
+    act->timeout_timer = IG_TIMER_NULL;
+    ig_act_req_t req;
+    req.ctx    = ctx;
+    req.act    = act;
+    req.token  = act->active_token;
+    req.act_id = act->act_id;
+    req.scope  = act->owner_scope;
+    (void)ig_action_reject(req, "Request timed out");
 }
 
 static void ig_act_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
@@ -154,8 +195,9 @@ static void ig_act_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
     }
 
     uint64_t tok = comp->req.token;
+    ig_act_cancel_timeout_(ctx, act);
     if (comp->ok) {
-        act->pending        = false;
+        ig_act_set_pending_(ctx, act, false);
         act->has_lease      = true;
         act->lease_until_ms = ig_act_now_ms(ctx) + (uint64_t)act->lease_settle_ms;
         IG_BATCH(ctx) {
@@ -169,7 +211,7 @@ static void ig_act_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
         if (on_done) on_done(ctx, cb_arg, cb_ud);
     } else {
         const char *msg = (comp->err_msg && comp->err_msg[0]) ? comp->err_msg : "Action failed";
-        act->pending   = false;
+        ig_act_set_pending_(ctx, act, false);
         act->has_lease = false;
         IG_BATCH(ctx) {
             ig_sig_set_bool(ctx, act->pending_sig, false);
@@ -229,6 +271,7 @@ static void ig_act_btn_click(ig_ev_t *ev, void *ud) {
     ig_node_t btn = rt->btn;
     ig_ev_fn fn   = rt->on_click;
     void *cb_ud   = rt->ud;
+    rt->act->last_trigger_node = btn;
 
     bool triggered = ig_action_trigger(ev->ctx, rt->act, rt->act_arg);
     if (triggered && fn && ig_node_is_alive(ev->ctx, btn)) {
@@ -272,16 +315,20 @@ ig_action_t *ig_action_create(ig_ctx_t *ctx, const ig_action_desc_t *desc) {
     act->ctx             = ctx;
     act->owner_scope     = ig_scope_current(ctx);
     act->act_id          = ++ctx->next_act_id;
-    act->policy          = desc->policy;
-    act->run             = desc->run;
-    act->optimistic      = desc->optimistic;
-    act->rollback        = desc->rollback;
-    act->on_done         = desc->on_done;
-    act->arg_size        = desc->arg_size;
-    act->lease_settle_ms = desc->lease_settle_ms > 0u ? desc->lease_settle_ms : 250u;
-    act->win             = desc->win;
-    act->toast_tone      = desc->toast_tone;
-    act->ud              = desc->ud;
+    act->policy             = desc->policy;
+    act->run                = desc->run;
+    act->optimistic         = desc->optimistic;
+    act->rollback           = desc->rollback;
+    act->on_done            = desc->on_done;
+    act->reconcile          = desc->reconcile;
+    act->arg_size           = desc->arg_size;
+    act->lease_settle_ms    = desc->lease_settle_ms > 0u ? desc->lease_settle_ms : 250u;
+    act->timeout_ms         = desc->timeout_ms;
+    act->win                = desc->win;
+    act->toast_mgr          = desc->toast_mgr;
+    act->create_portal_node = ig_builder_parent(ctx);
+    act->toast_tone         = desc->toast_tone;
+    act->ud                 = desc->ud;
 
     if (desc->toast_start && desc->toast_start[0]) {
         act->toast_start = ig_strdup_alloc(&ctx->alloc, desc->toast_start);
@@ -332,7 +379,8 @@ bool ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg) {
 
     act->has_lease      = true;
     act->lease_until_ms = ig_act_now_ms(ctx) + (uint64_t)act->lease_settle_ms;
-    act->pending        = has_run;
+    ig_act_cancel_timeout_(ctx, act);
+    ig_act_set_pending_(ctx, act, has_run);
     act->in_optimistic  = true;
 
     if (has_run) {
@@ -368,6 +416,12 @@ bool ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg) {
 
     ig_act_emit_toast(ctx, act, act->toast_start, act->toast_tone, tok, true);
 
+    if (act->timeout_ms > 0u) {
+        ig_scope_push(ctx, owner_scope);
+        act->timeout_timer = ig_timer_after(ctx, (uint64_t)act->timeout_ms, ig_act_timeout_cb_, act);
+        ig_scope_pop(ctx);
+    }
+
     ig_act_req_t req;
     req.ctx    = ctx;
     req.act    = act;
@@ -381,11 +435,19 @@ bool ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg) {
 void ig_action_cancel(ig_ctx_t *ctx, ig_action_t *act) {
     if (!ctx || !act || act->disposed) return;
     act->active_token++;
-    act->pending   = false;
+    ig_act_cancel_timeout_(ctx, act);
+    ig_act_set_pending_(ctx, act, false);
     act->has_lease = false;
     IG_BATCH(ctx) {
         ig_sig_set_bool(ctx, act->pending_sig, false);
     }
+}
+
+void ig_action_clear_lease(ig_ctx_t *ctx, ig_action_t *act) {
+    (void)ctx;
+    if (!act || act->disposed) return;
+    act->has_lease = false;
+    act->lease_until_ms = 0u;
 }
 
 bool ig_action_resolve(ig_act_req_t req) {
@@ -442,7 +504,12 @@ bool ig_action_is_leased(const ig_ctx_t *ctx, const ig_action_t *act) {
     if (!ctx || !act || act->disposed) return false;
     if (act->pending) return true;
     if (!act->has_lease) return false;
-    return ig_act_now_ms(ctx) < act->lease_until_ms;
+    if (ig_act_now_ms(ctx) >= act->lease_until_ms) return false;
+    if (act->reconcile && act->reconcile((ig_ctx_t *)ctx, act->ud)) {
+        ((ig_action_t *)act)->has_lease = false;
+        return false;
+    }
+    return true;
 }
 
 uint64_t ig_action_active_token(const ig_action_t *act) {

@@ -6,11 +6,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_DOC_COUNT
-#define SITE_DOC_COUNT          20u
-#define SITE_DOC_HANDBOOK_COUNT 19u
-#define SITE_DOC_API_IDX        19u
+#define SITE_DOC_COUNT          21u
+#define SITE_DOC_HANDBOOK_COUNT 20u
+#define SITE_DOC_API_IDX        20u
 
-/* ==================== 19-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
+/* ==================== 20-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
 static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     /* 00: quick-start */
@@ -340,13 +340,61 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Toggle the conditional branch, add rows, or rotate keys. Existing keyed rows stay mounted and keep their identity.",
     },
 
-    /* 05: layout */
+    /* 06: state-management */
+    {
+        .slug         = "state-management",
+        .section      = "Core Engine",
+        .title        = "State Management: Single-Source Stores & Wire Sync",
+        .subtitle     = "SolidJS-style single-source signals, keyed list stores, derived memos, and lease-guarded daemon sync with zero mirror adapters.",
+        .badge        = "Ch. 07",
+        .lead         = "Most state bugs in desktop apps do not come from rendering—they come from keeping two copies of the same truth. When you parse a daemon frame into a plain C struct and then write a giant `sync_signals()` function to mirror 50 fields into signals, two controls inevitably drift out of sync, an optimistic click fights the next daemon tick, or a list change tears down the whole view.",
+        .body_a       = "Igni solves this the same way SolidJS does: **signals are the state**, not a mirror of it. Write incoming JSON directly into signals with `ig_sig_sync_*()` inside `BATCH(ctx)`, keep keyed collections in `ig_list_store_t` so `FOR_STORE` updates individual row fields without remounting rows, and derive every icon, active highlight, or tone with 1-line `MEMO_*` combinators.",
+        .heading_b    = "One Reactive Truth From Socket to Pixel",
+        .body_b       = "Notice what is missing below: there is no `app_sync_signals()` adapter, no parallel `bool is_liked` mirror, and no `REACTIVE_SLOT` around the queue. Daemon frames reconcile directly into signals and `ig_list_store_t`, while an `ig_action_t` lease prevents stale ticks from reverting an in-flight click.",
+        .code_title   = "state/single_source_store.c",
+        .code_snippet =
+            "typedef struct { char id_str[24]; char title[64]; bool offline; } track_t;\n"
+            "typedef struct {\n"
+            "    ig_sig_str_t     active_id, title;\n"
+            "    ig_sig_bool_t    liked;\n"
+            "    ig_sig_t         like_icon;\n"
+            "    ig_list_store_t *queue;\n"
+            "    ig_action_t     *act_like;\n"
+            "} player_store_t;\n"
+            "\n"
+            "/* 1. Wire handler: write JSON straight into signals & keyed store (0 mirror struct) */\n"
+            "static void on_daemon_frame(ig_ctx_t *ctx, const char *line, size_t len, void *ud) {\n"
+            "    player_store_t *s = (player_store_t *)ud;\n"
+            "    ig_jval_t root = ig_json_parse(line, len);\n"
+            "    if (!ig_json_is_valid(root)) return;\n"
+            "    BATCH(ctx) {\n"
+            "        if (ig_sig_sync_str(ctx, s->active_id, root, \"track_id\", NULL))\n"
+            "            ig_action_clear_lease(ctx, s->act_like); /* track switched -> release lease */\n"
+            "        ig_sig_sync_str(ctx,  s->title, root, \"title\", NULL);\n"
+            "        ig_sig_sync_bool(ctx, s->liked, root, \"liked\", s->act_like); /* lease-guarded */\n"
+            "        ig_jval_t q = ig_json_get(root, \"queue\");\n"
+            "        if (ig_json_is_valid(q))\n"
+            "            ig_list_store_reconcile_json(ctx, s->queue, q, parse_track, s);\n"
+            "    }\n"
+            "}\n"
+            "\n"
+            "/* 2. Mount once: derive icons & per-row bindings declaratively */\n"
+            "s->like_icon = MEMO_SELECT_I32(ctx, s->liked, IG_ICON_HEART_FILL, IG_ICON_HEART);\n"
+            "ICON_BUTTON(.icon_sig = s->like_icon, .active_sig = s->liked.sig,\n"
+            "            .variant = IG_BTN_GHOST, .flat = true, .action = s->act_like,\n"
+            "            .a11y_label = \"Toggle favorite\");\n"
+            "FOR_STORE(.store = s->queue, .mount_row = mount_queue_row, .ud = s, .gap = rem(0.35f));",
+        .demo_title   = "Try It Live: Keyed List Store, Derived Icons & Zero Row Remounts",
+        .demo_caption = "Simulate daemon JSON updates that edit titles and reorder the queue. Watch the row mount count stay pinned at 3 while active highlights and filled icons stay in lockstep.",
+    },
+
+    /* 07: layout */
     {
         .slug         = "layout",
         .section      = "Layout & Graphics",
         .title        = "Layout, Flexbox, Grid & rem",
         .subtitle     = "Constraint-based layout that adapts cleanly from 310px phones to ultrawide monitors.",
-        .badge        = "Ch. 07",
+        .badge        = "Ch. 08",
         .lead         = "Hardcoding pixel coordinates breaks the moment a user resizes a window, switches monitors, or increases font size. Modern UI layout declares constraints instead—and expresses them in `rem` units that scale with typography.",
         .body_a       = "Igni includes Flexbox (`ROW`, `COL`), multi-line wrapping, CSS Grid (`GRID`), and sticky/absolute positioning. Every node caches its last measurement so changing one label inside a 100,000-node screen re-measures only its ancestors (" IG_BENCH_SUBTREE_VISITS_STR " visits in " IG_BENCH_SUBTREE_MS_STR ").",
         .heading_b    = "Adaptive Grids, Breakpoints & Bounded Scroll",
@@ -381,7 +429,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Layout & Graphics",
         .title        = "Themes, Surfaces & Custom GPU Shaders",
         .subtitle     = "Semantic color tokens, surface depth, linear-light rendering, and portable custom fragment shaders.",
-        .badge        = "Ch. 08",
+        .badge        = "Ch. 09",
         .lead         = "Hardcoding hex colors into views makes Dark and Light themes fragile and breaks contrast. Instead, bind surfaces and text to semantic tokens so switching themes updates the whole screen cleanly in linear light across Vulkan, WebGPU, and WebGL2.",
         .body_a       = "Use elevation shadows and frosted blur to establish visual hierarchy, not decoration. When you need custom GPU effects—visualizers, gradients, or image filters—write one GLSL 450 fragment shader and mount it in `SHADER_CANVAS` (for imperative 2D vector drawing, see `CANVAS_2D` in Ch. 17).",
         .heading_b    = "Mounting a Single-Source Custom Shader",
@@ -422,7 +470,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Building Real Apps",
         .title        = "Text, Forms & Code Editing",
         .subtitle     = "Gap-buffer editing, readable display typography, inline prose chips, and native/web IME.",
-        .badge        = "Ch. 09",
+        .badge        = "Ch. 10",
         .lead         = "Text is where most UI toolkits cut corners—fixed byte caps, sluggish multi-line edits, or broken selection. Igni backs `TEXTFIELD`, `TEXTAREA`, and `CODE_EDITOR` with one growable UTF-8 gap buffer (`ig_doc_t`), so keystrokes stay O(1) whether you are typing a search query or editing a megabyte source file.",
         .body_a       = "For display copy, choose `TEXT` for crisp labels and tabular numbers, `PROSE` for paragraphs with inline code chips, and `ARC_TEXT` for curved headings. Multi-script font fallback, Color Emoji, per-monitor LCD/OLED subpixel rendering, and C11/JSON/Shell syntax highlighting all run through the same text pipeline.",
         .heading_b    = "Document Lifetime & Reactive Metrics",
@@ -472,7 +520,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Building Real Apps",
         .title        = "Components, Events & Overlays",
         .subtitle     = "Composing built-in controls, declarative interactions, unified shortcuts, and focus-safe overlays.",
-        .badge        = "Ch. 10",
+        .badge        = "Ch. 11",
         .lead         = "Once your layout and signals are in place, real screens are mostly about interaction: clickable rows, keyboard shortcuts, context menus, and layered dialogs. Igni's " IG_BENCH_COMPONENT_COUNT_STR " built-in controls (see `#/components`) follow the same mount-once, signal-bound pattern you already know.",
         .body_a       = "Rather than hand-coding hover and press state machines, declare behavior directly on containers and register shortcuts once in `ig_win_keymap()` so hotkeys, tooltips, menus, and `Ctrl+K` stay in sync. When you want to build your own reusable widget libraries, continue to Ch. 18 (`#/docs/custom-components`).",
         .heading_b    = "Interactive Rows, Shortcuts & Overlays Together",
@@ -519,7 +567,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Building Real Apps",
         .title        = "Routing, History & WASM Code-Splitting",
         .subtitle     = "Tying screens, history, scroll position, and lazy web bundles to one declarative route table.",
-        .badge        = "Ch. 11",
+        .badge        = "Ch. 12",
         .lead         = "A router is more than a `SWITCH` statement: navigating between screens should tear down the outgoing scope, update the URL and window title, remember scroll position for Back/Forward, and support deep links.",
         .body_a       = "`ROUTER(...)` handles all of that identically on Linux and WebAssembly. On the web, tagging a route with `.chunk` splits it into an on-demand side `.wasm` module using standard `clang` and `wasm-ld`—no bundler required.",
         .heading_b    = "Declaring Routes, Parameters & Prefetched Chunks",
@@ -566,7 +614,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Quality & Tooling",
         .title        = "Accessibility & Mechanical Auditing",
         .subtitle     = "Building contrast, keyboard navigation, and geometry checks straight into the UI runtime.",
-        .badge        = "Ch. 12",
+        .badge        = "Ch. 13",
         .lead         = "Accessibility fails when it is bolted on at the end as a manual checklist. The reliable approach is structural: keep roles, names, and focus state beside every widget, and let the engine audit live solved geometry and contrast automatically.",
         .body_a       = "Igni runs " IG_BENCH_AUDIT_RULE_COUNT_STR " WCAG 2.2 AA and layout checks directly in core—usable in unit tests, headless CI (`igni check` / `igni verify`), and mirrored to the browser's ARIA tree in WebAssembly.",
         .heading_b    = "Running the Auditor From C11 Tests",
@@ -601,7 +649,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Quality & Tooling",
         .title        = "Builds, Linking & WebAssembly",
         .subtitle     = "Shipping one C11 codebase to Linux and WebAssembly using standard compilers and linker stripping.",
-        .badge        = "Ch. 13",
+        .badge        = "Ch. 14",
         .lead         = "A single-language UI stack removes layers of glue. Igni compiles directly with `cc`/`clang` + `lld` on Linux and freestanding `clang --target=wasm32 -nostdlib` + `wasm-ld` for the browser—no Emscripten and no JavaScript bundler.",
         .body_a       = "Because every widget and opt-in subsystem lives in its own translation unit, linker dead-code stripping (`--gc-sections` + LTO) removes anything you don't call: Core is " IG_BENCH_CORE_WASM_BR_STR " Brotli, Hello is " IG_BENCH_HELLO_WASM_BR_STR " Brotli (" IG_BENCH_HELLO_LINUX_STR " Linux), and lazy route chunks weigh " IG_BENCH_SITE_CHUNK_MIN_BR_STR "-" IG_BENCH_SITE_CHUNK_MAX_BR_STR " Brotli.",
         .heading_b    = "Everyday Build & Verification Commands",
@@ -627,7 +675,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Quality & Tooling",
         .title        = "The igni CLI, Workbench & Agent Workflow",
         .subtitle     = "One " IG_BENCH_IGNI_MUSL_STR " static binary covering scaffolding, code indexing, builds, live hot-reload, and visual verification.",
-        .badge        = "Ch. 14",
+        .badge        = "Ch. 15",
         .lead         = "Igni packs all " IG_BENCH_TOOL_COUNT_STR " developer tools into one zero-dependency C11 executable (`igni`). One native binary takes you from scaffolding through Linux and WebAssembly releases—no separate indexers, bundlers, dev servers, or browser test runners.",
         .body_a       = "Commands default to compact TOON output (`--json` for scripts), keeping the same workflow clear for both humans and coding agents.",
         .heading_b    = "The Everyday Three-Step Loop",
@@ -653,7 +701,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Application Patterns",
         .title        = "Async Data, Mutations & Wire Channels",
         .subtitle     = "Preventing race conditions, loading flicker, double-submits, and mock/prod drift in reactive apps.",
-        .badge        = "Ch. 15",
+        .badge        = "Ch. 16",
         .lead         = "Async code is where clean UIs turn buggy: slow responses arrive out of order, double-clicks fire duplicate writes, and `if (demo_mode)` branches let test builds drift from production. Keeping transport outside the UI core while modeling async state as signals solves all three.",
         .body_a       = "Igni gives you three focused primitives: `ig_resource_t` + `RESOURCE_VIEW` for race-free loading states, `ACTION` for single-flight optimistic mutations with rollback, and `ig_channel_t` so live sockets and recorded chaos replays travel through the exact same parser.",
         .heading_b    = "Wire Channel, Optimistic Action & Resource View",
@@ -687,7 +735,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Application Patterns",
         .title        = "GPU Images, Temporal & OS Plumbing",
         .subtitle     = "Opt-in GPU textures, pure-C11 calendar math, and capability-checked OS integration.",
-        .badge        = "Ch. 16",
+        .badge        = "Ch. 17",
         .lead         = "Desktop and web apps eventually touch platform boundaries: images, dates, file dialogs, notifications, and preferences. Keeping those layers opt-in and capability-checked means minimal apps pay zero bytes, while full apps degrade gracefully across Linux and the browser.",
         .body_a       = "Tie GPU texture lifetimes to scopes with `ig_image_own_in_scope()`, calculate dates cleanly without `<time.h>` quirks via `ig_temporal.h`, and query `ig_os_capabilities()` before calling desktop or web OS hooks.",
         .heading_b    = "GPU Images, Calendar Math & Preferences",
@@ -722,7 +770,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Application Patterns",
         .title        = "2D Canvas, Custom Vectors & Motion",
         .subtitle     = "When to step outside retained boxes into immediate 2D drawing, pan/zoom cameras, and paint-only motion.",
-        .badge        = "Ch. 17",
+        .badge        = "Ch. 18",
         .lead         = "Retained widget trees shine for forms, toolbars, and text—but node graphs, timelines, and plots are much cleaner to draw directly. `CANVAS_2D` lets you embed an immediate-mode 2D painter inside one retained layout box, streaming curves, text, and hit regions with zero per-frame allocations.",
         .body_a       = "Combine it with `ig_viewport_2d_t` for pan and cursor-anchored zoom, paint custom vector icons with `.on_paint_vec`, and animate UI transitions strictly on paint properties (springs, FLIP glides, and continuous-time stream smoothers) so motion never triggers layout.",
         .heading_b    = "A Pan/Zoom 2D Canvas With Hit Regions",
@@ -781,7 +829,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Application Patterns",
         .title        = "Crafting Tactile Native Interfaces",
         .subtitle     = "Turning functional views into crisp, zero-flicker native apps using declarative motion, SWR caching, and render-loop checks.",
-        .badge        = "Ch. 18",
+        .badge        = "Ch. 19",
         .lead         = "A fast engine alone does not make an app feel native. Small defects—cards flashing grey on hover, dead loading placeholders, boxy active buttons, or tabs refetching on every click—break tactile confidence faster than slow layout ever could.",
         .body_a       = "Igni models these details as one-field declarative primitives so you never have to hand-roll brittle pointer listeners, ad-hoc caches, or frame-loop boilerplate. The compiler and auditor verify the same invariants automatically on every build.",
         .heading_b    = "Declarative Craft in Practice",
@@ -819,7 +867,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .section      = "Application Patterns",
         .title        = "Authoring Custom Components & C11 Widget Libraries",
         .subtitle     = "Designing small, composable widgets and slotted containers in pure C11.",
-        .badge        = "Ch. 19",
+        .badge        = "Ch. 20",
         .lead         = "Good UI libraries resist bloated props structs. In Igni, your own components are built from the exact same primitives as the " IG_BENCH_COMPONENT_COUNT_STR " built-ins: mount-once C functions returning ordinary `ig_node_t` handles.",
         .body_a       = "Use `COMPONENT` for leaf widgets and `CONTAINER` when you want callers to nest children inside `{ ... }`. Keep each spec focused on domain data, and let callers layer tooltips, clicks, menus, or accents externally with `ig_node_*` decorators.",
         .heading_b    = "A Slotted Panel & Channel Row Kit",
@@ -1251,10 +1299,77 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .gotcha_body  = "If your key function returns `idx` (`0, 1, 2`) and you delete item 0, every remaining item shifts index and inherits the wrong row's widgets and focus. Always return a stable 64-bit record ID (or `ig_hash_str()`).",
     },
 
-    /* 05: layout */
+    /* 06: state-management */
     {
         .chapter_num   = "07",
-        .sidebar_label = "07. Layout & Grid",
+        .sidebar_label = "07. State & Stores",
+        .shell_cmd     = NULL,
+        .shell_desc    = NULL,
+        .steps_heading = "Five Rules for Zero-Drift Reactive State",
+        .step_count    = 6u,
+        .steps = {
+            {
+                .num   = "01",
+                .title = "Signals are the source of truth—never build a mirror struct",
+                .body  = "Do not store `bool is_liked` in a plain C struct and copy it into `liked_sig` inside a giant `sync_signals()` function. Allocate signals directly (`SIG_BOOL`, `SIG_STR`, `SIG_I32`, `SIG_F32`) in your app store and read them via `ig_get()`. `igni lint --strict-hygiene` flags mirror adapters (`SYNC_ADAPTER_MONOLITH`) before they ship.",
+            },
+            {
+                .num        = "02",
+                .title      = "Derive icons, active rows & visibility with 1-line `MEMO_*` combinators",
+                .body       = "Never manually push secondary signals like `like_icon_sig` in five click handlers. Express derived state once at mount time with `MEMO_SELECT_I32`, `MEMO_EQ_SIG_STR`, `MEMO_NOT`, `MEMO_AND`, and `MEMO_OR`—paired with Igni's 70 built-in icons (`IG_ICON_HEART`/`HEART_FILL`, `IG_ICON_PIN`/`PIN_FILL`, `IG_ICON_THUMB_DOWN`/`THUMB_DOWN_FILL`).",
+                .code_title = "derived_memos.c",
+                .code       =
+                    "ig_sig_t like_ico  = MEMO_SELECT_I32(ctx, store->liked, IG_ICON_HEART_FILL, IG_ICON_HEART);\n"
+                    "ig_sig_t is_active = MEMO_EQ_SIG_STR(ctx, row_id_sig, store->active_id);\n"
+                    "ig_sig_t can_save  = MEMO_AND(ctx, store->connected, MEMO_NOT(ctx, store->busy));",
+            },
+            {
+                .num        = "03",
+                .title      = "Store keyed collections in `ig_list_store_t` and mount with `FOR_STORE`",
+                .body       = "When a daemon or REST endpoint sends an updated array, pass it to `ig_list_store_reconcile()` or `ig_list_store_reconcile_json()`. Existing keys keep their mounted widgets and focus while `ig_store_row_str()` / `ig_store_row_bool()` / `ig_store_row_i32()` lazily push only the fields that actually changed.",
+                .code_title = "keyed_list_store.c",
+                .code       =
+                    "static void mount_row(ig_ctx_t *ctx, const ig_store_row_t *row, void *ud) {\n"
+                    "    app_t *a = (app_t *)ud;\n"
+                    "    ig_sig_t title = ig_store_row_str(ctx, row, offsetof(track_t, title));\n"
+                    "    ig_sig_t is_on = MEMO_EQ_SIG_STR(ctx, ig_store_row_str(ctx, row, offsetof(track_t, id_str)), a->active_id);\n"
+                    "    VIEW(ctx) {\n"
+                    "        LIST_ITEM(.title_sig = title, .active_sig = is_on, .on_click = on_play_row, .ud = a);\n"
+                    "    }\n"
+                    "}\n"
+                    "FOR_STORE(.store = a->queue, .mount_row = mount_row, .ud = a, .gap = rem(0.25f));",
+            },
+            {
+                .num        = "04",
+                .title      = "Write wire JSON straight into signals with `ig_sig_sync_*()` & action leases",
+                .body       = "Inside your `ig_channel_t` `on_message` callback, open `BATCH(ctx)` and call `ig_sig_sync_str()`, `ig_sig_sync_bool()`, `ig_sig_sync_i32()`, or `ig_sig_sync_f32()`. Pass an `ig_action_t *` lease so stale daemon ticks cannot clobber an in-flight optimistic toggle; call `ig_action_clear_lease()` on entity switches.",
+                .code_title = "wire_sync_lease.c",
+                .code       =
+                    "BATCH(ctx) {\n"
+                    "    if (ig_sig_sync_str(ctx, a->track_id, root, \"track_id\", NULL))\n"
+                    "        ig_action_clear_lease(ctx, a->act_like);\n"
+                    "    ig_sig_sync_bool(ctx, a->liked, root, \"liked\", a->act_like);\n"
+                    "}",
+            },
+            {
+                .num   = "05",
+                .title = "Keep async image loads declarative with `IMAGE(0u, .url_sig = ...)`",
+                .body  = "Never hand-roll an `art_cache[]` array or call `ig_image_load_url_async()` inside a transient `REACTIVE_SLOT` or tab mount—when the user switches tabs, the scope cancels the load. Bind `.url_sig` directly on `IMAGE()` with `.placeholder_skeleton = true` and optional `.accent_out_sig` to use Igni's built-in 128-slot context texture LRU.",
+            },
+            {
+                .num   = "06",
+                .title = "Share stores cleanly with `PROVIDE` / `USE_CTX` and inspect via `igni ctl state`",
+                .body  = "Attach your store pointer to the root scope via `PROVIDE(ctx, IG_CONTEXT_KEY(\"store\"), store)` so any child panel reads it with `USE_CTX(...)` without global variables. Run `igni ctl state` to inspect live signals, effects, list stores, pending action leases, and slot remount counts.",
+            },
+        },
+        .gotcha_title = "Never wrap an interactive list or media view in `REACTIVE_SLOT`",
+        .gotcha_body  = "`REACTIVE_SLOT` destroys and rebuilds every child widget whenever its trigger signal changes, dropping scroll position, hover state, and in-flight async loads. Use `FOR_STORE` for keyed lists, `VLIST`/`VGRID` for 100k collections, and direct signal bindings for live values.",
+    },
+
+    /* 07: layout */
+    {
+        .chapter_num   = "08",
+        .sidebar_label = "08. Layout & Grid",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Responsive Layout From 310px to Ultrawide",
@@ -1315,8 +1430,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 06: rendering */
     {
-        .chapter_num   = "08",
-        .sidebar_label = "08. Themes & Shaders",
+        .chapter_num   = "09",
+        .sidebar_label = "09. Themes & Shaders",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Tokens, Surface Depth & Portable GPU Shaders",
@@ -1342,7 +1457,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "02",
                 .title = "Use elevation, glass, and crisp vector icons with restraint",
-                .body  = "Pair `.elev` (`IG_ELEV_1..3`) with `.backdrop_blur` to separate floating panels from base content. Igni includes 65 built-in 24x24 vector icons (`IG_ICON_*`) and scales vector strokes via `IG_STROKE_VIEWBOX` so icons stay crisp down to 12 px.",
+                .body  = "Pair `.elev` (`IG_ELEV_1..3`) with `.backdrop_blur` to separate floating panels from base content. Igni includes 70 built-in 24x24 vector icons (`IG_ICON_*`) and scales vector strokes via `IG_STROKE_VIEWBOX` so icons stay crisp down to 12 px.",
             },
             {
                 .num       = "03",
@@ -1389,8 +1504,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 07: text-engine */
     {
-        .chapter_num   = "09",
-        .sidebar_label = "09. Text & Editing",
+        .chapter_num   = "10",
+        .sidebar_label = "10. Text & Editing",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Documents, Forms, Typography & Input Methods",
@@ -1436,8 +1551,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 08: components */
     {
-        .chapter_num   = "10",
-        .sidebar_label = "10. Components",
+        .chapter_num   = "11",
+        .sidebar_label = "11. Components",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Controls, Interactions, Shortcuts & Overlays",
@@ -1446,7 +1561,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "01",
                 .title      = "Compose built-in controls & pick surface elevation",
-                .body       = "Igni's 66 built-ins cover common app patterns out of the box: `LIST_ITEM` packages leading media, auto-ellipsized text, selection, and hover-reveal actions; `INLINE_EDIT` renames on double-click, `Enter`, or `F2`; `SLIDER` supports slim media rails with buffered progress; and `ICON_BUTTON` offers circular or square hit targets with 65 built-in icons. Buttons and badges carry tactile Stonebreak elevation by default—pass `.flat = true` for zero-elevation flat surfaces in dense toolbars and status bars.",
+                .body       = "Igni's 66 built-ins cover common app patterns out of the box: `LIST_ITEM` packages leading media, auto-ellipsized text, selection, and hover-reveal actions; `INLINE_EDIT` renames on double-click, `Enter`, or `F2`; `SLIDER` supports slim media rails with buffered progress; and `ICON_BUTTON` offers circular or square hit targets with 70 built-in icons. Buttons and badges carry tactile Stonebreak elevation by default—pass `.flat = true` for zero-elevation flat surfaces in dense toolbars and status bars.",
                 .code_title = "rich_controls.c",
                 .code       =
                     "LIST_ITEM(.leading_icon = IG_ICON_RADIO, .title = \"Nocturne\", .subtitle = \"48 kHz FLAC\",\n"
@@ -1489,8 +1604,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 09: routing */
     {
-        .chapter_num   = "11",
-        .sidebar_label = "11. Routing & Splitting",
+        .chapter_num   = "12",
+        .sidebar_label = "12. Routing & Splitting",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Declarative Routing & Lazy Web Chunks",
@@ -1535,8 +1650,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 10: wcag */
     {
-        .chapter_num   = "12",
-        .sidebar_label = "12. Accessibility",
+        .chapter_num   = "13",
+        .sidebar_label = "13. Accessibility",
         .shell_cmd     = "igni check my_app --routes \"/,#/docs/wcag\" --stress-text",
         .shell_desc    = "Build, lint, stress-test wrapping across viewports, audit contrast and focus, and write contact_sheet.png.",
         .steps_heading = "Making Accessibility Structural and Mechanical",
@@ -1575,8 +1690,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 12: backends */
     {
-        .chapter_num   = "13",
-        .sidebar_label = "13. Linux & WASM",
+        .chapter_num   = "14",
+        .sidebar_label = "14. Linux & WASM",
         .shell_cmd     = "igni build my_app --release && igni build my_app --wasm --release",
         .shell_desc    = "Compile a stripped native Linux binary and a freestanding WebAssembly bundle from one C11 app.",
         .steps_heading = "How Targets Compile & Stay Small",
@@ -1622,8 +1737,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 12: igni-cli */
     {
-        .chapter_num   = "14",
-        .sidebar_label = "14. igni CLI & Agents",
+        .chapter_num   = "15",
+        .sidebar_label = "15. igni CLI & Agents",
         .shell_cmd     = "igni check my-app --stress-text",
         .shell_desc    = "Build, lint, stress-test layout and typography, audit routes and overlays, and save a visual contact sheet in one pass.",
         .steps_heading = "From New Project to Verified Release",
@@ -1696,8 +1811,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 14: async-data */
     {
-        .chapter_num   = "15",
-        .sidebar_label = "15. Async Data & Net",
+        .chapter_num   = "16",
+        .sidebar_label = "16. Async Data & Net",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Five Habits for Glitch-Free Async UI",
@@ -1759,8 +1874,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 15: platform-apis */
     {
-        .chapter_num   = "16",
-        .sidebar_label = "16. Images, Time & OS",
+        .chapter_num   = "17",
+        .sidebar_label = "17. Images, Time & OS",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Opt-In Platform Layers With Zero Unused Cost",
@@ -1817,8 +1932,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 16: canvas-motion */
     {
-        .chapter_num   = "17",
-        .sidebar_label = "17. Canvas & Motion",
+        .chapter_num   = "18",
+        .sidebar_label = "18. Canvas & Motion",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
         .steps_heading = "Immediate 2D Drawing, Vectors & Paint-Only Motion",
@@ -1919,8 +2034,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 17: native-ux-craft */
     {
-        .chapter_num   = "18",
-        .sidebar_label = "18. Native UX Craft",
+        .chapter_num   = "19",
+        .sidebar_label = "19. Native UX Craft",
         .shell_cmd     = "igni check my-app --stress-text",
         .shell_desc    = "Run static perf-smell lint plus runtime hover-flash, idle-wakeup, and scroll/tab thrash gates in one command.",
         .steps_heading = "Four Habits That Make Native Apps Feel Effortless",
@@ -1989,8 +2104,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
 
     /* 18: custom-components */
     {
-        .chapter_num   = "19",
-        .sidebar_label = "19. Custom Components",
+        .chapter_num   = "20",
+        .sidebar_label = "20. Custom Components",
         .shell_cmd     = "igni doc show custom-components",
         .shell_desc    = "Read the offline C11 custom component, slotted container, and decorator reference in your terminal.",
         .steps_heading = "Four Habits for Clean C11 Widget Libraries",

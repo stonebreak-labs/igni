@@ -277,6 +277,7 @@ static void docs_resize_effect(ig_ctx_t *ctx, void *ud) {
 }
 
 static void docs_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
+#if !defined(IG_WASM_CHUNK_DOCS_ADV)
     if (!ctx || !app || app->docs_inited) return;
     ig_scope_t sc = ig_scope_is_alive(ctx, app->app_scope) ? app->app_scope : ig_scope_current(ctx);
     ig_scope_push(ctx, sc);
@@ -330,6 +331,9 @@ static void docs_ensure_init(ig_ctx_t *ctx, site_app_t *app) {
 
     ig_scope_pop(ctx);
     app->docs_inited = true;
+#else
+    (void)ctx; (void)app;
+#endif
 }
 
 static void docs_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {

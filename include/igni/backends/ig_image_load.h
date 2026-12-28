@@ -16,6 +16,13 @@ extern "C" {
 
 typedef void (*ig_image_load_cb_t)(ig_ctx_t *ctx, ig_image_t img,
                                    uint32_t w, uint32_t h, bool ok, void *ud);
+typedef void (*ig_image_load_cancel_fn)(ig_ctx_t *ctx, void *ud);
+
+/* Optional scope-lifetime & cancellation controls for ig_image_load_url_async_ex(). */
+typedef struct {
+    ig_scope_t              owner_scope; /* non-null: bind cancellation to this scope instead of current scope */
+    ig_image_load_cancel_fn on_cancel;   /* optional: invoked if owner scope disposes before cb runs */
+} ig_image_load_url_opts_t;
 
 /* Synchronous native decoders (Linux: PNG via libpng16 + optional JPEG/WebP;
  * returns IG_IMAGE_NULL on WebAssembly where decoding is asynchronous).
@@ -31,8 +38,12 @@ ig_image_t ig_image_load_mem(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, ui
  */
 bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud);
+bool ig_image_load_url_async_ex(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                                 const ig_image_load_url_opts_t *opts,
+                                 ig_image_load_cb_t cb, void *ud);
 bool ig_image_load_mem_async(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud);
+uint32_t ig_image_load_active_count(void);
 
 /* Extract a vibrant, WCAG-calibrated accent color (sRGB, alpha=1.0) from raw RGBA8 pixels,
  * ready to pass straight into `ig_set(ctx, accent_sig, col)`.

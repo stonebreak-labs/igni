@@ -1,7 +1,7 @@
 #ifndef IGNI_FLAGSHIP_SITE_COMP_PG_ICONS_H
 #define IGNI_FLAGSHIP_SITE_COMP_PG_ICONS_H
 
-/* ==================== Page 1 Add-On: Circular & Custom-Vector Buttons + 65-Icon Gallery ==================== */
+/* ==================== Page 1 Add-On: Circular & Custom-Vector Buttons + 70-Icon Gallery ==================== */
 
 #include "site_data/site_copy_blob_z.h"
 
@@ -100,10 +100,10 @@ static void cw_btn_m2_custom_vec(ig_ev_t *ev, void *ud) {
 
 static void cw_btn_m2_pick_icon(ig_ev_t *ev, void *ud) {
     cw_icon_cell_ud_t *cu = (cw_icon_cell_ud_t *)ud;
-    if (!cu || !cu->rt || cu->icon_idx >= 65u) return;
+    if (!cu || !cu->rt || cu->icon_idx >= 70u) return;
     const char *iname = SC_GET_ARR(icon_names)[cu->icon_idx];
     ig_clipboard_set(ev->ctx, iname, strlen(iname));
-    ig_sig_fmt(ev->ctx, cu->rt->gallery_status, "Selected #%02u / 65: %s (copied to clipboard)",
+    ig_sig_fmt(ev->ctx, cu->rt->gallery_status, "Selected #%02u / 70: %s (copied to clipboard)",
                (unsigned)(cu->icon_idx + 1u), iname);
 }
 
@@ -118,7 +118,7 @@ static void cw_mount_pg_buttons_m2(ig_ctx_t *ctx, site_app_t *app) {
     rt->liked_sig        = ig_sig_bool(ctx, false);
     rt->like_icon_sig    = ig_sig_i32(ctx, (int32_t)IG_ICON_HEART);
     rt->transport_status = ig_sig_str(ctx, "Ready  |  Track #1  |  Paused  |  Shuffle: ON  |  Favorite: NO");
-    rt->gallery_status   = ig_sig_str(ctx, "Hover any of the 65 built-in 24x24 vector icons for its enum name; click to copy.");
+    rt->gallery_status   = ig_sig_str(ctx, "Hover any of the 70 built-in 24x24 vector icons for its enum name; click to copy.");
 
     CARD(
         .title    = "Circular & Custom-Vector Icon Buttons (IG_BTN_CIRCLE)",
@@ -173,7 +173,7 @@ static void cw_mount_pg_buttons_m2(ig_ctx_t *ctx, site_app_t *app) {
     }
 
     CARD(
-        .title    = "65 Built-In 24x24 Vector Icons Gallery",
+        .title    = "70 Built-In 24x24 Vector Icons Gallery",
         .subtitle = "Pure-math 4x MSAA vector paths cached into GPU triangle batches with zero icon-font or texture bloat.",
         .elev     = IG_ELEV_1,
         .gap      = rem(0.65f)
@@ -181,13 +181,13 @@ static void cw_mount_pg_buttons_m2(ig_ctx_t *ctx, site_app_t *app) {
         TEXT_BIND(rt->gallery_status,
             .role = IG_TYPE_CODE, .fg_tok = IG_TOK_SUCCESS_FG, .wrap = true
         );
-        cw_icon_cell_ud_t *cells = (cw_icon_cell_ud_t *)ig_scope_calloc(ctx, 65u, sizeof(cw_icon_cell_ud_t));
+        cw_icon_cell_ud_t *cells = (cw_icon_cell_ud_t *)ig_scope_calloc(ctx, 70u, sizeof(cw_icon_cell_ud_t));
         GRID(
             .cols = "repeat(auto-fit, minmax(2.75rem, 1fr))",
             .gap  = rem(0.40f)
         ) {
             const char *const *icon_names = (const char *const *)SC_GET_ARR(icon_names);
-            for (uint32_t i = 0u; i < 65u; i++) {
+            for (uint32_t i = 0u; i < 70u; i++) {
                 if (cells) { cells[i].rt = rt; cells[i].icon_idx = i; }
                 ICON_BUTTON(
                     .icon       = (ig_icon_t)(i + 1u),

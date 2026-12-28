@@ -56,6 +56,7 @@ static const ig_core_suite_t k_core_suites[] = {
     { "test-v5-m5-smooth-menus", "test_v5_m5_smooth_menus",  "tests/test_v5_m5_smooth_menus.c",  NULL, NULL,                                  true,  true,  false, false, false },
     { "test-v5-m5-channel",      "test_v5_m5_channel",       "tests/test_v5_m5_channel.c",       NULL, "-D_POSIX_C_SOURCE=200809L -Isrc/core",true,  true,  false, false, false },
     { "test-v5-m5-async-ui",     "test_v5_m5_async_ui",      "tests/test_v5_m5_async_ui.c",      NULL, NULL,                                  true,  true,  false, false, false },
+    { "test-v5-state-store",     "test_v5_state_store",      "tests/test_v5_state_store.c",      NULL, NULL,                                  true,  true,  false, false, false },
     { "test-v5-m5-antislop",     "test_v5_m5_antislop",      "tests/test_v5_m5_antislop.c",      NULL, NULL,                                  false, true,  true,  true,  true  },
     { "test-workbench-shared",   "test_workbench_shared",    "tests/test_workbench_shared.c",    "src/workbench/ig_workbench_ui.c", NULL,     false, false, false, false, false },
     { "test-text-stress",        "test_text_stress_and_lint","tests/test_text_stress_and_lint.c",NULL, NULL,                                  false, false, true,  false, false },
@@ -430,7 +431,7 @@ static void btest_run_explore_site(const ig_bcfg_t *c) {
     bt_build_examples(c, false);
     be_vec_t v = {0};
     be_vec_push_words(&v, "./bin/igni audit --bin ./bin/igni-site --explore --routes");
-    be_vec_push(&v, "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/native-ux-craft,#/docs/custom-components,#/benchmarks,#/studio");
+    be_vec_push(&v, "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/state-management,#/docs/native-ux-craft,#/docs/custom-components,#/benchmarks,#/studio");
     be_vec_push(&v, "--json");
     be_must_run_vec(&v);
     be_vec_free(&v);

@@ -29,6 +29,7 @@ enum {
 typedef uint8_t ig_act_policy_t;
 
 typedef struct ig_action ig_action_t;
+struct ig_toast_mgr;
 
 /* Value-type completion handle safe to pass across worker threads or async timers. */
 typedef struct {
@@ -43,27 +44,32 @@ typedef void (*ig_act_run_fn)(ig_ctx_t *ctx, ig_act_req_t req, const void *arg, 
 typedef void (*ig_act_opt_fn)(ig_ctx_t *ctx, const void *arg, void *ud);
 typedef void (*ig_act_rollback_fn)(ig_ctx_t *ctx, const void *arg, const char *err_msg, void *ud);
 typedef void (*ig_act_done_fn)(ig_ctx_t *ctx, const void *arg, void *ud);
+typedef bool (*ig_act_reconcile_fn)(ig_ctx_t *ctx, void *ud);
 
 typedef struct {
-    ig_act_policy_t    policy;          /* IG_ACT_DROP_WHILE_PENDING (0) default, or SUPERSEDE_LATEST */
-    ig_act_run_fn      run;             /* async mutation runner calling ig_action_resolve/reject */
-    ig_act_opt_fn      optimistic;      /* optional synchronous optimistic state update before run */
-    ig_act_rollback_fn rollback;        /* optional rollback invoked if ig_action_reject fires */
-    ig_act_done_fn     on_done;         /* optional success hook */
-    size_t             arg_size;        /* optional >0: copies arg bytes per flight for safe rollback/done */
-    uint32_t           lease_settle_ms; /* settle window after optimistic/resolve (default 250 ms) */
-    ig_win_t           win;             /* toast target window (falls back to first active window) */
-    const char        *toast_start;     /* optional toast on trigger (fired once per execution token) */
-    const char        *toast_done;      /* optional toast on resolve (fired once per execution token) */
-    const char        *toast_error;     /* optional toast on reject (fired once per execution token) */
-    ig_tone_t          toast_tone;      /* tone for start/done toasts (error always uses IG_TONE_DANGER) */
-    void              *ud;
+    ig_act_policy_t      policy;          /* IG_ACT_DROP_WHILE_PENDING (0) default, or SUPERSEDE_LATEST */
+    ig_act_run_fn        run;             /* async mutation runner calling ig_action_resolve/reject */
+    ig_act_opt_fn        optimistic;      /* optional synchronous optimistic state update before run */
+    ig_act_rollback_fn   rollback;        /* optional rollback invoked if ig_action_reject/timeout fires */
+    ig_act_done_fn       on_done;         /* optional success hook */
+    ig_act_reconcile_fn  reconcile;       /* optional server convergence predicate (ends lease early when true) */
+    size_t               arg_size;        /* optional >0: copies arg bytes per flight for safe rollback/done */
+    uint32_t             lease_settle_ms; /* settle window after optimistic/resolve (default 250 ms) */
+    uint32_t             timeout_ms;      /* optional >0: auto-reject pending flight after timeout_ms */
+    ig_win_t             win;             /* toast target window (falls back to first active window) */
+    struct ig_toast_mgr *toast_mgr;       /* optional explicit toast manager (default: nearest .portal_root) */
+    const char          *toast_start;     /* optional toast on trigger (fired once per execution token) */
+    const char          *toast_done;      /* optional toast on resolve (fired once per execution token) */
+    const char          *toast_error;     /* optional toast on reject (fired once per execution token) */
+    ig_tone_t            toast_tone;      /* tone for start/done toasts (error always uses IG_TONE_DANGER) */
+    void                *ud;
 } ig_action_desc_t;
 
 /* Lifecycle & execution (automatically owned by active ig_scope_t) */
 ig_action_t *ig_action_create(ig_ctx_t *ctx, const ig_action_desc_t *desc);
 bool         ig_action_trigger(ig_ctx_t *ctx, ig_action_t *act, const void *arg);
 void         ig_action_cancel(ig_ctx_t *ctx, ig_action_t *act);
+void         ig_action_clear_lease(ig_ctx_t *ctx, ig_action_t *act);
 
 /* Completion APIs (safe from background threads or synchronously; posts via ig_async_post) */
 bool         ig_action_resolve(ig_act_req_t req);

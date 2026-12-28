@@ -765,6 +765,18 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         { "/examples",         "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("examples",   "ig_chunk_examples_mount")   true  },
         { "/examples/:slug",   "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("examples",   "ig_chunk_examples_mount")   true  },
         { "/docs",             "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs",       "ig_chunk_docs_mount")       true  },
+#ifdef __wasm__
+        { "/docs/async-data",        "Async Data & Networking — Igni " IGNI_VERSION_TAG,           SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/platform-apis",     "GPU Images, Temporal & OS Plumbing — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(docs_mount_section),      SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/canvas-motion",     "2D Canvas, Custom Vectors & Motion — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(docs_mount_section),      SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/native-ux-craft",   "Crafting Tactile Native Interfaces — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(docs_mount_section),      SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/native_ux_craft",   "Crafting Tactile Native Interfaces — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(docs_mount_section),      SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/native-ux",         "Crafting Tactile Native Interfaces — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(docs_mount_section),      SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/ux-craft",          "Crafting Tactile Native Interfaces — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(docs_mount_section),      SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/custom-components", "Authoring Custom Components — Igni " IGNI_VERSION_TAG,       SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/custom_components", "Authoring Custom Components — Igni " IGNI_VERSION_TAG,       SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+        { "/docs/custom-component",  "Authoring Custom Components — Igni " IGNI_VERSION_TAG,       SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs_adv",   "ig_chunk_docs_adv_mount")   true  },
+#endif
         { "/docs/:slug",       "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs",       "ig_chunk_docs_mount")       true  },
         { "/benchmarks",       "Benchmarks — Igni " IGNI_VERSION_TAG,                              SITE_NATIVE_MOUNT(bench_mount_section),      SR_W("benchmarks", "ig_chunk_benchmarks_mount") false },
         { "/studio",           "Agentic Studio — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(studio_mount_section),     SR_W("studio",     "ig_chunk_studio_mount")     false },

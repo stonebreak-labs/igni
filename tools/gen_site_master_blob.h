@@ -394,7 +394,7 @@ static bool emit_native_master_blob(const char *out_dir) {
         "static const char         *s_sc_docs_descs[4];\n"
         "static const char         *s_sc_docs_br[16];\n"
         "static const char         *s_sc_docs_srcs[2];\n"
-        "static const char         *s_sc_icon_names[65];\n"
+        "static const char         *s_sc_icon_names[70];\n"
         "static const char         *s_sc_swamp_lyrics[5][5];\n"
         "static const char         *s_sc_cw_copy[52];\n\n"
         "static inline const char *site_m_str_(const char *st, uint32_t st_len, uint32_t off) {\n"

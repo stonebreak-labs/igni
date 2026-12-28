@@ -20,10 +20,16 @@ ig_perf_stats_t ig_ctx_perf_stats(const ig_ctx_t *ctx) {
     ps = ctx->perf_stats;
     ps.layout_passes        = ctx->layout_stats.layout_pass_count;
     ps.layout_nodes_visited = ctx->layout_stats.total_node_visits;
-    ps.active_frame_cbs     = ctx->frame_subs.alive_count;
-    ps.active_anims         = ctx->anims.active_count;
-    ps.alive_nodes          = ctx->nodes.alive_count;
-    ps.alive_scopes         = ctx->scopes.alive_count;
+    ps.active_frame_cbs       = ctx->frame_subs.alive_count;
+    ps.active_anims           = ctx->anims.active_count;
+    ps.alive_nodes            = ctx->nodes.alive_count;
+    ps.alive_scopes           = ctx->scopes.alive_count;
+    ps.alive_signals          = ctx->sigs.alive_count;
+    ps.alive_effects          = ctx->effs.alive_count;
+    ps.active_list_stores     = ctx->active_list_stores;
+    ps.active_actions_pending = ctx->active_actions_pending;
+    ps.slot_remounts_total    = ctx->slot_remounts_total;
+    ps.slot_remounts_recent   = ctx->slot_remounts_recent;
     return ps;
 }
 

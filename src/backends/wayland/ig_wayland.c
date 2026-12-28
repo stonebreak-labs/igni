@@ -4329,9 +4329,16 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                 }
             }
         }
-        char tail[64];
-        snprintf(tail, sizeof(tail), ",\"layout_passes\":%llu}\n",
-                 (unsigned long long)ls.layout_pass_count);
+        ig_perf_stats_t ps = ig_ctx_perf_stats(ctx);
+        char tail[256];
+        snprintf(tail, sizeof(tail),
+                 ",\"layout_passes\":%llu,\"alive_signals\":%u,\"alive_effects\":%u,"
+                 "\"active_list_stores\":%u,\"active_actions_pending\":%u,"
+                 "\"slot_remounts_total\":%u,\"slot_remounts_recent\":%u}\n",
+                 (unsigned long long)ls.layout_pass_count,
+                 ps.alive_signals, ps.alive_effects,
+                 ps.active_list_stores, ps.active_actions_pending,
+                 ps.slot_remounts_total, ps.slot_remounts_recent);
         ig_str_buf_append_cstr(&resp, tail);
     } else if (strcmp(line, "tree") == 0) {
         ctl_settle_frame(be);
@@ -4403,14 +4410,19 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                    "\"layout_passes\":%llu,\"layout_nodes_visited\":%llu,"
                    "\"paint_dirty_frames\":%llu,\"render_plan_rebuilds\":%llu,"
                    "\"active_frame_cbs\":%u,\"active_anims\":%u,"
-                   "\"alive_nodes\":%u,\"alive_scopes\":%u}\n",
+                   "\"alive_nodes\":%u,\"alive_scopes\":%u,"
+                   "\"alive_signals\":%u,\"alive_effects\":%u,"
+                   "\"active_list_stores\":%u,\"active_actions_pending\":%u,"
+                   "\"slot_remounts_total\":%u,\"slot_remounts_recent\":%u}\n",
                    (unsigned long long)ps.signal_writes, (unsigned long long)ps.effect_runs,
                    ps.effect_max_flush_depth, ps.effect_cycle_trips,
                    (unsigned long long)ps.nodes_created, (unsigned long long)ps.nodes_destroyed,
                    (unsigned long long)ps.scopes_created, (unsigned long long)ps.scopes_disposed,
                    (unsigned long long)ps.layout_passes, (unsigned long long)ps.layout_nodes_visited,
                    (unsigned long long)ps.paint_dirty_frames, (unsigned long long)ps.render_plan_rebuilds,
-                   ps.active_frame_cbs, ps.active_anims, ps.alive_nodes, ps.alive_scopes);
+                   ps.active_frame_cbs, ps.active_anims, ps.alive_nodes, ps.alive_scopes,
+                   ps.alive_signals, ps.alive_effects, ps.active_list_stores, ps.active_actions_pending,
+                   ps.slot_remounts_total, ps.slot_remounts_recent);
     } else if (strcmp(line, "perf reset") == 0) {
         ig_ctx_perf_stats_reset(ctx);
         ig_str_buf_set_cstr(&resp, "{\"ok\":true}\n");

@@ -25,6 +25,7 @@
 #include "../../core/ig_gesture.c"
 #include "../../core/ig_smooth.c"
 #include "../../core/ig_action.c"
+#include "../../core/ig_store.c"
 #include "../../core/ig_shader_transpile.c"
 #include "../../core/ig_shader_playground.c"
 #include "../../core/ig_channel.c"

@@ -84,5 +84,6 @@
 #include "../../core/ig_smooth.c"
 #include "../../core/ig_channel.c"
 #include "../../core/ig_action.c"
+#include "../../core/ig_store.c"
 #endif
 #include "../../core/ig_trace.c"

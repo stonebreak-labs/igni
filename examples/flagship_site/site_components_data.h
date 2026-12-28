@@ -98,7 +98,7 @@ static const site_comp_prop_t g_props_buttons[] = {
     { "variant",            "ig_btn_variant_t",  "IG_BTN_SURFACE",  "SOLID, TINTED, SURFACE, OUTLINE, GHOST, or DANGER." },
     { "shape",              "ig_btn_shape_t",    "IG_BTN_RECT",     "IG_BTN_RECT (rounded rect) or IG_BTN_CIRCLE (pill circle)." },
     { "size_rem / icon_rem","float",             "auto (~52%)",     "Explicit button box diameter and optical 24x24 icon scale in rem." },
-    { "icon / icon_sig",    "ig_icon_t / i32",   "IG_ICON_NONE",    "One of 65 crisp built-in 24x24 vector icons or reactive icon signal." },
+    { "icon / icon_sig",    "ig_icon_t / i32",   "IG_ICON_NONE",    "One of 70 crisp built-in 24x24 vector icons or reactive icon signal." },
     { "on_paint_vec",       "ig_vec_paint_fn",   "NULL",            "Custom 24x24 vector icon painter scaled via IG_STROKE_VIEWBOX." },
     { "active_sig",         "ig_sig_t (bool)",   "IG_SIG_NULL",     "Paint-only active/pressed toggle highlight (0 layout passes)." },
     { "disabled / _sig",    "bool / bool sig",   "false",           "Blocks pointer/keyboard activation and publishes A11Y_DISABLED." },
@@ -352,12 +352,12 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .category     = "Controls & Forms",
         .title        = "Buttons, Icon Buttons & Badges",
         .short_label  = "Buttons & Badges",
-        .subtitle     = "Six semantic button variants, circular & custom-vector icon buttons, 65 built-in 24x24 icons, and reactive badges.",
-        .badge        = "65 Icons",
+        .subtitle     = "Six semantic button variants, circular & custom-vector icon buttons, 70 built-in 24x24 icons, and reactive badges.",
+        .badge        = "70 Icons",
         .overview     = "BUTTON computes foreground ink automatically via ig_wcag_on_color() across every theme preset. "
                         "By default, filled buttons carry Stonebreak tactile elevation (IG_ELEV_1 drop shadow, top specular rim & gloss sheen) and badges carry a subtle top rim; "
                         "pass .flat = true on BUTTON, ICON_BUTTON, or BADGE for a zero-elevation surface (no shadow/rim/sheen, crisp hairline border on TINTED/active controls & badges) suited to dense toolbars and status strips. "
-                        "ICON_BUTTON also supports .shape = IG_BTN_CIRCLE, .size_rem / .icon_rem, custom 24x24 .on_paint_vec callbacks, and 65 built-in vector icons.",
+                        "ICON_BUTTON also supports .shape = IG_BTN_CIRCLE, .size_rem / .icon_rem, custom 24x24 .on_paint_vec callbacks, and 70 built-in vector icons (including paired filled feedback icons HEART/HEART_FILL, PIN/PIN_FILL, THUMB_UP/THUMB_UP_FILL, THUMB_DOWN/THUMB_DOWN_FILL, STAR/STAR_FILL).",
         .code_title   = "components/buttons_example.c",
         .code_snippet =
             "ROW(.gap = rem(0.5f), .wrap = true) {\n"
@@ -743,7 +743,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .short_label  = "Media, Chrome & Charts",
         .subtitle     = "Hover-switch MenuBar, direct-to-metal GPU Image with blurred backdrops, Avatar with fallback & status dot, and multi-series vector Chart.",
         .badge        = "GPU + 4x MSAA",
-        .overview     = "Build full desktop workstations and media apps in pure C11: MenuBar delivers File/Edit/View hover-switching with checkable items, Image renders hardware GPU textures with Contain/Cover/Fill fit and blurred tinted backdrops, Avatar falls back cleanly to WCAG initials or icons, and Chart plots multi-series 4x MSAA line/area/bar graphs with hover crosshairs.",
+        .overview     = "Build full desktop workstations and media apps in pure C11: MenuBar delivers File/Edit/View hover-switching with checkable items, Image renders hardware GPU textures with Contain/Cover/Fill fit, blurred tinted backdrops, and declarative .url / .url_sig context-LRU async loading (.placeholder_skeleton, .fallback_icon, .accent_out_sig), Avatar falls back cleanly to WCAG initials or icons, and Chart plots multi-series 4x MSAA line/area/bar graphs with hover crosshairs.",
         .code_title   = "components/desktop_media_example.c",
         .code_snippet =
             "MENU_BAR(.menus = k_menus, .menu_count = 3u);\n"
@@ -821,7 +821,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
         .short_label  = "Lists & 2D Card Grid",
         .subtitle     = "Multi-slot LIST_ITEM rows with hover-reveal actions, F2/double-click INLINE_EDIT, scoped ig_keymap_t, and 100k-item 2D responsive VGRID.",
         .badge        = "100k 2D Grid",
-        .overview     = "LIST_ITEM composes leading icons/images, auto-ellipsized title/subtitle body columns (min_w = 0), meta text, hover-reveal trailing actions (0 layout shift), and deep-cloned context menus. Pair it with INLINE_EDIT for in-place click/F2 renaming, ig_keymap_t for single-source shortcuts, and VGRID + ig_selection_t for O(visible) 100,000-card responsive grids.",
+        .overview     = "LIST_ITEM composes leading icons/images, auto-ellipsized title/subtitle body columns (min_w = 0), meta text, hover-reveal trailing actions (0 layout shift), and deep-cloned context menus. Pair it with ig_list_store_t + FOR_STORE (IG_STORE_AT / IG_ROW_AT) for zero-remount keyed row reconciliation, INLINE_EDIT for in-place click/F2 renaming, ig_keymap_t for single-source shortcuts, and VGRID + ig_selection_t for O(visible) 100,000-card responsive grids.",
         .code_title   = "components/lists_vgrid_example.c",
         .code_snippet =
             "#include <igni/short.h>\n"

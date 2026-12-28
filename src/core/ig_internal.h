@@ -1045,9 +1045,19 @@ struct ig_ctx {
     bool               (*canvas_touch_hook)(ig_ctx_t *ctx, ig_win_t win, uint8_t kind,
                                             int32_t touch_id, float x, float y, uint64_t time_ms);
 
-    /* Context-level ring of consumed keyed toast IDs (survives window/popout remounts) */
+    /* Context-level ring of consumed keyed toast IDs (survives popout remounts; cleared on hot-reload) */
     uint64_t             consumed_toast_keys[64];
     uint8_t              consumed_toast_head;
+    void                *toast_mgr_head; /* intrusive list of live ig_toast_mgr_t for portal lookup */
+
+    /* Runtime async & store telemetry counters (0 B hot_slab growth; used by igni ctl state) */
+    uint32_t             active_actions_pending;
+    uint32_t             active_resources_loading;
+    uint32_t             active_list_stores;
+    uint32_t             active_url_images_loading;
+    uint32_t             slot_remounts_total;
+    uint32_t             slot_remounts_recent;
+    uint64_t             slot_remount_window_ms;
 
     /* Context-wide deterministic network chaos config (ig_channel.c, 0 B hot_slab growth) */
     ig_chaos_cfg_t      chaos_cfg;
