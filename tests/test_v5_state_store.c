@@ -187,6 +187,22 @@ int main(void) {
         CHECK(lud.mount_count == 3, "0 remounts on identical snapshot");
         CHECK(lud.title_fx_runs == prev_fx, "0 row effect reruns on identical snapshot");
 
+        /* Pure reorder (same count, identical row bytes) -> must bump order_ver_sig & reorder DOM with 0 remounts */
+        int32_t ord_before = ig_sig_get_i32(ctx, ig_list_store_order_sig(st));
+        int prev_fx_reord = lud.title_fx_runs;
+        const char *j_pure_reord = "["
+            "{\"id\":\"b\",\"title\":\"Beta\",\"plays\":20,\"pinned\":false},"
+            "{\"id\":\"a\",\"title\":\"Alpha\",\"plays\":10,\"pinned\":false},"
+            "{\"id\":\"c\",\"title\":\"Gamma\",\"plays\":30,\"pinned\":true}"
+        "]";
+        bool ch_reord = ig_list_store_reconcile_json(ctx, st, ig_json_parse_cstr(j_pure_reord), track_parse_json, NULL);
+        CHECK(ch_reord, "pure reorder reports changed");
+        CHECK(ig_sig_get_i32(ctx, ig_list_store_order_sig(st)) == ord_before + 1, "pure reorder bumps order_ver_sig");
+        CHECK(lud.mount_count == 3, "0 remounts on pure reorder");
+        CHECK(lud.title_fx_runs == prev_fx_reord, "0 row effect reruns on pure reorder");
+        CHECK(ig_store_row_index(ctx, lud.rows[0]) == 1, "row a live index moved from 0 to 1");
+        CHECK(ig_store_row_index(ctx, lud.rows[1]) == 0, "row b live index moved from 1 to 0");
+
         /* Mutate row 'b' in place + reorder 'c' ahead of 'b' -> 0 remounts! */
         const char *j2 = "["
             "{\"id\":\"a\",\"title\":\"Alpha\",\"plays\":10,\"pinned\":false},"

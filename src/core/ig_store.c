@@ -202,7 +202,10 @@ bool ig_list_store_reconcile(ig_ctx_t *ctx, ig_list_store_t *s, const void *item
         int32_t old_idx = store_find_key_idx_(s->keys, s->count, k);
         if (old_idx >= 0 && used && !used[old_idx]) {
             used[old_idx] = 1u;
-            if ((uint32_t)old_idx != i) order_changed = true;
+            if ((uint32_t)old_idx != i) {
+                order_changed = true;
+                any_changed   = true;
+            }
             nsc[i]  = s->row_scopes[old_idx];
             nsig[i] = s->row_ver_sigs[old_idx];
             const uint8_t *old_elem = s->data + (size_t)old_idx * es;
