@@ -284,8 +284,9 @@ static void sb_mount_disc_wheel(ig_ctx_t *_ig_ctx, sb_client_t *c, sb_ui_ctx_t *
     ROW(.gap = rem(0.45f), .align_x = IG_CENTER, .align_y = IG_CENTER) {
         for (int i = 0; i < SB_DISC_SLOTS; i++) {
             sb_disc_ud_t *du = (sb_disc_ud_t *)ig_scope_alloc(_ig_ctx, sizeof(*du)); du->c = c; du->slot = i;
-            bool ctr = (i == 2); float s = k_sz[i], inner = ctr ? (s - 0.34f) : (s - 0.08f);
-            BOX(.w = rem(s), .h = rem(s), .radius_rem = s * 0.5f, .bg_tok = IG_TOK_NONE, .border_w = ctr ? 0.0f : 1.0f, .border_tok = IG_TOK_BORDER_SUBTLE,
+            bool ctr = (i == 2); float s = k_sz[i];
+            BOX(.w = rem(s), .h = rem(s), .no_shrink = true, .show_from_bp = (i == 0 || i == 4) ? IG_FROM_BP(IG_BP_SM) : 0u,
+                .pad = pad_rem(ctr ? 0.17f : 0.04f), .radius_rem = s * 0.5f, .bg_tok = IG_TOK_NONE, .border_w = ctr ? 0.0f : 1.0f, .border_tok = IG_TOK_BORDER_SUBTLE,
                 .opacity = k_op[i], .align_x = IG_CENTER, .align_y = IG_CENTER, .interactive = true, .role = IG_A11Y_ROLE_GROUP, .cursor = IG_CURSOR_POINTER,
                 .a11y_label = k_al[i], .on_click = ctr ? sb_on_play : sb_on_disc_click, .ud = ctr ? (void *)c : (void *)du) {
                 ig_node_t dn = ig_builder_parent(_ig_ctx);
@@ -294,14 +295,14 @@ static void sb_mount_disc_wheel(ig_ctx_t *_ig_ctx, sb_client_t *c, sb_ui_ctx_t *
                 if (ctr) {
                     BOX(.pos = IG_POS_ABSOLUTE, .inset = SB_INSET0, .align_x = IG_CENTER, .align_y = IG_CENTER, .pointer_events = IG_PE_NONE) { PROGRESS_RING(.value = c->sig_progress.sig, .size_rem = s, .stroke_px = 2.0f, .tone = IG_TONE_ACCENT); }
                 }
-                BOX(.w = rem(inner), .h = rem(inner), .radius_rem = inner * 0.5f, .align_x = IG_CENTER, .align_y = IG_CENTER, .pointer_events = IG_PE_NONE) {
+                BOX(.w = pct(100.0f), .h = pct(100.0f), .radius_rem = s * 0.5f, .align_x = IG_CENTER, .align_y = IG_CENTER, .pointer_events = IG_PE_NONE) {
                     if (ctr) {
                         u->spin_disc = ig_builder_parent(_ig_ctx);
                         ig_affine2d_t tf = ig_affine_identity(); tf.rot_rad = u->spin_rad;
                         ig_node_set_transform(_ig_ctx, u->spin_disc, tf);
                         ig_on_cleanup(_ig_ctx, sb_spin_unmount, u);
                     }
-                    IMAGE(0u, .image_sig = c->sig_disc_img[i].sig, .w = rem(inner), .h = rem(inner), .radius_rem = inner * 0.5f, .fit = IG_FIT_COVER, .decorative = true, .pointer_events = IG_PE_NONE);
+                    IMAGE(0u, .image_sig = c->sig_disc_img[i].sig, .w = pct(100.0f), .h = pct(100.0f), .radius_rem = s * 0.5f, .fit = IG_FIT_COVER, .decorative = true, .pointer_events = IG_PE_NONE);
                     BOX(.pos = IG_POS_ABSOLUTE, .inset = SB_INSET0, .align_x = IG_CENTER, .align_y = IG_CENTER, .pointer_events = IG_PE_NONE) {
                         BOX(.w = rem(ctr ? 0.58f : 0.44f), .h = rem(ctr ? 0.58f : 0.44f), .radius_rem = 0.5f, .bg_tok = IG_TOK_SURFACE_BASE, .border_w = 1.0f, .border_tok = IG_TOK_BORDER_SUBTLE, .pointer_events = IG_PE_NONE) {}
                     }
@@ -473,7 +474,7 @@ static void sb_mount_controls(ig_ctx_t *_ig_ctx, sb_client_t *c) {
         }
     }
     /* Hero Transport Bar */
-    ROW(.w = pct(100.0f), .gap = rem(0.68f), .align_x = IG_CENTER, .align_y = IG_CENTER) {
+    ROW(.w = pct(100.0f), .gap = rem(0.45f), .wrap = true, .align_x = IG_CENTER, .align_y = IG_CENTER) {
         ICON_BUTTON(.icon = IG_ICON_SHUFFLE,   .variant = IG_BTN_GHOST, .flat = true, .shape = IG_BTN_CIRCLE, .size_rem = 1.9f, .icon_rem = 0.92f,
                     .tone_sig = c->sig_shuffle_tone.sig, .active_sig = c->sig_shuffle.sig, .a11y_label = "Shuffle", .tooltip = "Shuffle (S)", .action = c->act_shuffle);
         ICON_BUTTON(.icon = IG_ICON_SKIP_PREV, .variant = IG_BTN_GHOST, .flat = true, .shape = IG_BTN_CIRCLE, .size_rem = 2.05f, .icon_rem = 1.02f, .a11y_label = "Previous track", .on_click = sb_on_prev, .ud = c);
@@ -496,7 +497,7 @@ static void sb_mount_controls(ig_ctx_t *_ig_ctx, sb_client_t *c) {
         }
     }
     /* Footer Quick-Action Strip (tightly centered, matching QML MiniPlayer) */
-    ROW(.w = pct(100.0f), .gap = rem(0.38f), .align_x = IG_CENTER, .align_y = IG_CENTER) {
+    ROW(.w = pct(100.0f), .gap = rem(0.38f), .wrap = true, .align_x = IG_CENTER, .align_y = IG_CENTER) {
         ig_node_set_user_id(_ig_ctx, ig_builder_parent(_ig_ctx), ig_hash_str("SbMiniDock"));
         ICON_BUTTON(.icon = IG_ICON_MENU,      .variant = IG_BTN_TINTED, .tone = IG_TONE_ACCENT, .shape = IG_BTN_CIRCLE, .size_rem = 1.85f, .icon_rem = 0.9f,
                     .active_sig = c->sig_pill_library.sig, .a11y_label = "Library", .tooltip = "Studio Library",   .on_click = sb_on_studio, .ud = c);

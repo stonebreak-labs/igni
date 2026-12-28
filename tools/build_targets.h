@@ -414,17 +414,20 @@ static void bt_build_core_shards(const ig_bcfg_t *c, const char *cc, const char 
     be_vec_push(&fl, "-Iinclude");
     be_vec_push(&fl, "-Iinclude/igni/core");
 
-    char objs_buf[IG_CORE_SHARD_COUNT][BE_PATH_MAX];
-    const char *objs[IG_CORE_SHARD_COUNT];
+    char objs_buf[IG_CORE_SHARD_COUNT + 1][BE_PATH_MAX];
+    const char *objs[IG_CORE_SHARD_COUNT + 1];
     be_pool_t pool = {0};
     for (int i = 0; i < IG_CORE_SHARD_COUNT; i++) {
         snprintf(objs_buf[i], sizeof(objs_buf[i]), "%s/ig_core_u%d.o", dir, i);
         objs[i] = objs_buf[i];
         bt_queue_compile(&pool, cc, &fl, k_core_shards[i], objs[i], NULL, 0u, NULL);
     }
+    snprintf(objs_buf[IG_CORE_SHARD_COUNT], sizeof(objs_buf[IG_CORE_SHARD_COUNT]), "%s/ig_image_url_stub.o", dir);
+    objs[IG_CORE_SHARD_COUNT] = objs_buf[IG_CORE_SHARD_COUNT];
+    bt_queue_compile(&pool, cc, &fl, "src/core/ig_image_url_stub.c", objs[IG_CORE_SHARD_COUNT], NULL, 0u, NULL);
     be_pool_run(&pool);
     be_vec_free(&fl);
-    if (archive_out) bt_ar_rcs(archive_out, objs, IG_CORE_SHARD_COUNT);
+    if (archive_out) bt_ar_rcs(archive_out, objs, IG_CORE_SHARD_COUNT + 1);
     (void)c;
 }
 
@@ -507,14 +510,23 @@ static void bt_build_native_lib(const ig_bcfg_t *c) {
 
     char core_objs[IG_CORE_SHARD_COUNT][BE_PATH_MAX];
     const char *full_members[3 + IG_CORE_SHARD_COUNT];
+    const char *full_deps[4 + IG_CORE_SHARD_COUNT];
     full_members[0] = nat_o;
     full_members[1] = ast_o;
     full_members[2] = img_o;
+    full_deps[0] = nat_o;
+    full_deps[1] = ast_o;
+    full_deps[2] = img_o;
     for (int i = 0; i < IG_CORE_SHARD_COUNT; i++) {
         snprintf(core_objs[i], sizeof(core_objs[i]), "build/%s/ig_core_u%d.o", c->cc_tag, i);
         full_members[3 + i] = core_objs[i];
+        full_deps[3 + i]    = core_objs[i];
     }
-    bt_ar_rcs("build/libigni.a", full_members, 3u + IG_CORE_SHARD_COUNT);
+    full_deps[3 + IG_CORE_SHARD_COUNT] = "build/libigni_core.a";
+    if (be_needs_rebuild("build/libigni.a", full_deps, 4u + IG_CORE_SHARD_COUNT, NULL)) {
+        unlink("build/libigni.a");
+        bt_ar_rcs("build/libigni.a", full_members, 3u + IG_CORE_SHARD_COUNT);
+    }
 }
 
 static void bt_build_asan_native(const ig_bcfg_t *c) {

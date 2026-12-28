@@ -84,7 +84,7 @@ jobs:
           test -f site/.nojekyll
           test -s site/index.html
           test -s site/igni_host.js
-          for chunk in manifesto components examples docs benchmarks studio shader_pg ai_chat v5_comp; do
+          for chunk in manifesto components examples ex_music docs docs_adv benchmarks studio shader_pg ai_chat v5_comp; do
             test -s "site/chunks/igni_site_${chunk}.wasm"
           done
           ./bin/check_sdk_drift --check-wasm-chunks
@@ -225,10 +225,17 @@ jobs:
           DL_BASE="https://github.com/${REPO}/releases/download/${TAG}"
 
           cat > release_notes.md <<EOF
-          **Modern UI. Native speed. Zero deps.** 65 retained components, 65 built-in vector icons, 19-Chapter Docs — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
+          **Modern UI. Native speed. Zero deps.** 66 retained components, 70 built-in vector icons, 20-Chapter Docs, and 950 API symbols — compiles in milliseconds, updates in nanoseconds, ships smaller than a JPEG.
+
+          ### Highlights in \`${TAG}\`
+          - **SolidJS-Style State Management & Wire Sync:** Keyed reactive \`ig_list_store_t\` + \`FOR_STORE\` row binding, 10 derived \`MEMO_*\` combinators, direct JSON-to-signal \`ig_sig_sync_*\`, portal-aware optimistic \`ACTION\` leases, and declarative \`IMAGE(.url_sig)\` with a 128-slot context GPU LRU + \`ig_image_register_url_alias()\`.
+          - **Zero-Boilerplate Declarative C11 & Custom Components:** Flattened \`BOX\` specs (\`4 B\` \`ig_len_t\`), strict \`-Wpedantic\` \`COMPONENT\` / slotted \`CONTAINER\` builders, \`IG_POS_STICKY\`, declarative \`.interactive\` / \`.hover_lift_px\` / \`.press_scale\` / \`.show_on_parent_hover\`, scoped \`ig_keymap_t\`, and 144 Hz spring & FLIP transitions.
+          - **Async UI, Wire Channels, 2D Canvas & Shaders:** \`RESOURCE_VIEW\` with world-space GPU shimmer skeletons, \`ig_channel_t\` with recorded-trace chaos replay, \`ig_smooth.h\`, immediate-inside-retained \`CANVAS_2D\` with pan/zoom, \`VGRID\`, \`LIST_ITEM\`, \`INLINE_EDIT\`, \`IG_SLIDER_SLIM\`, 70 icons, and dual-texture \`u_image_b\` custom shaders.
+          - **Editorial Typography, Auto LCD/OLED Subpixel & Live Wayland GPU Hot-Swap:** Spacing-locked 4-phase CIE L* text with automatic Wayland 3× LCD RGB/BGR (\`dualSrcBlend\`) & OLED 0-LSB grayscale, \`ARC_TEXT\`, multi-script fallback + RGBA8 Color Emoji, Wayland \`zwp_text_input_v3\` IME, 360 Hz vblank pacing, \`fit_content_h/w\` popouts, and live mid-session \`VkDevice\` hot-swap.
+          - **TOON-First 15-Command CLI, Pure-C11 Parallel Build Driver & Perf-Smell Gates:** Clean-slate parallel \`build.c\` driver, static C11 call/signal/ref analysis in \`igni index\`, \`igni check\` live-tick/async-chaos/render-loop gates, \`igni ctl state|perf|diagnose\`, 5 production blueprints, and the verbatim Ogreland Swampbox desktop UI running live in WebAssembly at \`#/examples/music-player\`.
 
           ### Live WebAssembly Site (GitHub Pages)
-          - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[19-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
+          - **[Interactive Demo & Home](${SITE_URL}/)** · **[Live C11 Studio](${SITE_URL}/#/studio)** · **[Swampbox Music Player](${SITE_URL}/#/examples/music-player)** · **[20-Chapter Docs & API Reference](${SITE_URL}/#/docs)** · **[Live Benchmarks](${SITE_URL}/#/benchmarks)**
 
           ### Downloads
 

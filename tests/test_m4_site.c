@@ -423,8 +423,8 @@ static void test_schema_catalog(void) {
               strstr(sr.out, "IG_PRESET_WARM_PAPER") != NULL,
               "schema exposes all 4 curated theme presets");
 
-        /* Verify all 20 runtime WCAG 2.2 AA & geometric audit rules */
-        CHECK(strstr(sr.out, "\"audit_rule_count\": 20") != NULL &&
+        /* Verify all 21 runtime WCAG 2.2 AA & geometric audit rules */
+        CHECK(strstr(sr.out, "\"audit_rule_count\": 21") != NULL &&
               strstr(sr.out, "\"FORM_LABEL_UNBOUND\"") != NULL &&
               strstr(sr.out, "\"IMAGE_ALT_MISSING\"") != NULL &&
               strstr(sr.out, "\"OVERFLOW_X\"") != NULL &&
@@ -1578,28 +1578,24 @@ static void test_examples_showcase_journeys(void) {
         "assert-visible \"2 Apps Saving Gaming GPU\"; "
         "assert-audit; "
         "route \"#/examples/music-player\"; "
-        "assert-visible \"MUSIC PLAYER\"; "
-        "assert-visible \"Midnight Crystal Reverie\"; "
-        "click-label \"Select next disc in CD wheel\"; "
-        "assert-visible \"Obsidian Drift\"; "
-        "click-label \"Select previous disc in CD wheel\"; "
-        "assert-visible \"Midnight Crystal Reverie\"; "
-        "click-label \"Toggle EQ equalizer drawer\"; "
-        "assert-visible \"3-Band Parametric EQ\"; "
-        "click-label \"Set EQ preset Warm\"; "
+        "assert-visible \"SWAMPBOX\"; "
+        "assert-visible \"Phantom Days\"; "
+        "click-label \"Next track disc\"; "
+        "click-label \"Previous track disc\"; "
+        "assert-visible \"Phantom Days\"; "
+        "click-label --exact \"EQ\"; "
+        "assert-visible \"Equalizer\"; "
+        "click-label --exact \"Bass\"; "
         "assert-audit; "
-        "key Escape; "
-        "click-label \"Toggle Play Queue drawer\"; "
-        "assert-visible \"Play Queue\"; "
-        "key Escape; "
-        "click-label \"Toggle Synced Lyrics drawer\"; "
-        "assert-visible \"Synced Lyrics\"; "
-        "click-label \"Seek to lyric line 4\"; "
-        "assert-visible \"2:42\"; "
-        "key Escape; "
-        "click-label \"Play or pause music playback\"; "
+        "click-label --exact \"Queue\"; "
+        "assert-visible \"Up Next\"; "
+        "assert-audit; "
+        "click-label --exact \"Lyrics\"; "
+        "assert-visible \"Lyrics\"; "
+        "assert-audit; "
+        "click-label \"Play or pause\"; "
         "wait 360; "
-        "click-label \"Play or pause music playback\"; "
+        "click-label \"Play or pause\"; "
         "assert-audit",
         NULL
     };
@@ -1918,7 +1914,7 @@ static void test_round4_ux_regressions(void) {
             "--bin", "./bin/igni-site",
             "--size", "310x620",
             "--route", "#/examples/music-player",
-            "--cmd", "scroll-to-label \"Play or pause music playback\"; assert-visible \"Play or pause music playback\"; assert-audit",
+            "--cmd", "scroll-to-label \"Play or pause\"; assert-visible \"Play or pause\"; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
@@ -1935,7 +1931,7 @@ static void test_round4_ux_regressions(void) {
             "--route", "#/examples/music-player",
             "--cmd",
             "font 30; assert-audit; "
-            "font 15; click-label \"Toggle EQ equalizer drawer\"; assert-visible \"3-Band Parametric EQ\"; assert-audit; key Escape; assert-audit",
+            "font 15; click-label --exact \"EQ\"; assert-visible \"Equalizer\"; assert-audit; click-label --exact \"EQ\"; assert-audit",
             NULL
         };
         proc_res_t r = run_exec_capture(argv);
@@ -2318,7 +2314,7 @@ static void test_docs_quickdoc_and_api_reference(void) {
             "assert-visible \"Quick Start & Your First App\"; "
             "assert-audit; "
             /* Click the inline clickable API symbol ig_scope_alloc() inside rendered intro prose */
-            "click 900 284; "
+            "click 1040 264; "
             "assert-visible \"Quick API Documentation\"; "
             "assert-visible \"void *ig_scope_alloc(ig_ctx_t *ctx, size_t size)\"; "
             "assert-visible \"PARAMETERS\"; "
@@ -2333,9 +2329,9 @@ static void test_docs_quickdoc_and_api_reference(void) {
             "assert-visible \"C11 API Reference\"; "
             "assert-visible \"Showing 1 of " IG_BENCH_API_SYM_COUNT_STR " symbols\"; "
             "assert-audit; "
-            /* Clear filter -> verify full symbol catalog */
+            /* Clear filter -> verify full symbol catalog progressive first page */
             "click-label \"Clear API search filter\"; "
-            "assert-visible \"Showing " IG_BENCH_API_SYM_COUNT_STR " of " IG_BENCH_API_SYM_COUNT_STR " symbols\"; "
+            "assert-visible \"Showing 24 of " IG_BENCH_API_SYM_COUNT_STR " symbols\"; "
             "assert-audit; "
             /* Filter by category chip */
             "click-label --exact \"Signals\"; "

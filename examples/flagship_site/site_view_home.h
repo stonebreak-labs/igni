@@ -352,7 +352,7 @@ static SITE_NOINLINE void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app,
                 const char *const *k_igni_desc = (const char *const *)SC_GET_ARR(home_cli_desc);
                 for (uint32_t i = 0u; i < (uint32_t)IG_BENCH_TOOL_COUNT; i++) {
                     ig_node_t pill = ig_build_box(ctx, &(const ig_box_t){
-                        .align_y = IG_CENTER, .min_h = ig_rem(1.75f),
+                        .align_y = IG_CENTER, .min_h = ig_rem(2.0f),
                         .pad = ig_pad_xy_rem(0.55f, 0.24f), .max_w = ig_pct(100.0f),
                         .bg_tok = IG_TOK_SURFACE_BASE, .hover_bg_tok = IG_TOK_SURFACE_ELEVATED,
                         .interactive = true, .border_tok = IG_TOK_BORDER_SUBTLE,

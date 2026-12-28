@@ -23,7 +23,7 @@ static inline void site_mount_chunk_loading(ig_ctx_t *ctx, ig_node_t parent, voi
             }) {
                 IG_TEXT("Loading route module...", &(const ig_text_t){
                     .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
-                    .fg_tok = IG_TOK_FG_PRIMARY, .non_selectable = true
+                    .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true
                 });
                 IG_SKELETON(&(const ig_skeleton_t){
                     .kind = IG_SKELETON_RECT, .w = ig_pct(100.0f), .h = ig_rem(3.5f), .radius_rem = 0.45f,

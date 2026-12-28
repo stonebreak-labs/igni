@@ -25,7 +25,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-components",
       "displayName": "Igni Components",
-      "description": "Composition playbook for all 65 retained pure-C11 Igni components and 65 built-in vector icons including IG_RESOURCE_VIEW, IG_ACTION optimistic mutations, ig_channel_t wire channels, ig_smooth.h, ig_toast_push_keyed, IG_ARC_TEXT, IG_CANVAS_2D, IG_VGRID, IG_LIST_ITEM, IG_INLINE_EDIT, IG_DATA_GRID, IG_PROSE, IG_TEXTAREA, IG_CODE_EDITOR, IG_ROUTER, overlays, IG_SHADER_PLAYGROUND, AI & Agent chat primitives, signal bindings, scope ownership safety, and WCAG/keyboard contracts.",
+      "description": "Composition playbook for all 66 retained pure-C11 Igni components and 70 built-in vector icons including FOR_STORE keyed list stores, MEMO_* combinators, ig_sig_sync_*, IG_RESOURCE_VIEW, portal-aware IG_ACTION optimistic mutations, declarative IMAGE(.url_sig) + ig_image_register_url_alias(), ig_channel_t wire channels, ig_smooth.h, ig_toast_push_keyed, IG_ARC_TEXT, IG_CANVAS_2D, IG_VGRID, IG_LIST_ITEM, IG_INLINE_EDIT, IG_DATA_GRID, IG_PROSE, IG_TEXTAREA, IG_CODE_EDITOR, IG_ROUTER, overlays, IG_SHADER_PLAYGROUND, AI & Agent chat primitives, signal bindings, scope ownership safety, and WCAG/keyboard contracts.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-components/SKILL.md",
       "representativeQueries": [
@@ -51,7 +51,7 @@
     {
       "identifier": "urn:air:igni.stonebreak.dev:skill:igni-testing",
       "displayName": "Igni Testing",
-      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook enforcing the single-production ig_channel_t trace/chaos replay law (zero demo_mode), mandatory --ref visual diffing when refs/ exists, deep call-graph anti-slop igni lint, and one-shot igni check (live-tick click stability, async chaos / menu-toggle / double-click idempotency / reopen toast-replay / 30 Hz shader temporal-jitter gates, rendered-pixel contrast audit, --stress-text & Contact-Sheet PNG), igni workbench --detach, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl, igni learn, and igni doctor --wasm.",
+      "description": "Zero-browser, zero-Python pure-C11 testing and verification playbook enforcing the single-production ig_channel_t trace/chaos replay law (zero demo_mode), mandatory --ref visual diffing when refs/ exists, deep call-graph anti-slop & state-hygiene igni lint, igni ctl state|perf|diagnose, and one-shot igni check (live-tick click stability, async chaos / render-loop perf-smell / menu-toggle / double-click idempotency / reopen toast-replay / 30 Hz shader temporal-jitter gates, rendered-pixel contrast audit, --stress-text & Contact-Sheet PNG), igni workbench --detach, multi-DPI and WASM igni verify, igni audit --explore, Playwright-grade igni ctl, igni learn, and igni doctor --wasm.",
       "type": "application/agent-skills+md",
       "url": "https://raw.githubusercontent.com/stonebreak-labs/igni/main/skills/igni-testing/SKILL.md",
       "representativeQueries": [

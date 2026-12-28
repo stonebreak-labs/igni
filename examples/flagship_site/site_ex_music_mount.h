@@ -85,7 +85,7 @@ static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                        .variant = IG_BTN_OUTLINE, .a11y_label = "Open Swampbox Command Palette",
                        .on_click = ex_swamp_open_palette_cb, .ud = h);
                 ROW(.show_from_bp = IG_FROM_BP(IG_BP_MD), .gap = rem(0.35f), .align_y = IG_CENTER) {
-                    TEXT("Space Play · L Like · E EQ · Q Queue · : Commands",
+                    TEXT("Space Play · L Like · E EQ · Q Queue · / Search",
                          .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY);
                 }
             }

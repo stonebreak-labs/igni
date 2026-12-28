@@ -255,7 +255,8 @@ static void run_target(const ig_bcfg_t *c, const char *t) {
             "test-v5-m3-arctext", "test-v5-m3-typography", "test-v5-m3-oled-text",
             "test-v5-m3-input", "test-v5-m4-lint", "test-v5-m4-wb", "test-v5-m4-check",
             "test-v5-m4-blueprints", "test-v5-m5-smooth-menus", "test-v5-m5-channel",
-            "test-v5-m5-async-ui", "test-v5-m5-antislop", "test-input-overflow",
+            "test-v5-m5-async-ui", "test-v5-state-store", "test-v5-m5-antislop",
+            "test-input-overflow",
             "test-workbench-shared", "test-m4", "test-m10", "test-igni-index",
             "check-drift", "check-explore", "wasm"
         };
@@ -281,7 +282,7 @@ static void run_target(const ig_bcfg_t *c, const char *t) {
              "  all          Full SDK: core + native + tools + examples + FatLTO libigni_release.a + pkgconfig\n"
              "  tools        Unified bin/igni CLI + bin/gen_api_docs\n"
              "  musl-tools   Static 0-dep bin/musl/igni (<= 619,520 B)\n"
-             "  wasm         Core WASM + hello + m2/m3 + Flagship Site + 9 lazy chunks + studio-sdk\n"
+             "  wasm         Core WASM + hello + m2/m3 + Flagship Site + 11 lazy chunks + studio-sdk\n"
              "  release      Stripped -Oz -flto native binaries (bin/release/igni-{hello,notes,sysmon,site})\n"
              "  install      Stage full SDK (PREFIX=/usr/local DESTDIR=...)\n"
              "  check-fast   All dev core/native/v0.5 suites + bench-m1 + lint + check-drift + 40-case site matrix\n"

@@ -109,7 +109,7 @@ static const char k_bp_ai_src[] =
     "\n"
     "static void on_send_req(ig_ctx_t *ctx, ig_agent_t *ag, uint64_t req_tok,\n"
     "                        const char *ep, const char *model, const char *body, size_t len, void *ud) {\n"
-    "    (void)ep; (void)model; (void)len;\n"
+    "    (void)ag; (void)ep; (void)model; (void)len;\n"
     "    ai_app_t *s = (ai_app_t *)ud;\n"
     "    stop_stream(s);\n"
     "    bool follow = (body && strstr(body, \"\\\"role\\\":\\\"tool\\\"\") != NULL);\n"

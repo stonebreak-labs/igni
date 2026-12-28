@@ -135,7 +135,7 @@ APP_MAIN(.title = "Igni", .default_w = 480.0f, .default_h = 320.0f, .on_mount = 
 Additional repo build targets:
 
 ```bash
-make release          # Stripped native Linux binaries (345 KB Hello, 1.4 MB Site)
+make release          # Stripped native Linux binaries (353 KB Hello, 1.56 MB Site)
 make wasm             # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
 make musl-tools       # Static zero-dependency CLI -> bin/musl/igni (674 KB)
 ```
@@ -145,7 +145,7 @@ make musl-tools       # Static zero-dependency CLI -> bin/musl/igni (674 KB)
 
 Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-craft](skills/igni-craft/SKILL.md)** — Golden 3-command agent loop (`index -> build -> check`), `igni workbench`-first live dev, clean-code hygiene (`--strict-hygiene`), reactive signals, `rem` layout, portal containment, WCAG 2.2 AA+, spacing-locked 4-phase LCD/OLED physical-pixel typography
-- **[igni-components](skills/igni-components/SKILL.md)** — all 66 widgets and 65 icons (including declarative `RESOURCE_VIEW`, scope-owned `ACTION` mutations, `ig_channel_t`, `ig_json.h`, `ig_smooth.h`, curved text, virtualized grids, 2D canvas, auto WASM chunks, live shaders, and AI chat contracts)
+- **[igni-components](skills/igni-components/SKILL.md)** — all 66 widgets and 70 icons (including keyed `FOR_STORE` list stores, `MEMO_*` combinators, declarative `RESOURCE_VIEW`, scope-owned `ACTION` mutations, `ig_channel_t`, `ig_json.h`, `ig_smooth.h`, curved text, virtualized grids, 2D canvas, auto WASM chunks, live shaders, and AI chat contracts)
 - **[igni-shaders](skills/igni-shaders/SKILL.md)** — single-source GLSL 450 shaders (`igni shader`), portable ABI (`SH001..SH011`), `ig_smooth.h` monotonic phase integration, linear-light craft, DRS & GPU tiering
 - **[igni-testing](skills/igni-testing/SKILL.md)** — one-command `igni check --stress-text` + Contact-Sheet PNG, `--strict-hygiene`, `verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
@@ -197,19 +197,19 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk
 <a id="benchmarks"></a>
 ## 📊 Performance & Footprint
 
-Measured on **AMD Ryzen 9 8940HX**, Clang `-O3 -flto` release engine, Linux `x86_64` via `make update-benchmarks` (`8a7d16c`, `2026-12-27`).
+Measured on **AMD Ryzen 9 8940HX**, Clang `-O3 -flto` release engine, Linux `x86_64` via `make update-benchmarks` (`v0.5.0`, `2026-12-28`).
 
 | Metric | Measured | Notes |
 | :--- | :---: | :--- |
-| **100,000-Node SoA Mount** | `11.4 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
-| **Full 100,000-Node Layout Solve** | `3.3 ms` | Flexbox, Wrap, CSS Grid & intrinsic caches |
-| **Paint-Only Signal Update (100k tree)** | `38 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
+| **100,000-Node SoA Mount** | `11.8 ms` | `25.6 MB` live RAM (`268.5 B/node`) |
+| **Full 100,000-Node Layout Solve** | `3.0 ms` | Flexbox, Wrap, CSS Grid & intrinsic caches |
+| **Paint-Only Signal Update (100k tree)** | `26 ns` | `0` layout passes (`IG_DIRTY_PAINT` only) |
 | **Dirty-Subtree Layout (100k tree)** | `0.03 ms` | `3` nodes visited via intrinsic measure cache |
-| **100,000-Row Virtualized Scroll** | `3.18 µs/frame` | `O(visible)`, `27` row scopes mounted |
-| **Render Plan Compile (243 nodes)** | `7.3 µs` | Cached vectors & layout-time text prewrap |
-| **Headless Core WASM** | `67 KB` (`29 KB` Br) | Freestanding `wasm32`, `-nostdlib` + `wasm-opt` |
-| **Hello App (WASM)** | `205.7 KB` (`89 KB` Br) | Freestanding `wasm32` (`95 KB` gz; lazy WebGPU host JS + shaders) |
-| **Minimal App / Hello (Native Linux)** | `289 KB` / `350 KB` | Stripped FatLTO `libigni_release.a` + Wayland + Vulkan (`351 KB` consumer `--release`) |
+| **100,000-Row Virtualized Scroll** | `3.30 µs/frame` | `O(visible)`, `27` row scopes mounted |
+| **Render Plan Compile (243 nodes)** | `7.1 µs` | Cached vectors & layout-time text prewrap |
+| **Headless Core WASM** | `69 KB` (`30 KB` Br) | Freestanding `wasm32`, `-nostdlib` + `wasm-opt` |
+| **Hello App (WASM)** | `208 KB` (`96 KB` gz) | Freestanding `wasm32` (lazy WebGPU host JS + shaders) |
+| **Minimal App / Hello (Native Linux)** | `289 KB` / `353 KB` | Stripped FatLTO `libigni_release.a` + Wayland + Vulkan (`354 KB` consumer `--release`) |
 | **Static `igni` CLI (`musl`)** | `674 KB` | All 14 headless static-analysis, build, run, check, dev, shader, audit & test tools (`0` `.so` deps; native `bin/igni` adds `workbench` for 15) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser host JS + shaders add `48 KB` Brotli on WebGPU or `36 KB` Br JS on WebGL2, with `igni_web_os.js` lazy-loaded on demand).

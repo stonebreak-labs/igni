@@ -1153,6 +1153,61 @@ static void test_vk_image_pipeline_and_loader(void) {
         CHECK(acc.r > acc.b && acc.a == 1.0f, "ig_image_extract_accent preserves warm orange-red hue");
         CHECK(ig_wcag_contrast(acc, dark_bg) >= 3.0f && ig_wcag_contrast(acc, light_bg) >= 3.0f,
               "ig_image_extract_accent clears >= 3.0:1 WCAG contrast on BOTH Dark and Light cards");
+
+        /* 9. ig_image_register_url_alias() + declarative IMAGE(.url / .url_sig / .accent_out_sig) */
+        ig_image_t alias_a = ig_image_create_rgba8(ctx, art, 32u, 32u, 0u);
+        uint8_t art_b[32 * 32 * 4];
+        fill_solid(art_b, 32u, 32u, 28u, 196u, 112u, 255u); /* vibrant emerald cover */
+        ig_image_t alias_b = ig_image_create_rgba8(ctx, art_b, 32u, 32u, 0u);
+        ig_rgba_t acc_b = ig_image_extract_accent(art_b, 32u, 32u);
+        CHECK(!ig_image_is_null(alias_a) && !ig_image_is_null(alias_b), "alias GPU textures created");
+        CHECK(ig_image_register_url_alias(ctx, "art://qa-a", alias_a, acc, false),
+              "ig_image_register_url_alias registers art://qa-a (non-owning)");
+        CHECK(ig_image_register_url_alias(ctx, "art://qa-b", alias_b, acc_b, true),
+              "ig_image_register_url_alias registers art://qa-b (owning)");
+        CHECK(!ig_image_register_url_alias(ctx, "", alias_a, acc, false),
+              "ig_image_register_url_alias rejects empty URI");
+
+        ig_sig_rgba_t sig_acc = ig_tsig_rgba(ctx, (ig_rgba_t){ 0.0f, 0.0f, 0.0f, 0.0f });
+        ig_sig_str_t  sig_url = ig_tsig_str(ctx, "art://qa-a");
+        ig_win_t win_alias = ig_win_create(ctx, "AliasImg", 128.0f, 128.0f, 1.0f);
+        ig_node_t n_alias = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win_alias)) {
+            n_alias = IG_IMAGE(0u, &(ig_image_spec_t){
+                .url_sig        = sig_url.sig,
+                .accent_out_sig = sig_acc.sig,
+                .w              = ig_px(128.0f),
+                .h              = ig_px(128.0f),
+                .fit            = IG_IMAGE_FIT_FILL,
+                .alt            = "Alias artwork",
+            });
+        }
+        CHECK(!ig_node_is_null(n_alias), "declarative IMAGE(.url_sig) mounted");
+        ig_rgba_t got_a = ig_get(ctx, sig_acc);
+        CHECK(feq(got_a.r, acc.r, 0.01f) && feq(got_a.g, acc.g, 0.01f) && feq(got_a.b, acc.b, 0.01f),
+              "declarative IMAGE(.url_sig = art://qa-a) resolves accent_out_sig synchronously");
+
+        uint8_t *fb_al = (uint8_t *)calloc(128u * 128u * 4u, 1u);
+        CHECK(fb_al != NULL && ig_wl_backend_render_win(&be, win_alias, true, NULL, fb_al),
+              "rendered alias window frame A");
+        sample_px(fb_al, 128u, 128u, 64.0f, 64.0f, p);
+        CHECK(p[0] > 180u && p[1] < 110u && p[2] < 80u,
+              "declarative IMAGE(.url_sig = art://qa-a) renders warm orange-red pixels");
+
+        /* Reactive swap via .url_sig -> art://qa-b */
+        ig_set(ctx, sig_url, "art://qa-b");
+        ig_rgba_t got_b = ig_get(ctx, sig_acc);
+        CHECK(feq(got_b.r, acc_b.r, 0.01f) && feq(got_b.g, acc_b.g, 0.01f) && feq(got_b.b, acc_b.b, 0.01f),
+              "reactive .url_sig swap to art://qa-b updates accent_out_sig synchronously");
+        CHECK(ig_wl_backend_render_win(&be, win_alias, true, NULL, fb_al),
+              "rendered alias window frame B");
+        sample_px(fb_al, 128u, 128u, 64.0f, 64.0f, p);
+        CHECK(p[1] > 160u && p[0] < 80u,
+              "reactive .url_sig swap to art://qa-b renders emerald pixels");
+
+        free(fb_al);
+        ig_win_destroy(ctx, win_alias);
+        ig_image_destroy(ctx, alias_a); /* non-owning alias cleaned up by caller; alias_b owned by ctx cache */
     }
 
     free(fb1);

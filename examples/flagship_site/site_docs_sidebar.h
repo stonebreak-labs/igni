@@ -20,6 +20,15 @@ static void docs_sb_scroll_active_if_ready(ig_ctx_t *ctx, docs_sb_rt_t *rt, int3
     ig_rect_t br = ig_node_rect(ctx, btn);
     if (sr.h <= 1.0f || br.h <= 1.0f) return;
     (void)ig_node_scroll_into_view(ctx, btn, NULL);
+    ig_node_t focused = ig_focus_get(ctx);
+    if (!ig_node_is_null(focused) && focused.raw != btn.raw) {
+        for (uint32_t i = 0u; i < SITE_DOC_COUNT; i++) {
+            if (rt->btns[i].raw == focused.raw) {
+                ig_focus_set(ctx, btn);
+                break;
+            }
+        }
+    }
     rt->last_scrolled_idx = active;
 }
 

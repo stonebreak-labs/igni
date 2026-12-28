@@ -581,9 +581,9 @@ static void test_rounded_clip_border_corner(ig_wl_backend_t *be, ig_ctx_t *ctx) 
     int max_sym_err = 0;
     for (uint32_t dy = 0u; dy < 5u; dy++) {
         for (uint32_t dx = 0u; dx < 5u; dx++) {
-            /* Exclude interior pixels (distance to arc center (50,50) < 9.0) where top is cyan and bottom is magenta */
+            /* Exclude interior + inner r_in=9.0 +/- 0.5 AA band where top child (red border) and bottom child (magenta) differ */
             float dist = hypotf(10.0f - ((float)dx + 0.5f), 10.0f - ((float)dy + 0.5f));
-            if (dist < 9.2f) continue;
+            if (dist < 9.5f) continue;
             const uint8_t *ptl = buf + ((size_t)(40u + dy) * pw + (40u + dx)) * 4u;
             const uint8_t *pbl = buf + ((size_t)(199u - dy) * pw + (40u + dx)) * 4u;
             for (int ch = 0; ch < 3; ch++) {

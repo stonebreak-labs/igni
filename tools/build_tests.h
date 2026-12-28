@@ -301,16 +301,20 @@ static void btest_build_site_churn_asan(const ig_bcfg_t *c) {
     bt_build_core_asan(c);
     bt_build_site_shaders(c);
     bt_build_site_data(c);
-    be_vec_t wfl = {0};
+    be_vec_t wfl = {0}, ifl = {0};
     cfg_push_strict_c11(&wfl);
     be_vec_push_words(&wfl, "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude -Iinclude/igni/core");
+    be_vec_extend(&ifl, &wfl);
+    be_vec_push(&ifl, "-DIG_IMAGE_URL_ALIAS_ONLY");
     be_pool_t pool = {0};
     bt_queue_compile(&pool, c->clang, &wfl, "src/workbench/ig_workbench_ui.c", "build/asan/ig_workbench_ui.o", NULL, 0u, NULL);
+    bt_queue_compile(&pool, c->clang, &ifl, "src/backends/ig_image_load.c", "build/asan/ig_image_load_alias.o", NULL, 0u, NULL);
     be_pool_run(&pool);
     be_vec_free(&wfl);
+    be_vec_free(&ifl);
 
-    const char *ins[3] = { "tests/test_site_churn_asan.c", "build/asan/ig_workbench_ui.o", "build/asan/libigni_core.a" };
-    if (!be_needs_rebuild("bin/test_site_churn_asan", ins, 3u, "build/test_site_churn_asan.d")) return;
+    const char *ins[4] = { "tests/test_site_churn_asan.c", "build/asan/ig_workbench_ui.o", "build/asan/ig_image_load_alias.o", "build/asan/libigni_core.a" };
+    if (!be_needs_rebuild("bin/test_site_churn_asan", ins, 4u, "build/test_site_churn_asan.d")) return;
     be_mkdir_p("bin");
     be_vec_t v = {0};
     be_vec_push(&v, c->clang);
@@ -321,6 +325,7 @@ static void btest_build_site_churn_asan(const ig_bcfg_t *c) {
     be_vec_push(&v, "build/test_site_churn_asan.d");
     be_vec_push(&v, "tests/test_site_churn_asan.c");
     be_vec_push(&v, "build/asan/ig_workbench_ui.o");
+    be_vec_push(&v, "build/asan/ig_image_load_alias.o");
     be_vec_push(&v, "build/asan/libigni_core.a");
     be_vec_push(&v, "-o");
     be_vec_push(&v, "bin/test_site_churn_asan");

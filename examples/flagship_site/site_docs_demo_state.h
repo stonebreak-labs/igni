@@ -160,7 +160,8 @@ static void doc_state_mount_row(ig_ctx_t *ctx, const ig_store_row_t *row, void *
                 TEXT_BIND(art_s, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                           .overflow = IG_TEXT_ELLIPSIS);
             }
-            TEXT_BIND(id_s, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true);
+            TEXT_BIND(id_s, .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                      .monospace = true, .overflow = IG_TEXT_ELLIPSIS);
         }
     }
 }

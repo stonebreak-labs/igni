@@ -6,7 +6,7 @@
 
 ## Active Focus: `v0.5.0` — Zero-Boilerplate Craft, Motion, 2D Canvas & First-Shot Agent Intuition
 
-> **Status:** `v0.5.0-M1..M7` (`Items 1–46`) are **code-complete and 5-toolchain + browser-WASM verified** ahead of Swampbox store-refactor dogfooding and founder tag/push sign-off.
+> **Status:** `v0.5.0` (`M1..M7`, Items `1–46`) is **release-candidate verified** (5 toolchains, ASan+UBSan+LSan, Vulkan/Wayland, multi-browser WebGPU/WebGL2 WASM parity, clean-room staged SDK + 5 blueprints, and live Ogreland Swampbox dogfooding) — ready for founder tag/push sign-off.
 > **Latest Shipped Release:** **`v0.4.1`** ([GitHub Releases](https://github.com/stonebreak-labs/igni/releases) · [Live Site](https://igni.stonebreak.dev/)) under the MIT License (`linux-x86_64` and `linux-arm64`). Pre-rewrite Clay `v0.3.0` is permanently archived at **`legacy-clay-v0.3.0`**. *(Never `git push` without explicit user approval.)*
 
 ### Non-Negotiable `v0.5.0` Guardrails
