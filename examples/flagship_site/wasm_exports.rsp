@@ -230,6 +230,7 @@
 --export-if-defined=ig_timer_cancel
 --export-if-defined=ig_alloc_default
 --export-if-defined=ig_build_image_url_
+--export-if-defined=ig_image_register_url_alias
 --export-if-defined=ig_sig_sync_str_
 --export-if-defined=ig_sig_sync_str_or_
 --export-if-defined=ig_sig_sync_bool_

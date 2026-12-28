@@ -22,7 +22,7 @@ static const site_ex_page_t k_site_ex_pages[SITE_EX_COUNT] = {
         "Music Player",
         "Music Player",
         "Audio \xC2\xB7 Desktop Player",
-        "Atmospheric desktop player with dual-texture artwork crossfade, slim buffered sliders, keyed DnD queue, and scoped keymap.",
+        "Verbatim Swampbox desktop player: Mini-Player & 7-tab Studio, keyed FOR_STORE queue, 5 drawers, offline sync, and GPU audio visualizer.",
         "Audio",
         IG_ICON_PLAY
     },
@@ -56,21 +56,8 @@ static inline ig_rgba_t ex_col_pill_fg(const ig_theme_t *th, ig_rgba_t tint, ig_
 
 /* ==================== Shared Timer Cleanup Helper ==================== */
 
-static void ex_cancel_timer(ig_ctx_t *ctx, ig_timer_t *t) {
-    if (!ctx || !t) return;
-    if (!ig_timer_is_null(*t)) {
-        ig_timer_cancel(ctx, *t);
-        *t = IG_TIMER_NULL;
-    }
-}
-
 static void ex_cleanup_all_timers(void *ud) {
-    site_app_t *app = (site_app_t *)ud;
-    if (!app || !app->ctx) return;
-    ex_cancel_timer(app->ctx, &app->ex_swamp_timer);
-    if (ig_sig_is_alive(app->ctx, app->ex_swamp_playing)) {
-        ig_sig_set_bool(app->ctx, app->ex_swamp_playing, false);
-    }
+    (void)ud;
 }
 
 /* ==================== Multicast Hardware Topology Model & State ==================== */

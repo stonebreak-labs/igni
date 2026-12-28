@@ -55,6 +55,14 @@ ig_rgba_t ig_image_extract_accent(const uint8_t *rgba, uint32_t w, uint32_t h);
  */
 ig_rgba_t ig_image_last_accent(ig_image_t img);
 
+/* Register a pre-created GPU texture (for example procedural artwork or an embedded asset)
+ * under a logical URI (such as "art://0") so declarative `IMAGE(0u, .url = uri, ...)` and
+ * `.url_sig` resolve instantaneously in both native Vulkan and browser WASM with zero I/O.
+ * If `take_ownership` is true, the URL cache destroys `img` on context cleanup.
+ */
+bool ig_image_register_url_alias(ig_ctx_t *ctx, const char *uri,
+                                 ig_image_t img, ig_rgba_t accent, bool take_ownership);
+
 #ifdef __cplusplus
 }
 #endif

@@ -2,22 +2,24 @@
 #define IGNI_FLAGSHIP_SITE_VIEW_EXAMPLES_H
 
 #include "site_state.h"
-#include "site_music_viz.h"
 #include "site_art_gen.h"
 
+#if !defined(IG_WASM_CHUNK_EX_MUSIC)
 #include "site_ex_topo_state.h"
 #include "site_ex_topo_graph.h"
 #include "site_ex_topo_views.h"
 #include "site_ex_topo_mount.h"
-#include "site_ex_music_core.h"
-#include "site_ex_music_drawers.h"
+#endif
+#if !defined(IG_WASM_CHUNK) || defined(IG_WASM_CHUNK_EX_MUSIC)
 #include "site_ex_music_mount.h"
+#endif
 
 /* ============================================================================================
  * SECTION STATE INITIALIZER & ULTRA-SLIM FULL-BLEED APP SWITCHER SHELL
  * ============================================================================================ */
 
 static void ex_init_state(ig_ctx_t *ctx, site_app_t *app) {
+#if !defined(IG_WASM_CHUNK_EX_MUSIC)
     /* 0. Multicast Hardware Topology */
     app->ex_mc_filter         = ig_sig_i32(ctx, 0);
     app->ex_mc_selected       = ig_sig_i32(ctx, 0);
@@ -58,36 +60,9 @@ static void ex_init_state(ig_ctx_t *ctx, site_app_t *app) {
     app->ex_mc_apu_frac       = ig_sig_f32(ctx, 0.68f);
     app->ex_mc_ccd1_frac      = ig_sig_f32(ctx, 0.46f);
     app->ex_mc_ccd2_frac      = ig_sig_f32(ctx, 0.14f);
-
-    /* 1. Swampbox Full-Bleed Mini-Player */
-    app->ex_swamp_track      = ig_sig_i32(ctx, 0);
-    app->ex_swamp_playing    = ig_sig_bool(ctx, false);
-    app->ex_swamp_pos_sec    = ig_sig_f32(ctx, 114.0f); /* 1:54 */
-    app->ex_swamp_vol        = ig_sig_f32(ctx, 0.72f);  /* 72% */
-    app->ex_swamp_shuffle    = ig_sig_bool(ctx, false);
-    app->ex_swamp_repeat     = ig_sig_bool(ctx, false);
-    app->ex_swamp_liked      = ig_sig_i32(ctx, 1);
-    app->ex_swamp_viz_mode   = ig_sig_i32(ctx, 0);
-    app->ex_swamp_stage_mode = ig_sig_i32(ctx, 0);
-    app->ex_swamp_coverflow  = ig_sig_bool(ctx, false);
-    app->ex_swamp_drawer     = ig_sig_i32(ctx, 0);
-    app->ex_swamp_eq_bass    = ig_sig_f32(ctx, 2.0f);
-    app->ex_swamp_eq_mid     = ig_sig_f32(ctx, 0.5f);
-    app->ex_swamp_eq_treble  = ig_sig_f32(ctx, 1.5f);
-    app->ex_swamp_sleep_idx  = ig_sig_i32(ctx, 0);
-    app->ex_swamp_output_idx = ig_sig_i32(ctx, 0);
-    app->ex_swamp_crossfade  = ig_sig_bool(ctx, true);
-    app->ex_swamp_loudness   = ig_sig_bool(ctx, true);
-    app->ex_swamp_anim_phase = ig_sig_f32(ctx, 0.0f);
-    app->ex_swamp_title_txt  = ig_memo_str(ctx, ex_swamp_compute_title, app);
-    app->ex_swamp_artist_txt = ig_memo_str(ctx, ex_swamp_compute_artist, app);
-    app->ex_swamp_codec_txt  = ig_memo_str(ctx, ex_swamp_compute_codec, app);
-    app->ex_swamp_cur_txt    = ig_memo_str(ctx, ex_swamp_compute_cur_time, app);
-    app->ex_swamp_dur_txt    = ig_memo_str(ctx, ex_swamp_compute_dur_time, app);
-    app->ex_swamp_vol_txt    = ig_memo_str(ctx, ex_swamp_compute_vol_txt, app);
-    app->ex_swamp_viz_txt    = ig_memo_str(ctx, ex_swamp_compute_viz_txt, app);
-    app->ex_swamp_sleep_txt  = ig_memo_str(ctx, ex_swamp_compute_sleep_txt, app);
-    app->ex_swamp_timer      = IG_TIMER_NULL;
+#else
+    (void)ctx; (void)app;
+#endif
 }
 
 static void ex_on_switch_app(ig_ctx_t *ctx, int32_t idx, void *ud) {
@@ -116,9 +91,10 @@ static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         ig_scope_push(ctx, sc);
         ex_init_state(ctx, app);
         ig_scope_pop(ctx);
+#if !defined(IG_WASM_CHUNK_EX_MUSIC)
         app->examples_inited = true;
+#endif
     }
-    ig_on_cleanup(ctx, ex_cleanup_all_timers, app);
 
     static const char *const k_app_labels_wide[SITE_EX_COUNT] = {
         "Hardware Topology",
@@ -170,11 +146,17 @@ static void examples_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
 
             /* Dedicated Full-Bleed App Viewport (entire remaining viewport height!) */
             COL(.fill = true, .w = pct(100.0f), .h = grow(1.0f)) {
+#if defined(IG_WASM_CHUNK_EX_MUSIC)
+                ex_mount_swampbox(ctx, ig_builder_parent(ctx), app);
+#elif defined(IG_WASM_CHUNK)
+                ex_mount_multicast(ctx, ig_builder_parent(ctx), app);
+#else
                 IG_SWITCH(app->ex_idx_sig) {
                     IG_MATCH(0, ex_mount_multicast, app);
                     IG_MATCH(1, ex_mount_swampbox,  app);
                     IG_MATCH_DEFAULT(ex_mount_multicast, app);
                 }
+#endif
             }
         }
     }

@@ -297,36 +297,6 @@ typedef struct site_app {
     ig_sig_t           ex_mc_ccd1_frac;     /* f32 */
     ig_sig_t           ex_mc_ccd2_frac;     /* f32 */
 
-    /* Example 1: Swampbox — Full-Bleed Atmospheric Mini-Player */
-    ig_sig_t           ex_swamp_track;      /* i32 0..4 */
-    ig_sig_t           ex_swamp_playing;    /* bool (false on mount -> 0% idle!) */
-    ig_sig_t           ex_swamp_pos_sec;    /* f32 current playback seconds */
-    ig_sig_t           ex_swamp_vol;        /* f32 0..1 */
-    ig_sig_t           ex_swamp_shuffle;    /* bool */
-    ig_sig_t           ex_swamp_repeat;     /* bool */
-    ig_sig_t           ex_swamp_liked;      /* i32: -1=disliked, 0=neutral, 1=liked */
-    ig_sig_t           ex_swamp_viz_mode;   /* i32: 0=Spectrum, 1=Waveform, 2=Radial, 3=Off */
-    ig_sig_t           ex_swamp_stage_mode; /* i32: 0=CD Wheel, 1=Visualizer Showcase */
-    ig_sig_t           ex_swamp_coverflow;  /* bool: false=CD Wheel, true=Cover Flow */
-    ig_sig_t           ex_swamp_drawer;     /* i32: 0=None, 1=EQ, 2=Sleep, 3=Output, 4=Queue, 5=Lyrics */
-    ig_sig_t           ex_swamp_eq_bass;    /* f32 -12..+12 dB */
-    ig_sig_t           ex_swamp_eq_mid;     /* f32 -12..+12 dB */
-    ig_sig_t           ex_swamp_eq_treble;  /* f32 -12..+12 dB */
-    ig_sig_t           ex_swamp_sleep_idx;  /* i32: 0=Off, 1=15m, 2=30m, 3=60m */
-    ig_sig_t           ex_swamp_output_idx; /* i32: 0=USB DAC, 1=HDMI, 2=Speakers */
-    ig_sig_t           ex_swamp_crossfade;  /* bool */
-    ig_sig_t           ex_swamp_loudness;   /* bool */
-    ig_sig_t           ex_swamp_anim_phase; /* f32: advances only while playing */
-    ig_sig_t           ex_swamp_title_txt;  /* memo str */
-    ig_sig_t           ex_swamp_artist_txt; /* memo str */
-    ig_sig_t           ex_swamp_codec_txt;  /* memo str */
-    ig_sig_t           ex_swamp_cur_txt;    /* memo str */
-    ig_sig_t           ex_swamp_dur_txt;    /* memo str */
-    ig_sig_t           ex_swamp_vol_txt;    /* memo str */
-    ig_sig_t           ex_swamp_viz_txt;    /* memo str */
-    ig_sig_t           ex_swamp_sleep_txt;  /* memo str */
-    ig_timer_t         ex_swamp_timer;
-
     /* Section 4 — Embedded Interactive Doc Demo State */
     /* Doc 0: Quick Start */
     ig_sig_t           doc0_clicks;

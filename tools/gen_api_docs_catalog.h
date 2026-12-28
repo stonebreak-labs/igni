@@ -1077,6 +1077,7 @@ static const curated_meta_t k_curated[] = {
     { "ig_image_load_url_opts_t",     "Rendering",    "backends",         "Options struct for ig_image_load_url_async_ex() specifying explicit owner_scope and cancellation callback." },
     { "ig_image_load_url_async_ex",   "Rendering",    "backends",         "Asynchronously loads an image URL with explicit owner_scope lifetime and guaranteed on_cancel notification on disposal." },
     { "ig_image_load_active_count",   "Rendering",    "backends",         "Returns the number of currently in-flight asynchronous image decode/fetch requests." },
+    { "ig_image_register_url_alias",  "Rendering",    "backends",         "Registers a pre-created GPU texture under a logical URI so declarative IMAGE(.url/.url_sig) resolves instantaneously in native and WASM with zero I/O." },
     { "IG_STORE_AT",                  "Signals",      "state-management", "Typed read-only element lookup by index into an ig_list_store_t." },
     { "IG_ROW_AT",                    "Signals",      "state-management", "Typed read-only element lookup for the current ig_store_row_t inside a row callback." },
     { "FOR_STORE",                    "Signals",      "state-management", "Short <igni/short.h> alias for IG_FOR_STORE()." },

@@ -327,6 +327,29 @@ uint32_t ig_image_load_active_count(void) {
     return cnt;
 }
 
+#elif defined(IG_IMAGE_URL_ALIAS_ONLY)
+
+ig_image_t ig_image_load_file(ig_ctx_t *ctx, const char *path, uint32_t flags) {
+    (void)ctx; (void)path; (void)flags; return IG_IMAGE_NULL;
+}
+ig_image_t ig_image_load_mem(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, uint32_t flags) {
+    (void)ctx; (void)bytes; (void)len; (void)flags; return IG_IMAGE_NULL;
+}
+bool ig_image_load_url_async_ex(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                                 const ig_image_load_url_opts_t *opts,
+                                 ig_image_load_cb_t cb, void *ud) {
+    (void)ctx; (void)url; (void)flags; (void)opts; (void)cb; (void)ud; return false;
+}
+bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
+                              ig_image_load_cb_t cb, void *ud) {
+    (void)ctx; (void)url; (void)flags; (void)cb; (void)ud; return false;
+}
+bool ig_image_load_mem_async(ig_ctx_t *ctx, const uint8_t *bytes, size_t len, uint32_t flags,
+                              ig_image_load_cb_t cb, void *ud) {
+    (void)ctx; (void)bytes; (void)len; (void)flags; (void)cb; (void)ud; return false;
+}
+uint32_t ig_image_load_active_count(void) { return 0u; }
+
 #else /* Native Linux Host Loader (libpng16 + optional libjpeg/libwebp + async HTTP/HTTPS disk cache) */
 
 #include <ctype.h>
@@ -1517,6 +1540,8 @@ typedef struct {
     uint32_t   gen;
     bool       loading;
     bool       used;
+    bool       owned;
+    bool       pinned;
 } ig_url_img_slot_t;
 
 typedef struct {
@@ -1536,12 +1561,14 @@ static void ig_url_img_cache_cleanup_(void *ud) {
     ig_url_img_cache_t *cache = (ig_url_img_cache_t *)ud;
     if (!cache || !cache->ctx) return;
     for (uint32_t i = 0u; i < IG_URL_IMG_CACHE_CAP; i++) {
-        if (!ig_image_is_null(cache->slots[i].img)) {
+        if (cache->slots[i].owned && !ig_image_is_null(cache->slots[i].img)) {
             ig_image_destroy(cache->ctx, cache->slots[i].img);
-            cache->slots[i].img = IG_IMAGE_NULL;
         }
+        cache->slots[i].img     = IG_IMAGE_NULL;
         cache->slots[i].used    = false;
         cache->slots[i].loading = false;
+        cache->slots[i].owned   = false;
+        cache->slots[i].pinned  = false;
     }
     cache->ctx = NULL;
 }
@@ -1602,8 +1629,9 @@ static void ig_url_img_on_loaded_(ig_ctx_t *ctx, ig_image_t img,
     }
     s->loading = false;
     if (ok && !ig_image_is_null(img)) {
-        if (!ig_image_is_null(s->img)) ig_image_destroy(ctx, s->img);
+        if (s->owned && !ig_image_is_null(s->img)) ig_image_destroy(ctx, s->img);
         s->img    = img;
+        s->owned  = true;
         s->accent = ig_image_last_accent(img);
         IG_BATCH(ctx) {
             ig_sig_set_i32(ctx, s->sig_img, (int32_t)img);
@@ -1635,17 +1663,19 @@ static ig_url_img_slot_t *ig_url_img_acquire_(ig_ctx_t *ctx, const char *url) {
             return s;
         }
         if (!s->used && empty < 0) empty = (int)i;
-        if (s->used && !s->loading && s->lru < oldest) {
+        if (s->used && !s->loading && !s->pinned && s->lru < oldest) {
             oldest = s->lru;
             victim = (int)i;
         }
     }
     int idx = (empty >= 0) ? empty : (victim >= 0 ? victim : 0);
     ig_url_img_slot_t *s = &cache->slots[idx];
-    if (!ig_image_is_null(s->img)) {
+    if (s->owned && !ig_image_is_null(s->img)) {
         ig_image_destroy(ctx, s->img);
-        s->img = IG_IMAGE_NULL;
     }
+    s->img    = IG_IMAGE_NULL;
+    s->owned  = true;
+    s->pinned = false;
     memcpy(s->url, url, ulen + 1u);
     s->used    = true;
     s->loading = true;
@@ -1684,6 +1714,51 @@ static ig_url_img_slot_t *ig_url_img_acquire_(ig_ctx_t *ctx, const char *url) {
         }
     }
     return s;
+}
+
+bool ig_image_register_url_alias(ig_ctx_t *ctx, const char *uri,
+                                 ig_image_t img, ig_rgba_t accent, bool take_ownership) {
+    if (!ctx || !uri || !uri[0]) return false;
+    size_t ulen = strlen(uri);
+    if (ulen >= IG_URL_IMG_MAX_LEN) return false;
+    ig_url_img_cache_t *cache = ig_url_img_cache_get_(ctx);
+    if (!cache) return false;
+
+    int found = -1, empty = -1, victim = -1;
+    uint32_t oldest = 0xFFFFFFFFu;
+    for (uint32_t i = 0u; i < IG_URL_IMG_CACHE_CAP; i++) {
+        ig_url_img_slot_t *s = &cache->slots[i];
+        if (s->used && strcmp(s->url, uri) == 0) { found = (int)i; break; }
+        if (!s->used && empty < 0) empty = (int)i;
+        if (s->used && !s->loading && !s->pinned && s->lru < oldest) {
+            oldest = s->lru;
+            victim = (int)i;
+        }
+    }
+    int idx = (found >= 0) ? found : ((empty >= 0) ? empty : victim);
+    if (idx < 0) return false;
+    ig_url_img_slot_t *s = &cache->slots[idx];
+    if (s->owned && !ig_image_is_null(s->img) && s->img != img) {
+        ig_image_destroy(ctx, s->img);
+    }
+    memcpy(s->url, uri, ulen + 1u);
+    s->img     = img;
+    s->accent  = accent;
+    s->used    = true;
+    s->loading = false;
+    s->owned   = take_ownership;
+    s->pinned  = true;
+    s->lru     = ++cache->lru_clock;
+    s->gen++;
+    if (accent.a > 0.5f && !ig_image_is_null(img)) {
+        ig_img_record_accent_(img, accent);
+    }
+    IG_BATCH(ctx) {
+        ig_sig_set_i32(ctx, s->sig_img, (int32_t)img);
+        ig_sig_set_bool(ctx, s->sig_loading, false);
+        ig_sig_set_bool(ctx, s->sig_empty, ig_image_is_null(img));
+    }
+    return true;
 }
 
 typedef struct {

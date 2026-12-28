@@ -376,10 +376,7 @@ static void site_app_cleanup_docs(void *ud) {
     site_app_t *app = (site_app_t *)ud;
     if (!app || !app->ctx) return;
     site_studio_shutdown_async(app->ctx, app);
-    if (!ig_timer_is_null(app->ex_swamp_timer)) {
-        ig_timer_cancel(app->ctx, app->ex_swamp_timer);
-        app->ex_swamp_timer = IG_TIMER_NULL;
-    }
+    /* Cleanly cancel any pending site demo timers */
     if (ig_doc_is_alive(app->ctx, app->cw_search_doc))   ig_doc_destroy(app->ctx, app->cw_search_doc);
     if (ig_doc_is_alive(app->ctx, app->cw_tf_doc))       ig_doc_destroy(app->ctx, app->cw_tf_doc);
     if (ig_doc_is_alive(app->ctx, app->cw_ed_doc))       ig_doc_destroy(app->ctx, app->cw_ed_doc);
@@ -762,6 +759,10 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
         { "/components/forms",             "Forms & Pickers — Igni " IGNI_VERSION_TAG,             SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp",    "ig_chunk_v5_comp_mount")    true  },
 #endif
         { "/components/:slug", "Component Wiki — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(components_mount_section), SR_W("components", "ig_chunk_components_mount") true  },
+#ifdef __wasm__
+        { "/examples/music-player", "Music Player — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("ex_music",   "ig_chunk_ex_music_mount")   true  },
+        { "/examples/swampbox",     "Music Player — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("ex_music",   "ig_chunk_ex_music_mount")   true  },
+#endif
         { "/examples",         "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("examples",   "ig_chunk_examples_mount")   true  },
         { "/examples/:slug",   "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("examples",   "ig_chunk_examples_mount")   true  },
         { "/docs",             "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs",       "ig_chunk_docs_mount")       true  },

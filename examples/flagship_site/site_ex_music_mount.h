@@ -1,503 +1,96 @@
 #ifndef IGNI_FLAGSHIP_SITE_EX_MUSIC_MOUNT_H
 #define IGNI_FLAGSHIP_SITE_EX_MUSIC_MOUNT_H
 
-/* ---- Modular Mount Helpers (<= 110 lines each, 0 FUNCTION_TOO_LARGE) ---- */
+/* ============================================================================================
+ * APP 1: SWAMPBOX — VERBATIM DESKTOP MUSIC PLAYER SHOWCASE (#/examples/music-player)
+ * Hosts the exact production Swampbox UI from Ogreland (`examples/flagship_site/swampbox/`)
+ * backed by a drop-in pure-C11 in-memory server (`site_swampbox_mock.h`) so both Native
+ * Vulkan and browser WebGPU/WebGL2 run the real Mini-Player, 5 drawers, 7-tab Studio,
+ * keyed FOR_STORE lists, declarative URL covers, Command Palette, and GPU visualizer.
+ * ============================================================================================ */
 
-static void ex_swamp_init_keymap(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
-    rt->keymap = ig_keymap_create(ctx, rt->app->win);
-    if (!rt->keymap) return;
-    static const struct { uint32_t id; ig_icon_t icon; char lbl[24]; char ch[4]; } k_cmds[5] = {
-        { EX_SWAMP_CMD_PLAY,   IG_ICON_PLAY,      "Play / Pause",      "P" },
-        { EX_SWAMP_CMD_NEXT,   IG_ICON_SKIP_NEXT, "Next Track",        "N" },
-        { EX_SWAMP_CMD_QUEUE,  IG_ICON_QUEUE,     "Toggle Play Queue", "Q" },
-        { EX_SWAMP_CMD_LYRICS, IG_ICON_LYRICS,    "Toggle Synced Lyrics", "L" },
-        { EX_SWAMP_CMD_RADIO,  IG_ICON_RADIO,     "Start Track Radio", "R" },
-    };
-    for (uint32_t i = 0u; i < 5u; i++) {
-        ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
-            .id = k_cmds[i].id, .category = "Music Player", .label = k_cmds[i].lbl,
-            .chord = k_cmds[i].ch, .icon = k_cmds[i].icon, .on_exec = ex_swamp_on_cmd, .ud = rt,
-        });
-    }
-    ig_keymap_sync_palette(rt->keymap);
+#include "swampbox/site_swampbox_mock.h"
+#include "swampbox/swampbox_ui_impl.h"
+
+static void ex_swamp_cleanup_cb(void *ud) {
+    sb_client_t *c = (sb_client_t *)ud;
+    if (c) sb_client_shutdown(c);
 }
 
-static SITE_NOINLINE void ex_swamp_mount_topbar(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
-    site_app_t *app = rt->app;
-    MOUNT(ctx, ig_builder_parent(ctx)) {
-        BOX(
-            .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                        .w = pct(100.0f), .wrap = true, .gap = rem(0.45f),
-                        .pad = pad_xy_rem(0.85f, 0.48f), .no_shrink = true
-        ) {
-            BOX(
-                .dir = IG_DIR_ROW, .gap = rem(0.45f), .align_y = IG_CENTER,
-                            .w = grow(1.0f), .min_w = px(0.0f)
-            ) {
-                BOX(
-                    .w = rem(0.50f), .h = rem(0.50f), .no_shrink = true,
-                    .bg_tok = IG_TOK_ACCENT, .radius_rem = 0.25f
-                ) {}
-                TEXT("MUSIC PLAYER",
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                    .heading_level = 1u, .no_shrink = true
-                );
-                TEXT_BIND(app->ex_swamp_viz_txt,
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                    .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true, .no_shrink = true,
-                    .show_from_bp = IG_FROM_BP(IG_BP_SM)
-                );
-                BOX(
-                    .w = grow(1.0f), .min_w = px(0.0f), .max_w = rem(16.0f),
-                                .show_from_bp = IG_FROM_BP(IG_BP_MD)
-                ) {
-                    TEXT_BIND(rt->radio_status_sig,
-                        .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_ACCENT_FG,
-                        .overflow = IG_TEXT_ELLIPSIS
-                    );
-                }
-            }
-            ROW(.gap = rem(0.38f), .align_y = IG_CENTER) {
-                ICON_BUTTON(
-                    .icon = IG_ICON_LAYERS, .shape = IG_BTN_CIRCLE, .size_rem = 2.15f,
-                    .variant = IG_BTN_SURFACE, .active_sig = app->ex_swamp_coverflow,
-                    .a11y_label = "Toggle CD Wheel and Cover Flow view",
-                    .tooltip = "Switch CD Wheel / Cover Flow",
-                    .on_click = ex_swamp_on_toggle_coverflow, .ud = rt
-                );
-                ICON_BUTTON(
-                    .icon = IG_ICON_SPARKLES, .shape = IG_BTN_CIRCLE, .size_rem = 2.15f,
-                    .variant = IG_BTN_SURFACE,
-                    .a11y_label = "Open music player quick actions",
-                    .tooltip = "Command Palette (Ctrl+K)",
-                    .on_click = ex_swamp_on_quick_actions, .ud = rt
-                );
-            }
-        }
-    }
+static void ex_swamp_toggle_studio_cb(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    sb_client_t *c = (sb_client_t *)ud;
+    if (!c) return;
+    if (c->studio_open) sb_client_close_studio(c);
+    else sb_client_open_studio(c, SB_TAB_LIBRARY);
 }
 
-static void ex_swamp_art_menu_play(ig_ctx_t *ctx, void *ud)  { ex_swamp_on_cmd(ctx, EX_SWAMP_CMD_PLAY, ud); }
-static void ex_swamp_art_menu_radio(ig_ctx_t *ctx, void *ud) { ex_swamp_on_cmd(ctx, EX_SWAMP_CMD_RADIO, ud); }
-static void ex_swamp_art_menu_fav(ig_ctx_t *ctx, void *ud) {
-    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ud;
-    if (rt && rt->app) ex_swamp_toggle_fav_track(ctx, rt, ig_sig_get_i32(ctx, rt->app->ex_swamp_track));
-}
+typedef struct {
+    sb_client_t *c;
+    ig_node_t    scroll_box;
+} ex_swamp_host_t;
 
-static SITE_NOINLINE void ex_swamp_mount_cd_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t init_ti) {
-    const ig_menu_item_t art_menu[3] = {
-        { .label = "Play Now",          .shortcut = "P", .icon = IG_ICON_PLAY,  .on_select = ex_swamp_art_menu_play,  .ud = rt },
-        { .label = "Start Track Radio", .shortcut = "R", .icon = IG_ICON_RADIO, .on_select = ex_swamp_art_menu_radio, .ud = rt },
-        { .label = "Toggle Favorite",                    .icon = IG_ICON_HEART, .on_select = ex_swamp_art_menu_fav,   .ud = rt },
-    };
-    float init_ap[IG_SHADER_MAX_PARAMS];
-    site_viz_pack_art_xfade(1.0f, init_ap);
-
-    MOUNT(ctx, ig_builder_parent(ctx)) {
-        COL(.align_x = IG_CENTER, .gap = rem(0.62f), .w = pct(100.0f)) {
-            rt->cd_stage = ig_builder_parent(ctx);
-            BOX(
-                .w = rem(9.4f), .h = rem(9.4f), .clip_overflow = true,
-                .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f,
-                            .elev = IG_ELEV_3, .inner_rim = 0.14f,
-                .menu_items = art_menu, .menu_count = 3u,
-                .tooltip = "Right-click for Play, Track Radio & Favorite",
-                .a11y_label = "Active track album artwork"
-            ) {
-                rt->art_box = ig_builder_parent(ctx);
-                rt->art_canvas = SHADER_CANVAS(
-                    .shader              = rt->viz_shader,
-                    .image               = rt->album_imgs[init_ti],
-                    .image_b             = rt->album_imgs[init_ti],
-                    .position            = IG_POS_ABSOLUTE,
-                    .inset_left          = px(0.0f),
-                    .inset_top           = px(0.0f),
-                    .w                   = pct(100.0f),
-                    .h                   = pct(100.0f),
-                    .radius_rem          = 0.65f,
-                    .animate_sig         = rt->art_xfade_anim,
-                    .on_frame            = ex_swamp_on_art_xfade_frame,
-                    .on_frame_ud         = rt,
-                    .initial_params      = init_ap,
-                    .initial_param_count = IG_SHADER_MAX_PARAMS,
-                    .decorative          = true
-                );
-            }
-
-            ROW(.gap = rem(0.50f), .align_x = IG_CENTER, .align_y = IG_CENTER, .wrap = true) {
-                static const char *const k_slot_a11y[EX_SWAMP_TRACK_COUNT] = {
-                    "Select previous-2 disc in CD wheel", "Select previous disc in CD wheel",
-                    "Active center disc in CD wheel", "Select next disc in CD wheel",
-                    "Select next-2 disc in CD wheel",
-                };
-                for (uint32_t d = 0u; d < EX_SWAMP_TRACK_COUNT; d++) {
-                    ex_swamp_slot_ud_t *su = (ex_swamp_slot_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_slot_ud_t));
-                    if (!su) continue;
-                    su->rt  = rt;
-                    su->idx = (int32_t)d;
-                    float drem = (d == 2u) ? 2.85f : ((d == 1u || d == 3u) ? 2.35f : 2.05f);
-                    ig_node_t db = ig_build_box(ctx, &(const ig_box_t){
-                        .w = ig_rem(drem), .h = ig_rem(drem), .clip_overflow = true,
-                        .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 1.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f,
-                        .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = k_slot_a11y[d],
-                        .interactive = true, .on_click = ex_swamp_on_wheel_slot_click, .ud = su,
-                    });
-                    rt->disc_btns[d] = db;
-                    rt->disc_l0[d]   = ex_mc_add_abs_vec(ctx, db);
-                    rt->disc_l1[d]   = ex_mc_add_abs_vec(ctx, db);
-                    rt->disc_l2[d]   = ex_mc_add_abs_vec(ctx, db);
-                }
-            }
-        }
-    }
-}
-
-static SITE_NOINLINE void ex_swamp_mount_showcase_stage(ig_ctx_t *ctx, ex_swamp_rt_t *rt, int32_t init_ti) {
-    MOUNT(ctx, ig_builder_parent(ctx)) {
-        BOX(
-            .dir = IG_DIR_COL, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                        .w = pct(100.0f), .max_w = rem(34.0f),
-                        .h = rem(12.5f), .clip_overflow = true,
-            .bg_tok = IG_TOK_SURFACE_CARD, .radius_rem = 0.65f, .elev = IG_ELEV_2,
-                        .inner_rim = 0.14f, .backdrop_blur = 14.0f
-        ) {
-            rt->showcase_stage = ig_builder_parent(ctx);
-            rt->showcase_shader = SHADER_CANVAS(
-                .shader      = rt->viz_shader,
-                .position    = IG_POS_ABSOLUTE,
-                .inset_left  = px(0.0f),
-                .inset_top   = px(0.0f),
-                .w           = pct(100.0f),
-                .h           = pct(100.0f),
-                .radius_rem  = 0.65f,
-                .a11y_label  = "Showcase GPU Audio Visualizer (click to cycle Spectrum, Waveform, Radial)",
-                .on_click    = ex_swamp_on_cycle_stage_viz,
-                .on_click_ud = rt
-            );
-            BOX(
-                .w = rem(5.4f), .h = rem(5.4f), .clip_overflow = true,
-                .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_BORDER_STRONG,
-                            .border_w = 1.5f, .radius_rem = 2.7f, .elev = IG_ELEV_3,
-                            .pointer_events = IG_PE_NONE
-            ) {
-                rt->radial_disc = ig_builder_parent(ctx);
-                rt->radial_img_node = IMAGE(rt->album_imgs[init_ti],
-                    .w = pct(100.0f), .h = pct(100.0f), .fit = IG_FIT_COVER,
-                    .radius_rem = 2.7f, .pointer_events = IG_PE_NONE, .decorative = true
-                );
-            }
-        }
-    }
-}
-
-static void ex_swamp_ghost_ib(ig_ctx_t *ctx, ig_icon_t icon, ig_sig_t icon_sig,
-                              float sz, ig_sig_t active_sig, const char *a11y,
-                              const char *tip, ig_ev_fn on_click, ex_swamp_rt_t *rt) {
-    ig_build_icon_button(ctx, &(const ig_icon_btn_t){
-        .icon = icon, .icon_sig = icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = sz,
-        .variant = IG_BTN_GHOST, .flat = true,
-        .tone = !ig_sig_is_null(active_sig) ? IG_TONE_ACCENT : IG_TONE_DEFAULT,
-        .active_sig = active_sig, .a11y_label = a11y, .tooltip = tip,
-        .on_click = on_click, .ud = rt,
-    });
-}
-
-static SITE_NOINLINE void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
-    site_app_t *app = rt->app;
-    char tip_play[48], tip_next[48], tip_radio[48];
-    ig_keymap_format_tooltip(rt->keymap, EX_SWAMP_CMD_PLAY,  tip_play,  sizeof(tip_play));
-    ig_keymap_format_tooltip(rt->keymap, EX_SWAMP_CMD_NEXT,  tip_next,  sizeof(tip_next));
-    ig_keymap_format_tooltip(rt->keymap, EX_SWAMP_CMD_RADIO, tip_radio, sizeof(tip_radio));
-
-    MOUNT(ctx, ig_builder_parent(ctx)) {
-        COL(.gap = rem(0.18f), .align_x = IG_CENTER, .w = pct(100.0f)) {
-            TEXT_BIND(app->ex_swamp_title_txt,
-                .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .fixed_box = true
-            );
-            TEXT_BIND(app->ex_swamp_artist_txt,
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true, .fixed_box = true
-            );
-        }
-
-        /* Sleek IG_SLIDER_SLIM Seek Bar with .buffered_sig + .on_input / .on_commit */
-        BOX(
-            .dir = IG_DIR_COL, .gap = rem(0.24f),
-                        .w = pct(100.0f), .max_w = rem(34.0f)
-        ) {
-            SLIDER(
-                .a11y_label   = "Playback seek scrubber",
-                .variant      = IG_SLIDER_SLIM,
-                .w            = pct(100.0f),
-                .value        = rt->seek_frac_sig,
-                .buffered_sig = rt->seek_buf_sig,
-                .min_val      = 0.0f, .max_val = 1.0f, .step = 0.04f,
-                .on_input     = ex_swamp_on_seek_input,
-                .on_commit    = ex_swamp_on_seek_commit,
-                .ud           = rt
-            );
-            ROW( .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                                .gap = rem(0.40f), .wrap = true, .w = pct(100.0f) ) {
-                TEXT_BIND(app->ex_swamp_cur_txt,
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true
-                );
-                ROW(.gap = rem(0.32f), .align_y = IG_CENTER) {
-                    BOX(
-                        .pad = pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER,
-                        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f
-                    ) {
-                        rt->codec_pill = ig_builder_parent(ctx);
-                        rt->codec_txt  = TEXT_BIND(app->ex_swamp_codec_txt,
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                            .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true
-                        );
-                    }
-                    BOX(
-                        .pad = pad_xy_rem(0.46f, 0.14f), .align_y = IG_CENTER,
-                        .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.50f,
-                                    .elev = IG_ELEV_1, .inner_rim = 0.14f
-                    ) {
-                        rt->offline_pill = ig_builder_parent(ctx);
-                        rt->offline_txt  = TEXT("OFFLINE",
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_SUCCESS_FG
-                        );
-                    }
-                }
-                TEXT_BIND(app->ex_swamp_dur_txt,
-                    .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                    .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .fixed_box = true
-                );
-            }
-        }
-
-        /* Circular IG_BTN_CIRCLE Media Transport Controls (Solid Hero CTA + Quiet Flat Ghost Toggles) */
-        ROW(.gap = rem(0.65f), .align_x = IG_CENTER, .align_y = IG_CENTER, .wrap = true) {
-            ex_swamp_ghost_ib(ctx, IG_ICON_SHUFFLE, IG_SIG_NULL, 2.25f, app->ex_swamp_shuffle, "Toggle shuffle playback", "Shuffle", ex_swamp_on_shuffle, rt);
-            ex_swamp_ghost_ib(ctx, IG_ICON_SKIP_PREV, IG_SIG_NULL, 2.25f, IG_SIG_NULL, "Previous track", "Previous Track", ex_swamp_on_prev, rt);
-            ICON_BUTTON(
-                .icon_sig = rt->play_icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = 3.0f, .icon_rem = 1.30f,
-                .variant = IG_BTN_SOLID, .tone = IG_TONE_ACCENT,
-                .a11y_label = "Play or pause music playback", .tooltip = tip_play,
-                .on_click = ex_swamp_on_play_toggle, .ud = rt
-            );
-            ex_swamp_ghost_ib(ctx, IG_ICON_SKIP_NEXT, IG_SIG_NULL, 2.25f, IG_SIG_NULL, "Next track", tip_next, ex_swamp_on_next, rt);
-            ex_swamp_ghost_ib(ctx, IG_ICON_REPEAT, IG_SIG_NULL, 2.25f, app->ex_swamp_repeat, "Toggle repeat track", "Repeat Track", ex_swamp_on_repeat, rt);
-        }
-
-        /* Slim Volume Slider + Mute, Track Radio & Favorite Flat Ghost Buttons */
-        BOX(
-            .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = rem(0.50f),
-                        .w = pct(100.0f), .max_w = rem(34.0f)
-        ) {
-            ex_swamp_ghost_ib(ctx, IG_ICON_NONE, rt->vol_icon_sig, 2.0f, IG_SIG_NULL, "Mute or unmute volume", "Mute / Unmute", ex_swamp_on_mute_toggle, rt);
-            SLIDER(
-                .a11y_label = "Master volume slider",
-                .variant    = IG_SLIDER_SLIM,
-                .w          = grow(1.0f),
-                .value      = app->ex_swamp_vol,
-                .min_val    = 0.0f, .max_val = 1.0f, .step = 0.05f,
-                .on_input   = ex_swamp_on_vol_input,
-                .ud         = rt
-            );
-            TEXT_BIND(app->ex_swamp_vol_txt,
-                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
-                .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .fixed_box = true
-            );
-            ex_swamp_ghost_ib(ctx, IG_ICON_RADIO, IG_SIG_NULL, 2.15f, rt->radio_active_sig, "Start track radio from active track", tip_radio, ex_swamp_on_radio_btn, rt);
-            ex_swamp_ghost_ib(ctx, IG_ICON_NONE, rt->heart_icon_sig, 2.15f, rt->heart_active_sig, "Like current track", "Favorite Track", ex_swamp_on_like_cur, rt);
-        }
-    }
-}
-
-static SITE_NOINLINE void ex_swamp_mount_dock(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
-    char tip_q[48], tip_l[48];
-    ig_keymap_format_tooltip(rt->keymap, EX_SWAMP_CMD_QUEUE,  tip_q, sizeof(tip_q));
-    ig_keymap_format_tooltip(rt->keymap, EX_SWAMP_CMD_LYRICS, tip_l, sizeof(tip_l));
-    static const char *const k_dock_lbls[5] = { "EQ", "Sleep", "Output", "Queue", "Lyrics" };
-    static const char *const k_dock_a11y[5] = {
-        "Toggle EQ equalizer drawer", "Toggle Sleep timer drawer",
-        "Toggle Audio Output drawer", "Toggle Play Queue drawer",
-        "Toggle Synced Lyrics drawer"
-    };
-    static const ig_icon_t k_dock_icons[5] = {
-        IG_ICON_SLIDERS, IG_ICON_MOON, IG_ICON_VOLUME, IG_ICON_QUEUE, IG_ICON_LYRICS
-    };
-    const char *dock_tips[5] = { "3-Band Parametric EQ", "Sleep Timer", "Audio Output", tip_q, tip_l };
-
-    MOUNT(ctx, ig_builder_parent(ctx)) {
-        BOX(
-            .dir = IG_DIR_COL, .align_x = IG_CENTER,
-                        .w = pct(100.0f), .no_shrink = true,
-                        .pad = pad_xy_rem(0.65f, 0.45f),
-            .bg_tok = IG_TOK_SURFACE_CARD, .elev = IG_ELEV_1, .inner_rim = 0.14f,
-            .role   = IG_A11Y_ROLE_TOOLBAR, .a11y_label = "Music player utility drawers"
-        ) {
-            BOX(.w = pct(100.0f), .max_w = rem(35.0f)) {
-                GRID(.cols = "repeat(auto-fit, minmax(6.2rem, 1fr))", .gap = rem(0.38f)) {
-                    for (uint32_t k = 0u; k < 5u; k++) {
-                        ex_swamp_slot_ud_t *ku = (ex_swamp_slot_ud_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_slot_ud_t));
-                        if (!ku) continue;
-                        ku->rt  = rt;
-                        ku->idx = (int32_t)(k + 1u);
-                        ig_node_t db = ig_build_box(ctx, &(const ig_box_t){
-                            .dir = IG_DIR_ROW, .align_x = IG_CENTER, .align_y = IG_CENTER,
-                                        .gap = ig_rem(0.32f), .pad = ig_pad_xy_rem(0.50f, 0.40f),
-                                        .w = ig_pct(100.0f), .min_h = ig_rem(2.15f),
-                            .bg_tok = IG_TOK_SURFACE_POPOVER, .radius_rem = 0.50f,
-                                        .elev = IG_ELEV_1, .inner_rim = 0.14f, .backdrop_blur = 14.0f,
-                            .role   = IG_A11Y_ROLE_BUTTON, .a11y_label = k_dock_a11y[k],
-                            .tooltip = dock_tips[k], .interactive = true,
-                            .on_click = ex_swamp_on_drawer_toggle, .ud = ku,
-                        });
-                        INTO(db) {
-                            BOX(
-                                .align_x = IG_CENTER, .align_y = IG_CENTER, .no_shrink = true,
-                                            .show_from_bp = IG_FROM_BP(IG_BP_SM)
-                            ) {
-                                ICON(k_dock_icons[k], .size_rem = 0.85f, .fg_tok = IG_TOK_FG_SECONDARY);
-                            }
-                            rt->dock_txts[k] = TEXT(k_dock_lbls[k],
-                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY,
-                                .overflow = IG_TEXT_ELLIPSIS, .non_selectable = true
-                            );
-                        }
-                        rt->dock_btns[k] = db;
-                    }
-                }
-            }
-        }
-    }
-}
-
-static void ex_swamp_init_rt(ig_ctx_t *ctx, site_app_t *app, ex_swamp_rt_t *rt, int32_t init_ti) {
-    rt->app              = app;
-    rt->viz_shader       = site_music_viz_register(ctx);
-    rt->last_sim_track   = init_ti;
-    rt->prev_art_track   = init_ti;
-    rt->art_xfade_t      = 1.0f;
-    rt->art_xfade_anim   = ig_sig_bool(ctx, false);
-    rt->play_pos_sec     = ig_sig_get_f32(ctx, app->ex_swamp_pos_sec);
-    rt->last_disp_sec    = (int)rt->play_pos_sec;
-    rt->prev_vol_unmuted = ig_sig_get_f32(ctx, app->ex_swamp_vol);
-    if (rt->prev_vol_unmuted < 0.05f) rt->prev_vol_unmuted = 0.72f;
-
-    float dur  = k_swamp_tracks[init_ti].dur_sec;
-    float frac = ig_clampf(dur > 0.0f ? rt->play_pos_sec / dur : 0.0f, 0.0f, 1.0f);
-    rt->seek_frac_sig    = ig_sig_f32(ctx, frac);
-    rt->seek_buf_sig     = ig_sig_f32(ctx, ig_clampf(frac + 0.28f, 0.34f, 1.0f));
-    rt->play_icon_sig    = ig_sig_i32(ctx, (int32_t)(ig_sig_get_bool(ctx, app->ex_swamp_playing) ? IG_ICON_PAUSE : IG_ICON_PLAY));
-    rt->vol_icon_sig     = ig_sig_i32(ctx, (int32_t)IG_ICON_VOLUME);
-    rt->radio_active_sig = ig_sig_bool(ctx, false);
-    rt->radio_status_sig = ig_sig_str(ctx, "");
-    rt->mix_title_sig    = ig_sig_str(ctx, "Late Night Mix");
-    rt->queue_ver_sig    = ig_sig_i32(ctx, 1);
-    rt->queue_meta_sig   = ig_sig_str(ctx, "5 tracks \xC2\xB7 Drag or Alt+Up/Down");
-    int32_t init_drw     = ig_sig_get_i32(ctx, app->ex_swamp_drawer);
-    rt->drawer_open_sig  = ig_sig_bool(ctx, init_drw >= 1 && init_drw <= 5);
-    site_viz_init_frozen_pose(&rt->sim, init_ti, 1.0f);
-
-    for (uint32_t i = 0u; i < EX_SWAMP_TRACK_COUNT; i++) {
-        rt->album_imgs[i]            = site_art_create_album_cover(ctx, (int32_t)i);
-        rt->queue_order[i]           = (int32_t)i;
-        rt->track_fav[i]             = ((int32_t)i == init_ti && ig_sig_get_i32(ctx, app->ex_swamp_liked) == 1);
-        rt->track_sel_sigs[i]        = ig_sig_bool(ctx, (int32_t)i == init_ti);
-        rt->track_fav_icon_sigs[i]   = ig_sig_i32(ctx, (int32_t)(rt->track_fav[i] ? IG_ICON_HEART_FILL : IG_ICON_HEART));
-        rt->track_fav_active_sigs[i] = ig_sig_bool(ctx, rt->track_fav[i]);
-    }
-    rt->heart_icon_sig   = ig_sig_i32(ctx, (int32_t)(rt->track_fav[init_ti] ? IG_ICON_HEART_FILL : IG_ICON_HEART));
-    rt->heart_active_sig = ig_sig_bool(ctx, rt->track_fav[init_ti]);
-    ex_swamp_init_keymap(ctx, rt);
+static void ex_swamp_open_palette_cb(ig_ev_t *ev, void *ud) {
+    ex_swamp_host_t *h = (ex_swamp_host_t *)ud;
+    if (!ev || !ev->ctx || !h || !h->c) return;
+    if (!ig_node_is_null(h->scroll_box)) ig_node_set_scroll(ev->ctx, h->scroll_box, 0.0f, 0.0f);
+    ig_set(ev->ctx, h->c->sig_palette_seq, ig_get(ev->ctx, h->c->sig_palette_seq) + 1);
 }
 
 static void ex_mount_swampbox(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     site_app_t *app = (site_app_t *)ud;
-    ex_cleanup_all_timers(app);
-    ex_swamp_rt_t *rt = (ex_swamp_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ex_swamp_rt_t));
-    if (!rt) return;
+    if (!ctx || !app || ig_node_is_null(parent)) return;
 
-    int32_t init_ti = ig_sig_get_i32(ctx, app->ex_swamp_track);
-    if (init_ti < 0 || (uint32_t)init_ti >= EX_SWAMP_TRACK_COUNT) init_ti = 0;
-    ex_swamp_init_rt(ctx, app, rt, init_ti);
+    sb_client_t *c = (sb_client_t *)ig_scope_calloc(ctx, 1u, sizeof(*c));
+    ex_swamp_host_t *h = (ex_swamp_host_t *)ig_scope_calloc(ctx, 1u, sizeof(*h));
+    if (!c || !h || !sb_client_init(c, ctx, NULL)) return;
+    h->c = c;
+    sb_client_set_win(c, app->win);
+    sb_client_set_popout_open(c, true);
+    ig_on_cleanup(ctx, ex_swamp_cleanup_cb, c);
+
+    ig_sig_t mode_lbl = ig_memo_select_str(ctx, c->sig_studio_open.sig, "Compact Mini-Player", "Expand Full Studio");
 
     MOUNT(ctx, parent) {
-        BOX(
-            .dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f),
-                        .clip_overflow = true, .portal_root = true,
-            .bg_tok = IG_TOK_SURFACE_BASE,
-            .role   = IG_A11Y_ROLE_REGION, .a11y_label = "Full-Bleed Desktop Music Player"
-        ) {
-            rt->canvas = ig_builder_parent(ctx);
+        BOX(.dir = IG_DIR_COL, .fill = true, .w = pct(100.0f), .h = grow(1.0f), .min_h = px(0.0f),
+            .bg_tok = IG_TOK_SURFACE_BASE, .clip_overflow = true,
+            .accent_sig = c->sig_accent.sig,
+            .role = IG_A11Y_ROLE_REGION, .a11y_label = "Swampbox Music Player Showcase") {
+            /* Subtle Atmospheric Backdrop behind the floating player card */
+            IMAGE(0u, .image_sig = c->sig_art_img.sig, .pos = IG_POS_ABSOLUTE,
+                  .inset = { .top = px(0.0f), .right = px(0.0f), .bottom = px(0.0f), .left = px(0.0f) },
+                  .w = pct(100.0f), .h = pct(100.0f), .fit = IG_FIT_COVER,
+                  .blur_px = 42.0f, .saturation = 1.35f, .has_saturation = true,
+                  .tint = { 1.0f, 1.0f, 1.0f, 0.08f }, .decorative = true, .pointer_events = IG_PE_NONE);
 
-            /* Background Layer 0: Declarative .pos = IG_POS_ABSOLUTE blurred GPU artwork */
-            rt->backdrop_img = IMAGE(rt->album_imgs[init_ti],
-                .pos = IG_POS_ABSOLUTE, .inset = ig_pad_px(0.0f),
-                .w = pct(100.0f), .h = pct(100.0f),
-                .fit = IG_FIT_COVER, .dimmed = true, .blur_px = 28.0f,
-                .saturation = 1.25f, .has_saturation = true,
-                .pointer_events = IG_PE_NONE, .decorative = true
-            );
-
-            /* Background Layer 1: Full-Bleed GPU Ambient Audio Visualizer (0% idle when paused) */
-            rt->ambient_shader = SHADER_CANVAS(
-                .shader = rt->viz_shader, .position = IG_POS_ABSOLUTE,
-                .inset_left = px(0.0f), .inset_top = px(0.0f),
-                .w = pct(100.0f), .h = pct(100.0f), .z_index = 0,
-                .animate_sig = app->ex_swamp_playing,
-                .on_frame = ex_swamp_on_frame, .on_frame_ud = rt, .decorative = true
-            );
-
-            ex_swamp_mount_topbar(ctx, rt);
-
-            BOX(
-                .dir = IG_DIR_COL, .align_x = IG_CENTER,
-                            .w = pct(100.0f), .h = grow(1.0f), .min_h = px(0.0f),
-                            .pad = pad_xy_rem(0.75f, 0.35f),
-                            .scroll_y = true, .clip_overflow = true, .auto_gutter = true
-            ) {
-                BOX(
-                    .dir = IG_DIR_COL, .align_x = IG_CENTER, .gap = rem(0.62f),
-                                .w = pct(100.0f), .max_w = rem(38.0f), .pad = pad_xy_rem(0.20f, 0.30f)
-                ) {
-                    static const char *const k_stage_lbls[2]  = { "CD Wheel", "Visualizer" };
-                    static const char *const k_viz_wide[4]    = { "Spectrum", "Waveform", "Radial", "Off" };
-                    static const char *const k_viz_compact[4] = { "Spec", "Wave", "Radial", "Off" };
-                    ROW(.gap = rem(0.45f), .align_x = IG_CENTER, .align_y = IG_CENTER, .wrap = true) {
-                        SEGMENTED(
-                            .labels = k_stage_lbls, .count = 2u, .active = app->ex_swamp_stage_mode,
-                            .a11y_label = "Switch player stage between CD Wheel and GPU Visualizer"
-                        );
-                        COL(.show_from_bp = IG_FROM_BP(IG_BP_MD)) {
-                            SEGMENTED(
-                                .labels = k_viz_wide, .count = 4u, .active = app->ex_swamp_viz_mode,
-                                .a11y_label = "Select GPU visualizer mode (Spectrum, Waveform, Radial, Off)"
-                            );
-                        }
-                        COL(.show_until_bp = IG_UNTIL_BP(IG_BP_SM)) {
-                            SEGMENTED(
-                                .labels = k_viz_compact, .count = 4u, .active = app->ex_swamp_viz_mode,
-                                .a11y_label = "Select GPU visualizer mode compact"
-                            );
-                        }
-                    }
-                    ex_swamp_mount_cd_stage(ctx, rt, init_ti);
-                    ex_swamp_mount_showcase_stage(ctx, rt, init_ti);
-                    ex_swamp_mount_transport(ctx, rt);
-                }
+            /* Scrollable Stage Viewport (top-anchored so tall Studio never clips above y=0) */
+            BOX(.dir = IG_DIR_COL, .w = pct(100.0f), .h = grow(1.0f), .min_h = px(0.0f),
+                .align_x = IG_CENTER, .pad = pad_xy_rem(0.75f, 0.75f),
+                .scroll_y = true, .clip_overflow = true, .auto_gutter = true, .z_index = 2) {
+                h->scroll_box = ig_builder_parent(ctx);
+                /* Verbatim Swampbox Mini-Player <-> Full Studio Surface */
+                sb_ui_mount_mini(ctx, app->win, ig_builder_parent(ctx), c, NULL, NULL);
             }
 
-            ex_swamp_mount_dock(ctx, rt);
-
-            DRAWER(.title = "Audio Controls", .open = rt->drawer_open_sig, .width = rem(22.0f)) {
-                rt->drawer_dlg = ig_node_parent(ctx, ig_builder_parent(ctx));
-                IG_REACTIVE_SLOT(app->ex_swamp_drawer, ex_swamp_mount_drawer_slot, rt);
+            /* Pinned Footer Hint Strip (always reachable, never forces stage scroll) */
+            BOX(.dir = IG_DIR_ROW, .w = pct(100.0f), .no_shrink = true,
+                .align_x = IG_CENTER, .align_y = IG_CENTER, .wrap = true,
+                .gap = rem(0.45f), .pad = pad_xy_rem(0.75f, 0.35f),
+                .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f,
+                .z_index = 3) {
+                BUTTON("", .label_sig = mode_lbl, .icon = IG_ICON_LAYERS, .size_rem = 2.0f,
+                       .variant = IG_BTN_TINTED, .tone = IG_TONE_ACCENT,
+                       .on_click = ex_swamp_toggle_studio_cb, .ud = c);
+                BUTTON("Command Palette", .icon = IG_ICON_SEARCH, .size_rem = 2.0f,
+                       .variant = IG_BTN_OUTLINE, .a11y_label = "Open Swampbox Command Palette",
+                       .on_click = ex_swamp_open_palette_cb, .ud = h);
+                ROW(.show_from_bp = IG_FROM_BP(IG_BP_MD), .gap = rem(0.35f), .align_y = IG_CENTER) {
+                    TEXT("Space Play · L Like · E EQ · Q Queue · : Commands",
+                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY);
+                }
             }
         }
     }
-
-    (void)ig_effect_create(ctx, ex_swamp_drawer_close_watch, rt);
-    (void)ig_effect_create(ctx, ex_swamp_sync_effect, rt);
 }
 
 #endif /* IGNI_FLAGSHIP_SITE_EX_MUSIC_MOUNT_H */

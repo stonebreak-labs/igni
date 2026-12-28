@@ -520,17 +520,6 @@ static void ex_mc_mount_legend(ig_ctx_t *ctx, ex_mc_ws_t *ws) {
     }
 }
 
-static ig_node_t ex_mc_add_abs_vec(ig_ctx_t *ctx, ig_node_t parent) {
-    ig_node_t v = ig_node_create(ctx, IG_NODE_VECTOR);
-    ig_node_append(ctx, parent, v);
-    ig_layout_in_t li = ig_layout_in_default();
-    li.pos = IG_POS_ABSOLUTE; li.inset_x = ig_px(0.0f); li.inset_y = ig_px(0.0f);
-    li.width = ig_pct(100.0f); li.height = ig_pct(100.0f);
-    ig_node_set_layout(ctx, v, &li);
-    ig_node_set_pointer_events(ctx, v, IG_PE_NONE);
-    return v;
-}
-
 static void ex_mc_mount_4col_graph(ig_ctx_t *ctx, site_app_t *app, ex_mc_ws_t *ws, bool medium_tracks) {
     ws->has_ribbons = true;
     const char *cols = medium_tracks

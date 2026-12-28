@@ -9,11 +9,11 @@
 /* ==================== 1. Provenance & Environment ==================== */
 #define IG_BENCH_MODE                  "local"
 #define IG_BENCH_ENV_LABEL             "Measured on Linux x86_64 via make update-benchmarks"
-#define IG_BENCH_GIT_SHA               "d2c28d8"
+#define IG_BENCH_GIT_SHA               "dea6234"
 #define IG_BENCH_DATE_UTC              "2026-12-28"
-#define IG_BENCH_STAMP_STR             "Measured on Linux x86_64 via make update-benchmarks (d2c28d8, 2026-12-28)"
-#define IG_BENCH_CI_STAMP_STR          "Measured on Linux x86_64 via make update-benchmarks (d2c28d8, 2026-12-28)"
-#define IG_BENCH_HW_STAMP_STR          "Measured on local Linux x86_64 Wayland+Vulkan (d2c28d8, 2026-12-28)"
+#define IG_BENCH_STAMP_STR             "Measured on Linux x86_64 via make update-benchmarks (dea6234, 2026-12-28)"
+#define IG_BENCH_CI_STAMP_STR          "Measured on Linux x86_64 via make update-benchmarks (dea6234, 2026-12-28)"
+#define IG_BENCH_HW_STAMP_STR          "Measured on local Linux x86_64 Wayland+Vulkan (dea6234, 2026-12-28)"
 
 /* ==================== 2. Binary Footprints (Raw / gzip-9 / Brotli-9) ==================== */
 #define IG_BENCH_CORE_WASM_RAW_BYTES   71052u
@@ -34,24 +34,24 @@
 #define IG_BENCH_HELLO_WASM_FULL_STR   "208 KB (96 KB gz)"
 #define IG_BENCH_HELLO_WASM_BR_FULL_STR "208 KB (90 KB br)"
 
-#define IG_BENCH_SITE_WASM_RAW_BYTES   534465u
-#define IG_BENCH_SITE_WASM_GZ_BYTES    225267u
-#define IG_BENCH_SITE_WASM_BR_BYTES    208983u
-#define IG_BENCH_SITE_WASM_RAW_STR     "522 KB"
-#define IG_BENCH_SITE_WASM_GZ_STR      "220 KB"
-#define IG_BENCH_SITE_WASM_BR_STR      "204 KB"
-#define IG_BENCH_SITE_WASM_FULL_STR    "522 KB (220 KB gz)"
-#define IG_BENCH_SITE_WASM_BR_FULL_STR "522 KB (204 KB br)"
-#define IG_BENCH_SITE_CHUNK_COUNT      10u
-#define IG_BENCH_SITE_CHUNK_COUNT_STR  "10"
-#define IG_BENCH_SITE_CHUNKS_RAW_BYTES 1552893u
-#define IG_BENCH_SITE_CHUNKS_BR_BYTES  825421u
-#define IG_BENCH_SITE_CHUNKS_RAW_STR   "1516 KB"
-#define IG_BENCH_SITE_CHUNKS_BR_STR    "806 KB"
+#define IG_BENCH_SITE_WASM_RAW_BYTES   536700u
+#define IG_BENCH_SITE_WASM_GZ_BYTES    226109u
+#define IG_BENCH_SITE_WASM_BR_BYTES    210015u
+#define IG_BENCH_SITE_WASM_RAW_STR     "524 KB"
+#define IG_BENCH_SITE_WASM_GZ_STR      "221 KB"
+#define IG_BENCH_SITE_WASM_BR_STR      "205 KB"
+#define IG_BENCH_SITE_WASM_FULL_STR    "524 KB (221 KB gz)"
+#define IG_BENCH_SITE_WASM_BR_FULL_STR "524 KB (205 KB br)"
+#define IG_BENCH_SITE_CHUNK_COUNT      11u
+#define IG_BENCH_SITE_CHUNK_COUNT_STR  "11"
+#define IG_BENCH_SITE_CHUNKS_RAW_BYTES 1650634u
+#define IG_BENCH_SITE_CHUNKS_BR_BYTES  867721u
+#define IG_BENCH_SITE_CHUNKS_RAW_STR   "1612 KB"
+#define IG_BENCH_SITE_CHUNKS_BR_STR    "847 KB"
 #define IG_BENCH_SITE_CHUNK_MIN_BR_STR "16 KB"
-#define IG_BENCH_SITE_CHUNK_MAX_BR_STR "146 KB"
-#define IG_BENCH_SITE_ALL_WASM_RAW_STR "2.0 MB"
-#define IG_BENCH_SITE_ALL_WASM_BR_STR  "1010 KB"
+#define IG_BENCH_SITE_CHUNK_MAX_BR_STR "147 KB"
+#define IG_BENCH_SITE_ALL_WASM_RAW_STR "2.1 MB"
+#define IG_BENCH_SITE_ALL_WASM_BR_STR  "1052 KB"
 
 #define IG_BENCH_HOST_JS_RAW_BYTES     192624u
 #define IG_BENCH_HOST_JS_BR_BYTES      42765u
@@ -68,9 +68,9 @@
 #define IG_BENCH_HELLO_WEB_TOTAL_RAW_STR "426 KB"
 #define IG_BENCH_HELLO_WEB_TOTAL_GZ_STR  "148 KB"
 #define IG_BENCH_HELLO_WEB_TOTAL_BR_STR  "139 KB"
-#define IG_BENCH_SITE_WEB_TOTAL_RAW_STR  "740 KB"
-#define IG_BENCH_SITE_WEB_TOTAL_GZ_STR   "272 KB"
-#define IG_BENCH_SITE_WEB_TOTAL_BR_STR   "253 KB"
+#define IG_BENCH_SITE_WEB_TOTAL_RAW_STR  "742 KB"
+#define IG_BENCH_SITE_WEB_TOTAL_GZ_STR   "273 KB"
+#define IG_BENCH_SITE_WEB_TOTAL_BR_STR   "254 KB"
 
 #define IG_BENCH_CONSUMER_MIN_BYTES    295816u
 #define IG_BENCH_CONSUMER_MIN_STR      "289 KB"
@@ -78,12 +78,12 @@
 #define IG_BENCH_CONSUMER_HELLO_STR    "354 KB"
 #define IG_BENCH_HELLO_LINUX_BYTES     360984u
 #define IG_BENCH_HELLO_LINUX_STR       "353 KB"
-#define IG_BENCH_SITE_LINUX_BYTES      1497336u
-#define IG_BENCH_SITE_LINUX_STR        "1462 KB"
-#define IG_BENCH_SITE_LINUX_MB_STR     "1.4 MB"
+#define IG_BENCH_SITE_LINUX_BYTES      1598008u
+#define IG_BENCH_SITE_LINUX_STR        "1561 KB"
+#define IG_BENCH_SITE_LINUX_MB_STR     "1.5 MB"
 #define IG_BENCH_NATIVE_LIVE           1
 
-#define IG_BENCH_IGNI_MUSL_BYTES       689728u
+#define IG_BENCH_IGNI_MUSL_BYTES       689888u
 #define IG_BENCH_IGNI_MUSL_STR         "674 KB"
 
 #define IG_BENCH_CC_WASM_RAW_BYTES     273127u
@@ -104,78 +104,78 @@
 #define IG_BENCH_BAR_HELLO_WASM_PCT    0.14f
 #define IG_BENCH_BAR_HELLO_LINUX_PCT   0.23f
 #define IG_BENCH_BAR_SITE_WASM_PCT     0.34f
-#define IG_BENCH_BAR_SITE_LINUX_PCT    0.95f
+#define IG_BENCH_BAR_SITE_LINUX_PCT    1.02f
 #define IG_BENCH_BAR_GPUI_PCT          13.33f
 #define IG_BENCH_BAR_QT6_PCT           16.67f
 #define IG_BENCH_BAR_ELECTRON_PCT      100.00f
 
 /* ==================== 3. Core Engine Benchmarks (bench_m1_core, median of 3) ==================== */
-#define IG_BENCH_MOUNT_MS              11.54f
-#define IG_BENCH_MOUNT_MS_STR          "11.5 ms"
+#define IG_BENCH_MOUNT_MS              11.85f
+#define IG_BENCH_MOUNT_MS_STR          "11.8 ms"
 #define IG_BENCH_MOUNT_RAM_MB          25.63f
 #define IG_BENCH_MOUNT_RAM_STR         "25.6 MB"
 #define IG_BENCH_MOUNT_BYTES_NODE_STR  "268.5 B"
-#define IG_BENCH_LAYOUT_MS             4.04f
-#define IG_BENCH_LAYOUT_MS_STR         "4.0 ms"
+#define IG_BENCH_LAYOUT_MS             3.01f
+#define IG_BENCH_LAYOUT_MS_STR         "3.0 ms"
 #define IG_BENCH_SUBTREE_MS            0.03f
 #define IG_BENCH_SUBTREE_MS_STR        "0.03 ms"
 #define IG_BENCH_SUBTREE_VISITS        3u
 #define IG_BENCH_SUBTREE_VISITS_STR    "3"
-#define IG_BENCH_PAINT_NS              26.4f
-#define IG_BENCH_PAINT_NS_STR          "26 ns"
+#define IG_BENCH_PAINT_NS              27.1f
+#define IG_BENCH_PAINT_NS_STR          "27 ns"
 #define IG_BENCH_PAINT_LAYOUT_DELTA    0u
-#define IG_BENCH_DIAMOND_NS            55.3f
-#define IG_BENCH_DIAMOND_NS_STR        "55 ns"
-#define IG_BENCH_TEARDOWN_MS           1.69f
-#define IG_BENCH_TEARDOWN_MS_STR       "1.7 ms"
-#define IG_BENCH_VSCROLL_US            3.08f
-#define IG_BENCH_VSCROLL_US_STR        "3.08 us/fr"
+#define IG_BENCH_DIAMOND_NS            56.1f
+#define IG_BENCH_DIAMOND_NS_STR        "56 ns"
+#define IG_BENCH_TEARDOWN_MS           2.77f
+#define IG_BENCH_TEARDOWN_MS_STR       "2.8 ms"
+#define IG_BENCH_VSCROLL_US            3.40f
+#define IG_BENCH_VSCROLL_US_STR        "3.40 us/fr"
 #define IG_BENCH_VSCROLL_MOUNTED_STR   "27"
 #define IG_BENCH_MIXED_NODES           5002u
 #define IG_BENCH_MIXED_NODES_STR       "5,002"
-#define IG_BENCH_MIXED_LAYOUT_MS       0.56f
-#define IG_BENCH_MIXED_LAYOUT_MS_STR   "0.56 ms"
+#define IG_BENCH_MIXED_LAYOUT_MS       0.61f
+#define IG_BENCH_MIXED_LAYOUT_MS_STR   "0.61 ms"
 #define IG_BENCH_RENDER_PLAN_NODES     243u
 #define IG_BENCH_RENDER_PLAN_NODES_STR "243"
-#define IG_BENCH_RENDER_PLAN_US        6.97f
-#define IG_BENCH_RENDER_PLAN_US_STR    "7.0 us"
+#define IG_BENCH_RENDER_PLAN_US        7.19f
+#define IG_BENCH_RENDER_PLAN_US_STR    "7.2 us"
 
 /* ==================== 4. Toolchain & CI Speeds (live igni timings) ==================== */
 #define IG_BENCH_IGNI_BUILD_S          1.10f
 #define IG_BENCH_IGNI_BUILD_S_STR      "1.10 s"
 #define IG_BENCH_IGNI_BUILD_CELL_STR   "1.10 s cold build (674 KB, 0 deps)"
-#define IG_BENCH_INDEX_MS              11.8f
-#define IG_BENCH_INDEX_MS_STR          "12 ms"
-#define IG_BENCH_BUILD_HELLO_S         0.10f
-#define IG_BENCH_BUILD_HELLO_STR       "0.10 s"
-#define IG_BENCH_CHECK_S               0.43f
-#define IG_BENCH_CHECK_S_STR           "0.43 s"
+#define IG_BENCH_INDEX_MS              17.9f
+#define IG_BENCH_INDEX_MS_STR          "18 ms"
+#define IG_BENCH_BUILD_HELLO_S         0.14f
+#define IG_BENCH_BUILD_HELLO_STR       "0.14 s"
+#define IG_BENCH_CHECK_S               0.50f
+#define IG_BENCH_CHECK_S_STR           "0.50 s"
 #define IG_BENCH_CTL_MS                1.6f
 #define IG_BENCH_CTL_MS_STR            "1.6 ms"
-#define IG_BENCH_WB_RELOAD_MS          0.12f
-#define IG_BENCH_WB_RELOAD_MS_STR      "0.12 ms"
-#define IG_BENCH_WB_RELOAD_CELL_STR    "0.12 ms (.so swap in igni workbench --live)"
-#define IG_BENCH_LINT_MS               51.9f
-#define IG_BENCH_LINT_FILES            216u
-#define IG_BENCH_LINT_MS_STR           "52 ms"
-#define IG_BENCH_LINT_FILES_STR        "216"
-#define IG_BENCH_LINT_CELL_STR         "52 ms (216 files)"
-#define IG_BENCH_DOC_MS                3.3f
-#define IG_BENCH_SCHEMA_MS             3.2f
-#define IG_BENCH_DOC_MS_STR            "3.3 ms"
-#define IG_BENCH_SCHEMA_MS_STR         "3.2 ms"
-#define IG_BENCH_DOC_SCHEMA_CELL_STR   "3.2-3.3 ms (igni doc / schema)"
-#define IG_BENCH_DOCTOR_MS             13.4f
-#define IG_BENCH_DOCTOR_MS_STR         "13 ms"
-#define IG_BENCH_VERIFY_FAST_MS        147.9f
+#define IG_BENCH_WB_RELOAD_MS          0.21f
+#define IG_BENCH_WB_RELOAD_MS_STR      "0.21 ms"
+#define IG_BENCH_WB_RELOAD_CELL_STR    "0.21 ms (.so swap in igni workbench --live)"
+#define IG_BENCH_LINT_MS               55.2f
+#define IG_BENCH_LINT_FILES            215u
+#define IG_BENCH_LINT_MS_STR           "55 ms"
+#define IG_BENCH_LINT_FILES_STR        "215"
+#define IG_BENCH_LINT_CELL_STR         "55 ms (215 files)"
+#define IG_BENCH_DOC_MS                4.0f
+#define IG_BENCH_SCHEMA_MS             3.4f
+#define IG_BENCH_DOC_MS_STR            "4.0 ms"
+#define IG_BENCH_SCHEMA_MS_STR         "3.4 ms"
+#define IG_BENCH_DOC_SCHEMA_CELL_STR   "3.4-4.0 ms (igni doc / schema)"
+#define IG_BENCH_DOCTOR_MS             14.5f
+#define IG_BENCH_DOCTOR_MS_STR         "15 ms"
+#define IG_BENCH_VERIFY_FAST_MS        174.6f
 #define IG_BENCH_VERIFY_FAST_CASES     20u
-#define IG_BENCH_VERIFY_FAST_S_STR     "0.15 s"
-#define IG_BENCH_VERIFY_CELL_STR       "0.15 s (20 cases) / ~1.1 s (1,080 cases)"
+#define IG_BENCH_VERIFY_FAST_S_STR     "0.17 s"
+#define IG_BENCH_VERIFY_CELL_STR       "0.17 s (20 cases) / ~1.1 s (1,080 cases)"
 #define IG_BENCH_EXPLORE_ROUTES        26u
 #define IG_BENCH_EXPLORE_ROUTES_STR    "26"
-#define IG_BENCH_AUDIT_EXPLORE_S       13.96f
-#define IG_BENCH_AUDIT_EXPLORE_S_STR   "14.0 s"
-#define IG_BENCH_AUDIT_CELL_STR        "14.0 s (26 routes + 0.0000% diff + anti-flicker)"
+#define IG_BENCH_AUDIT_EXPLORE_S       14.60f
+#define IG_BENCH_AUDIT_EXPLORE_S_STR   "14.6 s"
+#define IG_BENCH_AUDIT_CELL_STR        "14.6 s (26 routes + 0.0000% diff + anti-flicker)"
 #define IG_BENCH_GPU_TIMINGS_LIVE      1
 
 /* ==================== 5. Catalog & Framework Counts (igni schema + headers) ==================== */
@@ -189,16 +189,16 @@
 #define IG_BENCH_ICON_COUNT_STR        "70"
 #define IG_BENCH_SKILL_COUNT           5u
 #define IG_BENCH_SKILL_COUNT_STR       "5"
-#define IG_BENCH_API_SYM_COUNT         949u
-#define IG_BENCH_API_SYM_COUNT_STR     "949"
+#define IG_BENCH_API_SYM_COUNT         950u
+#define IG_BENCH_API_SYM_COUNT_STR     "950"
 #define IG_BENCH_DOC_CHAPTER_COUNT     21u
 #define IG_BENCH_DOC_CHAPTER_COUNT_STR "21"
 #define IG_BENCH_MATRIX_CASES          1080u
 #define IG_BENCH_MATRIX_CASES_STR      "1080"
 
 /* ==================== 6. Exact Codebase Line Counts (Pure-C11 newline counter) ==================== */
-#define IG_BENCH_LOC_HEADERS           10511u
-#define IG_BENCH_LOC_HEADERS_STR       "10,511"
+#define IG_BENCH_LOC_HEADERS           10519u
+#define IG_BENCH_LOC_HEADERS_STR       "10,519"
 #define IG_BENCH_LOC_CORE              69840u
 #define IG_BENCH_LOC_CORE_STR          "69,840"
 #define IG_BENCH_LOC_NATIVE            15633u
@@ -207,14 +207,14 @@
 #define IG_BENCH_LOC_WASM_STR          "11,225"
 #define IG_BENCH_LOC_SHADERS           2469u
 #define IG_BENCH_LOC_SHADERS_STR       "2,469"
-#define IG_BENCH_LOC_FRAMEWORK_TOTAL   109678u
-#define IG_BENCH_LOC_FRAMEWORK_STR     "109,678"
+#define IG_BENCH_LOC_FRAMEWORK_TOTAL   109686u
+#define IG_BENCH_LOC_FRAMEWORK_STR     "109,686"
 #define IG_BENCH_LOC_FRAMEWORK_SHORT   "~109.7k"
 #define IG_BENCH_LOC_FRAMEWORK_ROUNDK  "~110k"
-#define IG_BENCH_LOC_TOOLS             59361u
-#define IG_BENCH_LOC_TOOLS_STR         "59,361"
-#define IG_BENCH_LOC_COMBINED_TOTAL    169039u
-#define IG_BENCH_LOC_COMBINED_STR      "169,039"
-#define IG_BENCH_LOC_COMBINED_SHORT    "~169.0k"
+#define IG_BENCH_LOC_TOOLS             59369u
+#define IG_BENCH_LOC_TOOLS_STR         "59,369"
+#define IG_BENCH_LOC_COMBINED_TOTAL    169055u
+#define IG_BENCH_LOC_COMBINED_STR      "169,055"
+#define IG_BENCH_LOC_COMBINED_SHORT    "~169.1k"
 
 #endif /* IGNI_FLAGSHIP_SITE_BENCHMARKS_DATA_H */

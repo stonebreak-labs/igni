@@ -1170,16 +1170,21 @@ static void bt_build_release_bins(const ig_bcfg_t *c) {
     cfg_push_page_ldflag(c, &ldflags);
 
     char core_o[BE_PATH_MAX], site_o[BE_PATH_MAX];
-    char nat_o[BE_PATH_MAX], os_o[BE_PATH_MAX], os_a[BE_PATH_MAX], wb_o[BE_PATH_MAX], dynsym[BE_PATH_MAX];
+    char nat_o[BE_PATH_MAX], os_o[BE_PATH_MAX], os_a[BE_PATH_MAX], wb_o[BE_PATH_MAX], img_o[BE_PATH_MAX], dynsym[BE_PATH_MAX];
     snprintf(core_o, sizeof(core_o), "%s/ig_core_unity.o", rdir);
     snprintf(site_o, sizeof(site_o), "%s/ig_core_site_unity.o", rdir);
     snprintf(nat_o,  sizeof(nat_o),  "%s/ig_native_unity.o", rdir);
     snprintf(os_o,   sizeof(os_o),   "%s/ig_rel_os.o", rdir);
     snprintf(os_a,   sizeof(os_a),   "%s/libigni_rel_os.a", rdir);
     snprintf(wb_o,   sizeof(wb_o),   "%s/ig_workbench_ui.o", rdir);
+    snprintf(img_o,  sizeof(img_o),  "%s/ig_image_load.o", rdir);
     snprintf(dynsym, sizeof(dynsym), "%s/site_dynsym.list", rdir);
 
-    /* Compile single-TU release core/site + native + os + workbench in parallel */
+    be_vec_t img_fl = {0};
+    be_vec_extend(&img_fl, &nat_fl);
+    be_vec_push(&img_fl, "-DIG_IMAGE_URL_ALIAS_ONLY");
+
+    /* Compile single-TU release core/site + native + os + workbench + image-loader in parallel */
     const char *nat_extra[2] = { "build/shaders/ui_sdf_nodual.frag.spv.h", "build/protocols/xdg-shell-protocol.c" };
     be_pool_t pool = {0};
     bt_queue_compile(&pool, rcc, &core_fl,   "src/backends/wasm/wasm_core_base.c",    core_o, NULL, 0u, NULL);
@@ -1187,7 +1192,9 @@ static void bt_build_release_bins(const ig_bcfg_t *c) {
     bt_queue_compile(&pool, rcc, &nat_no_os, "src/backends/ig_native_unity.c",        nat_o,  nat_extra, 2u, NULL);
     bt_queue_compile(&pool, rcc, &os_fl,     "src/backends/wayland/ig_linux_os_rel.c", os_o,  NULL, 0u, NULL);
     bt_queue_compile(&pool, rcc, &core_fl,   "src/workbench/ig_workbench_ui.c",       wb_o,   NULL, 0u, NULL);
+    bt_queue_compile(&pool, rcc, &img_fl,    "src/backends/ig_image_load.c",          img_o,  NULL, 0u, NULL);
     be_pool_run(&pool);
+    be_vec_free(&img_fl);
 
     const char *os_m[1] = { os_o };
     bt_ar_rcs(os_a, os_m, 1u);
@@ -1216,7 +1223,7 @@ static void bt_build_release_bins(const ig_bcfg_t *c) {
         be_vec_push(&v, rcc);
         be_vec_extend(&v, &nat_fl);
         be_vec_push(&v, k_rel[k].src);
-        if (k_rel[k].site) be_vec_push(&v, wb_o);
+        if (k_rel[k].site) { be_vec_push(&v, wb_o); be_vec_push(&v, img_o); }
         be_vec_push(&v, nat_o);
         be_vec_push(&v, k_rel[k].site ? site_o : core_o);
         be_vec_push(&v, os_a);
@@ -1240,7 +1247,7 @@ static void bt_build_release_bins(const ig_bcfg_t *c) {
     int64_t hsz = be_file_size("bin/release/igni-hello");
     int64_t ssz = be_file_size("bin/release/igni-site");
     int64_t hcap = c->is_arm64 ? 560128LL : 363520LL;
-    int64_t scap = c->is_arm64 ? 1685504LL : 1572864LL;
+    int64_t scap = c->is_arm64 ? 1685504LL : 1677722LL;
     printf("release sizes: igni-hello=%lld B (<= %lld), igni-site=%lld B (<= %lld)\n",
            (long long)hsz, (long long)hcap, (long long)ssz, (long long)scap);
     if (hsz <= 0 || hsz > hcap || ssz <= 0 || ssz > scap) {
