@@ -133,6 +133,9 @@ bool ig_scroll_apply_offset(ig_ctx_t *ctx, uint32_t idx, float nx, float ny, boo
         sev.dy               = -ddy;
         ig_event_dispatch(ctx, &sev);
     }
+
+    /* Keep hover synchronized with rows sliding under a stationary pointer */
+    ig_resync_hover_(ctx, ctx->last_wheel_ms);
     return true;
 }
 

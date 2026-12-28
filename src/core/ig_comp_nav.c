@@ -86,14 +86,14 @@ static void ig_tabs_sync(ig_ctx_t *ctx, void *ud) {
                         ctx->nodes.style_hot[bidx].bg_tok   = (uint8_t)IG_TOK_NONE;
                         ctx->nodes.style_hot[bidx].bg_color = ig_rgba_a(act_col, 0.0f);
                         (void)ig_transition_bg_tok(ctx, rt->btns[i], (ig_color_tok_t)seg_active_bg,
-                                                   IG_BG_SOLID, act_col, 0.14f, IG_EASE_OUT_CUBIC);
+                                                   IG_BG_SOLID, act_col, 0.11f, IG_EASE_OUT_CUBIC);
                     } else {
                         ctx->nodes.style_hot[bidx].bg_kind  = (uint8_t)IG_BG_SOLID;
                         ctx->nodes.style_hot[bidx].bg_tok   = seg_active_bg;
                         ctx->nodes.style_hot[bidx].bg_color = act_col;
                         (void)ig_transition_bg_tok(ctx, rt->btns[i], IG_TOK_NONE, IG_BG_NONE,
                                                    ig_rgba_a(act_col, 0.0f),
-                                                   0.14f, IG_EASE_OUT_CUBIC);
+                                                   0.11f, IG_EASE_OUT_CUBIC);
                     }
                 } else {
                     ctx->nodes.style_hot[bidx].bg_kind = sel ? (uint8_t)IG_BG_SOLID : (uint8_t)IG_BG_NONE;

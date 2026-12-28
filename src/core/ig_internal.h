@@ -803,6 +803,7 @@ struct ig_ctx {
     ig_node_t          *hover_chain;
     uint32_t             hover_chain_len;
     uint32_t             hover_chain_cap;
+    ig_win_t             hover_win;
     float                hover_x;
     float                hover_y;
     bool                 has_hover_pos;
@@ -1438,6 +1439,7 @@ void  ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t han
 void  ig_event_cancel_scope_listeners(ig_ctx_t *ctx, uint32_t scope_idx);
 bool  ig_touch_momentum_tick(ig_ctx_t *ctx, float dt_sec);
 void  ig_touch_cancel_momentum(ig_ctx_t *ctx);
+void  ig_resync_hover_(ig_ctx_t *ctx, uint64_t time_ms);
 bool  ig_node_is_tactile(const ig_ctx_t *ctx, uint32_t node_idx);
 bool  ig_node_is_text_selectable(const ig_ctx_t *ctx, uint32_t idx);
 bool  ig_ctx_node_in_text_selection(const ig_ctx_t *ctx, ig_node_t node);

@@ -634,6 +634,18 @@ static void ig_update_hover(ig_ctx_t *ctx, ig_win_t win, ig_node_t new_hit,
     if (heap_new) ig_mem_free(&ctx->alloc, heap_new);
 }
 
+void ig_resync_hover_(ig_ctx_t *ctx, uint64_t time_ms) {
+    if (!ctx || !ctx->has_hover_pos || ig_win_is_null(ctx->hover_win)) return;
+    if (!ig_node_is_null(ctx->pointer_capture) || !ig_node_is_null(ctx->sb_drag_node)) return;
+    if (!ig_win_is_alive(ctx, ctx->hover_win)) {
+        ctx->hover_win = IG_WIN_NULL;
+        return;
+    }
+    ig_vec2_t local = { 0.0f, 0.0f };
+    ig_node_t hit = ig_hit_test(ctx, ctx->hover_win, ctx->hover_x, ctx->hover_y, &local);
+    ig_update_hover(ctx, ctx->hover_win, hit, ctx->hover_x, ctx->hover_y, time_ms);
+}
+
 /* ==================== Raw OS Input Entrypoints ==================== */
 
 /* ==================== Selectable Text Drag-Highlight Helpers ==================== */
@@ -1214,6 +1226,7 @@ static bool ig_node_can_scroll_dir(const ig_ctx_t *ctx, ig_node_t node, float wx
 
 void ig_input_pointer_move(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint64_t time_ms) {
     if (!ctx) return;
+    ctx->hover_win     = win;
     ctx->hover_x       = x;
     ctx->hover_y       = y;
     ctx->has_hover_pos = true;
@@ -1372,6 +1385,7 @@ void ig_input_pointer_move(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint64
 void ig_input_pointer_leave(ig_ctx_t *ctx, ig_win_t win, uint64_t time_ms) {
     if (!ctx) return;
     ctx->has_hover_pos = false;
+    ctx->hover_win     = IG_WIN_NULL;
     if (!ig_node_is_null(ctx->sb_hover_node)) {
         if (ig_node_is_alive(ctx, ctx->sb_hover_node)) {
             ig_node_mark_dirty(ctx, ctx->sb_hover_node, IG_DIRTY_PAINT);
@@ -1492,6 +1506,7 @@ void ig_input_pointer_down(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_
         }
         return;
     }
+    ctx->hover_win     = win;
     ctx->hover_x       = x;
     ctx->hover_y       = y;
     ctx->has_hover_pos = true;
@@ -1685,6 +1700,7 @@ void ig_input_pointer_up(ig_ctx_t *ctx, ig_win_t win, float x, float y, uint8_t 
         ctx->last_click_target = IG_NODE_NULL;
     }
     if (button == IG_MOUSE_BACK || button == IG_MOUSE_FORWARD) return;
+    ctx->hover_win     = win;
     ctx->hover_x       = x;
     ctx->hover_y       = y;
     ctx->has_hover_pos = true;

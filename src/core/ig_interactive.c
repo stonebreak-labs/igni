@@ -188,8 +188,9 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
     if (st->bg_kind == (uint8_t)IG_BG_NONE && st->bg_tok == (uint8_t)IG_TOK_NONE) {
         st->bg_color = ig_rgba_a(target_col, 0.0f);
     }
+    float dur = (rt->hovered || rt->pressed || active) ? 0.11f : 0.06f;
     rt->bg_anim = ig_transition_bg_tok(ctx, rt->node, target_tok, final_kind, fallback,
-                                       0.12f, IG_EASE_OUT_CUBIC);
+                                       dur, IG_EASE_OUT_CUBIC);
 }
 
 static void ig_inter_effect(ig_ctx_t *ctx, void *ud) {
@@ -627,9 +628,9 @@ static void ig_reveal_sync(ig_ctx_t *ctx, ig_reveal_rt_t *rt, bool animate) {
         }
     } else {
         rt->op_anim = ig_transition_node(ctx, rt->child, IG_ANIM_PROP_OPACITY,
-                                         target, 0.14f, IG_EASE_OUT_CUBIC);
+                                         target, show ? 0.12f : 0.055f, IG_EASE_OUT_CUBIC);
         rt->ty_anim = ig_transition_node(ctx, rt->child, IG_ANIM_PROP_TY,
-                                         target_ty, 0.16f, IG_EASE_OUT_CUBIC);
+                                         target_ty, show ? 0.14f : 0.055f, IG_EASE_OUT_CUBIC);
     }
 }
 
