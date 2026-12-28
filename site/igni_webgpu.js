@@ -572,8 +572,20 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
   const maxTexDim = Math.min(8192, (device.limits && device.limits.maxTextureDimension2D) || 8192);
   const RT_QUANT = 256;
   let allocW = 0, allocH = 0, allocHW = 0, allocHH = 0, allocQW = 0, allocQH = 0;
-  let sceneMsaaTex = null, sceneTex = null, halfTex = null, quarterTex = null, drsTex = null;
-  let sceneMsaaView = null, sceneView = null, halfView = null, quarterView = null, drsView = null;
+  let sceneMsaaTex = null, sceneTex = null, halfTex = null, quarterTex = null, drsTex = null, staticShTex = null;
+  let sceneMsaaView = null, sceneView = null, halfView = null, quarterView = null, drsView = null, staticShView = null;
+  let staticShPending = 0, staticShHash = 0, staticShW = 0, staticShH = 0;
+  function hashShaderUbo32(u32, shaderId, ver, tw, th) {
+    let h = 2166136261 >>> 0;
+    h = Math.imul(h ^ (shaderId >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (ver >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (tw >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (th >>> 0), 16777619) >>> 0;
+    for (let i = 0; i < 128; i++) {
+      h = Math.imul(h ^ u32[i], 16777619) >>> 0;
+    }
+    return h || 1;
+  }
   let sdfBG = null;
   let presentBG = null;
   const blurBGCache = new Map();
@@ -646,6 +658,8 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
     if (halfTex) halfTex.destroy();
     if (quarterTex) quarterTex.destroy();
     if (drsTex) drsTex.destroy();
+    if (staticShTex) { staticShTex.destroy(); staticShTex = null; staticShView = null; }
+    staticShPending = 0; staticShHash = 0; staticShW = 0; staticShH = 0;
     blurBGCache.clear();
     allocW = needW; allocH = needH;
     allocHW = Math.max(1, Math.floor(allocW / 2)); allocHH = Math.max(1, Math.floor(allocH / 2));
@@ -706,6 +720,8 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
         if (halfTex) { halfTex.destroy(); halfTex = null; }
         if (quarterTex) { quarterTex.destroy(); quarterTex = null; }
         if (drsTex) { drsTex.destroy(); drsTex = null; drsView = null; }
+        if (staticShTex) { staticShTex.destroy(); staticShTex = null; staticShView = null; }
+        staticShPending = 0; staticShHash = 0; staticShW = 0; staticShH = 0;
         allocW = 0; allocH = 0;
         sdfBG = null; presentBG = null;
         blurBGCache.clear();
@@ -851,7 +867,8 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
         const k = opView.getUint32(i * OP_BYTES, true);
         if (k === 2 && gpuTier >= 2) {
           lastSplitIdx = i;
-        } else if (k === 3 && opView.getFloat32(i * OP_BYTES + 12, true) > 0.5) {
+        } else if (k === 3) {
+          /* Any DRS shader or static-cache fill splits the scene pass; conservatively keep MSAA stored. */
           lastSplitIdx = i;
         }
       }
@@ -927,39 +944,111 @@ struct MipOut { @builtin(position) pos: vec4<f32>, @location(0) uv: vec2<f32> };
           runBlurPass(blurPipe, halfView,    hw, hh, getBlurBG(s2, "quarter", quarterView), scH);
           pass = beginScenePass("load", i >= lastSplitIdx);
           drewSinceBlur = false;
-        } else if (kind === 3 && count > 0 && first < 128 && shaderSlot < 128) {
+        } else if (kind === 3 && count > 0 && first < 128 && shaderSlot < 128 && shaderCtx && shaderCtx.uboPtr && first < shaderCtx.uboCount) {
           const isDrs = blurPx > 0.5 && drsView && blurSlot < 127;
-          const sp = getShaderPipe(count, shaderCtx, isDrs);
+          const rawOp = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
+          const shImgId  = opView.getUint32(base + 32, true);
+          const shImgBId = opView.getUint32(base + 36, true);
+          const uboByteOff = shaderCtx.uboPtr + first * 512;
+          const ubo = new Float32Array(mem.buffer, uboByteOff, 128);
+          const tw = isDrs ? Math.max(1, Math.min(drawW, Math.round(rawOp[0]))) : drawW;
+          const th = isDrs ? Math.max(1, Math.min(drawH, Math.round(rawOp[1]))) : drawH;
+          const idXform = (rawOp[8] === 1 && rawOp[9] === 0 && rawOp[10] === 0 && rawOp[11] === 1 && rawOp[12] === 0 && rawOp[13] === 0);
+          const rx0 = Math.max(ubo[0], ubo[4]);
+          const ry0 = Math.max(ubo[1], ubo[5]);
+          const rx1 = Math.min(ubo[0] + ubo[2], ubo[6]);
+          const ry1 = Math.min(ubo[1] + ubo[3], ubo[7]);
+          if (idXform && (rx1 <= rx0 || ry1 <= ry0)) {
+            continue;
+          }
+
+          /* Transparent static SHADER_CANVAS output cache (same 512-byte UBO hash as WebGL2). */
+          const shVer = shaderCtx.getVer(count);
+          const canStaticCache = idXform && shVer > 0 && shImgId === 0 && shImgBId === 0 && blurSlot < 127 &&
+            (rx1 - rx0) >= tw * 0.5 && (ry1 - ry0) >= th * 0.5 && (rx1 - rx0) * (ry1 - ry0) >= 65536;
+          let staticHash = 0;
+          if (canStaticCache) {
+            const uboU32 = new Uint32Array(mem.buffer, uboByteOff, 128);
+            staticHash = hashShaderUbo32(uboU32, count, shVer, tw, th);
+            if (staticHash === staticShHash && staticShView) {
+              const sSt = blurSlot++;
+              writeBlurSlot(sSt, 1 / allocW, 1 / allocH, 0.0, 3, staticShW / allocW, staticShH / allocH);
+              pass.setPipeline(drsBlitPipe);
+              pass.setBindGroup(0, getBlurBG(sSt, "static", staticShView));
+              pass.draw(3, 1, 0, 0);
+              drewSinceBlur = true;
+              continue;
+            }
+          }
+
+          const fillStatic = canStaticCache && staticHash === staticShPending;
+          if (canStaticCache) staticShPending = staticHash;
+          const sp = getShaderPipe(count, shaderCtx, isDrs || fillStatic);
           if (sp) {
             const curShSlot = shaderSlot++;
-            const shImgId  = opView.getUint32(base + 32, true);
-            const shImgBId = opView.getUint32(base + 36, true);
             const pcBuf = new Float32Array(12);
-            const rawOp = new Float32Array(mem.buffer, opsPtr + base + 16, 16);
             pcBuf[0] = rawOp[0]; pcBuf[1] = rawOp[1]; pcBuf[2] = rawOp[2]; pcBuf[3] = rawOp[3];
             pcBuf[4] = rawOp[8]; pcBuf[5] = rawOp[9]; pcBuf[6] = rawOp[10]; pcBuf[7] = rawOp[11];
             pcBuf[8] = rawOp[12]; pcBuf[9] = rawOp[13]; pcBuf[10] = rawOp[14]; pcBuf[11] = rawOp[15];
             device.queue.writeBuffer(shaderPcPool, curShSlot * 256, pcBuf);
-            if (isDrs) {
-              const drsW = Math.max(1, Math.min(drawW, Math.round(rawOp[0])));
-              const drsH = Math.max(1, Math.min(drawH, Math.round(rawOp[1])));
+            if (fillStatic) {
+              if (!staticShTex) {
+                const u = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
+                staticShTex  = device.createTexture({ size: [allocW, allocH, 1], format: sceneFormat, usage: u });
+                staticShView = staticShTex.createView();
+                blurBGCache.clear();
+              }
+              pass.end();
+              const spPass = enc.beginRenderPass({
+                colorAttachments: [{ view: staticShView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
+              });
+              spPass.setViewport(0, 0, tw, th, 0, 1);
+              spPass.setScissorRect(0, 0, tw, th);
+              spPass.setPipeline(sp);
+              spPass.setBindGroup(0, getShaderBG(first, curShSlot, 0, 0));
+              spPass.draw(6, 1, 0, 0);
+              spPass.end();
+              staticShHash = staticHash;
+              staticShW = tw;
+              staticShH = th;
+
+              pass = beginScenePass("load", i >= lastSplitIdx);
+              const sSt = blurSlot++;
+              writeBlurSlot(sSt, 1 / allocW, 1 / allocH, 0.0, 3, tw / allocW, th / allocH);
+              pass.setPipeline(drsBlitPipe);
+              pass.setBindGroup(0, getBlurBG(sSt, "static", staticShView));
+              pass.draw(3, 1, 0, 0);
+            } else if (isDrs) {
+              const drsW = tw, drsH = th;
+              const dSx0 = idXform ? Math.max(0, Math.floor(rx0) - 2) : 0;
+              const dSy0 = idXform ? Math.max(0, Math.floor(ry0) - 2) : 0;
+              const dSx1 = idXform ? Math.min(drsW, Math.ceil(rx1) + 2) : drsW;
+              const dSy1 = idXform ? Math.min(drsH, Math.ceil(ry1) + 2) : drsH;
               pass.end();
               const dp = enc.beginRenderPass({
                 colorAttachments: [{ view: drsView, loadOp: "clear", storeOp: "store", clearValue: { r: 0, g: 0, b: 0, a: 0 } }],
               });
               dp.setViewport(0, 0, drsW, drsH, 0, 1);
-              dp.setScissorRect(0, 0, drsW, drsH);
+              dp.setScissorRect(dSx0, dSy0, Math.max(1, dSx1 - dSx0), Math.max(1, dSy1 - dSy0));
               dp.setPipeline(sp);
               dp.setBindGroup(0, getShaderBG(first, curShSlot, shImgId, shImgBId));
               dp.draw(6, 1, 0, 0);
               dp.end();
 
               pass = beginScenePass("load", i >= lastSplitIdx);
+              if (idXform) {
+                const uSx0 = Math.max(0, Math.floor(rx0 * drawW / drsW) - 2);
+                const uSy0 = Math.max(0, Math.floor(ry0 * drawH / drsH) - 2);
+                const uSx1 = Math.min(drawW, Math.ceil(rx1 * drawW / drsW) + 2);
+                const uSy1 = Math.min(drawH, Math.ceil(ry1 * drawH / drsH) + 2);
+                pass.setScissorRect(uSx0, uSy0, Math.max(1, uSx1 - uSx0), Math.max(1, uSy1 - uSy0));
+              }
               const sDrs = blurSlot++;
               writeBlurSlot(sDrs, 1 / allocW, 1 / allocH, 0.0, 3, drsW / allocW, drsH / allocH);
               pass.setPipeline(drsBlitPipe);
               pass.setBindGroup(0, getBlurBG(sDrs, "drs", drsView));
               pass.draw(3, 1, 0, 0);
+              if (idXform) pass.setScissorRect(0, 0, drawW, drawH);
             } else {
               pass.setPipeline(sp);
               pass.setBindGroup(0, getShaderBG(first, curShSlot, shImgId, shImgBId));

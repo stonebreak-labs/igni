@@ -339,10 +339,6 @@
         function deferredRouteCheck() {
           setTimeout(checkRouteWarm, 0);
         }
-        function onFirstInteract() {
-          const h = window.location.hash || "";
-          if (!h || h === "#" || h === "#/" || h.startsWith("#/studio")) triggerWarm();
-        }
         function triggerWarm() {
           if (studioWarmed) return;
           studioWarmed = true;
@@ -350,18 +346,12 @@
           window.removeEventListener("popstate", checkRouteWarm);
           window.removeEventListener("pointerup", deferredRouteCheck, true);
           window.removeEventListener("keyup", deferredRouteCheck, true);
-          window.removeEventListener("pointerdown", onFirstInteract, true);
-          window.removeEventListener("keydown", onFirstInteract, true);
-          window.removeEventListener("wheel", onFirstInteract, true);
           warmStudio();
         }
         window.addEventListener("hashchange", checkRouteWarm);
         window.addEventListener("popstate", checkRouteWarm);
         window.addEventListener("pointerup", deferredRouteCheck, true);
         window.addEventListener("keyup", deferredRouteCheck, true);
-        window.addEventListener("pointerdown", onFirstInteract, true);
-        window.addEventListener("keydown", onFirstInteract, true);
-        window.addEventListener("wheel", onFirstInteract, true);
         checkRouteWarm();
       }
       const ver = app.version ? "v" + app.version : "";

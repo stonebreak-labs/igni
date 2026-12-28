@@ -726,6 +726,12 @@ static bool toast_ensure_stack(ig_toast_mgr_t *m) {
         }
         return true;
     }
+    /* Reconcile any previously active toast slots whose cards were destroyed externally */
+    for (uint32_t i = 0u; i < 8u; i++) {
+        if (m->items[i].active && !ig_node_is_alive(ctx, m->items[i].card)) {
+            toast_dismiss(&m->items[i]);
+        }
+    }
     ig_scope_t sc = ctx->root_scope;
     uint32_t widx = 0u;
     if (ig_win_resolve(ctx, m->win, &widx) &&

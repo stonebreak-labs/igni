@@ -162,7 +162,9 @@ static void wb_sync_insp_visual(ig_ctx_t *ctx, ig_wb_t *wb) {
     ig_a11y_set_label(ctx, wb->insp_btn,
                       on ? "Inspecting \xE2\x80\x94 click or press Escape to exit Inspector" : "Inspector");
 
-    ig_style_t bst = *ig_node_get_style(ctx, wb->insp_btn);
+    const ig_style_t *cur_bst = ig_node_get_style(ctx, wb->insp_btn);
+    if (!cur_bst) return;
+    ig_style_t bst = *cur_bst;
     bst.bg_kind    = IG_BG_SOLID;
     bst.bg_tok     = on ? IG_TOK_ACCENT : IG_TOK_SURFACE_ELEVATED;
     bst.border_tok = IG_TOK_NONE;

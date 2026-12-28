@@ -332,9 +332,10 @@ static void wasm_flatten_shader_cmd(const ig_render_plan_t *plan, const ig_rende
     /* 6: u_theme_bg */
     ubo[24] = plan->theme_bg.r; ubo[25] = plan->theme_bg.g;
     ubo[26] = plan->theme_bg.b; ubo[27] = plan->theme_bg.a;
-    /* 7: u_theme_accent */
-    ubo[28] = plan->theme_accent.r; ubo[29] = plan->theme_accent.g;
-    ubo[30] = plan->theme_accent.b; ubo[31] = plan->theme_accent.a;
+    /* 7: u_theme_accent (respects per-subtree scoped .accent_sig) */
+    ig_rgba_t sh_acc = (c->color.a > 0.001f) ? c->color : plan->theme_accent;
+    ubo[28] = sh_acc.r; ubo[29] = sh_acc.g;
+    ubo[30] = sh_acc.b; ubo[31] = sh_acc.a;
     /* 8..31: u_params[24] */
     if (c->shader_param_count > 0u && plan->shader_params) {
         uint32_t pc = c->shader_param_count;

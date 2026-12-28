@@ -2530,6 +2530,16 @@ export async function mountIgni(canvas, opts = {}) {
       if (busyNow - gpuBusySinceMs < 500.0) {
         forcePresent = true;
         deferredPresent = true;
+        if (gpuTierOverride === null && currentGpuTier === 2) {
+          slowFrameScore += 4;
+          if (slowFrameScore >= 12) {
+            currentGpuTier = 1;
+            slowFrameScore = 0;
+            if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(1);
+            if (renderer.setGpuTier) renderer.setGpuTier(1);
+            if (window.__igni) window.__igni.gpuTier = 1;
+          }
+        }
       } else {
         gpuBusySinceMs = 0;
         if (renderer.dropOldestSync) renderer.dropOldestSync();
@@ -2594,16 +2604,19 @@ export async function mountIgni(canvas, opts = {}) {
       lastActiveFrameMs = now;
       const maxValidGap = (anim || wantsFrame) ? 1000.0 : 180.0;
       const validGap = (activeGap > 0 && activeGap < maxValidGap) ? activeGap : 0;
+      const gpuMs = (renderer.consumeLastGpuMs) ? renderer.consumeLastGpuMs() : 0;
+      if (gpuMs > 0 && window.__igni) window.__igni.lastGpuMs = Math.round(gpuMs * 100) / 100;
       if (wasm.ig_wasm_report_frame_ms) {
-        const sampleMs = validGap > 0 ? Math.max(renderMs, validGap) : renderMs;
+        const sampleMs = Math.max(renderMs, validGap > 0 ? validGap : 0, gpuMs);
         if (sampleMs > 0 && sampleMs < 1000.0) wasm.ig_wasm_report_frame_ms(sampleMs);
       }
       if (gpuTierOverride === null && currentGpuTier === 2) {
         const drsCanStep = Boolean(wasm.ig_wasm_drs_can_step_down && wasm.ig_wasm_drs_can_step_down() !== 0);
-        if (validGap > 28.0 || renderMs > 28.0) {
-          if (isScrollInteraction || !drsCanStep) {
-            slowFrameScore += 2;
-            if (slowFrameScore >= 24) {
+        const gpuOverBudget = gpuMs > 12.0;
+        if (gpuOverBudget || validGap > 21.0 || renderMs > 21.0) {
+          if (gpuOverBudget || isScrollInteraction || !drsCanStep) {
+            slowFrameScore += gpuOverBudget ? 4 : 2;
+            if (slowFrameScore >= 12) {
               currentGpuTier = 1;
               slowFrameScore = 0;
               if (wasm.ig_wasm_set_gpu_tier) wasm.ig_wasm_set_gpu_tier(1);
@@ -2612,7 +2625,7 @@ export async function mountIgni(canvas, opts = {}) {
               forcePresent = true;
             }
           }
-        } else {
+        } else if (!deferredPresent && (gpuMs > 0 || !renderer.hasGpuTimer)) {
           slowFrameScore = Math.max(0, slowFrameScore - 1);
         }
       }
@@ -3287,22 +3300,15 @@ export async function mountIgni(canvas, opts = {}) {
       dx *= 400; dy *= 400;
     } else {
       const inTrackpadStream = (ts - lastTrackpadMs) < 220;
-      const isInt = (v) => Math.abs(v - Math.round(v)) <= 0.001;
-      const isClassicStep = (v) => {
-        if (!isInt(v)) return false;
-        const a = Math.abs(Math.round(v));
-        return a > 0 && ((a % 100 === 0) || (a % 120 === 0));
-      };
       const wdX = (typeof ev.wheelDeltaX === "number") ? ev.wheelDeltaX : 0;
       const wdY = (typeof ev.wheelDeltaY === "number") ? ev.wheelDeltaY : 0;
       const hasWheelDelta = (wdX !== 0 || wdY !== 0);
       const isAxisDiscrete = (d, wd) => {
         if (d === 0) return !hasWheelDelta || wd === 0;
-        if (!isClassicStep(d)) return false;
         if (hasWheelDelta) {
-          return wd !== 0 && (Math.abs(wd) % 120 === 0);
+          return wd !== 0 && (Math.abs(wd) % 120 === 0) && Math.abs(d) >= 40;
         }
-        return true;
+        return Math.abs(d) >= 50;
       };
       const anyNonZero = (rawDx !== 0 || rawDy !== 0);
       if (!inTrackpadStream && anyNonZero &&

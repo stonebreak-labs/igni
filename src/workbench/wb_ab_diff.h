@@ -79,7 +79,9 @@ static void wb_ab_update_review_pill(ig_wb_t *wb) {
     ig_a11y_set_label(wb->ctx, wb->review_btn, albl);
     ig_a11y_set_states(wb->ctx, wb->review_btn, IG_A11Y_STATE_PRESSED, review_open);
 
-    ig_style_t bst = *ig_node_get_style(wb->ctx, wb->review_btn);
+    const ig_style_t *cur_bst = ig_node_get_style(wb->ctx, wb->review_btn);
+    if (!cur_bst) return;
+    ig_style_t bst = *cur_bst;
     bst.bg_kind = IG_BG_SOLID;
     ig_color_tok_t fg;
     if (all_picked) {

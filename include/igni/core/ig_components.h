@@ -44,6 +44,7 @@ typedef struct {
     ig_bp_rule_t      show_until_bp;
     bool              disabled;
     bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
+    bool              flat;                 /* zero-elevation surface: removes shadow, top rim & sheen; uses hairline border on TINTED/active */
 } ig_icon_btn_t;
 
 typedef struct {
@@ -54,6 +55,7 @@ typedef struct {
     ig_tone_t     tone;
     ig_bp_rule_t  show_from_bp;
     ig_bp_rule_t  show_until_bp;
+    bool          flat;      /* zero-elevation surface: removes top rim and uses a crisp 1px tone-colored hairline border */
 } ig_badge_t;
 
 typedef struct {
@@ -189,7 +191,7 @@ static inline ig_node_t ig_build_icon_button_dispatch_(ig_ctx_t *ctx, const ig_i
     if (!is_rich && spec->vec_ud == NULL && spec->action == NULL && spec->action_arg == NULL &&
         ig_sig_is_null(spec->tone_sig) && ig_sig_is_null(spec->disabled_sig) &&
         ig_sig_is_null(spec->active_sig) && spec->size_rem == 0.0f && spec->icon_rem == 0.0f &&
-        (spec->show_from_bp | spec->show_until_bp) == 0u && !spec->disabled) {
+        (spec->show_from_bp | spec->show_until_bp) == 0u && !spec->disabled && !spec->flat) {
         uint32_t pk = (uint32_t)(uint16_t)spec->icon |
                       ((uint32_t)(uint8_t)spec->variant << 16) |
                       ((uint32_t)(uint8_t)(spec->tone & 0xFu) << 24) |
@@ -206,7 +208,8 @@ ig_node_t ig_build_badge_fast_(ig_ctx_t *ctx, const char *text, uint32_t tone);
 static inline __attribute__((always_inline)) ig_node_t ig_build_badge_dispatch_(ig_ctx_t *ctx, const ig_badge_t *spec) {
     if (!spec) return ig_build_badge_fast_(ctx, NULL, 0u);
     if (ig_sig_is_null(spec->text_sig) && ig_sig_is_null(spec->label_sig) &&
-        ig_sig_is_null(spec->tone_sig) && (spec->show_from_bp | spec->show_until_bp) == 0u) {
+        ig_sig_is_null(spec->tone_sig) && (spec->show_from_bp | spec->show_until_bp) == 0u &&
+        !spec->flat) {
         return ig_build_badge_fast_(ctx, spec->text, (uint32_t)(uint8_t)spec->tone);
     }
     return (ig_build_badge)(ctx, spec);
@@ -658,6 +661,9 @@ void           ig_palette_add_cmd(ig_palette_t *pal, uint32_t id, const char *ca
                                    const char *label, const char *shortcut,
                                    ig_palette_cmd_fn fn, void *ud);
 void           ig_palette_clear_cmds(ig_palette_t *pal);
+bool           ig_palette_remove_where(ig_palette_t *pal,
+                                       bool (*pred)(ig_palette_cmd_fn fn, void *ud, void *pred_ud),
+                                       void *pred_ud);
 void           ig_palette_open(ig_palette_t *pal);
 void           ig_palette_close(ig_palette_t *pal);
 bool           ig_palette_is_open(const ig_palette_t *pal);
@@ -697,6 +703,7 @@ ig_tooltip_mgr_t  *ig_win_tooltips_peek(const ig_ctx_t *ctx, ig_win_t win);
 ig_palette_t      *ig_win_palette(ig_ctx_t *ctx, ig_win_t win);
 ig_context_menu_t *ig_win_menu(ig_ctx_t *ctx, ig_win_t win);
 ig_hints_t        *ig_win_hints(ig_ctx_t *ctx, ig_win_t win);
+ig_hints_t        *ig_win_hints_peek(const ig_ctx_t *ctx, ig_win_t win);
 ig_inspector_t    *ig_win_inspector(ig_ctx_t *ctx, ig_win_t win);
 
 /* -------------------- Ergonomic Declarative Macros -------------------- */

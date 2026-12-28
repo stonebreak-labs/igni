@@ -5739,6 +5739,135 @@ static void test_v04_nav_menu_open_prefetches_items(void) {
     ig_ctx_destroy(ctx);
 }
 
+static int g_v05_tip_clicks = 0;
+static void v05_tip_btn_click(ig_ev_t *ev, void *ud) {
+    (void)ev; (void)ud;
+    g_v05_tip_clicks++;
+}
+
+static void test_v05_tooling_and_audit_defenses(void) {
+    /* 1. Clamped tooltip in a 34px bar window must NEVER swallow clicks (tip_txt has IG_PE_NONE) */
+    {
+        g_v05_tip_clicks = 0;
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "bar34", 400.0f, 34.0f, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
+        ig_node_t btn = IG_NODE_NULL;
+        IG_MOUNT(ctx, root) {
+            IG_ROW(&(const ig_row_t){
+                .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                .align_x = IG_CENTER, .align_y = IG_CENTER,
+                .z_index = 2, .pointer_events = IG_PE_AUTO,
+            }) {
+                btn = IG_ICON_BUTTON(&(const ig_icon_btn_t){
+                    .icon = IG_ICON_PLAY, .variant = IG_BTN_GHOST, .shape = IG_BTN_CIRCLE,
+                    .size_rem = 1.5f, .a11y_label = "Play or pause",
+                    .on_click = v05_tip_btn_click,
+                });
+            }
+        }
+        ig_frame_begin(ctx); ig_layout_solve(ctx, win); ig_frame_end(ctx);
+        ig_rect_t br = ig_node_rect(ctx, btn);
+        /* Hover button and advance timers past 450ms tooltip delay so tooltip flip-clamps over btn */
+        (void)ig_timers_tick(ctx, 1000u);
+        ig_input_pointer_move(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, 1000u);
+        (void)ig_timers_tick(ctx, 1600u);
+        ig_frame_begin(ctx); ig_layout_solve(ctx, win); ig_frame_end(ctx);
+        ig_tooltip_mgr_t *tips = ig_win_tooltips_peek(ctx, win);
+        CHECK(tips != NULL && ig_tooltip_is_visible(tips), "v05-tip: tooltip opened after 450ms hover");
+        ig_input_pointer_down(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, IG_MOUSE_LEFT, 1650u);
+        ig_input_pointer_up(ctx, win, br.x + br.w * 0.5f, br.y + br.h * 0.5f, IG_MOUSE_LEFT, 1660u);
+        CHECK(g_v05_tip_clicks == 1, "v05-tip: clamped tooltip text never swallows click on bar button");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. Compact labeled BUTTON(.size_rem=1.75f) + label-less TOGGLE + COL/ROW z_index+PE */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "compact", 360.0f, 400.0f, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
+        ig_sig_t sw_sig = ig_sig_bool(ctx, true);
+        ig_node_t sw = IG_NODE_NULL, col = IG_NODE_NULL, row = IG_NODE_NULL;
+        IG_MOUNT(ctx, root) {
+            IG_COL(&(const ig_col_t){
+                .w = ig_pct(100.0f), .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.5f),
+                .z_index = 2, .pointer_events = IG_PE_AUTO,
+            }) {
+                col = ig_builder_parent(ctx);
+                IG_ROW(&(const ig_row_t){ .gap = ig_rem(0.3f), .z_index = 3, .pointer_events = IG_PE_AUTO }) {
+                    row = ig_builder_parent(ctx);
+                    IG_BUTTON(&(const ig_btn_t){ .label = "EQ", .icon = IG_ICON_EQUALIZER, .size_rem = 1.75f, .variant = IG_BTN_OUTLINE });
+                    IG_BUTTON(&(const ig_btn_t){ .label = "Sleep", .icon = IG_ICON_MOON, .size_rem = 1.75f, .variant = IG_BTN_OUTLINE });
+                    sw = IG_TOGGLE_SWITCH(&(const ig_switch_t){ .checked = sw_sig });
+                }
+            }
+        }
+        ig_frame_begin(ctx); ig_layout_solve(ctx, win); ig_frame_end(ctx);
+        ig_rect_t swr = ig_node_rect(ctx, sw);
+        CHECK(swr.w > 30.0f && swr.w < 80.0f, "v05-toggle: label-less TOGGLE renders compact track without fake Switch label");
+        CHECK(!ig_node_is_null(col) && !ig_node_is_null(row), "v05-colrow: COL/ROW accept z_index and pointer_events");
+        ig_audit_report_t rep; memset(&rep, 0, sizeof(rep));
+        ig_audit_window(ctx, win, &rep);
+        bool any_child_ovf = false;
+        for (uint32_t i = 0u; i < rep.count; i++) {
+            if (rep.issues[i].code == IG_AUDIT_CHILD_OVERFLOW_Y || rep.issues[i].code == IG_AUDIT_TEXT_OVERFLOW) {
+                any_child_ovf = true;
+            }
+        }
+        ig_audit_report_free(&rep);
+        CHECK(!any_child_ovf, "v05-compact-btn: compact labeled buttons have 0 CHILD_OVERFLOW_Y / TEXT_OVERFLOW");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Blurred IMAGE without IG_IMAGE_MIPMAP triggers IG_AUDIT_IMAGE_BLUR_NO_MIPMAP */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t win = ig_win_create(ctx, "blur", 360.0f, 360.0f, 1.0f);
+        ig_node_t root = ig_win_root(ctx, win);
+        uint8_t px[16] = { 200, 80, 120, 255, 200, 80, 120, 255, 200, 80, 120, 255, 200, 80, 120, 255 };
+        ig_image_t nomip = ig_image_create_rgba8(ctx, px, 2u, 2u, 0u);
+        ig_image_t wmip  = ig_image_create_rgba8(ctx, px, 2u, 2u, IG_IMAGE_MIPMAP);
+        IG_MOUNT(ctx, root) {
+            IG_IMAGE(nomip, &(const ig_image_spec_t){ .w = ig_rem(8.0f), .h = ig_rem(8.0f), .blur_px = 42.0f, .decorative = true });
+        }
+        ig_frame_begin(ctx); ig_layout_solve(ctx, win); ig_frame_end(ctx);
+        ig_audit_report_t r1; memset(&r1, 0, sizeof(r1));
+        ig_audit_window(ctx, win, &r1);
+        bool caught = false;
+        for (uint32_t i = 0u; i < r1.count; i++) {
+            if (r1.issues[i].code == IG_AUDIT_IMAGE_BLUR_NO_MIPMAP) caught = true;
+        }
+        ig_audit_report_free(&r1);
+        CHECK(caught, "v05-blur-mip: blurred IMAGE without IG_IMAGE_MIPMAP flags IMAGE_BLUR_NO_MIPMAP");
+
+        ig_node_t ch = ig_node_first_child(ctx, root);
+        if (!ig_node_is_null(ch)) ig_node_destroy(ctx, ch);
+        IG_MOUNT(ctx, root) {
+            IG_IMAGE(wmip, &(const ig_image_spec_t){ .w = ig_rem(8.0f), .h = ig_rem(8.0f), .blur_px = 42.0f, .decorative = true });
+        }
+        ig_frame_begin(ctx); ig_layout_solve(ctx, win); ig_frame_end(ctx);
+        ig_audit_report_t r2; memset(&r2, 0, sizeof(r2));
+        ig_audit_window(ctx, win, &r2);
+        bool clean = true;
+        for (uint32_t i = 0u; i < r2.count; i++) {
+            if (r2.issues[i].code == IG_AUDIT_IMAGE_BLUR_NO_MIPMAP) clean = false;
+        }
+        ig_audit_report_free(&r2);
+        CHECK(clean, "v05-blur-mip: blurred IMAGE with IG_IMAGE_MIPMAP passes cleanly");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 4. ig_ev_key_char (Ctrl+K) & ig_ev_wheel_delta (Shift+Scroll wheel_x fallback) */
+    {
+        ig_ev_t kev; memset(&kev, 0, sizeof(kev));
+        kev.key = IG_KEY_CHAR + (uint32_t)'k'; kev.mods = IG_MOD_CTRL;
+        CHECK(ig_ev_key_char(&kev) == (uint32_t)'k', "v05-ev: ig_ev_key_char decodes Ctrl+K when text is empty");
+        ig_ev_t wev; memset(&wev, 0, sizeof(wev));
+        wev.wheel_y = 0.0f; wev.wheel_x = -15.0f; wev.mods = IG_MOD_SHIFT;
+        CHECK(ig_ev_wheel_delta(&wev) < -14.0f, "v05-ev: ig_ev_wheel_delta falls back to wheel_x on Shift+Scroll");
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -5772,6 +5901,7 @@ int main(void) {
     test_adversarial_qa_r1_components();
     test_adversarial_qa_r2_link_menu_and_resolve_url();
     test_v04_nav_menu_open_prefetches_items();
+    test_v05_tooling_and_audit_defenses();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

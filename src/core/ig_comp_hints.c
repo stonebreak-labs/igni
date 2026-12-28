@@ -206,20 +206,27 @@ static void hints_cleanup(void *ud) {
     ig_mem_free(&a, h);
 }
 
-ig_hints_t *ig_hints_create(ig_ctx_t *ctx, ig_win_t win) {
-    if (!ctx) return NULL;
-    ig_node_t wroot = ig_win_root(ctx, win);
-    if (ig_node_is_null(wroot)) return NULL;
-    ig_node_t proot = ig_comp_find_portal_root(ctx, ig_builder_parent(ctx));
-    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
-    ig_hints_t *h = (ig_hints_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_hints_t));
-    if (!h) return NULL;
-    h->alloc       = ctx->alloc;
-    h->ctx         = ctx;
-    h->win         = win;
-    h->win_root    = wroot;
-    h->portal_root = proot;
-    h->layer       = ig_node_create(ctx, IG_NODE_BOX);
+static bool hints_ensure_layer(ig_hints_t *h) {
+    if (!h || !h->ctx) return false;
+    ig_ctx_t *ctx = h->ctx;
+    ig_node_t wroot = ig_win_root(ctx, h->win);
+    if (!ig_node_is_alive(ctx, wroot)) return false;
+    h->win_root = wroot;
+    ig_node_t proot = ig_node_is_alive(ctx, h->portal_root) ? h->portal_root : wroot;
+    if (ig_node_is_alive(ctx, h->layer)) {
+        if (!ig_node_eq(ig_node_parent(ctx, h->layer), proot)) {
+            ig_node_append(ctx, proot, h->layer);
+        }
+        return true;
+    }
+    uint32_t widx = 0u;
+    bool pushed = false;
+    if (ig_win_resolve(ctx, h->win, &widx)) {
+        ig_scope_t sc = ig_comp_win_ensure_svc_scope(ctx, widx);
+        if (!ig_scope_is_null(sc)) { ig_scope_push(ctx, sc); pushed = true; }
+    }
+    ig_node_t saved_last = ctx->build_last;
+    h->layer = ig_node_create(ctx, IG_NODE_BOX);
     ig_node_append(ctx, proot, h->layer);
     {
         ig_layout_in_t li = ig_layout_in_default();
@@ -235,13 +242,32 @@ ig_hints_t *ig_hints_create(ig_ctx_t *ctx, ig_win_t win) {
         st.pointer_events = IG_PE_NONE;
         ig_node_set_style(ctx, h->layer, &st);
     }
+    ctx->build_last = saved_last;
+    if (pushed) ig_scope_pop(ctx);
+    return ig_node_is_alive(ctx, h->layer);
+}
+
+ig_hints_t *ig_hints_create(ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return NULL;
+    ig_node_t wroot = ig_win_root(ctx, win);
+    if (ig_node_is_null(wroot)) return NULL;
+    ig_node_t proot = ig_comp_find_portal_root(ctx, ig_builder_parent(ctx));
+    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
+    ig_hints_t *h = (ig_hints_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_hints_t));
+    if (!h) return NULL;
+    h->alloc       = ctx->alloc;
+    h->ctx         = ctx;
+    h->win         = win;
+    h->win_root    = wroot;
+    h->portal_root = proot;
+    (void)hints_ensure_layer(h);
     h->key_lid = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN, true, hints_key_cap, h);
     ig_on_cleanup(ctx, hints_cleanup, h);
     return h;
 }
 
 void ig_hints_open(ig_hints_t *h) {
-    if (!h) return;
+    if (!h || !hints_ensure_layer(h)) return;
     h->open = true;
     ig_focus_enter_keyboard_mode(h->ctx);
     ig_comp_ovl_set_open(h->ctx, IG_OVL_HINTS, &h->ovl_counted, true);
@@ -268,6 +294,16 @@ bool ig_hints_is_open(const ig_hints_t *h) { return h ? h->open : false; }
 uint32_t ig_hints_count(const ig_hints_t *h) { return h ? h->count : 0u; }
 const char *ig_hints_key_for_index(const ig_hints_t *h, uint32_t idx) {
     return (h && idx < h->count) ? h->entries[idx].keys : "";
+}
+
+ig_hints_t *ig_win_hints_peek(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx || ig_win_is_null(win)) return NULL;
+    uint32_t widx = ig_handle_idx(win.raw);
+    if (widx >= ctx->wins.count || !ctx->wins.alive[widx] ||
+        ctx->wins.generation[widx] != ig_handle_gen(win.raw)) {
+        return NULL;
+    }
+    return (ig_hints_t *)ctx->wins.svc_hints[widx];
 }
 
 ig_hints_t *ig_win_hints(ig_ctx_t *ctx, ig_win_t win) {

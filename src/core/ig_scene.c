@@ -1815,6 +1815,7 @@ void ig_node_set_style(ig_ctx_t *ctx, ig_node_t node, const ig_style_t *style) {
             ext->has_transform     = style->has_transform;
             ext->transform         = style->transform;
             ext->backdrop_blur_px  = style->backdrop_blur_px;
+            if (style->backdrop_blur_px > 0.0f) g_ig_blur_registered = 1u;
             ext->glass_crystal     = style->glass_crystal;
             ext->glass_bevel_px    = style->glass_bevel_px;
             ext->use_paint_frac    = style->use_paint_frac;
@@ -1956,6 +1957,7 @@ void ig_node_set_backdrop_blur(ig_ctx_t *ctx, ig_node_t node, float blur_px) {
     } else {
         ig_style_ext_t *ext = ig_node_style_ext_ensure(ctx, idx);
         if (ext) ext->backdrop_blur_px = b;
+        g_ig_blur_registered = 1u;
     }
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 }

@@ -292,6 +292,7 @@ static bool tip_ensure_nodes(ig_tooltip_mgr_t *m, ig_node_t host) {
         m->tip_txt = ig_build_text(ctx, "", &(const ig_text_t){
             .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true, .non_selectable = true,
         });
+        ig_node_set_pointer_events(ctx, m->tip_txt, IG_PE_NONE);
     }
     ig_scope_pop(ctx);
     ctx->build_last = saved_last;
@@ -345,7 +346,9 @@ void ig_tooltip_hide_for(ig_tooltip_mgr_t *mgr, ig_node_t target) {
     }
     if (ig_node_eq(mgr->active_target, target)) {
         mgr->active_target = IG_NODE_NULL;
-        ig_node_set_display(mgr->ctx, mgr->tip_box, IG_DISPLAY_NONE);
+        if (ig_node_is_alive(mgr->ctx, mgr->tip_box)) {
+            ig_node_set_display(mgr->ctx, mgr->tip_box, IG_DISPLAY_NONE);
+        }
         ig_node_t park = ig_node_is_alive(mgr->ctx, mgr->portal_root) ? mgr->portal_root : mgr->win_root;
         if (ig_node_is_alive(mgr->ctx, mgr->tip_box) && ig_node_is_alive(mgr->ctx, park) &&
             !ig_node_eq(ig_node_parent(mgr->ctx, mgr->tip_box), park)) {

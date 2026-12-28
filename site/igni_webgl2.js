@@ -102,8 +102,9 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
   let quadTex = null, atlasTex = null, whiteTex = null;
   const glImages = new Map();
   const quadTexData = new Float32Array(1024 * 256 * 4);
-  let allocW = 0, allocH = 0;
-  let sceneRT = null, halfRT = null, quarterRT = null, drsRT = null;
+  let allocW = 0, allocH = 0, allocDirect = -1;
+  let sceneRT = null, halfRT = null, quarterRT = null, drsRT = null, staticShRT = null;
+  let staticShPending = 0, staticShHash = 0, staticShW = 0, staticShH = 0;
   let sceneMsaaFbo = null, sceneMsaaRb = null;
   let msaaSamples = 0;
   let msaaProbed = false;
@@ -112,6 +113,9 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
   let uBlSrc, uBlTs, uBlUm, uBlOff, uBlMod, uBlLn;
   const glShaderProgs = new Map();
   let parallelExt = null;
+  let timerExt = null;
+  const timerPending = [];
+  let lastGpuMs = 0;
   let resourcesReady = false;
 
   function initGlResources() {
@@ -123,6 +127,9 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
     }
     const useFloat = Boolean(gl.getExtension("EXT_color_buffer_float") || gl.getExtension("EXT_color_buffer_half_float"));
     parallelExt = gl.getExtension("KHR_parallel_shader_compile") || null;
+    timerExt    = gl.getExtension("EXT_disjoint_timer_query_webgl2") || null;
+    timerPending.length = 0;
+    lastGpuMs = 0;
     linearRt = useFloat ? 1 : 0;
     maxTexDim = Math.min(8192, gl.getParameter(gl.MAX_TEXTURE_SIZE) || 4096);
 
@@ -168,8 +175,9 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([255, 255, 255, 255]));
     glImages.clear();
 
-    allocW = 0; allocH = 0;
-    sceneRT = null; halfRT = null; quarterRT = null; drsRT = null;
+    allocW = 0; allocH = 0; allocDirect = -1;
+    sceneRT = null; halfRT = null; quarterRT = null; drsRT = null; staticShRT = null;
+    staticShPending = 0; staticShHash = 0; staticShW = 0; staticShH = 0;
     sceneMsaaFbo = null; sceneMsaaRb = null;
     msaaProbed = false;
     msaaSamples = 0;
@@ -218,6 +226,9 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
     ev.preventDefault();
     resourcesReady = false;
     parallelExt = null;
+    timerExt = null;
+    timerPending.length = 0;
+    lastGpuMs = 0;
     glShaderProgs.clear();
   });
   canvas.addEventListener("webglcontextrestored", () => {
@@ -232,14 +243,14 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
     initGlResources();
   }
 
-  function makeRT(w, h) {
+  function makeRT(w, h, useFloat) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (linearRt) {
+    if (useFloat) {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
     } else {
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
@@ -255,28 +266,53 @@ export async function createWebGL2Renderer(canvas, baseUrl, onRestored = null, g
     return { tex, fbo, w, h };
   }
 
+  function hashShaderUbo32(u32, shaderId, ver, tw, th, lin) {
+    let h = 2166136261 >>> 0;
+    h = Math.imul(h ^ (shaderId >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (ver >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (tw >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (th >>> 0), 16777619) >>> 0;
+    h = Math.imul(h ^ (lin >>> 0), 16777619) >>> 0;
+    for (let i = 0; i < 128; i++) {
+      h = Math.imul(h ^ u32[i], 16777619) >>> 0;
+    }
+    return h || 1;
+  }
+
   function ensureRTs(w, h, allowShrink) {
     const cw = Math.max(1, Math.min(maxTexDim, w));
     const ch = Math.max(1, Math.min(maxTexDim, h));
     const needW = Math.min(maxTexDim, Math.max(RT_QUANT, Math.ceil(cw / RT_QUANT) * RT_QUANT));
     const needH = Math.min(maxTexDim, Math.max(RT_QUANT, Math.ceil(ch / RT_QUANT) * RT_QUANT));
-    const mustGrow = !sceneRT || cw > allocW || ch > allocH;
-    const canShrink = allowShrink && sceneRT && (allocW > needW + RT_QUANT || allocH > needH + RT_QUANT);
+    const directMode = (gpuTier < 2) ? 1 : 0;
+    const mustGrow = allocDirect !== directMode || !drsRT || cw > allocW || ch > allocH;
+    const canShrink = allowShrink && drsRT && (allocW > needW + RT_QUANT || allocH > needH + RT_QUANT);
     if (!mustGrow && !canShrink) return;
 
-    for (const r of [sceneRT, halfRT, quarterRT, drsRT]) {
+    for (const r of [sceneRT, halfRT, quarterRT, drsRT, staticShRT]) {
       if (r) { gl.deleteFramebuffer(r.fbo); gl.deleteTexture(r.tex); }
     }
+    sceneRT = null; halfRT = null; quarterRT = null; drsRT = null; staticShRT = null;
+    staticShPending = 0; staticShHash = 0; staticShW = 0; staticShH = 0;
     if (sceneMsaaFbo) { gl.deleteFramebuffer(sceneMsaaFbo); sceneMsaaFbo = null; }
     if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
 
-    allocW = needW; allocH = needH;
+    allocW = needW; allocH = needH; allocDirect = directMode;
+    const useFloat = (!directMode && linearRt !== 0);
+    if (directMode) {
+      /* Tier 1 / Tier 0 renders directly to the swapchain backbuffer (zero 31.5 MB RGBA16F sceneRT
+       * and zero full-screen present copy pass). Keep 1x1 dummy halfRT for u_blur binding. */
+      halfRT = makeRT(1, 1, false);
+      drsRT  = makeRT(allocW, allocH, false);
+      return;
+    }
+
     const ahw = Math.max(1, Math.floor(allocW / 2)), ahh = Math.max(1, Math.floor(allocH / 2));
     const aqw = Math.max(1, Math.floor(ahw / 2)),    aqh = Math.max(1, Math.floor(ahh / 2));
-    sceneRT   = makeRT(allocW, allocH);
-    halfRT    = makeRT(ahw, ahh);
-    quarterRT = makeRT(aqw, aqh);
-    drsRT     = makeRT(allocW, allocH);
+    sceneRT   = makeRT(allocW, allocH, useFloat);
+    halfRT    = makeRT(ahw, ahh, useFloat);
+    quarterRT = makeRT(aqw, aqh, useFloat);
+    drsRT     = makeRT(allocW, allocH, useFloat);
 
     if (msaaSamples >= 4) {
       const rb = gl.createRenderbuffer();
@@ -516,10 +552,43 @@ void main() {
     }
   }
 
+  function drainTimers() {
+    if (!timerExt || gl.isContextLost() || !resourcesReady || timerPending.length === 0) return;
+    const disjoint = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+    while (timerPending.length > 0) {
+      const q = timerPending[0];
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) break;
+      timerPending.shift();
+      if (!disjoint) {
+        const ns = gl.getQueryParameter(q, gl.QUERY_RESULT);
+        if (ns > 0 && ns < 5e8) lastGpuMs = ns * 1e-6;
+      }
+      gl.deleteQuery(q);
+    }
+  }
+
   return {
     name: "WebGL2",
     get maxTexDim() { return maxTexDim; },
     detectedGpuTier,
+    get hasGpuTimer() { return Boolean(timerExt); },
+    consumeLastGpuMs() {
+      drainTimers();
+      const v = lastGpuMs;
+      lastGpuMs = 0;
+      return v;
+    },
+    isGpuBusy() {
+      if (!timerExt || gl.isContextLost() || !resourcesReady) return false;
+      drainTimers();
+      return timerPending.length >= 2;
+    },
+    dropOldestSync() {
+      if (timerPending.length > 0) {
+        const q = timerPending.shift();
+        if (q && !gl.isContextLost()) gl.deleteQuery(q);
+      }
+    },
     get gpuTier() { return gpuTier; },
     setGpuTier(t) {
       gpuTier = t;
@@ -528,6 +597,7 @@ void main() {
         if (sceneMsaaFbo) { gl.deleteFramebuffer(sceneMsaaFbo); sceneMsaaFbo = null; }
         if (sceneMsaaRb)  { gl.deleteRenderbuffer(sceneMsaaRb); sceneMsaaRb = null; }
       }
+      allocDirect = -1;
     },
     hasPendingShaders() {
       if (gl.isContextLost() || !resourcesReady) return false;
@@ -544,9 +614,6 @@ void main() {
       }
       return anyPending || anyReady;
     },
-    // WebGL2 is naturally backpressured by requestAnimationFrame + browser compositor swapchain;
-    // manual gl.fenceSync / getSyncParameter polling triggers 50-90ms cross-process IPC stalls on
-    // Chromium and freezes high-refresh (120-360 Hz) displays.
     createImageRgba8(id, pixels, w, h, flags) {
       if (gl.isContextLost() || !resourcesReady) return;
       const prev = glImages.get(id);
@@ -617,6 +684,15 @@ void main() {
       const drawH = Math.max(1, Math.min(maxTexDim, h));
       ensureRTs(drawW, drawH, allowShrink);
 
+      /* Non-blocking per-frame GPU timer query (0 ms async poll via EXT_disjoint_timer_query_webgl2):
+       * measures real hardware GPU ms for Tier 2->1 auto-downgrade AND caps in-flight queue depth
+       * to <= 2 frames (eliminating command-buffer scroll lag on high-Hz displays + weak iGPUs). */
+      let activeTimerQ = null;
+      if (timerExt && timerPending.length < 4) {
+        activeTimerQ = gl.createQuery();
+        if (activeTimerQ) gl.beginQuery(timerExt.TIME_ELAPSED_EXT, activeTimerQ);
+      }
+
       if (atlas && atlas.dirty) {
         const { x0, y0, w: dw, h: dh, pixels } = atlas.getDirtySlice();
         gl.activeTexture(gl.TEXTURE1);
@@ -640,20 +716,26 @@ void main() {
         gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint8Array(mem.buffer, idxPtr, idxCount * 4), gl.STREAM_DRAW);
       }
 
+      const directBackbuf = (allocDirect === 1);
+      const effLinearRt = directBackbuf ? 0 : linearRt;
+      const mainFbo = directBackbuf ? null : (sceneMsaaFbo || sceneRT.fbo);
       const hw = Math.max(1, Math.floor(drawW / 2)), hh = Math.max(1, Math.floor(drawH / 2));
       const qw = Math.max(1, Math.floor(hw / 2)),    qh = Math.max(1, Math.floor(hh / 2));
-      const sceneUvX = drawW / sceneRT.w, sceneUvY = drawH / sceneRT.h;
-      const halfUvX  = hw / halfRT.w,     halfUvY  = hh / halfRT.h;
-      const qtrUvX   = qw / quarterRT.w,  qtrUvY   = qh / quarterRT.h;
+      const sceneUvX = sceneRT ? (drawW / sceneRT.w) : 1.0;
+      const sceneUvY = sceneRT ? (drawH / sceneRT.h) : 1.0;
+      const halfUvX  = halfRT ? (directBackbuf ? 1.0 : (hw / halfRT.w)) : 1.0;
+      const halfUvY  = halfRT ? (directBackbuf ? 1.0 : (hh / halfRT.h)) : 1.0;
+      const qtrUvX   = quarterRT ? (qw / quarterRT.w) : 1.0;
+      const qtrUvY   = quarterRT ? (qh / quarterRT.h) : 1.0;
 
-      gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, mainFbo);
       gl.viewport(0, 0, drawW, drawH);
       gl.enable(gl.SCISSOR_TEST);
       gl.scissor(0, 0, drawW, drawH);
       gl.clearColor(
-        linearRt ? srgbToLin(clearRgba[0]) : clearRgba[0],
-        linearRt ? srgbToLin(clearRgba[1]) : clearRgba[1],
-        linearRt ? srgbToLin(clearRgba[2]) : clearRgba[2],
+        effLinearRt ? srgbToLin(clearRgba[0]) : clearRgba[0],
+        effLinearRt ? srgbToLin(clearRgba[1]) : clearRgba[1],
+        effLinearRt ? srgbToLin(clearRgba[2]) : clearRgba[2],
         1.0
       );
       gl.clear(gl.COLOR_BUFFER_BIT);
@@ -683,7 +765,7 @@ void main() {
           gl.uniform1i(uSdfAt, 1);
           gl.uniform1i(uSdfBl, 2);
           gl.uniform1i(uSdfIm, 3);
-          gl.uniform1i(uSdfLn, linearRt);
+          gl.uniform1i(uSdfLn, effLinearRt);
           gl.bindVertexArray(emptyVao);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
           glDrewSinceBlur = true;
@@ -701,7 +783,7 @@ void main() {
           gl.uniform1i(uSdfAt, 1);
           gl.uniform1i(uSdfBl, 2);
           gl.uniform1i(uSdfIm, 3);
-          gl.uniform1i(uSdfLn, linearRt);
+          gl.uniform1i(uSdfLn, effLinearRt);
           gl.bindVertexArray(emptyVao);
           gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, 1);
           glDrewSinceBlur = true;
@@ -712,11 +794,11 @@ void main() {
           gl.uniform4f(uVecCl, pc[4], pc[5], pc[6], pc[7]);
           gl.uniform4f(uVecXm, pc[8], pc[9], pc[10], pc[11]);
           gl.uniform4f(uVecXt, pc[12], pc[13], pc[14], pc[15]);
-          gl.uniform1i(uVecLn, linearRt);
+          gl.uniform1i(uVecLn, effLinearRt);
           gl.bindVertexArray(vecVao);
           gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_INT, first * 4);
           glDrewSinceBlur = true;
-        } else if (kind === 2 && gpuTier >= 2) {
+        } else if (kind === 2 && !directBackbuf && gpuTier >= 2 && sceneRT && quarterRT) {
           if (!glDrewSinceBlur) continue;
           const bx0 = opView.getFloat32(base + 32, true);
           const by0 = opView.getFloat32(base + 36, true);
@@ -734,7 +816,7 @@ void main() {
           runBlur(halfRT.fbo,    hw, hh, sceneRT.tex,   sceneRT.w,   sceneRT.h,   sceneUvX, sceneUvY, rad,        0, scH);
           runBlur(quarterRT.fbo, qw, qh, halfRT.tex,    halfRT.w,    halfRT.h,    halfUvX,  halfUvY,  rad * 1.15, 0, scQ);
           runBlur(halfRT.fbo,    hw, hh, quarterRT.tex, quarterRT.w, quarterRT.h, qtrUvX,   qtrUvY,   rad * 1.25, 1, scH);
-          gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
+          gl.bindFramebuffer(gl.FRAMEBUFFER, mainFbo);
           gl.viewport(0, 0, drawW, drawH);
           gl.enable(gl.BLEND);
           gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
@@ -747,15 +829,57 @@ void main() {
             const shImgBId  = opView.getUint32(base + 36, true);
             const shImgEnt  = shImgId  ? glImages.get(shImgId)  : null;
             const shImgBEnt = shImgBId ? glImages.get(shImgBId) : null;
-            const ubo = new Float32Array(mem.buffer, shaderCtx.uboPtr + first * 512, 128);
+            const uboByteOff = shaderCtx.uboPtr + first * 512;
+            const ubo = new Float32Array(mem.buffer, uboByteOff, 128);
             const isDrs = blurPx > 0.5 && drsRT;
-            if (isDrs) {
-              const drsW = Math.max(1, Math.min(drawW, Math.round(pc[0])));
-              const drsH = Math.max(1, Math.min(drawH, Math.round(pc[1])));
-              gl.bindFramebuffer(gl.FRAMEBUFFER, drsRT.fbo);
-              gl.viewport(0, 0, drsW, drsH);
+            const tw = isDrs ? Math.max(1, Math.min(drawW, Math.round(pc[0]))) : drawW;
+            const th = isDrs ? Math.max(1, Math.min(drawH, Math.round(pc[1]))) : drawH;
+            const idXform = (pc[8] === 1 && pc[9] === 0 && pc[10] === 0 && pc[11] === 1 && pc[12] === 0 && pc[13] === 0);
+            const rx0 = Math.max(ubo[0], ubo[4]);
+            const ry0 = Math.max(ubo[1], ubo[5]);
+            const rx1 = Math.min(ubo[0] + ubo[2], ubo[6]);
+            const ry1 = Math.min(ubo[1] + ubo[3], ubo[7]);
+            if (idXform && (rx1 <= rx0 || ry1 <= ry0)) {
+              continue;
+            }
+
+            /* Transparent static SHADER_CANVAS output cache: large paused shaders whose 512-byte
+             * UBO is bit-identical across frames render once into staticShRT and blit thereafter. */
+            const canStaticCache = idXform && shImgId === 0 && shImgBId === 0 &&
+              (rx1 - rx0) >= tw * 0.5 && (ry1 - ry0) >= th * 0.5 && (rx1 - rx0) * (ry1 - ry0) >= 65536;
+            let staticHash = 0;
+            if (canStaticCache) {
+              const uboU32 = new Uint32Array(mem.buffer, uboByteOff, 128);
+              staticHash = hashShaderUbo32(uboU32, count, sp.ver, tw, th, effLinearRt);
+              if (staticHash === staticShHash && staticShRT) {
+                gl.useProgram(blurProg);
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, staticShRT.tex);
+                gl.uniform1i(uBlSrc, 0);
+                gl.uniform2f(uBlTs, 1 / staticShRT.w, 1 / staticShRT.h);
+                gl.uniform2f(uBlUm, staticShW / staticShRT.w, staticShH / staticShRT.h);
+                gl.uniform1f(uBlOff, 0.0);
+                gl.uniform1i(uBlMod, 3);
+                gl.uniform1i(uBlLn, effLinearRt);
+                gl.bindVertexArray(emptyVao);
+                gl.drawArrays(gl.TRIANGLES, 0, 3);
+                glDrewSinceBlur = true;
+                continue;
+              }
+            }
+
+            const fillStatic = canStaticCache && staticHash === staticShPending;
+            if (canStaticCache) staticShPending = staticHash;
+
+            if (fillStatic) {
+              if (!staticShRT || staticShRT.w !== allocW || staticShRT.h !== allocH) {
+                if (staticShRT) { gl.deleteFramebuffer(staticShRT.fbo); gl.deleteTexture(staticShRT.tex); }
+                staticShRT = makeRT(allocW, allocH, !directBackbuf && linearRt !== 0);
+              }
+              gl.bindFramebuffer(gl.FRAMEBUFFER, staticShRT.fbo);
+              gl.viewport(0, 0, tw, th);
               gl.enable(gl.SCISSOR_TEST);
-              gl.scissor(0, 0, drsW, drsH);
+              gl.scissor(0, 0, tw, th);
               gl.clearColor(0.0, 0.0, 0.0, 0.0);
               gl.clear(gl.COLOR_BUFFER_BIT);
               gl.disable(gl.SCISSOR_TEST);
@@ -766,7 +890,59 @@ void main() {
               if (sp.uVp  !== null) gl.uniform4f(sp.uVp, pc[0], pc[1], pc[2], pc[3]);
               if (sp.uXm  !== null) gl.uniform4f(sp.uXm, pc[8], pc[9], pc[10], pc[11]);
               if (sp.uXt  !== null) gl.uniform4f(sp.uXt, pc[12], pc[13], pc[14], pc[15]);
-              if (sp.uLn  !== null) gl.uniform1i(sp.uLn, linearRt);
+              if (sp.uLn  !== null) gl.uniform1i(sp.uLn, effLinearRt);
+              if (sp.uImg !== null) {
+                gl.activeTexture(gl.TEXTURE0);
+                gl.bindTexture(gl.TEXTURE_2D, whiteTex);
+                gl.uniform1i(sp.uImg, 0);
+              }
+              if (sp.uImgB !== null) {
+                gl.activeTexture(gl.TEXTURE1);
+                gl.bindTexture(gl.TEXTURE_2D, whiteTex);
+                gl.uniform1i(sp.uImgB, 1);
+                gl.activeTexture(gl.TEXTURE0);
+              }
+              gl.bindVertexArray(emptyVao);
+              gl.drawArrays(gl.TRIANGLES, 0, 6);
+              staticShHash = staticHash;
+              staticShW = tw;
+              staticShH = th;
+
+              gl.bindFramebuffer(gl.FRAMEBUFFER, mainFbo);
+              gl.viewport(0, 0, drawW, drawH);
+              gl.enable(gl.BLEND);
+              gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+              gl.useProgram(blurProg);
+              gl.activeTexture(gl.TEXTURE0);
+              gl.bindTexture(gl.TEXTURE_2D, staticShRT.tex);
+              gl.uniform1i(uBlSrc, 0);
+              gl.uniform2f(uBlTs, 1 / staticShRT.w, 1 / staticShRT.h);
+              gl.uniform2f(uBlUm, tw / staticShRT.w, th / staticShRT.h);
+              gl.uniform1f(uBlOff, 0.0);
+              gl.uniform1i(uBlMod, 3);
+              gl.uniform1i(uBlLn, effLinearRt);
+              gl.bindVertexArray(emptyVao);
+              gl.drawArrays(gl.TRIANGLES, 0, 3);
+            } else if (isDrs) {
+              const drsW = tw, drsH = th;
+              const dSx0 = idXform ? Math.max(0, Math.floor(rx0) - 2) : 0;
+              const dSy0 = idXform ? Math.max(0, Math.floor(ry0) - 2) : 0;
+              const dSx1 = idXform ? Math.min(drsW, Math.ceil(rx1) + 2) : drsW;
+              const dSy1 = idXform ? Math.min(drsH, Math.ceil(ry1) + 2) : drsH;
+              gl.bindFramebuffer(gl.FRAMEBUFFER, drsRT.fbo);
+              gl.viewport(0, 0, drsW, drsH);
+              gl.enable(gl.SCISSOR_TEST);
+              gl.scissor(dSx0, drsH - dSy1, Math.max(1, dSx1 - dSx0), Math.max(1, dSy1 - dSy0));
+              gl.clearColor(0.0, 0.0, 0.0, 0.0);
+              gl.clear(gl.COLOR_BUFFER_BIT);
+              gl.enable(gl.BLEND);
+              gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+              gl.useProgram(sp.prog);
+              if (sp.uUbo !== null) gl.uniform4fv(sp.uUbo, ubo);
+              if (sp.uVp  !== null) gl.uniform4f(sp.uVp, pc[0], pc[1], pc[2], pc[3]);
+              if (sp.uXm  !== null) gl.uniform4f(sp.uXm, pc[8], pc[9], pc[10], pc[11]);
+              if (sp.uXt  !== null) gl.uniform4f(sp.uXt, pc[12], pc[13], pc[14], pc[15]);
+              if (sp.uLn  !== null) gl.uniform1i(sp.uLn, effLinearRt);
               if (sp.uImg !== null) {
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(gl.TEXTURE_2D, shImgEnt ? shImgEnt.tex : whiteTex);
@@ -780,9 +956,18 @@ void main() {
               }
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 6);
+              gl.disable(gl.SCISSOR_TEST);
 
-              gl.bindFramebuffer(gl.FRAMEBUFFER, sceneMsaaFbo || sceneRT.fbo);
+              gl.bindFramebuffer(gl.FRAMEBUFFER, mainFbo);
               gl.viewport(0, 0, drawW, drawH);
+              if (idXform) {
+                const uSx0 = Math.max(0, Math.floor(rx0 * drawW / drsW) - 2);
+                const uSy0 = Math.max(0, Math.floor(ry0 * drawH / drsH) - 2);
+                const uSx1 = Math.min(drawW, Math.ceil(rx1 * drawW / drsW) + 2);
+                const uSy1 = Math.min(drawH, Math.ceil(ry1 * drawH / drsH) + 2);
+                gl.enable(gl.SCISSOR_TEST);
+                gl.scissor(uSx0, drawH - uSy1, Math.max(1, uSx1 - uSx0), Math.max(1, uSy1 - uSy0));
+              }
               gl.enable(gl.BLEND);
               gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
               gl.useProgram(blurProg);
@@ -793,16 +978,17 @@ void main() {
               gl.uniform2f(uBlUm, drsW / drsRT.w, drsH / drsRT.h);
               gl.uniform1f(uBlOff, 0.0);
               gl.uniform1i(uBlMod, 3);
-              gl.uniform1i(uBlLn, linearRt);
+              gl.uniform1i(uBlLn, effLinearRt);
               gl.bindVertexArray(emptyVao);
               gl.drawArrays(gl.TRIANGLES, 0, 3);
+              if (idXform) gl.disable(gl.SCISSOR_TEST);
             } else {
               gl.useProgram(sp.prog);
               if (sp.uUbo !== null) gl.uniform4fv(sp.uUbo, ubo);
               if (sp.uVp  !== null) gl.uniform4f(sp.uVp, pc[0], pc[1], pc[2], pc[3]);
               if (sp.uXm  !== null) gl.uniform4f(sp.uXm, pc[8], pc[9], pc[10], pc[11]);
               if (sp.uXt  !== null) gl.uniform4f(sp.uXt, pc[12], pc[13], pc[14], pc[15]);
-              if (sp.uLn  !== null) gl.uniform1i(sp.uLn, linearRt);
+              if (sp.uLn  !== null) gl.uniform1i(sp.uLn, effLinearRt);
               if (sp.uImg !== null) {
                 gl.activeTexture(gl.TEXTURE0);
                 gl.bindTexture(gl.TEXTURE_2D, shImgEnt ? shImgEnt.tex : whiteTex);
@@ -822,9 +1008,15 @@ void main() {
         }
       }
 
-      // Final Present pass -> canvas backbuffer
-      resolveMsaa(drawW, drawH, null, true);
-      runBlur(null, drawW, drawH, sceneRT.tex, sceneRT.w, sceneRT.h, sceneUvX, sceneUvY, 1.0, 2);
+      // Final Present pass -> canvas backbuffer (skipped at Tier 1/0 where scene drew directly)
+      if (!directBackbuf) {
+        resolveMsaa(drawW, drawH, null, true);
+        runBlur(null, drawW, drawH, sceneRT.tex, sceneRT.w, sceneRT.h, sceneUvX, sceneUvY, 1.0, 2);
+      }
+      if (activeTimerQ) {
+        gl.endQuery(timerExt.TIME_ELAPSED_EXT);
+        timerPending.push(activeTimerQ);
+      }
     },
   };
 }

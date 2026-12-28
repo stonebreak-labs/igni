@@ -230,6 +230,8 @@ ig_node_t ig_build_row_plain_(ig_ctx_t *ctx, const ig_row_t *spec) {
     }
     ig_node_set_layout_core_(ctx, node, &li);
     if (spec) {
+        if (spec->z_index != 0) ig_node_set_z_index(ctx, node, spec->z_index);
+        if (spec->pointer_events != IG_PE_AUTO) ig_node_set_pointer_events(ctx, node, spec->pointer_events);
         if (spec->role != IG_A11Y_ROLE_NONE) ig_a11y_set_role(ctx, node, spec->role);
         if (spec->a11y_label)                ig_a11y_set_label(ctx, node, spec->a11y_label);
     }
@@ -264,6 +266,8 @@ ig_node_t ig_build_col_plain_(ig_ctx_t *ctx, const ig_col_t *spec) {
     }
     ig_node_set_layout_core_(ctx, node, &li);
     if (spec) {
+        if (spec->z_index != 0) ig_node_set_z_index(ctx, node, spec->z_index);
+        if (spec->pointer_events != IG_PE_AUTO) ig_node_set_pointer_events(ctx, node, spec->pointer_events);
         if (spec->role != IG_A11Y_ROLE_NONE) ig_a11y_set_role(ctx, node, spec->role);
         if (spec->a11y_label)                ig_a11y_set_label(ctx, node, spec->a11y_label);
     }
@@ -574,7 +578,7 @@ static ig_color_tok_t ig_btn_tone_fg(ig_tone_t tone, ig_color_tok_t fallback) {
     }
 }
 
-static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone,
+static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone, bool flat,
                                    ig_bg_kind_t *out_bg_kind, ig_color_tok_t *out_bg_tok,
                                    float *out_border_w, ig_color_tok_t *out_border_tok,
                                    ig_color_tok_t *out_fg_tok) {
@@ -589,6 +593,9 @@ static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone,
         if (tone == IG_TONE_DANGER) {
             *out_bg_tok = IG_TOK_DANGER_BG;
             *out_fg_tok = IG_TOK_DANGER_ON;
+        } else if (tone == IG_TONE_ACCENT) {
+            *out_bg_tok = IG_TOK_ACCENT;
+            *out_fg_tok = IG_TOK_ACCENT_ON;
         } else {
             /* Stonebreak Core Monochrome High-Contrast Primary Action */
             *out_bg_tok = IG_TOK_FG_PRIMARY;
@@ -597,8 +604,8 @@ static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone,
     } else if (var == IG_BTN_TINTED) {
         *out_bg_kind    = IG_BG_SOLID;
         *out_bg_tok     = IG_TOK_SURFACE_TINTED;
-        *out_border_w   = 0.0f;
-        *out_border_tok = IG_TOK_NONE;
+        *out_border_w   = flat ? 1.25f : 0.0f;
+        *out_border_tok = flat ? ((tone == IG_TONE_DANGER) ? IG_TOK_DANGER_FG : IG_TOK_ACCENT) : IG_TOK_NONE;
         *out_fg_tok     = ig_btn_tone_fg(tone, IG_TOK_ACCENT_FG);
     } else if (var == IG_BTN_DANGER) {
         *out_bg_kind = IG_BG_SOLID;
@@ -614,7 +621,7 @@ static void ig_btn_resolve_visual(ig_btn_variant_t var, ig_tone_t tone,
     } else if (var == IG_BTN_OUTLINE) {
         *out_bg_kind    = IG_BG_NONE;
         *out_border_w   = 1.0f;
-        *out_border_tok = IG_TOK_BORDER_SUBTLE;
+        *out_border_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_ACCENT : IG_TOK_BORDER_SUBTLE;
         *out_fg_tok     = ig_btn_tone_fg(tone, IG_TOK_ACCENT_FG);
     } else {
         *out_bg_kind = IG_BG_NONE;
@@ -634,6 +641,7 @@ typedef struct {
     ig_ev_fn         on_click;
     void            *ud;
     bool             has_action;
+    bool             flat;
 } ig_btn_rt_t;
 
 typedef struct {
@@ -646,19 +654,23 @@ typedef struct {
     ig_sig_t         active_sig;
     ig_vec_paint_fn  on_paint_vec;
     void            *vec_ud;
+    bool             flat;
 } ig_btn_vec_rt_t;
 
-static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t tone, bool active,
+static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t tone, bool active, bool flat,
                                              ig_bg_kind_t *out_bg_kind, ig_color_tok_t *out_bg_tok,
                                              float *out_border_w, ig_color_tok_t *out_border_tok,
                                              ig_color_tok_t *out_fg_tok) {
-    ig_btn_resolve_visual(var, tone, out_bg_kind, out_bg_tok, out_border_w, out_border_tok, out_fg_tok);
+    ig_btn_resolve_visual(var, tone, flat, out_bg_kind, out_bg_tok, out_border_w, out_border_tok, out_fg_tok);
     if (active) {
         if (var == IG_BTN_GHOST || var == IG_BTN_OUTLINE || var == IG_BTN_SURFACE) {
             *out_bg_kind = IG_BG_SOLID;
             *out_bg_tok  = IG_TOK_SURFACE_TINTED;
-            *out_fg_tok  = IG_TOK_ACCENT_FG;
-            if (var == IG_BTN_OUTLINE) {
+            *out_fg_tok  = ig_btn_tone_fg(tone, IG_TOK_ACCENT_FG);
+            if (flat) {
+                *out_border_tok = (tone == IG_TONE_DANGER) ? IG_TOK_DANGER_FG : IG_TOK_ACCENT;
+                *out_border_w   = 1.25f;
+            } else if (var == IG_BTN_OUTLINE) {
                 *out_border_tok = IG_TOK_ACCENT;
                 *out_border_w   = 1.0f;
             }
@@ -680,7 +692,7 @@ static void ig_btn_sync_vec_effect_(ig_ctx_t *ctx, void *ud) {
     ig_bg_kind_t bgk;
     ig_color_tok_t bgt, bdt, fg_tok;
     float bdw;
-    ig_btn_resolve_effective_visual_(rt->variant, tone, active, &bgk, &bgt, &bdw, &bdt, &fg_tok);
+    ig_btn_resolve_effective_visual_(rt->variant, tone, active, rt->flat, &bgk, &bgt, &bdw, &bdt, &fg_tok);
     ig_tokens_t ltok;
     const ig_tokens_t *tok = ig_node_tokens(ctx, rt->btn, &ltok);
     ig_rgba_t fg   = ig_tok_color(tok, fg_tok);
@@ -764,13 +776,14 @@ void ig_build_attach_btn_vec_(ig_ctx_t *ctx, ig_node_t node, const ig_btn_t *spe
         vrt->active_sig      = spec->active_sig;
         vrt->on_paint_vec    = spec->on_paint_vec;
         vrt->vec_ud          = spec->vec_ud ? spec->vec_ud : spec->ud;
+        vrt->flat            = spec->flat;
         ig_effect_create(ctx, ig_btn_sync_vec_effect_, vrt);
     }
 }
 
-static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool active, bool disabled,
+static void ig_btn_resolve_tactile(ig_btn_variant_t var, bool active, bool disabled, bool flat,
                                     ig_elev_t *out_elev, float *out_rim, bool *out_sheen) {
-    if (disabled || ((var == IG_BTN_GHOST || var == IG_BTN_OUTLINE) && !active)) {
+    if (disabled || flat || ((var == IG_BTN_GHOST || var == IG_BTN_OUTLINE) && !active)) {
         *out_elev  = IG_ELEV_0;
         *out_rim   = 0.0f;
         *out_sheen = false;
@@ -804,7 +817,7 @@ static void ig_btn_sync_disabled(ig_ctx_t *ctx, void *ud) {
         ig_elev_t elev;
         float rim;
         bool sheen;
-        ig_btn_resolve_tactile(rt->variant, active, dis, &elev, &rim, &sheen);
+        ig_btn_resolve_tactile(rt->variant, active, dis, rt->flat, &elev, &rim, &sheen);
         if (!rt->has_action) {
             ctx->nodes.style_hot[idx].opacity = dis ? 0.55f : 1.0f;
             ctx->nodes.style_hot[idx].cursor  = (uint8_t)(dis ? IG_CURSOR_NOT_ALLOWED : IG_CURSOR_POINTER);
@@ -830,14 +843,14 @@ static void ig_btn_sync_visual(ig_ctx_t *ctx, void *ud) {
     ig_bg_kind_t bgk;
     ig_color_tok_t bgt, bdt, fgt;
     float bdw;
-    ig_btn_resolve_effective_visual_(rt->variant, tone, active, &bgk, &bgt, &bdw, &bdt, &fgt);
+    ig_btn_resolve_effective_visual_(rt->variant, tone, active, rt->flat, &bgk, &bgt, &bdw, &bdt, &fgt);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, rt->btn, &idx)) {
         dis = dis || ((ig_node_a11y_states(ctx, idx) & IG_A11Y_STATE_DISABLED) != 0u);
         ig_elev_t elev;
         float rim;
         bool sheen;
-        ig_btn_resolve_tactile(rt->variant, active, dis, &elev, &rim, &sheen);
+        ig_btn_resolve_tactile(rt->variant, active, dis, rt->flat, &elev, &rim, &sheen);
         ctx->nodes.style_hot[idx].bg_kind     = (uint8_t)bgk;
         ctx->nodes.style_hot[idx].bg_tok      = (uint8_t)bgt;
         ctx->nodes.style_hot[idx].border_w    = bdw;
@@ -900,10 +913,17 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
             li.pad         = ig_pad_px(0.0f);
             li.flex_shrink = 0.0f;
         } else {
-            li.height = ig_rem(box_rem);
+            li.min_w = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
+            li.min_h = ig_rem(box_rem);
+            if (box_rem < 2.1f) {
+                li.pad   = ig_pad_xy_rem(0.46f, 0.18f);
+                li.gap_x = ig_rem(0.24f);
+            }
         }
-        li.min_w = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
-        li.min_h = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
+        if (icon_only) {
+            li.min_w = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
+            li.min_h = ig_px(24.0f); /* ig-lint-ok: WCAG 2.5.8 24px minimum hit target */
+        }
     }
     if (spec) {
         li.show_from_bp  = spec->show_from_bp;
@@ -917,10 +937,11 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     st.cursor   = init_disabled ? IG_CURSOR_NOT_ALLOWED : IG_CURSOR_POINTER;
     st.opacity  = init_disabled ? 0.55f : 1.0f;
 
+    bool flat = spec && spec->flat;
     ig_color_tok_t fg_tok = IG_TOK_FG_PRIMARY;
-    ig_btn_resolve_effective_visual_(var, init_tone, init_active, &st.bg_kind, &st.bg_tok,
+    ig_btn_resolve_effective_visual_(var, init_tone, init_active, flat, &st.bg_kind, &st.bg_tok,
                                      &st.border_w, &st.border_tok, &fg_tok);
-    ig_btn_resolve_tactile(var, init_active, init_disabled, &st.elev, &st.inner_rim, &st.tactile_sheen);
+    ig_btn_resolve_tactile(var, init_active, init_disabled, flat, &st.elev, &st.inner_rim, &st.tactile_sheen);
     ig_node_set_style(ctx, node, &st);
 
     bool has_href = (spec && spec->href && spec->href[0]);
@@ -977,6 +998,7 @@ ig_node_t ig_build_button_plain_(ig_ctx_t *ctx, const ig_btn_t *spec) {
             rt->on_click     = spec->on_click;
             rt->ud           = spec->ud;
             rt->has_action   = has_action;
+            rt->flat         = flat;
             if (has_dis_sig) ig_effect_create(ctx, ig_btn_sync_disabled, rt);
             if (has_tone_sig || has_active_sig) {
                 ig_effect_create(ctx, ig_btn_sync_visual, rt);

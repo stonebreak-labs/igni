@@ -128,6 +128,17 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
                            uint8_t *prev_heading_level, ig_audit_report_t *rep) {
     const ig_nodes_soa_t *n = &ctx->nodes;
     if (!n->alive[idx] || ig_node_is_display_hidden(ctx, idx)) return;
+    if (n->kind[idx] == IG_NODE_IMAGE) {
+        const ig_node_content_t *icn = ig_node_content_ro(ctx, idx);
+        const ig_layout_out_t *ilo = &n->layout_out[idx];
+        if (icn && ilo->rect.w > 1.0f && ilo->rect.h > 1.0f &&
+            icn->image_blur_px > 1.0f && icn->image_id != IG_IMAGE_NULL &&
+            (ig_image_flags(ctx, icn->image_id) & IG_IMAGE_MIPMAP) == 0u) {
+            ig_audit_push(rep, IG_AUDIT_IMAGE_BLUR_NO_MIPMAP, ig_node_from_idx(ctx, idx),
+                          icn->image_blur_px, 1.0f,
+                          "Blurred IMAGE missing IG_IMAGE_MIPMAP flag (causes ghosted multi-tap rings); load with IG_IMAGE_MIPMAP");
+        }
+    }
     uint32_t a11y_st = ig_node_a11y_states(ctx, idx);
     if (a11y_st & IG_A11Y_STATE_HIDDEN) return;
 
@@ -729,7 +740,7 @@ static void ig_audit_walk(const ig_ctx_t *ctx, uint32_t idx, uint32_t pidx,
         }
     }
 
-    /* 5. Unintentionally dimmed artwork check & WCAG 1.1.1 non-decorative image alt text */
+    /* 5. Unintentionally dimmed artwork, unmipmapped blur, & WCAG 1.1.1 image alt text */
     if (n->kind[idx] == IG_NODE_IMAGE && cn && !cn->image_dimmed && cn->image_tint.a < 0.90f) {
         ig_audit_push(rep, IG_AUDIT_ARTWORK_DIMMED, h, cn->image_tint.a, 0.90f,
                        "Artwork tint alpha < 0.90 without explicit dimmed flag");

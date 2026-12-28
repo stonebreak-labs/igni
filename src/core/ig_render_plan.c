@@ -578,6 +578,17 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
     bool has_bd    = (st->border_w > 0.0f) || (tier_tonal_glass && stx && stx->glass_crystal);
     float eff_bw   = (st->border_w > 0.0f) ? st->border_w : ((tier_tonal_glass && stx && stx->glass_crystal) ? 1.0f : 0.0f);
     bool split_bd  = push_clip && has_bd && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
+    bool split_rim = push_clip && has_bg && st->inner_rim_q > 0u && eff_rect.w > 0.01f && eff_rect.h > 0.01f;
+    float eff_rim = 0.0f, eff_light_perim = 0.0f;
+    ig_rgba_t eff_rim_bg = ig_rgba(0.0f, 0.0f, 0.0f, 0.0f);
+    if (has_bg && st->inner_rim_q > 0u) {
+        eff_rim = (float)st->inner_rim_q / 255.0f;
+        if (is_prs && is_hov)       eff_rim *= 0.25f;
+        else if (is_hov && !is_prs) eff_rim = ig_clampf(eff_rim * 1.25f, 0.0f, 0.36f);
+        if (!tok->is_dark && st->border_w < 0.01f) {
+            eff_light_perim = (st->flags & IG_SH_TACTILE_SHEEN) ? 0.12f : 0.07f;
+        }
+    }
     ig_rgba_t bd_col = (st->border_tok != (uint8_t)IG_TOK_NONE)
                       ? ig_tok_color(tok, (ig_color_tok_t)st->border_tok)
                       : ((st->border_w > 0.0f) ? ig_node_border_color_raw(ctx, idx) : tok->border_subtle);
@@ -624,17 +635,10 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
                                 : eff_bg_col;
             rc->border_w        = split_bd ? 0.0f : eff_bw;
             rc->border_color    = split_bd ? ig_rgba(0.0f, 0.0f, 0.0f, 0.0f) : bd_col;
-            if (has_bg && st->inner_rim_q > 0u) {
-                float rim = (float)st->inner_rim_q / 255.0f;
-                if (is_prs && is_hov)      rim *= 0.25f;
-                else if (is_hov && !is_prs) rim = ig_clampf(rim * 1.25f, 0.0f, 0.36f);
-                rc->inner_rim = rim;
-                /* Light-mode bright tactile surfaces receive a crisp 1px cool-slate perimeter
-                 * so bright surfaces never dissolve into a white parent card; dark surfaces
-                 * (including Light-mode dark Primary Solid buttons) skip it via base_luma check. */
-                if (!tok->is_dark && st->border_w < 0.01f) {
-                    rc->light_perim = (st->flags & IG_SH_TACTILE_SHEEN) ? 0.12f : 0.07f;
-                }
+            eff_rim_bg = rc->color;
+            if (!split_rim && eff_rim > 0.0f) {
+                rc->inner_rim   = eff_rim;
+                rc->light_perim = eff_light_perim;
             }
             if (has_bg && (st->flags & IG_SH_TACTILE_SHEEN)) {
                 rc->tactile_sheen = (is_prs && is_hov) ? -0.014f : 0.018f;
@@ -1029,6 +1033,7 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
             shc->rect                = eff_rect;
             shc->radius              = eff_rad;
             shc->opacity             = push_layer ? 1.0f : st->opacity;
+            shc->color               = tok->accent;
             shc->shader_id           = cn->shader.raw;
             if (g_ig_image_hooks_registered) {
                 shc->asset_id        = cn->image_id;   /* optional bound ig_image_t for u_image */
@@ -1155,15 +1160,22 @@ static void ig_compile_node(ig_ctx_t *ctx, uint32_t idx, ig_render_plan_t *plan,
         }
     }
 
-    /* 6c. Deferred Border-Only Pass for Clipped Containers (drawn cleanly over clipped children) */
-    if (self_vis && split_bd && bd_col.a > 0.001f) {
+    /* 6c. Deferred Border & Optical Rim Pass for Clipped Containers (0 double-AA corner seams) */
+    if (self_vis && ((split_bd && bd_col.a > 0.001f) || (split_rim && (eff_rim > 0.0f || eff_light_perim > 0.0f)))) {
         ig_render_cmd_t *bc = ig_plan_push_cmd(plan, IG_CMD_RECT, h);
         if (bc) {
-            bc->rect         = eff_rect;
-            bc->radius       = eff_rad;
-            bc->bg_kind      = IG_BG_NONE;
-            bc->border_w     = eff_bw;
-            bc->border_color = bd_col;
+            bc->rect    = eff_rect;
+            bc->radius  = eff_rad;
+            bc->bg_kind = IG_BG_NONE;
+            if (split_bd && bd_col.a > 0.001f) {
+                bc->border_w     = eff_bw;
+                bc->border_color = bd_col;
+            }
+            if (split_rim) {
+                bc->color       = ig_rgba_a(eff_rim_bg, 0.0f);
+                bc->inner_rim   = eff_rim;
+                bc->light_perim = eff_light_perim;
+            }
         }
     }
 

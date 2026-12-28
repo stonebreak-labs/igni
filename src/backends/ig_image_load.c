@@ -1,5 +1,7 @@
 #ifndef __wasm__
+#ifndef _POSIX_C_SOURCE
 #define _POSIX_C_SOURCE 200809L
+#endif
 #endif
 
 #include "igni/backends/ig_image_load.h"
@@ -1018,7 +1020,7 @@ static bool ig_fetch_http_posix_(const char *url, int depth, uint8_t **out_bytes
 
 /* ==================== Scope-Safe Non-Blocking 64-Slot Generational Worker Pool ==================== */
 
-#define IG_IMG_JOB_SLOTS 64u
+#define IG_IMG_JOB_SLOTS 128u
 
 typedef struct {
     bool               active;
@@ -1150,8 +1152,9 @@ static void *ig_img_worker_main_(void *arg) {
 
         uint8_t *raw = NULL;
         size_t raw_len = 0u;
+        bool is_remote  = (strncmp(url_copy, "http://", 7u) == 0 || strncmp(url_copy, "https://", 8u) == 0);
         bool from_cache = ig_read_file_bytes_(cache_copy, &raw, &raw_len);
-        if (!from_cache) {
+        if (!from_cache && is_remote) {
             if (!ig_fetch_http_posix_(url_copy, 0, &raw, &raw_len) &&
                 strncmp(url_copy, "http://", 7u) == 0) {
                 (void)ig_fetch_via_curl_(url_copy, &raw, &raw_len);
@@ -1212,8 +1215,12 @@ bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud) {
     if (!ctx || !url || !url[0]) return false;
 
+    const ig_backend_vtable_t *vt = ig_ctx_backend(ctx);
+    bool is_live  = (vt && vt->wake != NULL);
     bool is_http  = (strncmp(url, "http://", 7u) == 0);
     bool is_https = (strncmp(url, "https://", 8u) == 0);
+    char cache_path[600];
+
     if (!is_http && !is_https) {
         const char *path = url;
         if (strncmp(url, "file://", 7u) == 0) {
@@ -1222,41 +1229,39 @@ bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
             if (cb) cb(ctx, IG_IMAGE_NULL, 0u, 0u, false, ud);
             return false;
         }
-        ig_image_t img = ig_image_load_file(ctx, path, flags);
-        uint32_t w = 0u, h = 0u;
-        bool ok = !ig_image_is_null(img) && ig_image_info(ctx, img, &w, &h);
-        if (cb) cb(ctx, img, w, h, ok, ud);
-        return ok;
-    }
-
-    char cache_path[600];
-    ig_img_cache_path_(url, cache_path, sizeof(cache_path));
-
-    /* 1. Instant disk-cache hit -> zero network roundtrip, frame-1 ready in headless & live! */
-    struct stat cst;
-    if (stat(cache_path, &cst) == 0 && S_ISREG(cst.st_mode) && cst.st_size >= 8) {
-        ig_image_t img = ig_image_load_file(ctx, cache_path, flags);
-        uint32_t w = 0u, h = 0u;
-        if (!ig_image_is_null(img) && ig_image_info(ctx, img, &w, &h)) {
-            if (cb) cb(ctx, img, w, h, true, ud);
-            return true;
+        if (!is_live) {
+            ig_image_t img = ig_image_load_file(ctx, path, flags);
+            uint32_t w = 0u, h = 0u;
+            bool ok = !ig_image_is_null(img) && ig_image_info(ctx, img, &w, &h);
+            if (cb) cb(ctx, img, w, h, ok, ud);
+            return ok;
         }
-    }
-
-    /* 2. Headless unit-test context without event-loop wake hook -> fetch synchronously once */
-    const ig_backend_vtable_t *vt = ig_ctx_backend(ctx);
-    if (!vt || !vt->wake) {
-        uint8_t *raw = NULL;
-        size_t raw_len = 0u;
-        bool fetched = ig_fetch_http_posix_(url, 0, &raw, &raw_len);
-        if (!fetched && is_http) fetched = ig_fetch_via_curl_(url, &raw, &raw_len);
-        ig_image_t img = fetched ? ig_image_load_mem(ctx, raw, raw_len, flags) : IG_IMAGE_NULL;
-        if (!ig_image_is_null(img)) ig_img_cache_write_atomic_(cache_path, raw, raw_len);
-        free(raw);
-        uint32_t w = 0u, h = 0u;
-        bool ok = !ig_image_is_null(img) && ig_image_info(ctx, img, &w, &h);
-        if (cb) cb(ctx, img, w, h, ok, ud);
-        return ok;
+        snprintf(cache_path, sizeof(cache_path), "%s", path);
+    } else {
+        ig_img_cache_path_(url, cache_path, sizeof(cache_path));
+        /* Headless unit-test context without event-loop wake hook -> sync cache hit or fetch */
+        if (!is_live) {
+            struct stat cst;
+            if (stat(cache_path, &cst) == 0 && S_ISREG(cst.st_mode) && cst.st_size >= 8) {
+                ig_image_t img = ig_image_load_file(ctx, cache_path, flags);
+                uint32_t w = 0u, h = 0u;
+                if (!ig_image_is_null(img) && ig_image_info(ctx, img, &w, &h)) {
+                    if (cb) cb(ctx, img, w, h, true, ud);
+                    return true;
+                }
+            }
+            uint8_t *raw = NULL;
+            size_t raw_len = 0u;
+            bool fetched = ig_fetch_http_posix_(url, 0, &raw, &raw_len);
+            if (!fetched && is_http) fetched = ig_fetch_via_curl_(url, &raw, &raw_len);
+            ig_image_t img = fetched ? ig_image_load_mem(ctx, raw, raw_len, flags) : IG_IMAGE_NULL;
+            if (!ig_image_is_null(img)) ig_img_cache_write_atomic_(cache_path, raw, raw_len);
+            free(raw);
+            uint32_t w = 0u, h = 0u;
+            bool ok = !ig_image_is_null(img) && ig_image_info(ctx, img, &w, &h);
+            if (cb) cb(ctx, img, w, h, ok, ud);
+            return ok;
+        }
     }
 
     /* 3. Live UI context -> allocate generational slot & queue non-blocking worker job */

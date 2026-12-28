@@ -91,33 +91,37 @@ typedef struct {
 } ig_box_t;
 
 typedef struct {
-    const char    *a11y_label;
-    ig_edges_t     pad;
-    ig_len_t       gap;
-    ig_len_t       w;
-    ig_len_t       h;
-    ig_align_t     align_x;
-    ig_align_t     align_y;
-    ig_a11y_role_t role;
-    ig_bp_rule_t   show_from_bp;
-    ig_bp_rule_t   show_until_bp;
-    ig_bp_rule_t   stack_below_bp;
-    bool           wrap;
-    bool           fill;
+    const char         *a11y_label;
+    ig_edges_t          pad;
+    ig_len_t            gap;
+    ig_len_t            w;
+    ig_len_t            h;
+    ig_align_t          align_x;
+    ig_align_t          align_y;
+    ig_a11y_role_t      role;
+    ig_bp_rule_t        show_from_bp;
+    ig_bp_rule_t        show_until_bp;
+    ig_bp_rule_t        stack_below_bp;
+    ig_pointer_events_t pointer_events;
+    int16_t             z_index;
+    bool                wrap;
+    bool                fill;
 } ig_row_t;
 
 typedef struct {
-    const char    *a11y_label;
-    ig_edges_t     pad;
-    ig_len_t       gap;
-    ig_len_t       w;
-    ig_len_t       h;
-    ig_align_t     align_x;
-    ig_align_t     align_y;
-    ig_a11y_role_t role;
-    ig_bp_rule_t   show_from_bp;
-    ig_bp_rule_t   show_until_bp;
-    bool           fill;
+    const char         *a11y_label;
+    ig_edges_t          pad;
+    ig_len_t            gap;
+    ig_len_t            w;
+    ig_len_t            h;
+    ig_align_t          align_x;
+    ig_align_t          align_y;
+    ig_a11y_role_t      role;
+    ig_bp_rule_t        show_from_bp;
+    ig_bp_rule_t        show_until_bp;
+    ig_pointer_events_t pointer_events;
+    int16_t             z_index;
+    bool                fill;
 } ig_col_t;
 
 typedef struct {
@@ -228,6 +232,7 @@ typedef struct {
     ig_bp_rule_t      show_until_bp;
     bool              disabled;
     bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
+    bool              flat;                 /* zero-elevation surface: removes shadow, top rim & sheen; uses hairline border on TINTED/active */
 } ig_btn_t;
 
 enum {
@@ -498,6 +503,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_row_dispatch_ex_(ig_ctx_t *ctx, const ig_ro
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
     if (!spec) return ig_build_stack_fast_(ctx, 0u, 0u, 0, push ? (1u << 19) : 0u);
     if (!is_baseline && spec->a11y_label == NULL && spec->role == IG_A11Y_ROLE_NONE &&
+        spec->z_index == 0 && spec->pointer_events == IG_PE_AUTO &&
         (spec->show_from_bp | spec->show_until_bp | spec->stack_below_bp) == 0u &&
         spec->pad.top.raw == spec->pad.bottom.raw && spec->pad.left.raw == spec->pad.right.raw) {
         uint64_t wh = (uint64_t)(uint32_t)spec->w.raw | ((uint64_t)(uint32_t)spec->h.raw << 32);
@@ -528,6 +534,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_col_dispatch_ex_(ig_ctx_t *ctx, const ig_co
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
     if (!spec) return ig_build_stack_fast_(ctx, 0u, 0u, 0, (1u << 18) | (push ? (1u << 19) : 0u));
     if (!is_baseline && spec->a11y_label == NULL && spec->role == IG_A11Y_ROLE_NONE &&
+        spec->z_index == 0 && spec->pointer_events == IG_PE_AUTO &&
         (spec->show_from_bp | spec->show_until_bp) == 0u &&
         spec->pad.top.raw == spec->pad.bottom.raw && spec->pad.left.raw == spec->pad.right.raw) {
         uint64_t wh = (uint64_t)(uint32_t)spec->w.raw | ((uint64_t)(uint32_t)spec->h.raw << 32);
@@ -599,7 +606,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_bt
         ig_sig_is_null(spec->tone_sig) && ig_sig_is_null(spec->active_sig) &&
         spec->size_rem == 0.0f && spec->icon_rem == 0.0f &&
         spec->shape == IG_BTN_RECT && (spec->show_from_bp | spec->show_until_bp) == 0u &&
-        !spec->disabled) {
+        !spec->disabled && !spec->flat) {
         uint32_t pk = (uint32_t)(uint16_t)spec->icon |
                       ((uint32_t)(uint8_t)spec->variant << 16) |
                       ((uint32_t)(uint8_t)spec->tone << 24);

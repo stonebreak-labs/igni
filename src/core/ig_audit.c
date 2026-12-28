@@ -714,6 +714,7 @@ const char *ig_audit_code_name(ig_audit_code_t code) {
         case IG_AUDIT_BLANK_VECTOR_CANVAS:      return "BLANK_VECTOR_CANVAS";
         case IG_AUDIT_ZERO_SIZE_CONTENT:        return "ZERO_SIZE_CONTENT";
         case IG_AUDIT_FIT_POPOUT_SCROLL:        return "FIT_POPOUT_SCROLL";
+        case IG_AUDIT_IMAGE_BLUR_NO_MIPMAP:     return "IMAGE_BLUR_NO_MIPMAP";
         default:                                return "UNKNOWN";
     }
 }

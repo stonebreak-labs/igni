@@ -200,13 +200,16 @@ static void ig_sw_toggle(ig_ev_t *ev, void *ud) {
 }
 
 ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec) {
-    const char *lbl = (spec && spec->label) ? spec->label : "Switch";
+    bool has_lbl = (spec && spec->label && spec->label[0]);
+    bool has_sub = (spec && spec->sublabel && spec->sublabel[0]);
+    const char *a11y = has_lbl ? spec->label : "Toggle";
     ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
-        .dir = IG_DIR_ROW, .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
-                    .gap = ig_rem(0.75f), .pad = ig_pad_xy_rem(0.35f, 0.3f),
-                    .w = ig_pct(100.0f), .min_h = ig_rem(2.35f),
+        .dir = IG_DIR_ROW, .align_x = has_lbl ? IG_SPACE_BETWEEN : IG_CENTER, .align_y = IG_CENTER,
+                    .gap = has_lbl ? ig_rem(0.75f) : ig_px(0.0f),
+                    .pad = has_lbl ? ig_pad_xy_rem(0.35f, 0.3f) : ig_pad_xy_rem(0.15f, 0.15f),
+                    .w = has_lbl ? ig_pct(100.0f) : ig_auto(), .min_h = ig_rem(2.0f),
         .opacity = (spec && spec->disabled) ? 0.55f : 1.0f,
-        .role   = IG_A11Y_ROLE_SWITCH, .a11y_label = lbl,
+        .role   = IG_A11Y_ROLE_SWITCH, .a11y_label = a11y,
     });
     if (ig_node_is_null(row)) return row;
     uint32_t ridx = 0u;
@@ -217,15 +220,19 @@ ig_node_t ig_build_switch(ig_ctx_t *ctx, const ig_switch_t *spec) {
     if (spec && spec->disabled) ig_a11y_set_states(ctx, row, IG_A11Y_STATE_DISABLED, true);
 
     ig_builder_push(ctx, row);
-    ig_node_t lcol = ig_build_col(ctx, &(const ig_col_t){ .gap = ig_rem(0.1f) });
-    uint32_t lcidx = 0u;
-    if (ig_node_resolve(ctx, lcol, &lcidx)) ctx->nodes.layout_hot[lcidx].flex_grow = 1.0f;
-    ig_builder_push(ctx, lcol);
-    ig_build_text(ctx, lbl, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
-    if (spec && spec->sublabel && spec->sublabel[0]) {
-        ig_build_text(ctx, spec->sublabel, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+    if (has_lbl || has_sub) {
+        ig_node_t lcol = ig_build_col(ctx, &(const ig_col_t){ .gap = ig_rem(0.1f) });
+        uint32_t lcidx = 0u;
+        if (ig_node_resolve(ctx, lcol, &lcidx)) ctx->nodes.layout_hot[lcidx].flex_grow = 1.0f;
+        ig_builder_push(ctx, lcol);
+        if (has_lbl) {
+            ig_build_text(ctx, spec->label, &(const ig_text_t){ .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true });
+        }
+        if (has_sub) {
+            ig_build_text(ctx, spec->sublabel, &(const ig_text_t){ .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true });
+        }
+        ig_builder_pop(ctx);
     }
-    ig_builder_pop(ctx);
 
     ig_node_t track = ig_build_box(ctx, &(const ig_box_t){
         .dir = IG_DIR_ROW, .align_y = IG_CENTER, .pad = ig_pad_rem(0.2f),

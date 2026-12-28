@@ -195,7 +195,7 @@ void main() {
         vec2 c_half = max((q.clip_rect.zw - q.clip_rect.xy) * 0.5, vec2(0.5));
         vec2 c_pt   = clip_pt - (q.clip_rect.xy + c_half);
         float d_clip = sdRoundBox4(c_pt, c_half, clip_rad);
-        clip_mask = smoothstep(0.5 * clip_aa, -0.5 * clip_aa, d_clip);
+        clip_mask = clamp(0.5 - d_clip / max(clip_aa, 1e-4), 0.0, 1.0);
         if (clip_mask <= 0.001) discard;
     } else if (clip_pt.x < q.clip_rect.x || clip_pt.y < q.clip_rect.y ||
                clip_pt.x > q.clip_rect.z || clip_pt.y > q.clip_rect.w) {
@@ -308,7 +308,7 @@ void main() {
     vec2 g_out = sdRoundBox4Grad(p, half_sz, q.radii);
     vec2 g_scr_d = vec2(q.xform_mat.w * g_out.x - q.xform_mat.z * g_out.y,
                        -q.xform_mat.y * g_out.x + q.xform_mat.x * g_out.y);
-    float aa = max((abs(g_scr_d.x) + abs(g_scr_d.y)) / max(det, 1e-4), 1e-4);
+    float aa = max(length(g_scr_d) / max(det, 1e-4), 1e-4);
     float outer_cov = clamp(0.5 - d / aa, 0.0, 1.0);
     if (outer_cov <= 0.001) discard;
 
@@ -410,7 +410,9 @@ void main() {
             vec2 uv_span = max(uv_hi - uv_lo, vec2(1e-4));
             vec2 r_uv = (blur_px / max(v_size, vec2(1.0))) * uv_span;
             float max_lod = max(q.xform_t.w, 0.0);
-            float lod = clamp(log2(max(blur_px * 0.45, 1.0)), 0.0, max_lod);
+            vec2 tex_sz = vec2(textureSize(u_image, 0));
+            vec2 tex_per_px = (tex_sz * uv_span) / max(v_size, vec2(1.0));
+            float lod = clamp(log2(max(blur_px * max(tex_per_px.x, tex_per_px.y) * 0.5, 1.0)), 0.0, max_lod);
             vec2 c_uv = clamp(v_uv, uv_lo, uv_hi);
 
             vec4 acc = textureLod(u_image, c_uv, lod) * 0.20;
@@ -487,9 +489,10 @@ void main() {
     vec3 comb_pm  = fill_lin * fill_a;
     float comb_a  = fill_a;
 
-    if ((rim_srgb_in > 0.001 || light_perim > 0.001) && fill_a > 0.001) {
+    if ((rim_srgb_in > 0.001 || light_perim > 0.001) && (fill_a > 0.001 || bg_kind == 0)) {
         float rim_w = max(q.extra1.z, 1.0);
-        float base_luma = dot(fill_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
+        vec3 rim_ref_srgb = (fill_a > 0.001) ? fill_srgb.rgb : q.fill_rgba.rgb;
+        float base_luma = dot(rim_ref_srgb, vec3(0.2126, 0.7152, 0.0722));
         if (light_perim > 0.001 && base_luma > 0.45) {
             /* Light-mode bright surface: whisper-thin dark perimeter hairline + inner white top gloss 1px inside */
             float perim_band = smoothstep(-(rim_w + 0.55 * aa), -0.35 * aa, d);
@@ -524,12 +527,22 @@ void main() {
                 if (rim_mask > 0.001) {
                     float light_boost = smoothstep(0.45, 0.85, base_luma);
                     float rim_srgb_a = mix(rim_srgb_in, clamp(rim_srgb_in * 4.5, 0.0, 0.55), light_boost);
-                    vec3 rim_target_srgb = mix(fill_srgb.rgb, vec3(1.0), rim_srgb_a);
+                    vec3 rim_target_srgb = mix(rim_ref_srgb, vec3(1.0), rim_srgb_a);
                     vec3 rim_lin = srgbToLin(rim_target_srgb);
-                    float alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
-                    vec3 rim_add_pm = max(rim_lin - fill_lin, vec3(0.0)) * rim_mask;
-                    comb_a  = min(1.0, fill_a + alpha_lift);
-                    comb_pm = min(fill_lin * fill_a + rim_add_pm + rim_lin * alpha_lift, vec3(comb_a));
+                    if (fill_a <= 0.001) {
+                        vec3 dst_lin = srgbToLin(rim_ref_srgb);
+                        float dst_y  = dot(dst_lin, vec3(0.2126, 0.7152, 0.0722));
+                        float rim_y  = dot(rim_lin, vec3(0.2126, 0.7152, 0.0722));
+                        float ra_lin = clamp((rim_y - dst_y) / max(1.0 - dst_y, 1e-4), 0.0, 1.0);
+                        float ra     = clamp(rim_mask * ra_lin, 0.0, 1.0);
+                        comb_pm = vec3(1.0) * ra + comb_pm * (1.0 - ra);
+                        comb_a  = ra + comb_a * (1.0 - ra);
+                    } else {
+                        float alpha_lift = (1.0 - fill_a) * (rim_mask * rim_srgb_a);
+                        vec3 rim_add_pm = max(rim_lin - fill_lin, vec3(0.0)) * rim_mask;
+                        comb_a  = min(1.0, fill_a + alpha_lift);
+                        comb_pm = min(fill_lin * fill_a + rim_add_pm + rim_lin * alpha_lift, vec3(comb_a));
+                    }
                 }
             }
         }

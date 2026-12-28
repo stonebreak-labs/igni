@@ -185,7 +185,7 @@ static double          g_last_scroll_ms     = 0.0;
 
 /* Compact fixed-size direct-mapped text width cache in .bss (0 B on disk, 0 heap allocs).
  * 64 B per entry with 44-byte inline key guarantees zero hash collisions for all runs <= 44 B. */
-#define WASM_WCACHE_SIZE       1024u
+#define WASM_WCACHE_SIZE       4096u
 #define WASM_WCACHE_MASK       (WASM_WCACHE_SIZE - 1u)
 #define WASM_WCACHE_INLINE_KEY 44u
 

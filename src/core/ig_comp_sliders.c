@@ -655,7 +655,7 @@ static void ig_pring_sync(ig_ctx_t *ctx, void *ud) {
 
     ig_path_t p;
     ig_path_init(&p, ctx->alloc);
-    uint32_t segs = 28u;
+    uint32_t segs = 64u;
     float sweep = v * 6.28318530718f;
     if (sweep < 0.06f) sweep = 0.06f;
     float a0 = -1.57079632679f; /* 12 o'clock */

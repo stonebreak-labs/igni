@@ -760,7 +760,7 @@ static void test_wasm_backend_and_host_runtime_contracts(void) {
               "ig_wasm.c separates scroll-settled ARIA sync from urgent structural sync");
         CHECK(strstr(wasm_c, "bool touch_scroll_hold = g_touch_win_active || scroll_anim_active;") != NULL &&
               strstr(wasm_c, "bool scroll_burst      = touch_scroll_hold ||") != NULL &&
-              strstr(wasm_c, "bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled && !touch_scroll_hold;") != NULL &&
+              strstr(wasm_c, "bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled && !scroll_burst;") != NULL &&
               strstr(wasm_c, "if (must_sync_now || urgent_ready || scroll_ready)") != NULL &&
               strstr(wasm_c, "ig_wasm_js_a11y_focus(cur_focus, cur_kb);") != NULL,
               "ig_wasm.c holds urgent & scroll ARIA rebuilds during active touch/momentum while keeping must_sync_now & focus immediate");

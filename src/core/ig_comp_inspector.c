@@ -277,7 +277,7 @@ static void insp_position_hover_tag(ig_inspector_t *in, ig_rect_t hr, float ww, 
 }
 
 static void insp_update_visual(ig_inspector_t *in) {
-    if (!in || !in->enabled) return;
+    if (!in || !in->enabled || !in->ctx || !ig_node_is_alive(in->ctx, in->overlay)) return;
 
     float ww = 800.0f, wh = 600.0f;
     ig_win_size(in->ctx, in->win, &ww, &wh);
@@ -639,7 +639,7 @@ ig_inspector_t *ig_inspector_create(ig_ctx_t *ctx, ig_win_t win) {
 }
 
 void ig_inspector_set_enabled(ig_inspector_t *insp, bool enabled) {
-    if (!insp) return;
+    if (!insp || !insp->ctx || !ig_node_is_alive(insp->ctx, insp->overlay)) return;
     if (insp->enabled == enabled) {
         if (!enabled) {
             insp->pinned  = IG_NODE_NULL;

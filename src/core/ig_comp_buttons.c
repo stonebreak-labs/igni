@@ -85,6 +85,7 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     bs.vec_ud       = (spec && spec->vec_ud) ? spec->vec_ud : (spec ? spec->ud : NULL);
     bs.action       = spec ? spec->action : NULL;
     bs.action_arg   = spec ? spec->action_arg : NULL;
+    bs.flat         = spec ? spec->flat : false;
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {
@@ -137,6 +138,7 @@ void ig_build_attach_icon_btn_vec_(ig_ctx_t *ctx, ig_node_t btn, const ig_icon_b
     bs.icon_rem     = spec->icon_rem;
     bs.on_paint_vec = spec->on_paint_vec;
     bs.vec_ud       = spec->vec_ud ? spec->vec_ud : spec->ud;
+    bs.flat         = spec->flat;
     ig_build_attach_btn_vec_(ctx, btn, &bs);
     ctx->build_last = btn;
 }
@@ -180,13 +182,31 @@ typedef struct {
     ig_node_t pill_node;
     ig_node_t text_node;
     ig_sig_t  tone_sig;
+    bool      flat;
 } ig_badge_rt_t;
+
+static ig_color_tok_t ig_badge_border_tok_(ig_tone_t tone, bool flat) {
+    if (!flat) return IG_TOK_BORDER_SUBTLE;
+    if (tone == IG_TONE_ACCENT)  return IG_TOK_ACCENT;
+    if (tone == IG_TONE_SUCCESS) return IG_TOK_SUCCESS_FG;
+    if (tone == IG_TONE_WARNING) return IG_TOK_WARNING_FG;
+    if (tone == IG_TONE_DANGER)  return IG_TOK_DANGER_FG;
+    return IG_TOK_BORDER_SUBTLE;
+}
 
 static void ig_badge_sync_tone(ig_ctx_t *ctx, void *ud) {
     ig_badge_rt_t *rt = (ig_badge_rt_t *)ud;
     ig_tone_t tone = (ig_tone_t)ig_sig_get_i32(ctx, rt->tone_sig);
     ig_node_set_bg_tok(ctx, rt->pill_node,
                         (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED);
+    if (rt->flat) {
+        const ig_style_t *cur = ig_node_get_style(ctx, rt->pill_node);
+        if (cur) {
+            ig_style_t st = *cur;
+            st.border_tok = ig_badge_border_tok_(tone, true);
+            ig_node_set_style(ctx, rt->pill_node, &st);
+        }
+    }
     ig_node_set_fg_tok(ctx, rt->text_node, ig_comp_tone_fg_tok(tone));
 }
 
@@ -203,6 +223,7 @@ ig_node_t (ig_build_badge)(ig_ctx_t *ctx, const ig_badge_t *spec) {
     if (spec && !ig_sig_is_null(spec->tone_sig)) {
         tone = (ig_tone_t)ig_sig_get_i32(ctx, spec->tone_sig);
     }
+    bool flat = spec && spec->flat;
     ig_sig_t lbl_sig = IG_SIG_NULL;
     if (spec && !ig_sig_is_null(spec->label_sig))      lbl_sig = spec->label_sig;
     else if (spec && !ig_sig_is_null(spec->text_sig))  lbl_sig = spec->text_sig;
@@ -214,7 +235,8 @@ ig_node_t (ig_build_badge)(ig_ctx_t *ctx, const ig_badge_t *spec) {
                     .show_from_bp  = spec ? spec->show_from_bp : IG_BP_ANY,
                     .show_until_bp = spec ? spec->show_until_bp : IG_BP_ANY,
         .bg_tok = (tone == IG_TONE_ACCENT) ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_ELEVATED,
-                    .border_tok = IG_TOK_BORDER_SUBTLE, .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = 0.08f,
+                    .border_tok = ig_badge_border_tok_(tone, flat),
+                    .border_w = 1.0f, .radius_rem = 0.45f, .inner_rim = flat ? 0.0f : 0.08f,
     });
     if (ig_node_is_null(pill)) return pill;
     ig_color_tok_t ftok = ig_comp_tone_fg_tok(tone);
@@ -236,6 +258,7 @@ ig_node_t (ig_build_badge)(ig_ctx_t *ctx, const ig_badge_t *spec) {
             rt->pill_node = pill;
             rt->text_node = btxt;
             rt->tone_sig  = spec->tone_sig;
+            rt->flat      = flat;
             ig_effect_create(ctx, ig_badge_sync_tone, rt);
         }
     }

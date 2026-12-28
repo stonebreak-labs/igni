@@ -198,7 +198,7 @@ int ig_wasm_step_frame(double now_ms) {
     if (any_layout || any_struct_or_val) {
         g_a11y_urgent_dirty = true;
     }
-    bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled && !touch_scroll_hold;
+    bool urgent_ready = g_a11y_urgent_dirty && !resize_burst && !layout_throttled && !scroll_burst;
     bool scroll_ready = g_a11y_scroll_dirty && !resize_burst && !scroll_burst;
     if (must_sync_now || urgent_ready || scroll_ready) {
         wasm_sync_a11y_tree(cur_focus);

@@ -156,6 +156,21 @@ typedef struct {
     bool           drop_accepted;
 } ig_ev_t;
 
+/* Extract printable Unicode codepoint from a KEY_DOWN/KEY_UP event even when Ctrl/Alt/Super
+ * is held (where ev->text is empty and ev->key encodes IG_KEY_CHAR + codepoint). */
+static inline uint32_t ig_ev_key_char(const ig_ev_t *ev) {
+    if (!ev) return 0u;
+    if (ev->key > IG_KEY_CHAR) return ev->key - IG_KEY_CHAR;
+    return (uint32_t)(unsigned char)ev->text[0];
+}
+
+/* Return primary scroll wheel delta (falls back to wheel_x when Shift+Scroll swaps axes). */
+static inline float ig_ev_wheel_delta(const ig_ev_t *ev) {
+    if (!ev) return 0.0f;
+    float ay = ev->wheel_y < 0.0f ? -ev->wheel_y : ev->wheel_y;
+    return (ay > 0.01f) ? ev->wheel_y : ev->wheel_x;
+}
+
 typedef void (*ig_ev_fn)(ig_ev_t *ev, void *ud);
 
 /* Register event listener on a node (auto-cleaned on node destroy) */
