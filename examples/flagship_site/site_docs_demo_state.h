@@ -50,7 +50,7 @@ static bool doc_state_parse_row(ig_jval_t obj, void *out_elem, void *ud) {
 
 static void doc_state_sync_telemetry(ig_ctx_t *ctx, doc_state_rt_t *rt, const char *note) {
     char buf[160];
-    snprintf(buf, sizeof(buf), "%s  |  daemon ticks: %u  |  row mounts: %u (0 remounts on edit/reorder)",
+    snprintf(buf, sizeof(buf), "%s  |  API fetches: %u  |  row mounts: %u (0 remounts)",
              note ? note : "Ready", (unsigned)rt->daemon_ticks, (unsigned)rt->row_mounts);
     ig_set(ctx, rt->telemetry, buf);
 }
@@ -101,7 +101,7 @@ static void doc_state_on_tick(ig_ev_t *ev, void *ud) {
     rt->daemon_ticks++;
     rt->snap_phase = (rt->snap_phase + 1u) % 3u;
     ig_action_clear_lease(ev->ctx, rt->act_like);
-    doc_state_apply_snapshot(ev->ctx, rt, rt->snap_phase, "Daemon JSON reconciled");
+    doc_state_apply_snapshot(ev->ctx, rt, rt->snap_phase, "API JSON reconciled");
 }
 
 static void doc_state_like_exec(ig_ctx_t *ctx, ig_act_req_t req, const void *arg, void *ud) {
@@ -111,7 +111,7 @@ static void doc_state_like_exec(ig_ctx_t *ctx, ig_act_req_t req, const void *arg
     bool next = !ig_get(ctx, rt->active_liked);
     ig_set(ctx, rt->active_liked, next);
     ig_action_resolve(req);
-    doc_state_sync_telemetry(ctx, rt, next ? "Action leased: Favorited" : "Action leased: Cleared");
+    doc_state_sync_telemetry(ctx, rt, next ? "Saved favorite" : "Cleared favorite");
 }
 
 static void doc_state_on_pick_row(ig_ev_t *ev, void *ud) {
@@ -174,7 +174,7 @@ static SITE_NOINLINE void doc_mount_demo_state_mgmt(ig_ctx_t *ctx, site_app_t *a
         rt->active_liked = SIG_BOOL(ctx, true);
         rt->like_icon    = MEMO_SELECT_I32(ctx, rt->active_liked,
                                            (int32_t)IG_ICON_HEART_FILL, (int32_t)IG_ICON_HEART);
-        rt->telemetry    = SIG_STR(ctx, "Ready  |  daemon ticks: 0  |  row mounts: 3 (0 remounts on edit/reorder)");
+        rt->telemetry    = SIG_STR(ctx, "Ready  |  API fetches: 0  |  row mounts: 3 (0 remounts)");
         rt->queue        = ig_list_store_create(ctx, &(ig_list_store_desc_t){
             .elem_size = sizeof(doc_state_row_t),
             .key_fn    = doc_state_row_key,
@@ -193,13 +193,13 @@ static SITE_NOINLINE void doc_mount_demo_state_mgmt(ig_ctx_t *ctx, site_app_t *a
         ROW(.gap = rem(0.55f), .align_x = IG_SPACE_BETWEEN, .align_y = IG_CENTER,
             .wrap = true, .w = pct(100.0f)) {
             ROW(.gap = rem(0.45f), .align_y = IG_CENTER, .wrap = true) {
-                BUTTON(.label = compact ? "Reconcile JSON" : "Simulate Daemon JSON Tick",
+                BUTTON(.label = compact ? "Fetch Snapshot" : "Fetch Next API Snapshot",
                        .icon = IG_ICON_ZAP, .variant = IG_BTN_SOLID,
                        .on_click = doc_state_on_tick, .ud = rt);
                 ICON_BUTTON(.icon_sig = rt->like_icon, .active_sig = rt->active_liked.sig,
                             .variant = IG_BTN_GHOST, .flat = true, .action = rt->act_like,
-                            .a11y_label = "Toggle favorite on active track",
-                            .tooltip = "Toggle Favorite (MEMO_SELECT_I32 + IG_ICON_HEART_FILL)");
+                            .a11y_label = "Toggle favorite on active item",
+                            .tooltip = "Toggle Favorite");
             }
             TEXT_BIND(rt->active_title.sig, .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
                       .fg_tok = IG_TOK_ACCENT_FG, .overflow = IG_TEXT_ELLIPSIS);

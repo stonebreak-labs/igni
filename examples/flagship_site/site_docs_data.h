@@ -344,48 +344,51 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     {
         .slug         = "state-management",
         .section      = "Core Engine",
-        .title        = "State Management: Single-Source Stores & Wire Sync",
-        .subtitle     = "SolidJS-style single-source signals, keyed list stores, derived memos, and lease-guarded daemon sync with zero mirror adapters.",
+        .title        = "State Management & Server Sync",
+        .subtitle     = "Structuring real app state with single-source signals, keyed list stores, optimistic actions, and HTTP or streaming backends.",
         .badge        = "Ch. 07",
-        .lead         = "Most state bugs in desktop apps do not come from rendering—they come from keeping two copies of the same truth. When you parse a daemon frame into a plain C struct and then write a giant `sync_signals()` function to mirror 50 fields into signals, two controls inevitably drift out of sync, an optimistic click fights the next daemon tick, or a list change tears down the whole view.",
-        .body_a       = "Igni solves this the same way SolidJS does: **signals are the state**, not a mirror of it. Write incoming JSON directly into signals with `ig_sig_sync_*()` inside `BATCH(ctx)`, keep keyed collections in `ig_list_store_t` so `FOR_STORE` updates individual row fields without remounting rows, and derive every icon, active highlight, or tone with 1-line `MEMO_*` combinators.",
-        .heading_b    = "One Reactive Truth From Socket to Pixel",
-        .body_b       = "Notice what is missing below: there is no `app_sync_signals()` adapter, no parallel `bool is_liked` mirror, and no `REACTIVE_SLOT` around the queue. Daemon frames reconcile directly into signals and `ig_list_store_t`, while an `ig_action_t` lease prevents stale ticks from reverting an in-flight click.",
-        .code_title   = "state/single_source_store.c",
+        .lead         = "Small screens only need a couple of signals. Real apps juggle dozens of fields, lists that refresh over the network, and buttons that should respond instantly before a server replies. Without a clear boundary, it is easy to keep two copies of the same data—a plain C struct from your backend and a pile of UI signals you try to sync by hand.",
+        .body_a       = "The fix is simple: let signals and stores *be* your app's state, not a copy of it. Whether fresh JSON arrives from an HTTP response, a WebSocket message, or a local background service, write it straight into your store inside one `BATCH` and let the UI derive icons, active rows, and labels automatically.",
+        .heading_b    = "Connecting an HTTP API Straight to a Store",
+        .body_b       = "Here is how a typical screen stays clean from network response to pixels. When `GET /api/playlist` finishes, `on_http_response()` writes the JSON directly into the store in one batch. Untouched rows stay mounted, icons derive from one boolean, and an in-flight click cannot be overwritten by a stale poll.",
+        .code_title   = "state/http_store_sync.c",
         .code_snippet =
-            "typedef struct { char id_str[24]; char title[64]; bool offline; } track_t;\n"
-            "typedef struct {\n"
-            "    ig_sig_str_t     active_id, title;\n"
-            "    ig_sig_bool_t    liked;\n"
-            "    ig_sig_t         like_icon;\n"
-            "    ig_list_store_t *queue;\n"
-            "    ig_action_t     *act_like;\n"
-            "} player_store_t;\n"
+            "typedef struct { char id[24]; char title[64]; bool offline; } item_t;\n"
             "\n"
-            "/* 1. Wire handler: write JSON straight into signals & keyed store (0 mirror struct) */\n"
-            "static void on_daemon_frame(ig_ctx_t *ctx, const char *line, size_t len, void *ud) {\n"
-            "    player_store_t *s = (player_store_t *)ud;\n"
-            "    ig_jval_t root = ig_json_parse(line, len);\n"
-            "    if (!ig_json_is_valid(root)) return;\n"
+            "typedef struct {\n"
+            "    ig_sig_str_t     active_id, active_title;\n"
+            "    ig_sig_bool_t    starred;\n"
+            "    ig_sig_t         star_icon;  /* Derived from starred */\n"
+            "    ig_list_store_t *items;\n"
+            "    ig_action_t     *act_star;\n"
+            "} app_store_t;\n"
+            "\n"
+            "/* Called when an HTTP GET, WebSocket push, or local IPC reply arrives */\n"
+            "static void on_http_response(ig_ctx_t *ctx, const char *body, size_t len, void *ud) {\n"
+            "    app_store_t *s = (app_store_t *)ud;\n"
+            "    ig_jval_t json = ig_json_parse(body, len);\n"
+            "    if (!ig_json_is_valid(json)) return;\n"
+            "\n"
             "    BATCH(ctx) {\n"
-            "        if (ig_sig_sync_str(ctx, s->active_id, root, \"track_id\", NULL))\n"
-            "            ig_action_clear_lease(ctx, s->act_like); /* track switched -> release lease */\n"
-            "        ig_sig_sync_str(ctx,  s->title, root, \"title\", NULL);\n"
-            "        ig_sig_sync_bool(ctx, s->liked, root, \"liked\", s->act_like); /* lease-guarded */\n"
-            "        ig_jval_t q = ig_json_get(root, \"queue\");\n"
-            "        if (ig_json_is_valid(q))\n"
-            "            ig_list_store_reconcile_json(ctx, s->queue, q, parse_track, s);\n"
+            "        if (ig_sig_sync_str(ctx, s->active_id, json, \"activeId\", NULL))\n"
+            "            ig_action_clear_lease(ctx, s->act_star);\n"
+            "        ig_sig_sync_str(ctx,  s->active_title, json, \"title\",   NULL);\n"
+            "        ig_sig_sync_bool(ctx, s->starred,      json, \"starred\", s->act_star);\n"
+            "\n"
+            "        ig_jval_t arr = ig_json_get(json, \"items\");\n"
+            "        if (ig_json_is_valid(arr))\n"
+            "            ig_list_store_reconcile_json(ctx, s->items, arr, parse_item, s);\n"
             "    }\n"
             "}\n"
             "\n"
-            "/* 2. Mount once: derive icons & per-row bindings declaratively */\n"
-            "s->like_icon = MEMO_SELECT_I32(ctx, s->liked, IG_ICON_HEART_FILL, IG_ICON_HEART);\n"
-            "ICON_BUTTON(.icon_sig = s->like_icon, .active_sig = s->liked.sig,\n"
-            "            .variant = IG_BTN_GHOST, .flat = true, .action = s->act_like,\n"
+            "/* Mount once: derive the button icon and render the keyed list */\n"
+            "s->star_icon = MEMO_SELECT_I32(ctx, s->starred, IG_ICON_STAR_FILL, IG_ICON_STAR);\n"
+            "ICON_BUTTON(.icon_sig = s->star_icon, .active_sig = s->starred.sig,\n"
+            "            .variant = IG_BTN_GHOST, .flat = true, .action = s->act_star,\n"
             "            .a11y_label = \"Toggle favorite\");\n"
-            "FOR_STORE(.store = s->queue, .mount_row = mount_queue_row, .ud = s, .gap = rem(0.35f));",
-        .demo_title   = "Try It Live: Keyed List Store, Derived Icons & Zero Row Remounts",
-        .demo_caption = "Simulate daemon JSON updates that edit titles and reorder the queue. Watch the row mount count stay pinned at 3 while active highlights and filled icons stay in lockstep.",
+            "FOR_STORE(.store = s->items, .mount_row = mount_item_row, .ud = s, .gap = rem(0.35f));",
+        .demo_title   = "Try It Live: Reconciling API Responses Without Remounting Rows",
+        .demo_caption = "Fetch simulated JSON responses from a backend API. Items rename and reorder live while existing rows stay mounted (0 remounts) and your active selection stays in sync.",
     },
 
     /* 07: layout */
@@ -1302,68 +1305,70 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
     /* 06: state-management */
     {
         .chapter_num   = "07",
-        .sidebar_label = "07. State & Stores",
+        .sidebar_label = "07. State & Sync",
         .shell_cmd     = NULL,
         .shell_desc    = NULL,
-        .steps_heading = "Five Rules for Zero-Drift Reactive State",
-        .step_count    = 6u,
+        .steps_heading = "Five Habits for Clean, Drift-Free State",
+        .step_count    = 5u,
         .steps = {
             {
                 .num   = "01",
-                .title = "Signals are the source of truth—never build a mirror struct",
-                .body  = "Do not store `bool is_liked` in a plain C struct and copy it into `liked_sig` inside a giant `sync_signals()` function. Allocate signals directly (`SIG_BOOL`, `SIG_STR`, `SIG_I32`, `SIG_F32`) in your app store and read them via `ig_get()`. `igni lint --strict-hygiene` flags mirror adapters (`SYNC_ADAPTER_MONOLITH`) before they ship.",
+                .title = "Keep one source of truth—skip the mirror struct",
+                .body  = "A common trap is storing `bool starred` in a plain C struct and copying it into a signal inside a big `sync_ui()` function. Whenever one click handler updates the struct and forgets to call `sync_ui()`, two screens fall out of sync. Put changing fields directly in signals (`SIG_BOOL`, `SIG_STR`, `SIG_I32`) so every view reads the same value.",
             },
             {
                 .num        = "02",
-                .title      = "Derive icons, active rows & visibility with 1-line `MEMO_*` combinators",
-                .body       = "Never manually push secondary signals like `like_icon_sig` in five click handlers. Express derived state once at mount time with `MEMO_SELECT_I32`, `MEMO_EQ_SIG_STR`, `MEMO_NOT`, `MEMO_AND`, and `MEMO_OR`—paired with Igni's 70 built-in icons (`IG_ICON_HEART`/`HEART_FILL`, `IG_ICON_PIN`/`PIN_FILL`, `IG_ICON_THUMB_DOWN`/`THUMB_DOWN_FILL`).",
-                .code_title = "derived_memos.c",
+                .title      = "Derive visual state instead of updating it in every handler",
+                .body       = "Filled vs. outline icons, active row highlights, and button tones are consequences of your state—not separate state. Declare them once at mount time with helper memos so flipping a single boolean updates every control automatically.",
+                .code_title = "derived_ui.c",
                 .code       =
-                    "ig_sig_t like_ico  = MEMO_SELECT_I32(ctx, store->liked, IG_ICON_HEART_FILL, IG_ICON_HEART);\n"
-                    "ig_sig_t is_active = MEMO_EQ_SIG_STR(ctx, row_id_sig, store->active_id);\n"
-                    "ig_sig_t can_save  = MEMO_AND(ctx, store->connected, MEMO_NOT(ctx, store->busy));",
+                    "/* Flip s->liked anywhere -> both the icon and active highlight update */\n"
+                    "ig_sig_t heart_ico = MEMO_SELECT_I32(ctx, s->liked, IG_ICON_HEART_FILL, IG_ICON_HEART);\n"
+                    "ig_sig_t is_active = MEMO_EQ_SIG_STR(ctx, row_id, s->active_id);\n"
+                    "ig_sig_t can_save  = MEMO_AND(ctx, s->online, MEMO_NOT(ctx, s->saving));",
             },
             {
                 .num        = "03",
-                .title      = "Store keyed collections in `ig_list_store_t` and mount with `FOR_STORE`",
-                .body       = "When a daemon or REST endpoint sends an updated array, pass it to `ig_list_store_reconcile()` or `ig_list_store_reconcile_json()`. Existing keys keep their mounted widgets and focus while `ig_store_row_str()` / `ig_store_row_bool()` / `ig_store_row_i32()` lazily push only the fields that actually changed.",
-                .code_title = "keyed_list_store.c",
+                .title      = "Reconcile dynamic lists by key with `ig_list_store_t`",
+                .body       = "When a server sends back an updated list, hand it to `ig_list_store_reconcile()` (from a C array) or `ig_list_store_reconcile_json()` (directly from JSON). Existing items stay mounted—preserving hover, focus, and scroll position—while only the fields that actually changed repaint.",
+                .code_title = "keyed_store_row.c",
                 .code       =
                     "static void mount_row(ig_ctx_t *ctx, const ig_store_row_t *row, void *ud) {\n"
-                    "    app_t *a = (app_t *)ud;\n"
-                    "    ig_sig_t title = ig_store_row_str(ctx, row, offsetof(track_t, title));\n"
-                    "    ig_sig_t is_on = MEMO_EQ_SIG_STR(ctx, ig_store_row_str(ctx, row, offsetof(track_t, id_str)), a->active_id);\n"
+                    "    app_store_t *s = (app_store_t *)ud;\n"
+                    "    ig_sig_t title = ig_store_row_str(ctx, row, offsetof(item_t, title));\n"
+                    "    ig_sig_t id    = ig_store_row_str(ctx, row, offsetof(item_t, id));\n"
+                    "    ig_sig_t on    = MEMO_EQ_SIG_STR(ctx, id, s->active_id);\n"
                     "    VIEW(ctx) {\n"
-                    "        LIST_ITEM(.title_sig = title, .active_sig = is_on, .on_click = on_play_row, .ud = a);\n"
+                    "        LIST_ITEM(.title_sig = title, .active_sig = on, .on_click = on_pick, .ud = s);\n"
                     "    }\n"
                     "}\n"
-                    "FOR_STORE(.store = a->queue, .mount_row = mount_row, .ud = a, .gap = rem(0.25f));",
+                    "FOR_STORE(.store = s->items, .mount_row = mount_row, .ud = s, .gap = rem(0.25f));",
             },
             {
                 .num        = "04",
-                .title      = "Write wire JSON straight into signals with `ig_sig_sync_*()` & action leases",
-                .body       = "Inside your `ig_channel_t` `on_message` callback, open `BATCH(ctx)` and call `ig_sig_sync_str()`, `ig_sig_sync_bool()`, `ig_sig_sync_i32()`, or `ig_sig_sync_f32()`. Pass an `ig_action_t *` lease so stale daemon ticks cannot clobber an in-flight optimistic toggle; call `ig_action_clear_lease()` on entity switches.",
-                .code_title = "wire_sync_lease.c",
+                .title      = "Feed HTTP responses, WebSockets, or local sockets the same way",
+                .body       = "Your views should not care how data arrived. Whether you fetch JSON with `fetch()` on WebAssembly, `libcurl` on desktop, a WebSocket, or a local Unix socket (`ig_channel_t`), hand the response bytes to the same `BATCH` update function. For remote thumbnails, pass `.url_sig` directly to `IMAGE()` so Igni handles caching and loading skeletons for you.",
+                .code_title = "http_or_stream.c",
                 .code       =
-                    "BATCH(ctx) {\n"
-                    "    if (ig_sig_sync_str(ctx, a->track_id, root, \"track_id\", NULL))\n"
-                    "        ig_action_clear_lease(ctx, a->act_like);\n"
-                    "    ig_sig_sync_bool(ctx, a->liked, root, \"liked\", a->act_like);\n"
+                    "/* Works identically from an HTTP fetch callback or a streaming socket */\n"
+                    "static void on_api_payload(ig_ctx_t *ctx, const char *json_str, size_t len, app_store_t *s) {\n"
+                    "    ig_jval_t doc = ig_json_parse(json_str, len);\n"
+                    "    if (!ig_json_is_valid(doc)) return;\n"
+                    "    BATCH(ctx) {\n"
+                    "        ig_sig_sync_str(ctx,  s->active_title, doc, \"title\",   NULL);\n"
+                    "        ig_sig_sync_bool(ctx, s->starred,      doc, \"starred\", s->act_star);\n"
+                    "        ig_list_store_reconcile_json(ctx, s->items, ig_json_get(doc, \"items\"), parse_item, s);\n"
+                    "    }\n"
                     "}",
             },
             {
                 .num   = "05",
-                .title = "Keep async image loads declarative with `IMAGE(0u, .url_sig = ...)`",
-                .body  = "Never hand-roll an `art_cache[]` array or call `ig_image_load_url_async()` inside a transient `REACTIVE_SLOT` or tab mount—when the user switches tabs, the scope cancels the load. Bind `.url_sig` directly on `IMAGE()` with `.placeholder_skeleton = true` and optional `.accent_out_sig` to use Igni's built-in 128-slot context texture LRU.",
-            },
-            {
-                .num   = "06",
-                .title = "Share stores cleanly with `PROVIDE` / `USE_CTX` and inspect via `igni ctl state`",
-                .body  = "Attach your store pointer to the root scope via `PROVIDE(ctx, IG_CONTEXT_KEY(\"store\"), store)` so any child panel reads it with `USE_CTX(...)` without global variables. Run `igni ctl state` to inspect live signals, effects, list stores, pending action leases, and slot remount counts.",
+                .title = "Guard optimistic clicks while a request is in flight",
+                .body  = "If a user clicks Star and an older background poll arrives 50 ms later saying `starred: false`, a naive setter snaps the button back. Passing your `ig_action_t` to `ig_sig_sync_bool()` pauses server overwrites while the click is settling, and rolls back with a toast if the request fails. Share your store down the tree with `PROVIDE` / `USE_CTX`, and inspect live counts anytime with `igni ctl state`.",
             },
         },
-        .gotcha_title = "Never wrap an interactive list or media view in `REACTIVE_SLOT`",
-        .gotcha_body  = "`REACTIVE_SLOT` destroys and rebuilds every child widget whenever its trigger signal changes, dropping scroll position, hover state, and in-flight async loads. Use `FOR_STORE` for keyed lists, `VLIST`/`VGRID` for 100k collections, and direct signal bindings for live values.",
+        .gotcha_title = "Do not wrap live lists in `REACTIVE_SLOT`",
+        .gotcha_body  = "Putting a list inside `REACTIVE_SLOT` destroys and rebuilds every row whenever anything changes, causing hover flicker, lost scroll position, and cancelled image loads. Use `FOR_STORE` for dynamic lists, `VLIST`/`VGRID` for huge datasets, and `IMAGE(0u, .url_sig = ...)` for remote artwork.",
     },
 
     /* 07: layout */

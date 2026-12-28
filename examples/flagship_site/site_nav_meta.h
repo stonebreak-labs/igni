@@ -29,7 +29,7 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "architecture",  "Nodes, Handles & Scopes",                      "Architecture"  },
     { "signals",       "Signals, Memos & Effects",                     "Signals"       },
     { "control-flow",  "Conditional Views, Lists & Virtualization",    "Control Flow"  },
-    { "state-management", "State Management: Single-Source Stores & Wire Sync", "State Mgmt" },
+    { "state-management", "State Management & Server Sync",                     "State Mgmt"    },
     { "layout",        "Layout, Flexbox, Grid & rem",                  "Layout"        },
     { "rendering",     "Themes, Surfaces & Custom GPU Shaders",        "Rendering"     },
     { "text-engine",   "Text, Forms & Code Editing",                   "Text Engine"   },
