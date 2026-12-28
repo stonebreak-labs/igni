@@ -21,6 +21,10 @@ concurrency:
   group: "release-and-pages"
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   site-and-benchmarks:
     name: Verify, Benchmark & Build WebAssembly Site
@@ -41,19 +45,19 @@ jobs:
       - name: Resolve release metadata
         id: meta
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VER="${GITHUB_REF_NAME}"
             IS_TAG="true"
-            if [[ "${VER}" == *-* ]]; then
-              IS_PRE="true"
-            else
-              IS_PRE="false"
-            fi
+            case "${VER}" in
+              *-*) IS_PRE="true" ;;
+              *)   IS_PRE="false" ;;
+            esac
           else
             VER="dev-$(git rev-parse --short HEAD)"
             IS_TAG="false"
             IS_PRE="false"
           fi
+          echo "Resolved release metadata: version=${VER} is_tag=${IS_TAG} is_prerelease=${IS_PRE}"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
           echo "is_tag=${IS_TAG}" >> "$GITHUB_OUTPUT"
           echo "is_prerelease=${IS_PRE}" >> "$GITHUB_OUTPUT"
@@ -123,11 +127,12 @@ jobs:
       - name: Resolve version tag
         id: meta
         run: |
-          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             VER="${GITHUB_REF_NAME}"
           else
             VER="dev-$(git rev-parse --short HEAD)"
           fi
+          echo "Resolved version tag: version=${VER}"
           echo "version=${VER}" >> "$GITHUB_OUTPUT"
 
       - name: Verify core tests & build stripped release binaries + SDK
