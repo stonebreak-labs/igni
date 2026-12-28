@@ -64,6 +64,10 @@ ig_anim_t ig_transition_node(ig_ctx_t *ctx, ig_node_t node, ig_anim_prop_t prop,
 ig_anim_t ig_transition_bg_color(ig_ctx_t *ctx, ig_node_t node, ig_rgba_t target,
                                    float duration_sec, ig_ease_t ease);
 
+/* Declarative GPU enter transition (opacity + transform, reduced-motion safe, 0 layout work!) */
+void      ig_node_enter(ig_ctx_t *ctx, ig_node_t node, ig_transition_kind_t trans,
+                        uint16_t duration_ms);
+
 void       ig_anim_cancel(ig_ctx_t *ctx, ig_anim_t anim);
 bool       ig_anim_is_active(const ig_ctx_t *ctx, ig_anim_t anim);
 uint32_t   ig_anim_active_count(const ig_ctx_t *ctx);

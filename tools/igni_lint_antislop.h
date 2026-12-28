@@ -510,12 +510,15 @@ static void antislop_scan_undebounced_input_rpc(const char *path, const lex_resu
     }
 }
 
+#include "igni_lint_perf.h"
+
 static void check_antislop_rules(const char *path, const lex_result_t *lr, bool has_short_names) {
     offroad_fn_t fns[OFFROAD_MAX_FNS];
     size_t fn_cnt = offroad_collect_fns(lr, fns, OFFROAD_MAX_FNS);
     antislop_scan_coarse_reactive_slots(path, lr, fns, fn_cnt, has_short_names);
     antislop_scan_demo_branch_bypass(path, lr, fns, fn_cnt);
     antislop_scan_undebounced_input_rpc(path, lr, fns, fn_cnt, has_short_names);
+    check_perf_smell_rules(path, lr, fns, fn_cnt, has_short_names);
 }
 
 #endif /* IGNI_LINT_ANTISLOP_H */

@@ -133,6 +133,9 @@ struct ig_wb {
     ig_node_t      stage_node;
     ig_node_t      stage_content;
     ig_sig_t       status_sig;
+    ig_sig_t       perf_warn_sig;
+    ig_node_t      perf_badge;
+    uint32_t       perf_last_cycles;
     ig_sig_t       has_err_sig;
     ig_sig_t       err_txt_sig;
     ig_sig_t       bp_sig;

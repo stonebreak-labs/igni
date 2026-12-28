@@ -172,6 +172,12 @@ static inline float ig_ev_wheel_delta(const ig_ev_t *ev) {
 }
 
 typedef void (*ig_ev_fn)(ig_ev_t *ev, void *ud);
+typedef void (*ig_wheel_step_fn)(ig_ctx_t *ctx, int dir, uint32_t mods, void *ud);
+typedef bool (*ig_escape_fn)(ig_ctx_t *ctx, void *ud);
+
+/* Register a scope-owned LIFO Escape unwind handler (runs before POPOVER/MODAL/DRAWER close;
+ * return true to consume Escape and keep enclosing overlays open; auto-unregisters on scope exit). */
+void     ig_on_escape(ig_ctx_t *ctx, ig_win_t win, ig_escape_fn fn, void *ud);
 
 /* Register event listener on a node (auto-cleaned on node destroy) */
 uint32_t ig_node_on(ig_ctx_t *ctx, ig_node_t node, ig_ev_type_t type,

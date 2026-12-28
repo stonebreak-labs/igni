@@ -91,7 +91,8 @@ enum {
     IG_BG_NONE = 0,
     IG_BG_SOLID,
     IG_BG_LINEAR_GRAD,
-    IG_BG_RADIAL_GRAD
+    IG_BG_RADIAL_GRAD,
+    IG_BG_SHIMMER
 };
 typedef uint8_t ig_bg_kind_t;
 

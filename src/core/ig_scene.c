@@ -1227,6 +1227,7 @@ ig_node_t ig_node_create(ig_ctx_t *ctx, ig_node_kind_t kind) {
     n->meta_idx[idx]       = IG_INVALID_IDX;
 
     n->alive_count++;
+    ctx->perf_stats.nodes_created++;
     ig_signal_register_node(ctx, idx);
 
     ig_node_t h = { ig_handle_make(idx, n->generation[idx]) };
@@ -1416,6 +1417,7 @@ void ig_node_destroy(ig_ctx_t *ctx, ig_node_t node) {
     for (uint32_t i = qlen; i > 0u; i--) {
         uint32_t idx = q[i - 1u];
         if (!n->alive[idx]) continue;
+        ctx->perf_stats.nodes_destroyed++;
 
         ig_node_t h      = ig_node_from_idx(ctx, idx);
         ig_node_t par_h  = (n->parent[idx] != IG_INVALID_IDX)

@@ -663,7 +663,14 @@ static void ig_btn_resolve_effective_visual_(ig_btn_variant_t var, ig_tone_t ton
                                              ig_color_tok_t *out_fg_tok) {
     ig_btn_resolve_visual(var, tone, flat, out_bg_kind, out_bg_tok, out_border_w, out_border_tok, out_fg_tok);
     if (active) {
-        if (var == IG_BTN_GHOST || var == IG_BTN_OUTLINE || var == IG_BTN_SURFACE) {
+        if (var == IG_BTN_GHOST && flat) {
+            /* Flat ghost toggle (Like, Pin, Shuffle, Repeat): keep transparent flat silhouette, tint fg only */
+            *out_bg_kind    = IG_BG_NONE;
+            *out_bg_tok     = IG_TOK_NONE;
+            *out_border_w   = 0.0f;
+            *out_border_tok = IG_TOK_NONE;
+            *out_fg_tok     = ig_btn_tone_fg(tone, IG_TOK_ACCENT_FG);
+        } else if (var == IG_BTN_GHOST || var == IG_BTN_OUTLINE || var == IG_BTN_SURFACE) {
             *out_bg_kind = IG_BG_SOLID;
             *out_bg_tok  = IG_TOK_SURFACE_TINTED;
             *out_fg_tok  = ig_btn_tone_fg(tone, IG_TOK_ACCENT_FG);
@@ -1030,6 +1037,11 @@ ig_node_t ig_build_button_fast_(ig_ctx_t *ctx, const char *label, ig_ev_fn on_cl
     return ig_build_button_plain_(ctx, &s);
 }
 
+static void ig_btn_stop_prop_cb(ig_ev_t *ev, void *ud) {
+    (void)ud;
+    if (ev) ev->stop_propagation = true;
+}
+
 ig_node_t (ig_build_button)(ig_ctx_t *ctx, const ig_btn_t *spec) {
     ig_node_t btn;
     if (spec && !ig_sig_is_null(spec->icon_sig) && spec->on_paint_vec == NULL) {
@@ -1042,9 +1054,13 @@ ig_node_t (ig_build_button)(ig_ctx_t *ctx, const ig_btn_t *spec) {
         btn = ig_build_button_plain_(ctx, spec);
     }
     if (spec && !ig_node_is_null(btn)) {
-        if (spec->href && spec->href[0]) ig_a11y_set_href(ctx, btn, spec->href);
-        if (spec->on_paint_vec)          ig_build_attach_btn_vec_(ctx, btn, spec);
-        if (spec->show_on_parent_hover)  ig_build_attach_hover_reveal_(ctx, btn);
+        if (spec->href && spec->href[0])  ig_a11y_set_href(ctx, btn, spec->href);
+        if (spec->on_paint_vec)           ig_build_attach_btn_vec_(ctx, btn, spec);
+        if (spec->show_on_parent_hover)   ig_build_attach_hover_reveal_(ctx, btn);
+        if (spec->stop_click_propagation) {
+            ig_node_on(ctx, btn, IG_EV_CLICK, false, ig_btn_stop_prop_cb, NULL);
+            ig_node_on(ctx, btn, IG_EV_POINTER_DOWN, false, ig_btn_stop_prop_cb, NULL);
+        }
     }
     return btn;
 }

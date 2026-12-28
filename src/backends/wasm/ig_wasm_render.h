@@ -247,7 +247,9 @@ static void wasm_flatten_rect_cmd(const ig_render_cmd_t *c, float scale,
                 ? fmaxf(1.0f, roundf(c->border_w * scale))
                 : (c->border_w * scale);
     q.params[2] = (float)c->bg_kind;
-    q.params[3] = c->grad_angle_deg * (3.14159265358979323846f / 180.0f);
+    q.params[3] = (c->bg_kind == IG_BG_SHIMMER)
+                ? c->grad_angle_deg
+                : (c->grad_angle_deg * (3.14159265358979323846f / 180.0f));
     q.xform_t[3] = (float)(c->grad_stop_count >= 2u ? c->grad_stop_count : 2u);
     q.extra1[0]  = c->inner_rim;
     q.extra1[1]  = c->tactile_sheen;

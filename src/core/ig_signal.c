@@ -239,6 +239,7 @@ ig_scope_t ig_scope_create(ig_ctx_t *ctx, ig_scope_t parent) {
     }
 
     s->alive_count++;
+    ctx->perf_stats.scopes_created++;
     ig_scope_t h = { ig_handle_make(idx, s->generation[idx]) };
     return h;
 }
@@ -515,6 +516,7 @@ static void ig_eff_destroy_idx(ig_ctx_t *ctx, uint32_t idx) {
 void ig_scope_dispose(ig_ctx_t *ctx, ig_scope_t scope) {
     uint32_t sidx = 0u;
     if (!ig_scope_resolve(ctx, scope, &sidx)) return;
+    ctx->perf_stats.scopes_disposed++;
 
     ig_scopes_soa_t *s = &ctx->scopes;
 
@@ -768,6 +770,7 @@ static void ig_mark_downstream(ig_ctx_t *ctx, uint32_t sig_idx, uint8_t target_s
 
 static void ig_sig_changed(ig_ctx_t *ctx, uint32_t idx) {
     ctx->sigs.version[idx]++;
+    ctx->perf_stats.signal_writes++;
     if (ctx->trace_enabled) {
         ig_trace_record(ctx, IG_TRACE_SIGNAL_WRITE,
                          ig_handle_make(idx, ctx->sigs.generation[idx]),
@@ -948,6 +951,7 @@ static void ig_eff_run_idx(ig_ctx_t *ctx, uint32_t eidx) {
     if (ig_obs_push(ctx, IG_OBS_EFFECT | eidx)) {
         uint32_t saved_untrack = ctx->untrack_depth;
         ctx->untrack_depth = 0u;
+        ctx->perf_stats.effect_runs++;
         if (e->fn[eidx]) e->fn[eidx](ctx, e->ud[eidx]);
         ctx->untrack_depth = saved_untrack;
         ig_obs_pop(ctx);
@@ -966,6 +970,7 @@ void ig_reactive_flush(ig_ctx_t *ctx) {
         if (dyn_cap > max_steps) max_steps = dyn_cap;
         if (guard >= max_steps) {
             /* Infinite reactive cycle detected: clear remaining queued flags so nothing wedges */
+            ctx->perf_stats.effect_cycle_trips++;
             for (uint32_t i = 0u; i < ctx->pending_effs_len; i++) {
                 uint32_t rem_idx = ctx->pending_effs[i];
                 if (rem_idx < ctx->effs.count) ctx->effs.queued[rem_idx] = 0u;
@@ -974,6 +979,9 @@ void ig_reactive_flush(ig_ctx_t *ctx) {
             break;
         }
         guard++;
+        if (guard > (uint64_t)ctx->perf_stats.effect_max_flush_depth) {
+            ctx->perf_stats.effect_max_flush_depth = (uint32_t)guard;
+        }
 
         /* Pick the pending effect with minimum topological depth (O(1) fast-path for depth <= 1) */
         uint32_t best_pos   = 0u;

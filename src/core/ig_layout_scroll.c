@@ -13,6 +13,25 @@ void ig_layout_stats_reset(ig_ctx_t *ctx) {
     if (ctx) memset(&ctx->layout_stats, 0, sizeof(ctx->layout_stats));
 }
 
+ig_perf_stats_t ig_ctx_perf_stats(const ig_ctx_t *ctx) {
+    ig_perf_stats_t ps;
+    memset(&ps, 0, sizeof(ps));
+    if (!ctx) return ps;
+    ps = ctx->perf_stats;
+    ps.layout_passes        = ctx->layout_stats.layout_pass_count;
+    ps.layout_nodes_visited = ctx->layout_stats.total_node_visits;
+    ps.active_frame_cbs     = ctx->frame_subs.alive_count;
+    ps.active_anims         = ctx->anims.active_count;
+    ps.alive_nodes          = ctx->nodes.alive_count;
+    ps.alive_scopes         = ctx->scopes.alive_count;
+    return ps;
+}
+
+void ig_ctx_perf_stats_reset(ig_ctx_t *ctx) {
+    if (!ctx) return;
+    memset(&ctx->perf_stats, 0, sizeof(ctx->perf_stats));
+}
+
 bool ig_sb_compute_geom(const ig_ctx_t *ctx, uint32_t idx, bool horiz,
                          ig_rect_t *out_track, ig_rect_t *out_thumb) {
     if (!ctx || idx >= ctx->nodes.count || !ctx->nodes.alive[idx]) return false;

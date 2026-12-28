@@ -6,6 +6,17 @@
 
 /* ==================== 1. Transport-Agnostic Async Resource ==================== */
 
+#define IG_RES_MAX_CACHE 16u
+
+typedef struct {
+    uint64_t            key;
+    uint32_t            lru;
+    void               *data;
+    ig_res_data_free_fn free_fn;
+    void               *free_ud;
+    bool                occupied;
+} ig_res_cache_slot_t;
+
 struct ig_resource {
     ig_alloc_t          alloc;
     ig_ctx_t           *ctx;
@@ -21,6 +32,8 @@ struct ig_resource {
     bool                lazy;
     uint32_t            debounce_ms;
     bool                clear_on_source_change;
+    uint8_t             cache_cap;
+    bool                revalidate_on_hit;
     ig_res_is_empty_fn  is_empty_fn;
     ig_timer_t          debounce_timer;
     bool                debouncing;
@@ -32,6 +45,11 @@ struct ig_resource {
     int32_t             data_ver;
     ig_res_data_free_fn cur_free_fn;
     void               *cur_free_ud;
+    bool                data_borrowed_from_cache;
+
+    uint64_t            cur_key;
+    uint32_t            cache_clock;
+    ig_res_cache_slot_t cache[IG_RES_MAX_CACHE];
 
     ig_sig_t            state_sig;   /* i32 (ig_res_state_t) */
     ig_sig_t            loading_sig; /* bool */
@@ -49,8 +67,101 @@ typedef struct {
     char               *err_msg;
 } ig_res_comp_t;
 
+static uint64_t ig_res_source_key(ig_ctx_t *ctx, ig_sig_t sig) {
+    uint32_t sidx = 0u;
+    if (!ctx || !ig_sig_resolve(ctx, sig, &sidx)) return 0u;
+    switch ((ig_val_kind_t)ctx->sigs.kind[sidx]) {
+        case IG_VAL_BOOL: return (uint64_t)(ig_sig_get_bool(ctx, sig) ? 2u : 1u);
+        case IG_VAL_I32:  return (uint64_t)(uint32_t)ig_sig_get_i32(ctx, sig) ^ 0x9e3779b97f4a7c15ULL;
+        case IG_VAL_F32: {
+            float v = ig_sig_get_f32(ctx, sig);
+            uint32_t bits = 0u;
+            memcpy(&bits, &v, sizeof(bits));
+            return (uint64_t)bits ^ 0x517cc1b727220a95ULL;
+        }
+        case IG_VAL_RGBA: {
+            ig_rgba_t c = ig_sig_get_rgba(ctx, sig);
+            return ig_hash_bytes(&c, sizeof(c));
+        }
+        case IG_VAL_STR: {
+            const char *s = ig_sig_get_str(ctx, sig);
+            return ig_hash_str(s ? s : "");
+        }
+        case IG_VAL_PTR:
+            return (uint64_t)(uintptr_t)ig_sig_get_ptr(ctx, sig);
+    }
+    return 0u;
+}
+
+static ig_res_cache_slot_t *ig_res_cache_find(ig_resource_t *res, uint64_t key) {
+    if (!res || res->cache_cap == 0u) return NULL;
+    uint32_t cap = res->cache_cap <= IG_RES_MAX_CACHE ? res->cache_cap : IG_RES_MAX_CACHE;
+    for (uint32_t i = 0u; i < cap; i++) {
+        if (res->cache[i].occupied && res->cache[i].key == key) {
+            res->cache[i].lru = ++res->cache_clock;
+            return &res->cache[i];
+        }
+    }
+    return NULL;
+}
+
+static void ig_res_cache_put(ig_resource_t *res, uint64_t key, void *data,
+                             ig_res_data_free_fn free_fn, void *free_ud) {
+    if (!res || res->cache_cap == 0u) return;
+    uint32_t cap = res->cache_cap <= IG_RES_MAX_CACHE ? res->cache_cap : IG_RES_MAX_CACHE;
+    int slot = -1;
+    uint32_t oldest = UINT32_MAX;
+    int victim = 0;
+    for (uint32_t i = 0u; i < cap; i++) {
+        if (res->cache[i].occupied && res->cache[i].key == key) { slot = (int)i; break; }
+        if (!res->cache[i].occupied && slot < 0) slot = (int)i;
+        if (res->cache[i].occupied && res->cache[i].lru < oldest) { oldest = res->cache[i].lru; victim = (int)i; }
+    }
+    if (slot < 0) slot = victim;
+    ig_res_cache_slot_t *s = &res->cache[slot];
+    if (s->occupied && s->data) {
+        if (res->data_borrowed_from_cache && res->data == s->data) {
+            res->data = NULL;
+            res->has_data = false;
+            res->data_borrowed_from_cache = false;
+        }
+        ig_res_data_free_fn fn = s->free_fn ? s->free_fn : res->default_free_fn;
+        void *fud = s->free_fn ? s->free_ud : res->default_free_ud;
+        if (fn) fn(s->data, fud);
+    }
+    s->key      = key;
+    s->lru      = ++res->cache_clock;
+    s->data     = data;
+    s->free_fn  = free_fn ? free_fn : res->default_free_fn;
+    s->free_ud  = free_fn ? free_ud : res->default_free_ud;
+    s->occupied = true;
+}
+
+static void ig_res_free_all_cache(ig_resource_t *res) {
+    if (!res || res->cache_cap == 0u) return;
+    uint32_t cap = res->cache_cap <= IG_RES_MAX_CACHE ? res->cache_cap : IG_RES_MAX_CACHE;
+    for (uint32_t i = 0u; i < cap; i++) {
+        if (res->cache[i].occupied) {
+            void *d = res->cache[i].data;
+            ig_res_data_free_fn fn = res->cache[i].free_fn ? res->cache[i].free_fn : res->default_free_fn;
+            void *fud = res->cache[i].free_fn ? res->cache[i].free_ud : res->default_free_ud;
+            res->cache[i].occupied = false;
+            res->cache[i].data = NULL;
+            if (d && fn) fn(d, fud);
+        }
+    }
+}
+
 static void ig_res_free_cur_data(ig_resource_t *res) {
     if (!res || !res->has_data) return;
+    if (res->data_borrowed_from_cache) {
+        res->data = NULL;
+        res->has_data = false;
+        res->cur_free_fn = NULL;
+        res->cur_free_ud = NULL;
+        res->data_borrowed_from_cache = false;
+        return;
+    }
     void *d = res->data;
     ig_res_data_free_fn fn = res->cur_free_fn ? res->cur_free_fn : res->default_free_fn;
     void *fud = res->cur_free_fn ? res->cur_free_ud : res->default_free_ud;
@@ -77,6 +188,7 @@ static void ig_res_cleanup(void *ud) {
     res->active_token++;
     ig_res_cancel_debounce(res);
     ig_res_free_cur_data(res);
+    ig_res_free_all_cache(res);
     ig_alloc_t a = res->alloc;
     ig_mem_free(&a, res);
 }
@@ -112,11 +224,20 @@ static void ig_res_on_complete(ig_ctx_t *ctx, void *payload, void *ud) {
 
     if (comp->ok) {
         ig_res_free_cur_data(res);
-        res->data        = comp->data;
-        res->has_data    = true;
+        if (res->cache_cap > 0u) {
+            ig_res_cache_put(res, res->cur_key, comp->data, comp->free_fn, comp->free_ud);
+            res->data = comp->data;
+            res->has_data = true;
+            res->data_borrowed_from_cache = true;
+            res->cur_free_fn = NULL;
+            res->cur_free_ud = NULL;
+        } else {
+            res->data        = comp->data;
+            res->has_data    = true;
+            res->cur_free_fn = comp->free_fn ? comp->free_fn : res->default_free_fn;
+            res->cur_free_ud = comp->free_fn ? comp->free_ud : res->default_free_ud;
+        }
         res->data_ver++;
-        res->cur_free_fn = comp->free_fn ? comp->free_fn : res->default_free_fn;
-        res->cur_free_ud = comp->free_fn ? comp->free_ud : res->default_free_ud;
         IG_BATCH(ctx) {
             ig_sig_set_i32(ctx, res->state_sig, (int32_t)IG_RES_READY);
             ig_sig_set_bool(ctx, res->loading_sig, false);
@@ -162,8 +283,10 @@ static void ig_res_source_effect(ig_ctx_t *ctx, void *ud) {
     ig_resource_t *res = (ig_resource_t *)ud;
     if (!res || res->disposed) return;
     ig_res_subscribe_any_sig(ctx, res->source_sig);
+    uint64_t new_key = ig_res_source_key(ctx, res->source_sig);
     if (!res->source_inited) {
         res->source_inited = true;
+        res->cur_key       = new_key;
         if (res->lazy) return;
         IG_UNTRACK(ctx) {
             ig_resource_refetch(ctx, res);
@@ -173,7 +296,36 @@ static void ig_res_source_effect(ig_ctx_t *ctx, void *ud) {
     IG_UNTRACK(ctx) {
         /* Unconditionally invalidate any in-flight request from the previous source key. */
         res->active_token++;
-        if (res->clear_on_source_change) {
+        res->cur_key = new_key;
+        if (res->cache_cap > 0u) {
+            ig_res_cache_slot_t *hit = ig_res_cache_find(res, new_key);
+            if (hit) {
+                ig_res_cancel_debounce(res);
+                ig_res_free_cur_data(res);
+                res->data = hit->data;
+                res->has_data = true;
+                res->data_borrowed_from_cache = true;
+                res->data_ver++;
+                IG_BATCH(ctx) {
+                    ig_sig_set_i32(ctx, res->state_sig,
+                                   (int32_t)(res->revalidate_on_hit ? IG_RES_REFRESHING : IG_RES_READY));
+                    ig_sig_set_bool(ctx, res->loading_sig, res->revalidate_on_hit);
+                    ig_sig_set_str(ctx, res->error_sig, "");
+                    ig_sig_set_i32(ctx, res->version_sig, ig_sig_get_i32(ctx, res->version_sig) + 1);
+                }
+                if (res->revalidate_on_hit) ig_resource_refetch(ctx, res);
+                return;
+            }
+            /* Uncached key: immediately show LOADING skeleton instead of freezing on previous tab */
+            ig_res_free_cur_data(res);
+            res->data_ver++;
+            IG_BATCH(ctx) {
+                ig_sig_set_i32(ctx, res->state_sig, (int32_t)IG_RES_LOADING);
+                ig_sig_set_bool(ctx, res->loading_sig, true);
+                ig_sig_set_str(ctx, res->error_sig, "");
+                ig_sig_set_i32(ctx, res->version_sig, ig_sig_get_i32(ctx, res->version_sig) + 1);
+            }
+        } else if (res->clear_on_source_change) {
             ig_res_free_cur_data(res);
             res->data_ver++;
             IG_BATCH(ctx) {
@@ -224,6 +376,8 @@ ig_resource_t *ig_resource_create(ig_ctx_t *ctx, const ig_resource_desc_t *desc)
     res->lazy                   = desc->lazy;
     res->debounce_ms            = desc->debounce_ms;
     res->clear_on_source_change = desc->clear_on_source_change;
+    res->cache_cap              = desc->cache_cap <= IG_RES_MAX_CACHE ? desc->cache_cap : (uint8_t)IG_RES_MAX_CACHE;
+    res->revalidate_on_hit      = desc->revalidate_on_hit;
     res->is_empty_fn            = desc->is_empty;
     res->debounce_timer         = IG_TIMER_NULL;
 
@@ -279,11 +433,20 @@ void ig_resource_mutate(ig_ctx_t *ctx, ig_resource_t *res, void *new_data,
     ig_res_cancel_debounce(res);
     res->active_token++;
     ig_res_free_cur_data(res);
-    res->data        = new_data;
-    res->has_data    = true;
+    if (res->cache_cap > 0u) {
+        ig_res_cache_put(res, res->cur_key, new_data, free_fn, free_ud);
+        res->data = new_data;
+        res->has_data = true;
+        res->data_borrowed_from_cache = true;
+        res->cur_free_fn = NULL;
+        res->cur_free_ud = NULL;
+    } else {
+        res->data        = new_data;
+        res->has_data    = true;
+        res->cur_free_fn = free_fn ? free_fn : res->default_free_fn;
+        res->cur_free_ud = free_fn ? free_ud : res->default_free_ud;
+    }
     res->data_ver++;
-    res->cur_free_fn = free_fn ? free_fn : res->default_free_fn;
-    res->cur_free_ud = free_fn ? free_ud : res->default_free_ud;
     IG_BATCH(ctx) {
         ig_sig_set_i32(ctx, res->state_sig, (int32_t)IG_RES_READY);
         ig_sig_set_bool(ctx, res->loading_sig, false);
@@ -392,17 +555,26 @@ typedef struct {
     float     phase;
 } ig_skel_rt_t;
 
+static void ig_skel_set_phase(ig_ctx_t *ctx, ig_node_t node, float phase) {
+    uint32_t idx = 0u;
+    if (!ctx || !ig_node_resolve(ctx, node, &idx)) return;
+    ctx->nodes.style_hot[idx].bg_kind = (uint8_t)IG_BG_SHIMMER;
+    ig_style_ext_t *ext = ig_node_style_ext_ensure(ctx, idx);
+    if (ext) ext->grad_angle_deg = phase;
+    ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
+}
+
 static void ig_skel_frame_cb(ig_ctx_t *ctx, double now_ms, double dt_sec, void *ud) {
-    (void)now_ms;
+    (void)dt_sec;
     ig_skel_rt_t *rt = (ig_skel_rt_t *)ud;
     if (!ctx || !rt || ig_theme_reduced_motion(ctx)) return;
-    rt->phase += (float)(dt_sec * 3.2);
-    if (rt->phase > 6.283185307f) rt->phase -= 6.283185307f;
+    double cyc = now_ms * 0.00062;
+    float ph = (float)(cyc - floor(cyc));
+    rt->phase = ph;
     for (uint32_t i = 0u; i < rt->count; i++) {
-        if (!ig_node_is_alive(ctx, rt->nodes[i])) continue;
-        float s = 0.5f + 0.5f * sinf(rt->phase - (float)i * 0.45f);
-        float op = 0.62f + 0.34f * s;
-        ig_node_set_opacity(ctx, rt->nodes[i], op);
+        if (ig_node_is_alive(ctx, rt->nodes[i])) {
+            ig_skel_set_phase(ctx, rt->nodes[i], ph);
+        }
     }
 }
 
@@ -410,11 +582,11 @@ static void ig_skel_motion_sync(ig_ctx_t *ctx, void *ud) {
     ig_skel_rt_t *rt = (ig_skel_rt_t *)ud;
     if (!ctx || !rt) return;
     (void)ig_sig_get_i32(ctx, ig_theme_signal(ctx));
-    if (ig_theme_reduced_motion(ctx)) {
-        for (uint32_t i = 0u; i < rt->count; i++) {
-            if (ig_node_is_alive(ctx, rt->nodes[i])) {
-                ig_node_set_opacity(ctx, rt->nodes[i], 0.78f);
-            }
+    float ph = ig_theme_reduced_motion(ctx) ? -1.0f : rt->phase;
+    for (uint32_t i = 0u; i < rt->count; i++) {
+        if (ig_node_is_alive(ctx, rt->nodes[i])) {
+            ig_skel_set_phase(ctx, rt->nodes[i], ph);
+            ig_node_set_opacity(ctx, rt->nodes[i], 0.88f);
         }
     }
 }
@@ -425,10 +597,11 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
     bool is_dec = (!spec || spec->decorative || !spec->a11y_label || !spec->a11y_label[0]);
     const char *a11y = is_dec ? NULL : spec->a11y_label;
     ig_a11y_role_t role = is_dec ? IG_A11Y_ROLE_NONE : IG_A11Y_ROLE_STATUS;
-    float calm_op = 0.78f;
+    float calm_op = 0.88f;
 
     ig_skel_rt_t *rt = (ig_skel_rt_t *)ig_scope_alloc(ctx, sizeof(ig_skel_rt_t));
     if (!rt) return IG_NODE_NULL;
+    rt->phase = 0.22f;
 
     ig_node_t root = IG_NODE_NULL;
     if (kind == IG_SKELETON_TEXT) {
@@ -492,6 +665,10 @@ ig_node_t ig_build_skeleton(ig_ctx_t *ctx, const ig_skeleton_t *spec) {
     }
 
     if (!ig_node_is_null(root)) {
+        float init_ph = ig_theme_reduced_motion(ctx) ? -1.0f : rt->phase;
+        for (uint32_t i = 0u; i < rt->count; i++) {
+            ig_skel_set_phase(ctx, rt->nodes[i], init_ph);
+        }
         ig_effect_create(ctx, ig_skel_motion_sync, rt);
         ig_on_frame(ctx, spec ? spec->active_sig : IG_SIG_NULL, ig_skel_frame_cb, rt);
     }

@@ -282,7 +282,9 @@ static void vk_flatten_rect_cmd(ig_vk_t *v, const ig_render_cmd_t *c, float scal
                 ? fmaxf(1.0f, roundf(c->border_w * scale))
                 : (c->border_w * scale);
     q.params[2] = (float)c->bg_kind;
-    q.params[3] = c->grad_angle_deg * (3.14159265358979323846f / 180.0f);
+    q.params[3] = (c->bg_kind == IG_BG_SHIMMER)
+                ? c->grad_angle_deg
+                : (c->grad_angle_deg * (3.14159265358979323846f / 180.0f));
     q.xform_mat[0] = mat.a; q.xform_mat[1] = mat.b; q.xform_mat[2] = mat.c; q.xform_mat[3] = mat.d;
     q.xform_t[0] = mat.tx; q.xform_t[1] = mat.ty; q.xform_t[2] = op;
     q.xform_t[3] = (float)(c->grad_stop_count >= 2u ? c->grad_stop_count : 2u);

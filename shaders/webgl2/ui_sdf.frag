@@ -384,6 +384,18 @@ void main() {
         vec2 uv_n = v_local / max(v_size, vec2(1.0));
         float t = clamp(length((uv_n - vec2(0.5)) * 2.0), 0.0, 1.0);
         fill_srgb = evalGradient(v_idx, t, xform_t.w);
+    } else if (bg_kind == 4) {
+        fill_srgb = fill_rgba;
+        if (params.w >= -0.001) {
+            float sc = max(fetchField(v_idx, 15).z, 1.0);
+            float diag = (v_world_px.x * 0.927 + v_world_px.y * 0.375) / (520.0 * sc);
+            float wave = fract(diag - params.w);
+            float band = smoothstep(0.28, 0.0, abs(wave - 0.5));
+            band = band * band * (3.0 - 2.0 * band);
+            float base_luma = dot(fill_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float amp = (base_luma < 0.45) ? 0.14 : 0.48;
+            fill_srgb.rgb = mix(fill_srgb.rgb, vec3(1.0), band * amp);
+        }
     }
 
     vec4 extra1 = fetchField(v_idx, 15);

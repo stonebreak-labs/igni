@@ -1225,6 +1225,10 @@ bool ig_render_plan_compile(ig_ctx_t *ctx, ig_win_t win, ig_render_plan_t *plan,
     if (!force && (d & (IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE | IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) == 0u) {
         return false;
     }
+    ctx->perf_stats.render_plan_rebuilds++;
+    if ((d & (IG_DIRTY_PAINT | IG_DIRTY_PAINT_SUBTREE | IG_DIRTY_LAYOUT | IG_DIRTY_SUBTREE)) != 0u) {
+        ctx->perf_stats.paint_dirty_frames++;
+    }
     ctx->active_dpi_scale = ctx->wins.dpi_scale[widx] >= 0.25f ? ctx->wins.dpi_scale[widx] : 1.0f;
 
     plan->cmd_count          = 0u;

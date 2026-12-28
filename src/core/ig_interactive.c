@@ -13,6 +13,7 @@ typedef struct {
     ig_ev_fn                   on_click;
     ig_ev_fn                   on_double_click;
     ig_ev_fn                   on_right_click;
+    ig_wheel_step_fn           on_wheel_step;
     void                      *ud;
     ig_sig_t                   active_sig;
     ig_bg_kind_t               base_bg_kind;
@@ -21,19 +22,24 @@ typedef struct {
     ig_color_tok_t             hover_bg_tok;
     ig_color_tok_t             press_bg_tok;
     ig_color_tok_t             active_bg_tok;
+    float                      hover_lift_px;
+    float                      press_scale;
     ig_anim_t                  bg_anim;
     int32_t                    last_theme_ver;
     bool                       mounted;
     bool                       hovered;
     bool                       pressed;
+    bool                       stop_click_propagation;
 } ig_inter_rt_t;
 
 typedef struct {
-    ig_node_t child;
-    ig_node_t host;
-    ig_anim_t op_anim;
-    bool      hovered;
-    bool      focus_within;
+    ig_node_t           child;
+    ig_node_t           host;
+    ig_anim_t           op_anim;
+    ig_anim_t           ty_anim;
+    ig_pointer_events_t base_pe;
+    bool                hovered;
+    bool                focus_within;
 } ig_reveal_rt_t;
 
 static ig_win_t ig_inter_find_win(const ig_ctx_t *ctx, ig_node_t node) {
@@ -74,6 +80,16 @@ static bool ig_inter_role_auto_activates(ig_a11y_role_t role, uint32_t key) {
     }
 }
 
+static ig_color_tok_t ig_inter_opaque_step_tok(ig_color_tok_t base_tok) {
+    switch (base_tok) {
+        case IG_TOK_SURFACE_BASE:     return IG_TOK_SURFACE_CARD;
+        case IG_TOK_SURFACE_CARD:     return IG_TOK_SURFACE_CARD_HOVER;
+        case IG_TOK_SURFACE_ELEVATED: return IG_TOK_SURFACE_HIGHEST;
+        case IG_TOK_SURFACE_HIGHEST:  return IG_TOK_SURFACE_POPOVER;
+        default:                      return IG_TOK_NONE;
+    }
+}
+
 static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
     uint32_t idx = 0u;
     if (!ctx || !rt || !ig_node_resolve(ctx, rt->node, &idx)) return;
@@ -89,17 +105,37 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
     bool instant = !animate || ig_calm_motion(ctx) || ctx->layout_stats.layout_pass_count == 0u;
     ig_style_hot_t *st = &ctx->nodes.style_hot[idx];
 
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, rt->node, &ltok);
+    ig_rgba_t base_col = (rt->base_bg_tok != IG_TOK_NONE)
+                       ? ig_tok_color(tok, rt->base_bg_tok)
+                       : rt->base_bg_color;
+    bool opaque_base = (rt->base_bg_kind == IG_BG_SOLID && base_col.a >= 0.50f);
+
     if (instant) {
         if (!ig_anim_is_null(rt->bg_anim)) {
             ig_anim_cancel(ctx, rt->bg_anim);
             rt->bg_anim = IG_ANIM_NULL;
         }
-        if (rt->pressed) {
-            ig_node_set_bg_tok(ctx, rt->node, rt->press_bg_tok);
-        } else if (active) {
-            ig_node_set_bg_tok(ctx, rt->node, rt->active_bg_tok);
-        } else if (rt->hovered) {
-            ig_node_set_bg_tok(ctx, rt->node, rt->hover_bg_tok);
+        ig_color_tok_t pick = IG_TOK_NONE;
+        bool is_state = false;
+        if (rt->pressed)      { pick = rt->press_bg_tok;  is_state = true; }
+        else if (active)      { pick = rt->active_bg_tok; is_state = true; }
+        else if (rt->hovered) { pick = rt->hover_bg_tok;  is_state = true; }
+
+        if (is_state) {
+            ig_rgba_t tc = (pick != IG_TOK_NONE) ? ig_tok_color(tok, pick) : ig_rgba(0, 0, 0, 0);
+            if (opaque_base && pick != IG_TOK_NONE && tc.a < 0.45f) {
+                ig_color_tok_t step = (pick == IG_TOK_SURFACE_HOVER)
+                                    ? ig_inter_opaque_step_tok(rt->base_bg_tok) : IG_TOK_NONE;
+                if (step != IG_TOK_NONE) {
+                    ig_node_set_bg_tok(ctx, rt->node, step);
+                } else {
+                    ig_node_set_bg_color(ctx, rt->node, ig_rgba_a(ig_rgba_over(tc, base_col), base_col.a));
+                }
+            } else {
+                ig_node_set_bg_tok(ctx, rt->node, pick);
+            }
         } else {
             st->bg_kind  = (uint8_t)rt->base_bg_kind;
             st->bg_tok   = (uint8_t)rt->base_bg_tok;
@@ -113,8 +149,6 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
     ig_bg_kind_t   final_kind = IG_BG_SOLID;
     ig_rgba_t      fallback   = rt->base_bg_color;
 
-    ig_tokens_t ltok;
-    const ig_tokens_t *tok = ig_node_tokens(ctx, rt->node, &ltok);
     if (rt->pressed) {
         target_tok = rt->press_bg_tok;
         final_kind = (target_tok != IG_TOK_NONE) ? IG_BG_SOLID : IG_BG_NONE;
@@ -129,6 +163,22 @@ static void ig_inter_apply_bg(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
         final_kind = rt->base_bg_kind;
         if (target_tok == IG_TOK_NONE && final_kind != IG_BG_SOLID) {
             fallback = ig_rgba_a(ig_tok_color(tok, rt->hover_bg_tok), 0.0f);
+        }
+    }
+
+    /* Never erase an opaque surface with a translucent overlay hover token: step semantically or composite */
+    if (opaque_base && target_tok != IG_TOK_NONE && (rt->pressed || active || rt->hovered)) {
+        ig_rgba_t tc = ig_tok_color(tok, target_tok);
+        if (tc.a < 0.45f) {
+            ig_color_tok_t step = (target_tok == IG_TOK_SURFACE_HOVER)
+                                ? ig_inter_opaque_step_tok(rt->base_bg_tok) : IG_TOK_NONE;
+            if (step != IG_TOK_NONE) {
+                target_tok = step;
+            } else {
+                fallback   = ig_rgba_a(ig_rgba_over(tc, base_col), base_col.a);
+                target_tok = IG_TOK_NONE;
+                final_kind = IG_BG_SOLID;
+            }
         }
     }
 
@@ -157,11 +207,42 @@ static void ig_inter_effect(ig_ctx_t *ctx, void *ud) {
     ig_inter_apply_bg(ctx, rt, animate);
 }
 
+static void ig_inter_apply_motion(ig_ctx_t *ctx, ig_inter_rt_t *rt, bool animate) {
+    if (!ctx || !rt) return;
+    bool has_lift  = (rt->hover_lift_px > 0.01f || rt->hover_lift_px < -0.01f);
+    bool has_scale = (rt->press_scale > 0.5f && rt->press_scale < 1.25f);
+    if (!has_lift && !has_scale) return;
+    bool instant = !animate || ig_calm_motion(ctx) || ctx->layout_stats.layout_pass_count == 0u;
+    float tgt_ty = (rt->hovered && !rt->pressed) ? -rt->hover_lift_px : 0.0f;
+    float tgt_sc = rt->pressed ? rt->press_scale : 1.0f;
+    if (instant) {
+        uint32_t idx = 0u;
+        if (ig_node_resolve(ctx, rt->node, &idx)) {
+            ig_style_ext_t *ext = ig_node_style_ext_mut_if(ctx, idx);
+            if (ext) {
+                if (has_lift)  ext->transform.ty = tgt_ty;
+                if (has_scale) { ext->transform.sx = tgt_sc; ext->transform.sy = tgt_sc; }
+                ig_node_mark_dirty(ctx, rt->node, IG_DIRTY_PAINT);
+            }
+        }
+        return;
+    }
+    if (has_lift) {
+        (void)ig_transition_node(ctx, rt->node, IG_ANIM_PROP_TY, tgt_ty, 0.14f, IG_EASE_OUT_CUBIC);
+    }
+    if (has_scale) {
+        ig_spring_cfg_t sp = ig_spring_snappy();
+        (void)ig_spring_node(ctx, rt->node, IG_ANIM_PROP_SX, tgt_sc, sp);
+        (void)ig_spring_node(ctx, rt->node, IG_ANIM_PROP_SY, tgt_sc, sp);
+    }
+}
+
 static void ig_inter_on_enter(ig_ev_t *ev, void *ud) {
     ig_inter_rt_t *rt = (ig_inter_rt_t *)ud;
     if (!rt) return;
     rt->hovered = true;
     ig_inter_apply_bg(ev->ctx, rt, true);
+    ig_inter_apply_motion(ev->ctx, rt, true);
 }
 
 static void ig_inter_on_leave(ig_ev_t *ev, void *ud) {
@@ -170,14 +251,17 @@ static void ig_inter_on_leave(ig_ev_t *ev, void *ud) {
     rt->hovered = false;
     rt->pressed = false;
     ig_inter_apply_bg(ev->ctx, rt, true);
+    ig_inter_apply_motion(ev->ctx, rt, true);
 }
 
 static void ig_inter_on_down(ig_ev_t *ev, void *ud) {
     ig_inter_rt_t *rt = (ig_inter_rt_t *)ud;
     if (!rt) return;
+    if (rt->stop_click_propagation) ev->stop_propagation = true;
     if (ev->button == IG_MOUSE_LEFT) {
         rt->pressed = true;
         ig_inter_apply_bg(ev->ctx, rt, true);
+        ig_inter_apply_motion(ev->ctx, rt, true);
     }
 }
 
@@ -187,6 +271,7 @@ static void ig_inter_on_up(ig_ev_t *ev, void *ud) {
     if (ev->button == IG_MOUSE_LEFT && rt->pressed) {
         rt->pressed = false;
         ig_inter_apply_bg(ev->ctx, rt, true);
+        ig_inter_apply_motion(ev->ctx, rt, true);
     }
 }
 
@@ -195,11 +280,24 @@ static void ig_inter_on_cancel(ig_ev_t *ev, void *ud) {
     if (!rt || !rt->pressed) return;
     rt->pressed = false;
     ig_inter_apply_bg(ev->ctx, rt, true);
+    ig_inter_apply_motion(ev->ctx, rt, true);
 }
 
 static void ig_inter_on_click(ig_ev_t *ev, void *ud) {
     ig_inter_rt_t *rt = (ig_inter_rt_t *)ud;
-    if (rt && rt->on_click) rt->on_click(ev, rt->ud);
+    if (!rt) return;
+    if (rt->stop_click_propagation) ev->stop_propagation = true;
+    if (rt->on_click) rt->on_click(ev, rt->ud);
+}
+
+static void ig_inter_on_wheel(ig_ev_t *ev, void *ud) {
+    ig_inter_rt_t *rt = (ig_inter_rt_t *)ud;
+    if (!rt || !rt->on_wheel_step || !ev || !ev->ctx) return;
+    float w = ig_ev_wheel_delta(ev);
+    int dir = ev->wheel_steps ? ev->wheel_steps : (w < 0.0f ? 1 : (w > 0.0f ? -1 : 0));
+    if (!dir) return;
+    rt->on_wheel_step(ev->ctx, dir, ev->mods, rt->ud);
+    ev->stop_propagation = true;
 }
 
 static void ig_inter_on_dblclick(ig_ev_t *ev, void *ud) {
@@ -376,8 +474,10 @@ void ig_interactive_attach(ig_ctx_t *ctx, ig_node_t node, const ig_interactive_c
 
     bool has_menu = (cfg->menu_items != NULL && cfg->menu_count > 0u);
     bool is_inter = cfg->interactive || cfg->on_click != NULL || cfg->on_double_click != NULL ||
-                    cfg->on_right_click != NULL || has_menu || !ig_sig_is_null(cfg->active_sig) ||
-                    cfg->hover_bg_tok != IG_TOK_NONE || cfg->press_bg_tok != IG_TOK_NONE;
+                    cfg->on_right_click != NULL || cfg->on_wheel_step != NULL || has_menu ||
+                    !ig_sig_is_null(cfg->active_sig) || cfg->hover_bg_tok != IG_TOK_NONE ||
+                    cfg->press_bg_tok != IG_TOK_NONE || cfg->hover_lift_px != 0.0f ||
+                    cfg->press_scale != 0.0f || cfg->stop_click_propagation;
     if (!is_inter) return;
 
     ig_inter_rt_t *rt = (ig_inter_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_inter_rt_t));
@@ -388,6 +488,7 @@ void ig_interactive_attach(ig_ctx_t *ctx, ig_node_t node, const ig_interactive_c
     rt->on_click        = cfg->on_click;
     rt->on_double_click = cfg->on_double_click;
     rt->on_right_click  = cfg->on_right_click;
+    rt->on_wheel_step   = cfg->on_wheel_step;
     rt->ud              = cfg->ud;
     rt->active_sig      = cfg->active_sig;
     rt->base_bg_kind    = (ig_bg_kind_t)st->bg_kind;
@@ -399,46 +500,60 @@ void ig_interactive_attach(ig_ctx_t *ctx, ig_node_t node, const ig_interactive_c
                         : ((rt->base_bg_tok == IG_TOK_SURFACE_HIGHEST)
                            ? IG_TOK_SURFACE_TINTED : IG_TOK_SURFACE_HIGHEST);
     rt->active_bg_tok   = (cfg->press_bg_tok != IG_TOK_NONE) ? cfg->press_bg_tok : IG_TOK_SURFACE_TINTED;
+    rt->hover_lift_px   = cfg->hover_lift_px;
+    rt->press_scale     = cfg->press_scale;
+    rt->stop_click_propagation = cfg->stop_click_propagation;
 
-    st->flags |= IG_SH_INTERACTIVE;
-    if (!cfg->explicit_cursor && st->cursor == (uint8_t)IG_CURSOR_INHERIT) {
-        st->cursor = (uint8_t)IG_CURSOR_POINTER;
-    }
-
-    ig_a11y_set_states(ctx, node, IG_A11Y_STATE_FOCUSABLE, true);
-    if (cfg->on_click != NULL) {
-        ig_a11y_role_t cur_role = ig_node_a11y_role(ctx, idx);
-        if (cur_role == IG_A11Y_ROLE_NONE || cur_role == IG_A11Y_ROLE_REGION) {
-            ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_BUTTON);
+    bool want_focus_bg = cfg->interactive || cfg->on_click != NULL || cfg->on_double_click != NULL ||
+                         cfg->on_right_click != NULL || has_menu || !ig_sig_is_null(cfg->active_sig) ||
+                         cfg->hover_bg_tok != IG_TOK_NONE || cfg->press_bg_tok != IG_TOK_NONE ||
+                         cfg->hover_lift_px != 0.0f || cfg->press_scale != 0.0f;
+    if (want_focus_bg) {
+        st->flags |= IG_SH_INTERACTIVE;
+        if (!cfg->explicit_cursor && st->cursor == (uint8_t)IG_CURSOR_INHERIT) {
+            st->cursor = (uint8_t)IG_CURSOR_POINTER;
         }
+        ig_a11y_set_states(ctx, node, IG_A11Y_STATE_FOCUSABLE, true);
+        if (cfg->on_click != NULL) {
+            ig_a11y_role_t cur_role = ig_node_a11y_role(ctx, idx);
+            if (cur_role == IG_A11Y_ROLE_NONE || cur_role == IG_A11Y_ROLE_REGION) {
+                ig_a11y_set_role(ctx, node, IG_A11Y_ROLE_BUTTON);
+            }
+        }
+        ig_node_on_passive(ctx, node, IG_EV_POINTER_ENTER, false, ig_inter_on_enter, rt);
+        ig_node_on_passive(ctx, node, IG_EV_POINTER_LEAVE, false, ig_inter_on_leave, rt);
+        ig_node_on_passive(ctx, node, IG_EV_POINTER_DOWN,   false, ig_inter_on_down,   rt);
+        ig_node_on_passive(ctx, node, IG_EV_POINTER_UP,     false, ig_inter_on_up,     rt);
+        ig_node_on_passive(ctx, node, IG_EV_POINTER_CANCEL, false, ig_inter_on_cancel, rt);
+        ig_effect_create(ctx, ig_inter_effect, rt);
+    } else if (cfg->stop_click_propagation) {
+        ig_node_on_passive(ctx, node, IG_EV_POINTER_DOWN,   false, ig_inter_on_down,   rt);
     }
-
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_ENTER, false, ig_inter_on_enter, rt);
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_LEAVE, false, ig_inter_on_leave, rt);
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_DOWN,   false, ig_inter_on_down,   rt);
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_UP,     false, ig_inter_on_up,     rt);
-    ig_node_on_passive(ctx, node, IG_EV_POINTER_CANCEL, false, ig_inter_on_cancel, rt);
-    if (cfg->on_click)        ig_node_on(ctx, node, IG_EV_CLICK,        false, ig_inter_on_click,        rt);
+    if (cfg->on_click || cfg->stop_click_propagation) ig_node_on(ctx, node, IG_EV_CLICK, false, ig_inter_on_click, rt);
     if (cfg->on_double_click) ig_node_on(ctx, node, IG_EV_DBLCLICK,     false, ig_inter_on_dblclick,     rt);
     if (cfg->on_right_click)  ig_node_on(ctx, node, IG_EV_CONTEXT_MENU, false, ig_inter_on_context_menu, rt);
     if (cfg->on_click)        ig_node_on(ctx, node, IG_EV_KEY_DOWN,     false, ig_inter_on_key,          rt);
-    ig_effect_create(ctx, ig_inter_effect, rt);
+    if (cfg->on_wheel_step)   ig_node_on(ctx, node, IG_EV_WHEEL,        false, ig_inter_on_wheel,        rt);
 }
 
 void ig_build_attach_box_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_box_t *spec) {
     if (!spec) return;
     ig_interactive_cfg_t ic = {
-        .interactive     = spec->interactive,
-        .on_click        = spec->on_click,
-        .on_double_click = spec->on_double_click,
-        .on_right_click  = spec->on_right_click,
-        .ud              = spec->ud,
-        .menu_items      = spec->menu_items,
-        .menu_count      = spec->menu_count,
-        .active_sig      = spec->active_sig,
-        .hover_bg_tok    = spec->hover_bg_tok,
-        .press_bg_tok    = spec->press_bg_tok,
-        .explicit_cursor = (spec->cursor != IG_CURSOR_INHERIT),
+        .interactive            = spec->interactive,
+        .on_click               = spec->on_click,
+        .on_double_click        = spec->on_double_click,
+        .on_right_click         = spec->on_right_click,
+        .on_wheel_step          = spec->on_wheel_step,
+        .ud                     = spec->ud,
+        .menu_items             = spec->menu_items,
+        .menu_count             = spec->menu_count,
+        .active_sig             = spec->active_sig,
+        .hover_bg_tok           = spec->hover_bg_tok,
+        .press_bg_tok           = spec->press_bg_tok,
+        .hover_lift_px          = spec->hover_lift_px,
+        .press_scale            = spec->press_scale,
+        .explicit_cursor        = (spec->cursor != IG_CURSOR_INHERIT),
+        .stop_click_propagation = spec->stop_click_propagation,
     };
     ig_interactive_attach(ctx, node, &ic);
 }
@@ -456,6 +571,8 @@ void ig_build_attach_card_inter_(ig_ctx_t *ctx, ig_node_t node, const ig_card_t 
         .active_sig      = spec->active_sig,
         .hover_bg_tok    = spec->hover_bg_tok,
         .press_bg_tok    = spec->press_bg_tok,
+        .hover_lift_px   = spec->hover_lift_px,
+        .press_scale     = spec->press_scale,
         .explicit_cursor = false,
     };
     ig_interactive_attach(ctx, node, &ic);
@@ -468,6 +585,7 @@ ig_node_t ig_build_box_rich_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
         ig_build_attach_box_inter_(ctx, node, spec);
         if (spec->tooltip)              ig_build_attach_tooltip_(ctx, node, spec->tooltip);
         if (spec->show_on_parent_hover) ig_build_attach_hover_reveal_(ctx, node);
+        if (spec->enter_trans != IG_TRANS_NONE) ig_node_enter(ctx, node, spec->enter_trans, 150u);
     }
     if (push) ig_builder_push(ctx, node);
     return node;
@@ -478,6 +596,7 @@ ig_node_t ig_build_card_rich_(ig_ctx_t *ctx, const ig_card_t *spec, bool push) {
     if (spec && !ig_node_is_null(node)) {
         ig_build_attach_card_inter_(ctx, node, spec);
         if (spec->tooltip) ig_build_attach_tooltip_(ctx, node, spec->tooltip);
+        if (spec->enter_trans != IG_TRANS_NONE) ig_node_enter(ctx, node, spec->enter_trans, 150u);
     }
     if (push) ig_builder_push(ctx, node);
     return node;
@@ -487,16 +606,30 @@ ig_node_t ig_build_card_rich_(ig_ctx_t *ctx, const ig_card_t *spec, bool push) {
 
 static void ig_reveal_sync(ig_ctx_t *ctx, ig_reveal_rt_t *rt, bool animate) {
     if (!ctx || !rt || !ig_node_is_alive(ctx, rt->child)) return;
-    float target = (rt->hovered || rt->focus_within) ? 1.0f : 0.0f;
+    bool show = (rt->hovered || rt->focus_within);
+    float target = show ? 1.0f : 0.0f;
+    float target_ty = show ? 0.0f : 4.0f;
+    ig_node_set_pointer_events(ctx, rt->child, show ? rt->base_pe : IG_PE_NONE);
     if (!animate || ig_calm_motion(ctx) || ctx->layout_stats.layout_pass_count == 0u) {
         if (!ig_anim_is_null(rt->op_anim)) {
             ig_anim_cancel(ctx, rt->op_anim);
             rt->op_anim = IG_ANIM_NULL;
         }
+        if (!ig_anim_is_null(rt->ty_anim)) {
+            ig_anim_cancel(ctx, rt->ty_anim);
+            rt->ty_anim = IG_ANIM_NULL;
+        }
         ig_node_set_opacity(ctx, rt->child, target);
+        uint32_t cidx = 0u;
+        if (ig_node_resolve(ctx, rt->child, &cidx)) {
+            ig_style_ext_t *ext = ig_node_style_ext_mut_if(ctx, cidx);
+            if (ext) ext->transform.ty = 0.0f;
+        }
     } else {
         rt->op_anim = ig_transition_node(ctx, rt->child, IG_ANIM_PROP_OPACITY,
-                                         target, 0.12f, IG_EASE_OUT_CUBIC);
+                                         target, 0.14f, IG_EASE_OUT_CUBIC);
+        rt->ty_anim = ig_transition_node(ctx, rt->child, IG_ANIM_PROP_TY,
+                                         target_ty, 0.16f, IG_EASE_OUT_CUBIC);
     }
 }
 
@@ -533,8 +666,10 @@ void ig_hover_reveal_attach(ig_ctx_t *ctx, ig_node_t node) {
     if (!ctx || !ig_node_resolve(ctx, node, &cidx)) return;
     if ((ctx->nodes.style_hot[cidx].flags & IG_SH_HOVER_REVEAL) != 0u) return;
 
+    ig_pointer_events_t base_pe = (ig_pointer_events_t)ctx->nodes.style_hot[cidx].pointer_events;
     ctx->nodes.style_hot[cidx].flags  |= IG_SH_HOVER_REVEAL;
     ctx->nodes.style_hot[cidx].opacity = 0.0f;
+    ctx->nodes.style_hot[cidx].pointer_events = (uint8_t)IG_PE_NONE;
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 
     /* Prefer nearest interactive ancestor; fall back to immediate parent box */
@@ -555,8 +690,9 @@ void ig_hover_reveal_attach(ig_ctx_t *ctx, ig_node_t node) {
 
     ig_reveal_rt_t *rt = (ig_reveal_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(ig_reveal_rt_t));
     if (!rt) return;
-    rt->child = node;
-    rt->host  = host;
+    rt->child   = node;
+    rt->host    = host;
+    rt->base_pe = base_pe;
 
     for (uint32_t i = 0u; i < ctx->hover_chain_len; i++) {
         if (ig_node_eq(ctx->hover_chain[i], host)) { rt->hovered = true; break; }

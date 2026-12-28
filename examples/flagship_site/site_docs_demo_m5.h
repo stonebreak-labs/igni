@@ -288,6 +288,7 @@ static void doc_mount_demo_m5_async_suite(ig_ctx_t *ctx, site_app_t *app) {
                     .empty_icon  = IG_ICON_SEARCH,
                     .empty_title = "No matching nodes",
                     .empty_desc  = "Try 'edge', 'shader', or clear the filter.",
+                    .transition  = IG_TRANS_FADE_UP,
                     .ud          = rt
                 );
             }

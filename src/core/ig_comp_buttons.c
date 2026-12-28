@@ -62,6 +62,11 @@ static void ig_icbtn_tip_hide(ig_ev_t *ev, void *ud) {
     if (tips) ig_tooltip_hide_for(tips, rt->btn);
 }
 
+static void ig_icbtn_stop_prop_cb(ig_ev_t *ev, void *ud) {
+    (void)ud;
+    if (ev) ev->stop_propagation = true;
+}
+
 ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) {
     ig_btn_t bs;
     memset(&bs, 0, sizeof(bs));
@@ -86,7 +91,12 @@ ig_node_t ig_build_icon_button_plain_(ig_ctx_t *ctx, const ig_icon_btn_t *spec) 
     bs.action       = spec ? spec->action : NULL;
     bs.action_arg   = spec ? spec->action_arg : NULL;
     bs.flat         = spec ? spec->flat : false;
+    bs.stop_click_propagation = spec ? spec->stop_click_propagation : false;
     ig_node_t btn = ig_build_button_plain_(ctx, &bs);
+    if (spec && spec->stop_click_propagation && !ig_node_is_null(btn)) {
+        ig_node_on(ctx, btn, IG_EV_CLICK, false, ig_icbtn_stop_prop_cb, NULL);
+        ig_node_on(ctx, btn, IG_EV_POINTER_DOWN, false, ig_icbtn_stop_prop_cb, NULL);
+    }
     uint32_t idx = 0u;
     if (ig_node_resolve(ctx, btn, &idx)) {
         if (!spec || (spec->size_rem <= 0.0f && spec->shape != IG_BTN_CIRCLE)) {

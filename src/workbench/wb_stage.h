@@ -594,6 +594,23 @@ void ig_wb_notify_route(ig_wb_t *wb, const char *route_hash) {
 bool ig_wb_tick(ig_wb_t *wb, float dt_sec) {
     if (!wb || !wb->ctx) return false;
     bool wants = false;
+    {
+        ig_perf_stats_t ps = ig_ctx_perf_stats(wb->ctx);
+        if (ps.effect_cycle_trips != wb->perf_last_cycles) {
+            wb->perf_last_cycles = ps.effect_cycle_trips;
+            if (!ig_node_is_null(wb->perf_badge) && ig_node_is_alive(wb->ctx, wb->perf_badge)) {
+                if (ps.effect_cycle_trips > 0u) {
+                    char pmsg[48];
+                    snprintf(pmsg, sizeof(pmsg), "PERF: %u cycle%s",
+                             ps.effect_cycle_trips, ps.effect_cycle_trips == 1u ? "" : "s");
+                    ig_sig_set_str(wb->ctx, wb->perf_warn_sig, pmsg);
+                    ig_node_set_display(wb->ctx, wb->perf_badge, IG_DISPLAY_FLEX);
+                } else {
+                    ig_node_set_display(wb->ctx, wb->perf_badge, IG_DISPLAY_NONE);
+                }
+            }
+        }
+    }
     if (!wb->cfg.shader_only_mode) {
         uint32_t sh_n = wb_visible_shader_count(wb);
         if (sh_n != wb->shaders_last_count) {

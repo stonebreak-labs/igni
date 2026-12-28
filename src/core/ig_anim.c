@@ -486,11 +486,13 @@ static void ig_anim_finish_bg(ig_ctx_t *ctx, ig_node_t node,
                               ig_rgba_t final_rgba) {
     uint32_t nidx = 0u;
     if (!ig_node_resolve(ctx, node, &nidx)) return;
+    ig_tokens_t ltok;
+    const ig_tokens_t *tok = ig_node_tokens(ctx, node, &ltok);
     ig_style_hot_t *st = &ctx->nodes.style_hot[nidx];
     st->bg_kind  = (uint8_t)final_kind;
     st->bg_tok   = (uint8_t)target_tok;
     st->bg_color = (target_tok != IG_TOK_NONE)
-                 ? ig_tok_color(&ctx->tokens, target_tok)
+                 ? ig_tok_color(tok, target_tok)
                  : final_rgba;
     ig_node_mark_dirty(ctx, node, IG_DIRTY_PAINT);
 }
@@ -565,6 +567,35 @@ ig_color_tok_t ig_anim_active_bg_tok(const ig_ctx_t *ctx, ig_node_t node) {
 ig_anim_t ig_transition_bg_color(ig_ctx_t *ctx, ig_node_t node, ig_rgba_t target,
                                    float duration_sec, ig_ease_t ease) {
     return ig_transition_bg_tok(ctx, node, IG_TOK_NONE, IG_BG_SOLID, target, duration_sec, ease);
+}
+
+void ig_node_enter(ig_ctx_t *ctx, ig_node_t node, ig_transition_kind_t trans,
+                   uint16_t duration_ms) {
+    if (!ctx || trans == IG_TRANS_NONE || !ig_node_is_alive(ctx, node)) return;
+    if (ctx->calm_motion || ctx->layout_stats.layout_pass_count == 0u) return;
+    float dur = (duration_ms > 0u) ? ((float)duration_ms * 0.001f) : 0.15f;
+    if (dur < 0.04f) dur = 0.04f;
+    if (dur > 0.60f) dur = 0.60f;
+    ig_affine2d_t tf = ig_affine_identity();
+    bool has_tf = false;
+    switch (trans) {
+        case IG_TRANS_FADE_UP:    tf.ty = 8.0f;  has_tf = true; break;
+        case IG_TRANS_FADE_DOWN:  tf.ty = -8.0f; has_tf = true; break;
+        case IG_TRANS_SLIDE_LEFT: tf.tx = 12.0f; has_tf = true; break;
+        case IG_TRANS_SLIDE_RIGHT:tf.tx = -12.0f;has_tf = true; break;
+        case IG_TRANS_SCALE_FADE: tf.sx = 0.96f; tf.sy = 0.96f; has_tf = true; break;
+        case IG_TRANS_FADE:
+        default: break;
+    }
+    ig_node_set_opacity(ctx, node, 0.0f);
+    (void)ig_transition_node(ctx, node, IG_ANIM_PROP_OPACITY, 1.0f, dur, IG_EASE_OUT_CUBIC);
+    if (has_tf) {
+        ig_node_set_transform(ctx, node, tf);
+        if (tf.tx != 0.0f) (void)ig_transition_node(ctx, node, IG_ANIM_PROP_TX, 0.0f, dur, IG_EASE_OUT_CUBIC);
+        if (tf.ty != 0.0f) (void)ig_transition_node(ctx, node, IG_ANIM_PROP_TY, 0.0f, dur, IG_EASE_OUT_CUBIC);
+        if (tf.sx != 1.0f) (void)ig_transition_node(ctx, node, IG_ANIM_PROP_SX, 1.0f, dur, IG_EASE_OUT_CUBIC);
+        if (tf.sy != 1.0f) (void)ig_transition_node(ctx, node, IG_ANIM_PROP_SY, 1.0f, dur, IG_EASE_OUT_CUBIC);
+    }
 }
 
 void ig_anim_cancel(ig_ctx_t *ctx, ig_anim_t anim) {
@@ -682,7 +713,7 @@ bool ig_anim_tick(ig_ctx_t *ctx, float dt_sec) {
                                           (ig_bg_kind_t)m->target_bg_kind[i],
                                           m->target_rgba[i]);
                     } else {
-                        ig_rgba_t c = ig_rgba_mix(m->start_rgba[i], m->target_rgba[i], e);
+                        ig_rgba_t c = ig_rgba_mix_premul(m->start_rgba[i], m->target_rgba[i], e);
                         ig_node_set_bg_color(ctx, m->node[i], c);
                     }
                 } else {

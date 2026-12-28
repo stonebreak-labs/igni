@@ -18,6 +18,7 @@ typedef struct {
     ig_scope_t              owner_scope;
     ig_scope_t              slot_scope;
     ig_scope_t              banner_scope;
+    ig_scope_t              refresh_scope;
     ig_node_t               root;
     ig_resource_t          *res;
     ig_res_mount_ready_fn   mount_ready;
@@ -25,19 +26,22 @@ typedef struct {
     void                   *ud;
     uint32_t                skeleton_lines;
     ig_icon_t               empty_icon;
+    ig_transition_kind_t    transition;
     char                   *empty_title;
     char                   *empty_desc;
     char                   *error_title;
     ig_rv_mode_t            cur_mode;
     int32_t                 mounted_data_ver;
     bool                    banner_shown;
+    bool                    refresh_shown;
 } ig_res_view_rt_t;
 
 static void ig_rv_cleanup(void *ud) {
     ig_res_view_rt_t *rt = (ig_res_view_rt_t *)ud;
     if (!rt) return;
-    rt->slot_scope   = IG_SCOPE_NULL;
-    rt->banner_scope = IG_SCOPE_NULL;
+    rt->slot_scope    = IG_SCOPE_NULL;
+    rt->banner_scope  = IG_SCOPE_NULL;
+    rt->refresh_scope = IG_SCOPE_NULL;
     ig_alloc_t a = rt->alloc;
     ig_mem_free(&a, rt->empty_title);
     ig_mem_free(&a, rt->empty_desc);
@@ -63,6 +67,33 @@ static void ig_rv_mount_error_ui(ig_ctx_t *ctx, ig_res_view_rt_t *rt) {
         .label = "Retry", .variant = IG_BTN_OUTLINE, .on_click = ig_rv_retry_click, .ud = rt,
     });
     ig_builder_pop(ctx);
+}
+
+static void ig_rv_sync_refresh_bar(ig_ctx_t *ctx, ig_res_view_rt_t *rt, bool want_refresh) {
+    if (want_refresh == rt->refresh_shown) return;
+    if (!want_refresh) {
+        if (!ig_scope_is_null(rt->refresh_scope) && ig_scope_is_alive(ctx, rt->refresh_scope)) {
+            ig_scope_dispose(ctx, rt->refresh_scope);
+        }
+        rt->refresh_scope = IG_SCOPE_NULL;
+        rt->refresh_shown = false;
+        return;
+    }
+    rt->refresh_scope = ig_scope_create(ctx, rt->owner_scope);
+    ig_scope_push(ctx, rt->refresh_scope);
+    ig_node_t first = ig_node_first_child(ctx, rt->root);
+    ig_node_t bar = ig_build_skeleton(ctx, &(const ig_skeleton_t){
+        .kind = IG_SKELETON_RECT, .w = ig_pct(100.0f), .h = ig_px(2.0f),
+        .radius_rem = 0.1f, .active_sig = rt->res->loading_sig, .decorative = true,
+    });
+    if (!ig_node_is_null(bar)) {
+        ig_node_set_bg_tok(ctx, bar, IG_TOK_ACCENT);
+        ig_node_remove(ctx, bar);
+        if (!ig_node_is_null(first)) ig_node_insert_before(ctx, rt->root, bar, first);
+        else                         ig_node_append(ctx, rt->root, bar);
+        rt->refresh_shown = true;
+    }
+    ig_scope_pop(ctx);
 }
 
 static void ig_rv_sync_banner(ig_ctx_t *ctx, ig_res_view_rt_t *rt, bool want_banner) {
@@ -101,10 +132,19 @@ static void ig_rv_mount_branch(ig_ctx_t *ctx, ig_res_view_rt_t *rt, ig_rv_mode_t
     rt->slot_scope = ig_scope_create(ctx, rt->owner_scope);
     ig_scope_push(ctx, rt->slot_scope);
     IG_MOUNT(ctx, rt->root) {
+        ig_node_t host = rt->root;
+        bool wrap_trans = (rt->transition != IG_TRANS_NONE && mode != IG_RV_MODE_LOADING);
+        if (wrap_trans) {
+            host = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f),
+            });
+            ig_builder_push(ctx, host);
+        }
         if (mode == IG_RV_MODE_LOADING) {
             if (rt->mount_loading) rt->mount_loading(ctx, rt->ud);
             else ig_build_skeleton(ctx, &(const ig_skeleton_t){
                 .kind = IG_SKELETON_TEXT, .lines = rt->skeleton_lines, .w = ig_pct(100.0f),
+                .active_sig = rt->res->loading_sig,
             });
         } else if (mode == IG_RV_MODE_ERROR) {
             ig_rv_mount_error_ui(ctx, rt);
@@ -114,6 +154,10 @@ static void ig_rv_mount_branch(ig_ctx_t *ctx, ig_res_view_rt_t *rt, ig_rv_mode_t
             });
         } else if (mode == IG_RV_MODE_READY && rt->mount_ready) {
             rt->mount_ready(ctx, rt->res->data, rt->ud);
+        }
+        if (wrap_trans) {
+            ig_builder_pop(ctx);
+            ig_node_enter(ctx, host, rt->transition, 160u);
         }
     }
     ig_scope_pop(ctx);
@@ -160,6 +204,7 @@ static void ig_rv_sync(ig_ctx_t *ctx, void *ud) {
             rt->mounted_data_ver = data_ver;
             ig_rv_mount_branch(ctx, rt, want);
         }
+        ig_rv_sync_refresh_bar(ctx, rt, st == IG_RES_REFRESHING && has_data);
         ig_rv_sync_banner(ctx, rt, want_banner);
     }
 }
@@ -182,6 +227,7 @@ ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec) 
     rt->owner_scope      = ig_scope_current(ctx);
     rt->slot_scope       = IG_SCOPE_NULL;
     rt->banner_scope     = IG_SCOPE_NULL;
+    rt->refresh_scope    = IG_SCOPE_NULL;
     rt->root             = root;
     rt->res              = spec->resource;
     rt->mount_ready      = spec->mount_ready;
@@ -189,6 +235,7 @@ ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec) 
     rt->ud               = spec->ud;
     rt->skeleton_lines   = spec->skeleton_lines > 0u ? spec->skeleton_lines : 3u;
     rt->empty_icon       = spec->empty_icon;
+    rt->transition       = spec->transition;
     rt->cur_mode         = IG_RV_MODE_UNSET;
     rt->mounted_data_ver = -1;
     if (spec->empty_title && spec->empty_title[0]) rt->empty_title = ig_strdup_alloc(&ctx->alloc, spec->empty_title);

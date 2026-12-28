@@ -83,6 +83,10 @@ static WB_NOINLINE void wb_mount_toolbar_and_stage(ig_wb_t *wb, ig_ctx_t *ctx, c
             TEXT_BIND(wb->status_sig,
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_PRIMARY, .overflow = IG_TEXT_ELLIPSIS
             );
+            wb->perf_badge = BADGE(.text_sig = wb->perf_warn_sig, .tone = IG_TONE_DANGER);
+            if (ig_node_is_alive(ctx, wb->perf_badge)) {
+                ig_node_set_display(ctx, wb->perf_badge, IG_DISPLAY_NONE);
+            }
         }
         ROW(.gap = rem(0.24f), .wrap = true, .align_y = IG_CENTER) {
             ig_node_t bp_seg = SEGMENTED(
@@ -418,6 +422,9 @@ bool ig_wb_mount_into(ig_wb_t *wb, ig_ctx_t *ctx, ig_win_t win, ig_node_t parent
 
     wb->toolbar_node      = IG_NODE_NULL;
     wb->status_sig        = ig_sig_str(ctx, init_status);
+    wb->perf_warn_sig     = ig_sig_str(ctx, "");
+    wb->perf_badge        = IG_NODE_NULL;
+    wb->perf_last_cycles  = 0u;
     wb->has_err_sig       = ig_sig_bool(ctx, false);
     wb->err_txt_sig       = ig_sig_str(ctx, "");
     wb->bp_sig            = ig_sig_i32(ctx, 0);

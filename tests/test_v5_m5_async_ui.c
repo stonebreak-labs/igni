@@ -961,6 +961,147 @@ static void test_action_button_signals_lease_reopen_and_uaf(void) {
     ig_ctx_destroy(ctx);
 }
 
+/* ==================== 7d. Keyed SWR Resource Cache & GPU Shimmer Skeletons ==================== */
+
+typedef struct {
+    ig_sig_i32_t tab_sig;
+    uint32_t     fetch_count;
+    uint32_t     free_count;
+    int32_t      last_tab;
+    ig_res_req_t reqs[16];
+} swr_harness_t;
+
+static void swr_free_str(void *data, void *ud) {
+    swr_harness_t *h = (swr_harness_t *)ud;
+    if (h) h->free_count++;
+    free(data);
+}
+
+static void swr_fetch(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {
+    swr_harness_t *h = (swr_harness_t *)ud;
+    h->last_tab = ig_get(ctx, h->tab_sig);
+    if (h->fetch_count < 16u) h->reqs[h->fetch_count] = req;
+    h->fetch_count++;
+}
+
+static void swr_mount_ready(ig_ctx_t *ctx, void *data, void *ud) {
+    (void)ud;
+    const char *s = (const char *)data;
+    ig_build_text_str(ctx, s ? s : "");
+}
+
+static void test_resource_keyed_swr_cache_and_shimmer(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "SwrTest", 800.0f, 600.0f, 1.0f);
+    ig_timers_tick(ctx, 1000u);
+
+    swr_harness_t h;
+    memset(&h, 0, sizeof(h));
+    h.tab_sig = ig_tsig_i32(ctx, 0);
+
+    ig_scope_t sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, sc);
+    ig_resource_t *res = ig_resource_create(ctx, &(ig_resource_desc_t){
+        .source_sig = h.tab_sig.sig,
+        .fetch      = swr_fetch,
+        .free_data  = swr_free_str,
+        .free_ud    = &h,
+        .ud         = &h,
+        .cache_cap  = 2u,
+    });
+    ig_node_t skel = IG_NODE_NULL;
+    MOUNT_WIN(ctx, win) {
+        RESOURCE_VIEW(
+            .resource    = res,
+            .mount_ready = swr_mount_ready,
+            .transition  = IG_TRANS_FADE_UP,
+            .ud          = &h,
+        );
+        skel = SKELETON(.kind = IG_SKELETON_RECT, .w = ig_px(200.0f), .h = ig_px(32.0f));
+    }
+    ig_scope_pop(ctx);
+
+    /* GPU Shimmer skeleton: bg_kind == IG_BG_SHIMMER and animates phase (>= 0) normally, < 0 in reduced motion */
+    const ig_style_t *sk_st = ig_node_get_style(ctx, skel);
+    CHECK(sk_st != NULL && sk_st->bg_kind == IG_BG_SHIMMER && sk_st->grad_angle_deg >= 0.0f,
+          "skeleton uses GPU IG_BG_SHIMMER with active phase");
+    ig_theme_set_reduced_motion(ctx, true);
+    sk_st = ig_node_get_style(ctx, skel);
+    CHECK(sk_st->grad_angle_deg < 0.0f, "skeleton freezes shimmer cleanly under reduced_motion");
+    ig_theme_set_reduced_motion(ctx, false);
+
+    /* Tab 0 initial fetch -> READY */
+    CHECK(h.fetch_count == 1u && ig_resource_state(ctx, res) == IG_RES_LOADING, "tab 0 eager LOADING");
+    CHECK(ig_resource_resolve(h.reqs[0], dup_str("Tab0"), swr_free_str, &h) && ig_async_drain(ctx) == 1u,
+          "tab 0 resolved");
+    CHECK(strcmp((const char *)ig_resource_data(ctx, res), "Tab0") == 0, "tab 0 data matches");
+
+    /* Switch to uncached Tab 1 -> immediately clears stale data and enters LOADING */
+    ig_set(ctx, h.tab_sig, 1);
+    CHECK(ig_resource_state(ctx, res) == IG_RES_LOADING && !ig_resource_has_data(res),
+          "uncached tab 1 immediately enters LOADING (no stale Tab0 freeze)");
+    CHECK(h.fetch_count == 2u && h.last_tab == 1, "tab 1 fetch fired");
+    CHECK(ig_resource_resolve(h.reqs[1], dup_str("Tab1"), swr_free_str, &h) && ig_async_drain(ctx) == 1u,
+          "tab 1 resolved");
+
+    /* Switch back to cached Tab 0 -> 0ms instant READY with 0 fetches */
+    ig_set(ctx, h.tab_sig, 0);
+    CHECK(ig_resource_state(ctx, res) == IG_RES_READY && h.fetch_count == 2u,
+          "cached tab 0 switches instantaneously with 0 network fetches");
+    CHECK(strcmp((const char *)ig_resource_data(ctx, res), "Tab0") == 0, "cached tab 0 payload intact");
+
+    /* Mutate Tab 0 -> updates cache slot cleanly */
+    ig_resource_mutate(ctx, res, dup_str("Tab0-Mut"), swr_free_str, &h);
+    CHECK(h.free_count == 1u, "mutating cached tab 0 freed old payload once");
+    ig_set(ctx, h.tab_sig, 1);
+    ig_set(ctx, h.tab_sig, 0);
+    CHECK(strcmp((const char *)ig_resource_data(ctx, res), "Tab0-Mut") == 0,
+          "mutated tab 0 persisted across tab switches");
+
+    /* Tab 2 evicts LRU (Tab 1 since Tab 0 was just hit) */
+    ig_set(ctx, h.tab_sig, 2);
+    CHECK(ig_resource_state(ctx, res) == IG_RES_LOADING && h.fetch_count == 3u, "tab 2 fetched");
+    CHECK(ig_resource_resolve(h.reqs[2], dup_str("Tab2"), swr_free_str, &h) && ig_async_drain(ctx) == 1u,
+          "tab 2 resolved");
+    CHECK(h.free_count == 2u, "LRU eviction freed evicted tab 1 payload once");
+
+    /* Tab 1 is now evicted -> cache miss -> LOADING */
+    ig_set(ctx, h.tab_sig, 1);
+    CHECK(ig_resource_state(ctx, res) == IG_RES_LOADING && h.fetch_count == 4u,
+          "evicted tab 1 triggers fresh LOADING fetch");
+
+    /* Disposing scope frees remaining 2 cached payloads with 0 leaks & 0 double-frees */
+    ig_scope_dispose(ctx, sc);
+    CHECK(h.free_count == 4u, "scope disposal freed all remaining cached payloads exactly once");
+
+    /* revalidate_on_hit = true: cache hit serves immediately in REFRESHING and triggers silent refetch */
+    swr_harness_t h2;
+    memset(&h2, 0, sizeof(h2));
+    h2.tab_sig = ig_tsig_i32(ctx, 10);
+    ig_resource_t *res2 = ig_resource_create(ctx, &(ig_resource_desc_t){
+        .source_sig        = h2.tab_sig.sig,
+        .fetch             = swr_fetch,
+        .free_data         = swr_free_str,
+        .free_ud           = &h2,
+        .ud                = &h2,
+        .cache_cap         = 4u,
+        .revalidate_on_hit = true,
+    });
+    CHECK(ig_resource_resolve(h2.reqs[0], dup_str("V1"), swr_free_str, &h2) && ig_async_drain(ctx) == 1u,
+          "swr tab 10 resolved");
+    ig_set(ctx, h2.tab_sig, 11);
+    CHECK(ig_resource_resolve(h2.reqs[1], dup_str("B1"), swr_free_str, &h2) && ig_async_drain(ctx) == 1u,
+          "swr tab 11 resolved");
+    ig_set(ctx, h2.tab_sig, 10);
+    CHECK(ig_resource_state(ctx, res2) == IG_RES_REFRESHING &&
+          strcmp((const char *)ig_resource_data(ctx, res2), "V1") == 0 &&
+          h2.fetch_count == 3u,
+          "revalidate_on_hit serves cached V1 immediately in REFRESHING while refetching silently");
+
+    ig_ctx_destroy(ctx);
+    CHECK(h2.free_count == 2u, "ctx destroy freed swr2 cache cleanly");
+}
+
 /* ==================== 8. Hot-Slab Size Invariants ==================== */
 
 static void test_hot_slab_sizes(void) {
@@ -978,6 +1119,7 @@ int main(void) {
     test_textfield_flush_reentrancy_and_cmenu();
     test_resource_refresh_error_and_stale_debounce();
     test_action_button_signals_lease_reopen_and_uaf();
+    test_resource_keyed_swr_cache_and_shimmer();
     test_hot_slab_sizes();
 
     printf("test_v5_m5_async_ui: %u passed, %u failed\n", g_pass, g_fail);

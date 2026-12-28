@@ -47,6 +47,7 @@ static bool dyn_target_is_risky(const locator_t *L) {
 }
 
 #include "igni_check_chaos.h"
+#include "igni_check_perf.h"
 
 static const locator_t *dyn_pick_press_target(const locator_list_t *locs) {
     const locator_t *best = NULL;
@@ -322,8 +323,11 @@ static void dyn_run_streaming_gate(const char *sock, const char *sdir, const cha
     locator_list_free(&locs_after);
     locator_list_free(&locs_down);
 
-    /* Restore theme, route, overlays & scroll cleanly before chaos & resize recovery */
+    /* Restore theme, route, overlays & scroll cleanly before perf-smell, chaos & resize recovery */
     (void)ctl_send(sock, "hover 0 0", resp, sizeof(resp));
+    restore_clean_route(sock, init_route, dark_before, routing_supported);
+
+    perf_run_smell_gates(sock, sdir, slug, &locs_init, res);
     restore_clean_route(sock, init_route, dark_before, routing_supported);
 
     chaos_run_dynamic_gates(sock, sdir, slug, routing_supported, init_route,

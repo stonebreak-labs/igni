@@ -4392,6 +4392,48 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         ig_layout_stats_t ls = ig_layout_stats(ctx);
         ig_a11y_dump_diagnose_json(ctx, win, be->current_route, ls.layout_pass_count, &resp);
         ig_str_buf_append_cstr(&resp, "\n");
+    } else if (strcmp(line, "perf") == 0) {
+        ctl_settle_frame(be);
+        ig_perf_stats_t ps = ig_ctx_perf_stats(ctx);
+        ig_str_fmt(&resp,
+                   "{\"ok\":true,\"signal_writes\":%llu,\"effect_runs\":%llu,"
+                   "\"effect_max_flush_depth\":%u,\"effect_cycle_trips\":%u,"
+                   "\"nodes_created\":%llu,\"nodes_destroyed\":%llu,"
+                   "\"scopes_created\":%llu,\"scopes_disposed\":%llu,"
+                   "\"layout_passes\":%llu,\"layout_nodes_visited\":%llu,"
+                   "\"paint_dirty_frames\":%llu,\"render_plan_rebuilds\":%llu,"
+                   "\"active_frame_cbs\":%u,\"active_anims\":%u,"
+                   "\"alive_nodes\":%u,\"alive_scopes\":%u}\n",
+                   (unsigned long long)ps.signal_writes, (unsigned long long)ps.effect_runs,
+                   ps.effect_max_flush_depth, ps.effect_cycle_trips,
+                   (unsigned long long)ps.nodes_created, (unsigned long long)ps.nodes_destroyed,
+                   (unsigned long long)ps.scopes_created, (unsigned long long)ps.scopes_disposed,
+                   (unsigned long long)ps.layout_passes, (unsigned long long)ps.layout_nodes_visited,
+                   (unsigned long long)ps.paint_dirty_frames, (unsigned long long)ps.render_plan_rebuilds,
+                   ps.active_frame_cbs, ps.active_anims, ps.alive_nodes, ps.alive_scopes);
+    } else if (strcmp(line, "perf reset") == 0) {
+        ig_ctx_perf_stats_reset(ctx);
+        ig_str_buf_set_cstr(&resp, "{\"ok\":true}\n");
+    } else if (strncmp(line, "node-bg ", 8) == 0) {
+        unsigned nid = 0u;
+        if (sscanf(line + 8, "%u", &nid) == 1 && nid != 0u) {
+            ig_node_t nh = { (uint32_t)nid };
+            if (ig_node_is_alive(ctx, nh)) {
+                const ig_style_t *st = ig_node_get_style(ctx, nh);
+                ig_rgba_t bg = st ? st->bg_color : ig_rgba(0, 0, 0, 0);
+                float op = st ? st->opacity : 1.0f;
+                float luma = 0.2126f * bg.r + 0.7152f * bg.g + 0.0722f * bg.b;
+                ig_str_fmt(&resp,
+                           "{\"ok\":true,\"id\":%u,\"r\":%.4f,\"g\":%.4f,\"b\":%.4f,\"a\":%.4f,"
+                           "\"luma\":%.4f,\"opacity\":%.4f}\n",
+                           nid, (double)bg.r, (double)bg.g, (double)bg.b, (double)bg.a,
+                           (double)luma, (double)op);
+            } else {
+                ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"node not alive\"}\n");
+            }
+        } else {
+            ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad node-bg args\"}\n");
+        }
     } else if (strcmp(line, "clipboard") == 0) {
         ig_str_buf_t cb;
         ig_str_buf_init(&cb, ig_alloc_default());
@@ -5087,15 +5129,27 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
             if (ms > 60000u) ms = 60000u;
             if (step_ms < 1u) step_ms = 16u;
             uint64_t lp0 = ig_layout_stats(ctx).layout_pass_count;
+            ig_perf_stats_t ps0 = ig_ctx_perf_stats(ctx);
             uint32_t steps = ctl_advance_sim(be, (uint64_t)ms, (uint64_t)step_ms);
             uint64_t lp1 = ig_layout_stats(ctx).layout_pass_count;
+            ig_perf_stats_t ps1 = ig_ctx_perf_stats(ctx);
             uint64_t lp_delta = (lp1 >= lp0) ? (lp1 - lp0) : 0u;
+            uint64_t sw_delta = (ps1.signal_writes >= ps0.signal_writes) ? (ps1.signal_writes - ps0.signal_writes) : 0u;
+            uint64_t ef_delta = (ps1.effect_runs >= ps0.effect_runs) ? (ps1.effect_runs - ps0.effect_runs) : 0u;
+            uint64_t nc_delta = (ps1.nodes_created >= ps0.nodes_created) ? (ps1.nodes_created - ps0.nodes_created) : 0u;
+            uint64_t sd_delta = (ps1.scopes_disposed >= ps0.scopes_disposed) ? (ps1.scopes_disposed - ps0.scopes_disposed) : 0u;
             bool tvis = ctl_tooltip_snapshot(be, NULL, NULL, NULL, NULL);
             ig_str_fmt(&resp,
                         "{\"ok\":true,\"elapsed_ms\":%llu,\"steps\":%u,\"sim_time_ms\":%llu,"
-                        "\"layout_passes\":%llu,\"layout_passes_delta\":%llu,\"pressed\":%u,\"tooltip_visible\":%s}\n",
+                        "\"layout_passes\":%llu,\"layout_passes_delta\":%llu,"
+                        "\"signal_writes_delta\":%llu,\"effect_runs_delta\":%llu,"
+                        "\"nodes_created_delta\":%llu,\"scopes_disposed_delta\":%llu,"
+                        "\"effect_cycle_trips\":%u,\"pressed\":%u,\"tooltip_visible\":%s}\n",
                         ms, steps, (unsigned long long)wl_now_ms(be),
                         (unsigned long long)lp1, (unsigned long long)lp_delta,
+                        (unsigned long long)sw_delta, (unsigned long long)ef_delta,
+                        (unsigned long long)nc_delta, (unsigned long long)sd_delta,
+                        ps1.effect_cycle_trips,
                         ig_pressed_node(ctx).raw, tvis ? "true" : "false");
         } else {
             ig_str_buf_set_cstr(&resp, "{\"ok\":false,\"error\":\"bad wait args\"}\n");

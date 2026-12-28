@@ -144,6 +144,25 @@ static inline ig_rgba_t ig_rgba_mix(ig_rgba_t a, ig_rgba_t b, float t) {
     return out;
 }
 
+static inline ig_rgba_t ig_rgba_mix_premul(ig_rgba_t a, ig_rgba_t b, float t) {
+    t = ig_clampf(t, 0.0f, 1.0f);
+    float oa = a.a + (b.a - a.a) * t;
+    if (oa <= 1e-5f) {
+        ig_rgba_t zero = { 0.0f, 0.0f, 0.0f, 0.0f };
+        return zero;
+    }
+    float ar = a.r * a.a, ag = a.g * a.a, ab = a.b * a.a;
+    float br = b.r * b.a, bg = b.g * b.a, bb = b.b * b.a;
+    float inv = 1.0f / oa;
+    ig_rgba_t out = {
+        ig_clampf((ar + (br - ar) * t) * inv, 0.0f, 1.0f),
+        ig_clampf((ag + (bg - ag) * t) * inv, 0.0f, 1.0f),
+        ig_clampf((ab + (bb - ab) * t) * inv, 0.0f, 1.0f),
+        ig_clampf(oa, 0.0f, 1.0f)
+    };
+    return out;
+}
+
 static inline bool ig_rgba_eq(ig_rgba_t a, ig_rgba_t b) {
     const float eps = 1e-5f;
     float dr = a.r - b.r; if (dr < 0.0f) dr = -dr;
@@ -409,6 +428,7 @@ enum {
     IG_TOK_SURFACE_HIGHEST,
     IG_TOK_SURFACE_POPOVER,
     IG_TOK_SURFACE_HOVER,
+    IG_TOK_SURFACE_CARD_HOVER,
     IG_TOK_SURFACE_TINTED,
     IG_TOK_SURFACE_SCRIM,
     IG_TOK_SURFACE_CODE,
@@ -438,6 +458,17 @@ enum {
     IG_ELEV_3
 };
 typedef uint8_t ig_elev_t;
+
+enum {
+    IG_TRANS_NONE = 0,
+    IG_TRANS_FADE,
+    IG_TRANS_FADE_UP,
+    IG_TRANS_FADE_DOWN,
+    IG_TRANS_SLIDE_LEFT,
+    IG_TRANS_SLIDE_RIGHT,
+    IG_TRANS_SCALE_FADE
+};
+typedef uint8_t ig_transition_kind_t;
 
 /* Runtime GPU capability tier (auto-detected by backend or overridden via CLI/query) */
 enum {

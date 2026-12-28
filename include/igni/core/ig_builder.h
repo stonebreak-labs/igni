@@ -79,15 +79,20 @@ typedef struct {
     ig_edges_t                 inset;                /* top/right/bottom/left insets for ABSOLUTE & STICKY */
     ig_rgba_t                  bg_color;
     ig_rgba_t                  accent_color;         /* optional subtree accent override when has_accent == true */
+    ig_wheel_step_fn           on_wheel_step;        /* optional normalized wheel step (+1/-1, stops propagation) */
     float                      aspect_ratio;         /* optional width/height ratio (0 = off) */
     float                      flex_shrink;          /* 0 default preserves 1.0f unless no_shrink or flex_shrink_set */
     float                      glass_bevel_px;
+    float                      hover_lift_px;        /* >0: subtle GPU -ty lift on hover (0 layout!) */
+    float                      press_scale;          /* >0 (e.g. 0.97f): spring GPU scale feedback on press */
     uint32_t                   menu_count;
     ig_sig_t                   bg_sig;               /* optional reactive rgba signal -> paint-only (0 layout!) */
     ig_sig_t                   opacity_sig;          /* optional reactive f32 signal  -> paint-only (0 layout!) */
     ig_sig_t                   visible_sig;          /* optional reactive bool signal -> toggles DISPLAY_NONE */
     ig_sig_t                   accent_sig;           /* optional reactive rgba signal -> subtree accent (0 layout!) */
     ig_sig_t                   active_sig;           /* optional bool signal marking selected/active state */
+    ig_transition_kind_t       enter_trans;          /* optional declarative GPU enter transition */
+    bool                       stop_click_propagation; /* stop click/pointer-down from bubbling to parent rows */
 } ig_box_t;
 
 typedef struct {
@@ -160,12 +165,15 @@ typedef struct {
     float                      inner_rim;       /* 0 = default (0.075f); <0 = explicitly disabled */
     float                      backdrop_blur;
     float                      glass_bevel_px;
+    float                      hover_lift_px;   /* >0: subtle GPU -ty lift on hover */
+    float                      press_scale;     /* >0: spring GPU scale feedback on press */
     uint32_t                   menu_count;
     ig_sig_t                   active_sig;
     ig_tone_t                  tone;
     ig_elev_t                  elev;
     ig_color_tok_t             hover_bg_tok;
     ig_color_tok_t             press_bg_tok;
+    ig_transition_kind_t       enter_trans;
     bool                       glass_crystal;
     bool                       interactive;
 } ig_card_t;
@@ -233,6 +241,7 @@ typedef struct {
     bool              disabled;
     bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
     bool              flat;                 /* zero-elevation surface: removes shadow, top rim & sheen; uses hairline border on TINTED/active */
+    bool              stop_click_propagation; /* stop click/pointer-down from bubbling to enclosing interactive rows */
 } ig_btn_t;
 
 enum {
@@ -376,8 +385,11 @@ void      ig_node_set_hover_reveal(ig_ctx_t *ctx, ig_node_t node, bool enabled);
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_box_dispatch_ex_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
     bool is_rich     = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
-                                spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
+                                spec->on_right_click || spec->on_wheel_step ||
+                                !ig_sig_is_null(spec->active_sig) ||
                                 spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
+                                spec->hover_lift_px != 0.0f || spec->press_scale != 0.0f ||
+                                spec->enter_trans != IG_TRANS_NONE || spec->stop_click_propagation ||
                                 (spec->menu_items && spec->menu_count > 0u) ||
                                 spec->heading_level != 0u || !ig_sig_is_null(spec->bg_sig) ||
                                 !ig_sig_is_null(spec->opacity_sig) || !ig_sig_is_null(spec->visible_sig) ||
@@ -564,6 +576,8 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_card_dispatch_ex_(ig_ctx_t *ctx, const ig_c
     bool is_rich = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
                             spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
                             spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
+                            spec->hover_lift_px != 0.0f || spec->press_scale != 0.0f ||
+                            spec->enter_trans != IG_TRANS_NONE ||
                             (spec->menu_items && spec->menu_count > 0u) ||
                             spec->tooltip != NULL);
     const struct ig_menu_item *mi = spec ? spec->menu_items : NULL;
@@ -597,7 +611,8 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_card_push_dispatch_(ig_ctx_t *ctx, const ig
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_button_dispatch_(ig_ctx_t *ctx, const ig_btn_t *spec) {
     bool is_rich = spec && (!ig_sig_is_null(spec->icon_sig) || spec->on_paint_vec != NULL ||
-                            spec->show_on_parent_hover || (spec->href && spec->href[0]));
+                            spec->show_on_parent_hover || spec->stop_click_propagation ||
+                            (spec->href && spec->href[0]));
 #if (defined(__GNUC__) || defined(__clang__)) && defined(__OPTIMIZE__)
     if (!spec) return ig_build_button_fast_(ctx, NULL, NULL, NULL, 0u);
     if (!is_rich && spec->a11y_label == NULL && spec->vec_ud == NULL &&

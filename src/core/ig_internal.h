@@ -792,6 +792,7 @@ struct ig_ctx {
     float                 mono_descent_em;
     float                 active_dpi_scale;
     ig_layout_stats_t    layout_stats;
+    ig_perf_stats_t      perf_stats;
     uint32_t              bp_scope_count;
     uint32_t              accent_scope_count;
     uint32_t              active_scroll_anims;
@@ -837,6 +838,16 @@ struct ig_ctx {
     ig_focus_trap_t    *focus_traps;
     uint32_t            focus_trap_len;
     uint32_t            focus_trap_cap;
+
+    /* Scope-owned LIFO Escape unwind handlers (invoked before POPOVER/MODAL/DRAWER close) */
+    struct {
+        ig_win_t     win;
+        ig_escape_fn fn;
+        void        *ud;
+        uint32_t     id;
+    } esc_stack[32];
+    uint32_t            esc_stack_len;
+    uint32_t            next_esc_id;
 
     /* Selectable static/rich text drag-highlight state (single & cross-paragraph multi-node, 0 heap allocs) */
     ig_node_t           active_text_sel_node;
@@ -1367,8 +1378,11 @@ static inline void ig_node_sticky_total_offset(const ig_ctx_t *ctx, uint32_t idx
 
 IG_ALWAYS_INLINE_ ig_node_t ig_build_box_core_(ig_ctx_t *ctx, const ig_box_t *spec, bool push) {
     bool has_inter = spec && (spec->interactive || spec->on_click || spec->on_double_click ||
-                              spec->on_right_click || !ig_sig_is_null(spec->active_sig) ||
+                              spec->on_right_click || spec->on_wheel_step ||
+                              !ig_sig_is_null(spec->active_sig) ||
                               spec->hover_bg_tok != IG_TOK_NONE || spec->press_bg_tok != IG_TOK_NONE ||
+                              spec->hover_lift_px != 0.0f || spec->press_scale != 0.0f ||
+                              spec->stop_click_propagation ||
                               (spec->menu_items && spec->menu_count > 0u));
     bool has_ext   = spec && (spec->heading_level != 0u || !ig_sig_is_null(spec->bg_sig) ||
                               !ig_sig_is_null(spec->opacity_sig) || !ig_sig_is_null(spec->visible_sig) ||
@@ -1384,6 +1398,7 @@ IG_ALWAYS_INLINE_ ig_node_t ig_build_box_core_(ig_ctx_t *ctx, const ig_box_t *sp
     if (spec && spec->tooltip)              ig_build_attach_tooltip_(ctx, node, spec->tooltip);
     if (spec && spec->menu_items && spec->menu_count > 0u) ig_build_attach_menu_(ctx, node, spec->menu_items, spec->menu_count);
     if (spec && spec->show_on_parent_hover) ig_build_attach_hover_reveal_(ctx, node);
+    if (spec && spec->enter_trans != IG_TRANS_NONE) ig_node_enter(ctx, node, spec->enter_trans, 150u);
     return node;
 }
 IG_ALWAYS_INLINE_ ig_node_t ig_build_box_core_push_(ig_ctx_t *ctx, const ig_box_t *spec) {
@@ -1400,6 +1415,7 @@ typedef struct {
     ig_ev_fn                   on_click;
     ig_ev_fn                   on_double_click;
     ig_ev_fn                   on_right_click;
+    ig_wheel_step_fn           on_wheel_step;
     void                      *ud;
     const char                *tooltip;
     const struct ig_menu_item *menu_items;
@@ -1407,11 +1423,15 @@ typedef struct {
     ig_sig_t                   active_sig;
     ig_color_tok_t             hover_bg_tok;
     ig_color_tok_t             press_bg_tok;
+    float                      hover_lift_px;
+    float                      press_scale;
     bool                       explicit_cursor;
+    bool                       stop_click_propagation;
 } ig_interactive_cfg_t;
 
 void  ig_interactive_attach(ig_ctx_t *ctx, ig_node_t node, const ig_interactive_cfg_t *cfg);
 void  ig_hover_reveal_attach(ig_ctx_t *ctx, ig_node_t node);
+bool  ig_escape_try_unwind(ig_ctx_t *ctx, ig_win_t win);
 
 void  ig_event_shutdown_ctx(ig_ctx_t *ctx);
 void  ig_event_on_node_destroyed(ig_ctx_t *ctx, uint32_t node_idx, ig_node_t handle, ig_node_t parent_hint);

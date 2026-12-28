@@ -383,6 +383,11 @@ static void ig_pop_esc(ig_ev_t *ev, void *ud) {
     if (!rt->is_open || !ig_sig_get_bool(ev->ctx, rt->open)) return;
     if (ig_comp_ovl_higher_open(ev->ctx, IG_OVL_POPOVER)) return;
     if (!ig_node_is_effectively_visible(ev->ctx, rt->pop)) return;
+    if (ig_escape_try_unwind(ev->ctx, ev->win)) {
+        ev->stop_propagation = true;
+        ev->prevent_default  = true;
+        return;
+    }
     ig_focus_enter_keyboard_mode(ev->ctx);
     rt->skip_restore_once = false;
     ig_sig_set_bool(ev->ctx, rt->open, false);

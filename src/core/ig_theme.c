@@ -167,6 +167,7 @@ static IG_THEME_NOINLINE void ig_tokens_apply_hc(ig_tokens_t *tok, const ig_them
     const ig_rgba_t *ink = &tok->fg_primary;
     const ig_rgba_t *on  = &tok->surface_base;
     tok->surface_hover  = ig_rgba_a(*ink, d ? 0.16f : 0.10f);
+    tok->surface_card_hover = ig_rgba_a(ig_rgba_over(tok->surface_hover, tok->surface_card), tok->surface_card.a);
     ig_rgba_mix_p(&tok->surface_tinted, &tok->surface_card, &accent, d ? 0.14f : 0.07f);
     tok->surface_tinted.a = 1.0f;
     tok->surface_scrim  = ig_rgba(0.0f, 0.0f, 0.0f, d ? 0.78f : 0.56f);
@@ -242,6 +243,7 @@ IG_THEME_NOINLINE void ig_tokens_build(ig_tokens_t *tok, const ig_theme_t *th,
     tok->surface_popover  = th->is_dark ? ig_rgba_a(th->bg_elevated, 0.96f)
                                         : ig_rgba_a(th->bg_dark, 0.97f);
     tok->surface_hover    = ig_rgba_a(th->fg_bright, th->is_dark ? 0.075f : 0.055f);
+    tok->surface_card_hover = ig_rgba_a(ig_rgba_over(tok->surface_hover, tok->surface_card), tok->surface_card.a);
     tok->surface_tinted   = ig_rgba_a(ig_rgba_mix(th->is_dark ? th->bg_card : th->bg, accent,
                                                   th->is_dark ? 0.14f : 0.10f), 0.90f);
     tok->surface_scrim    = ig_rgba(0.0f, 0.0f, 0.0f, th->is_dark ? 0.58f : 0.36f);
@@ -333,7 +335,8 @@ ig_rgba_t ig_tok_color(const ig_tokens_t *tok, ig_color_tok_t id) {
         case IG_TOK_SURFACE_ELEVATED: return tok->surface_elevated;
         case IG_TOK_SURFACE_HIGHEST:  return tok->surface_highest;
         case IG_TOK_SURFACE_POPOVER:  return tok->surface_popover;
-        case IG_TOK_SURFACE_HOVER:    return tok->surface_hover;
+        case IG_TOK_SURFACE_HOVER:      return tok->surface_hover;
+        case IG_TOK_SURFACE_CARD_HOVER: return tok->surface_card_hover;
         case IG_TOK_SURFACE_TINTED:   return tok->surface_tinted;
         case IG_TOK_SURFACE_SCRIM:    return tok->surface_scrim;
         case IG_TOK_SURFACE_CODE:     return tok->surface_code;

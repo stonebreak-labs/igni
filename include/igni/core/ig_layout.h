@@ -81,6 +81,29 @@ ig_layout_stats_t ig_layout_stats(const ig_ctx_t *ctx);
 uint32_t           ig_layout_pass_count(const ig_ctx_t *ctx);
 void               ig_layout_stats_reset(ig_ctx_t *ctx);
 
+/* Zero-cost monotonic runtime render-loop & reactivity telemetry counters */
+typedef struct {
+    uint64_t signal_writes;
+    uint64_t effect_runs;
+    uint32_t effect_max_flush_depth;
+    uint32_t effect_cycle_trips;
+    uint64_t nodes_created;
+    uint64_t nodes_destroyed;
+    uint64_t scopes_created;
+    uint64_t scopes_disposed;
+    uint64_t layout_passes;
+    uint64_t layout_nodes_visited;
+    uint64_t paint_dirty_frames;
+    uint64_t render_plan_rebuilds;
+    uint32_t active_frame_cbs;
+    uint32_t active_anims;
+    uint32_t alive_nodes;
+    uint32_t alive_scopes;
+} ig_perf_stats_t;
+
+ig_perf_stats_t ig_ctx_perf_stats(const ig_ctx_t *ctx);
+void            ig_ctx_perf_stats_reset(ig_ctx_t *ctx);
+
 /* Resolve any ig_len_t into logical pixels given available extent and rem_px */
 float ig_len_resolve(ig_len_t len, float avail_px, float rem_px, float fallback_px);
 

@@ -62,6 +62,8 @@ typedef struct {
     bool                lazy;                   /* true = start in IG_RES_IDLE until refetch() or source change */
     uint32_t            debounce_ms;            /* >0: coalesce rapid source_sig changes via scope-owned timer */
     bool                clear_on_source_change; /* true: clear stale data & enter LOADING when source_sig changes */
+    uint8_t             cache_cap;              /* >0 (up to 16): built-in LRU cache keyed by source_sig (0ms tab switch!) */
+    bool                revalidate_on_hit;      /* true: serve cached key immediately in REFRESHING and revalidate silently */
     ig_res_is_empty_fn  is_empty;               /* optional emptiness predicate for IG_RESOURCE_VIEW */
 } ig_resource_desc_t;
 
@@ -183,6 +185,7 @@ typedef struct {
     ig_len_t                h;
     ig_len_t                gap;            /* default 0.5rem */
     ig_icon_t               empty_icon;     /* default IG_ICON_SEARCH */
+    ig_transition_kind_t    transition;     /* optional enter transition on LOADING->READY / branch swap */
 } ig_resource_view_t;
 
 ig_node_t ig_build_resource_view(ig_ctx_t *ctx, const ig_resource_view_t *spec);

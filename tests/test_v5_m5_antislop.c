@@ -965,6 +965,169 @@ static void test_check_clean_m5_app(int pid) {
     rmdir(bsdir); rmdir(bdir); rmdir(sdir); rmdir(dir);
 }
 
+/* ==================== 7. Static Perf-Smell Lint Rules (4 Rules) ==================== */
+
+static void test_lint_perf_smell_rules(const char *igni_bin, int pid) {
+    char f_cyc[128], f_hot[128], f_hov[128], f_clean[128];
+    snprintf(f_cyc,   sizeof(f_cyc),   "/tmp/ig_m5_perf_cyc_%d.c",   pid);
+    snprintf(f_hot,   sizeof(f_hot),   "/tmp/ig_m5_perf_hot_%d.c",   pid);
+    snprintf(f_hov,   sizeof(f_hov),   "/tmp/ig_m5_perf_hov_%d.c",   pid);
+    snprintf(f_clean, sizeof(f_clean), "/tmp/ig_m5_perf_clean_%d.c", pid);
+
+    /* 7a. SIGNAL_EFFECT_CYCLE (1-hop self-cycle + 2-hop ping-pong) */
+    write_text(f_cyc,
+        "#include <igni/short.h>\n"
+        "typedef struct { ig_sig_i32_t a, b, c; } st_t;\n"
+        "static void eff_self(ig_ctx_t *ctx, void *ud) {\n"
+        "    st_t *s = (st_t *)ud;\n"
+        "    int v = ig_get(ctx, s->a);\n"
+        "    ig_set(ctx, s->a, v + 1);\n"
+        "}\n"
+        "static void eff_ping(ig_ctx_t *ctx, void *ud) {\n"
+        "    st_t *s = (st_t *)ud;\n"
+        "    int v = ig_get(ctx, s->b);\n"
+        "    ig_set(ctx, s->c, v + 1);\n"
+        "}\n"
+        "static void eff_pong(ig_ctx_t *ctx, void *ud) {\n"
+        "    st_t *s = (st_t *)ud;\n"
+        "    int v = ig_get(ctx, s->c);\n"
+        "    ig_set(ctx, s->b, v + 1);\n"
+        "}\n"
+        "static void mount_app(ig_ctx_t *ctx, st_t *s) {\n"
+        "    ig_effect_create(ctx, eff_self, s);\n"
+        "    ig_effect_create(ctx, eff_ping, s);\n"
+        "    ig_effect_create(ctx, eff_pong, s);\n"
+        "}\n");
+    char *av_cyc[] = { (char *)igni_bin, "lint", "--json", f_cyc, NULL };
+    char *out = NULL;
+    int rc = run_exec(av_cyc, &out);
+    CHECK(rc == 1 && out && is_valid_json(out) &&
+          strstr(out, "\"SIGNAL_EFFECT_CYCLE\"") != NULL &&
+          strstr(out, "1-hop reactive cycle") != NULL &&
+          strstr(out, "2-hop reactive cycle") != NULL,
+          "SIGNAL_EFFECT_CYCLE catches both 1-hop self-cycle and 2-hop ping-pong cycle");
+    free(out);
+
+    /* 7b. ALLOC_IN_HOT_CALLBACK + TICK_OR_FRAME_REMOUNT */
+    write_text(f_hot,
+        "#include <igni/short.h>\n"
+        "static void frame_alloc(ig_ctx_t *ctx, double now, double dt, void *ud) {\n"
+        "    (void)ctx; (void)now; (void)dt; (void)ud;\n"
+        "    void *p = malloc(64);\n"
+        "    free(p);\n"
+        "}\n"
+        "static void frame_remount(ig_ctx_t *ctx, double now, double dt, void *ud) {\n"
+        "    (void)now; (void)dt;\n"
+        "    ig_sig_bool_t *vis = (ig_sig_bool_t *)ud;\n"
+        "    ig_set(ctx, *vis, true);\n"
+        "}\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_sig_t active, ig_sig_bool_t *vis) {\n"
+        "    ig_on_frame(ctx, active, frame_alloc, NULL);\n"
+        "    ig_on_frame(ctx, active, frame_remount, vis);\n"
+        "    SHOW(*vis) { TEXT(\"x\"); }\n"
+        "}\n");
+    char *av_hot[] = { (char *)igni_bin, "lint", "--json", f_hot, NULL };
+    rc = run_exec(av_hot, &out);
+    CHECK(rc == 1 && out && is_valid_json(out) &&
+          strstr(out, "\"ALLOC_IN_HOT_CALLBACK\"") != NULL &&
+          strstr(out, "\"TICK_OR_FRAME_REMOUNT\"") != NULL,
+          "ALLOC_IN_HOT_CALLBACK and TICK_OR_FRAME_REMOUNT catch per-frame malloc and structural signal writes");
+    free(out);
+
+    /* 7c. OPAQUE_HOVER_ALPHA_MISMATCH */
+    write_text(f_hov,
+        "#include <igni/short.h>\n"
+        "static void mount_card(ig_ctx_t *ctx) {\n"
+        "    BOX(.bg_tok = IG_TOK_SURFACE_CARD, .hover_bg_tok = IG_TOK_SURFACE_HOVER, .interactive = true) {\n"
+        "        TEXT(\"Card\");\n"
+        "    }\n"
+        "}\n");
+    char *av_hov[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_hov, NULL };
+    rc = run_exec(av_hov, &out);
+    CHECK(rc == 1 && out && is_valid_json(out) &&
+          strstr(out, "\"OPAQUE_HOVER_ALPHA_MISMATCH\"") != NULL &&
+          strstr(out, "IG_TOK_SURFACE_CARD_HOVER") != NULL,
+          "OPAQUE_HOVER_ALPHA_MISMATCH catches SURFACE_CARD + SURFACE_HOVER and recommends SURFACE_CARD_HOVER");
+    free(out);
+
+    /* 7d. Clean idiomatic code passes with 0 findings */
+    write_text(f_clean,
+        "#include <igni/short.h>\n"
+        "typedef struct { ig_sig_i32_t count; ig_node_t box; } ok_t;\n"
+        "static void eff_clamp(ig_ctx_t *ctx, void *ud) {\n"
+        "    ok_t *s = (ok_t *)ud;\n"
+        "    int v = ig_get(ctx, s->count);\n"
+        "    if (v > 10) ig_set(ctx, s->count, 10);\n"
+        "}\n"
+        "static void frame_gpu(ig_ctx_t *ctx, double now, double dt, void *ud) {\n"
+        "    (void)dt; ok_t *s = (ok_t *)ud;\n"
+        "    ig_node_set_opacity(ctx, s->box, (float)(now * 0.001));\n"
+        "}\n"
+        "static void mount_ok(ig_ctx_t *ctx, ok_t *s, ig_sig_t anim) {\n"
+        "    ig_effect_create(ctx, eff_clamp, s);\n"
+        "    ig_on_frame(ctx, anim, frame_gpu, s);\n"
+        "    BOX(.bg_tok = IG_TOK_SURFACE_CARD, .hover_bg_tok = IG_TOK_SURFACE_CARD_HOVER, .interactive = true) {\n"
+        "        TEXT(\"Clean Card\");\n"
+        "    }\n"
+        "}\n");
+    char *av_cl[] = { (char *)igni_bin, "lint", "--strict-hygiene", "--json", f_clean, NULL };
+    rc = run_exec(av_cl, &out);
+    CHECK(rc == 0 && out && strstr(out, "\"findings\":[]") != NULL,
+          "Perf-smell rules pass conditional clamp, GPU-only frame callback, and SURFACE_CARD_HOVER cleanly");
+    free(out);
+
+    unlink(f_cyc); unlink(f_hot); unlink(f_hov); unlink(f_clean);
+}
+
+/* ==================== 8. Runtime Perf-Smell Gate (INFINITE_EFFECT_LOOP) ==================== */
+
+static void test_check_runtime_perf_smell_gate(int pid) {
+    char dir[128], src[160], bin[160];
+    snprintf(dir, sizeof(dir), "/tmp/ig_m5_perf_bad_%d", pid);
+    snprintf(src, sizeof(src), "%s/main.c", dir);
+    snprintf(bin, sizeof(bin), "%s/app", dir);
+    mkdir(dir, 0755);
+
+    static const char *k_bad_cycle_app =
+        "#include <igni/short.h>\n"
+        "typedef struct { ig_sig_i32_t x; } cyc_t;\n"
+        "static void bad_cycle_eff(ig_ctx_t *ctx, void *ud) {\n"
+        "    cyc_t *s = (cyc_t *)ud;\n"
+        "    int v = ig_get(ctx, s->x);\n"
+        "    ig_set(ctx, s->x, v + 1);\n"
+        "}\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_win_t win, void *ud) {\n"
+        "    (void)ud; cyc_t *s = STATE(ctx, cyc_t);\n"
+        "    s->x = ig_tsig_i32(ctx, 0);\n"
+        "    ig_effect_create(ctx, bad_cycle_eff, s);\n"
+        "    MOUNT_WIN(ctx, win) {\n"
+        "        BOX(.dir = IG_DIR_COL, .fill = true, .pad = pad_rem(1.0f), .bg_tok = IG_TOK_SURFACE_BASE) {\n"
+        "            TEXT(\"Cycle App\", .role = IG_TYPE_H2, .fg_tok = IG_TOK_FG_PRIMARY);\n"
+        "            BUTTON(.label = \"Ping\", .variant = IG_BTN_SOLID);\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "int main(int argc, char **argv) {\n"
+        "    ig_app_desc_t d = { .title = \"CycApp\", .app_id = \"cyc-app\", .default_w = 640, .default_h = 400,\n"
+        "                        .on_mount = mount_app };\n"
+        "    return ig_app_run(&d, argc, argv);\n"
+        "}\n";
+
+    CHECK(write_text(src, k_bad_cycle_app), "wrote runtime cycle fixture");
+    CHECK(build_app(dir, bin), "built runtime cycle fixture");
+
+    char *out = NULL;
+    char *av_aud[] = { "./bin/igni", "audit", "--bin", bin, "--dynamic-gate", "--json", NULL };
+    int rc = run_exec(av_aud, &out);
+    CHECK(rc != 0 && out && strstr(out, "\"INFINITE_EFFECT_LOOP\"") != NULL,
+          "igni audit --dynamic-gate catches INFINITE_EFFECT_LOOP automatically at runtime");
+    free(out);
+
+    char bdir[160];
+    snprintf(bdir, sizeof(bdir), "%s/build", dir);
+    unlink(bin); unlink(src); rmdir(bdir); rmdir(dir);
+}
+
 int main(void) {
     int pid = (int)getpid();
     const char *bins[2] = { "./bin/igni", "./bin/musl/igni" };
@@ -976,10 +1139,12 @@ int main(void) {
         test_lint_demo_branch_bypass(bins[b], pid + b * 10);
         test_lint_undebounced_input_rpc(bins[b], pid + b * 10);
         test_shader_sh011(bins[b], pid + b * 10);
+        test_lint_perf_smell_rules(bins[b], pid + b * 10);
     }
     test_check_bad_menu_and_toasts(pid);
     test_check_bad_menu_orphan_and_shader_jitter(pid);
     test_check_clean_m5_app(pid);
+    test_check_runtime_perf_smell_gate(pid);
 
     printf("test_v5_m5_antislop: %d/%d assertions passed (failures=%d)\n",
            g_pass, g_pass + g_fail, g_fail);

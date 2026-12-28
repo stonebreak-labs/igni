@@ -45,6 +45,7 @@ typedef struct {
     bool              disabled;
     bool              show_on_parent_hover; /* reveal on ancestor hover or focus-within (0 layout shift!) */
     bool              flat;                 /* zero-elevation surface: removes shadow, top rim & sheen; uses hairline border on TINTED/active */
+    bool              stop_click_propagation; /* stop click/pointer-down from bubbling to enclosing interactive rows */
 } ig_icon_btn_t;
 
 typedef struct {

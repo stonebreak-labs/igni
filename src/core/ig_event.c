@@ -2497,6 +2497,12 @@ void ig_input_key_ex(ig_ctx_t *ctx, ig_win_t win, uint32_t key, uint32_t mods,
         }
     }
     bool prevented = ig_event_dispatch(ctx, &ev);
+    if (pressed && !prevented && !ev.stop_propagation && key == IG_KEY_ESCAPE) {
+        if (ig_escape_try_unwind(ctx, win)) {
+            prevented = true;
+            ev.stop_propagation = true;
+        }
+    }
     if (prevented || ev.stop_propagation) {
         ctx->last_key_consumed = true;
     }
@@ -3374,6 +3380,56 @@ ig_node_t ig_focus_first_in(ig_ctx_t *ctx, ig_node_t root) {
         ig_focus_set(ctx, first);
     }
     return first;
+}
+
+/* ==================== Scope-Owned LIFO Escape Unwind Stack ==================== */
+
+typedef struct {
+    ig_ctx_t *ctx;
+    uint32_t  id;
+} ig_esc_reg_t;
+
+static void ig_esc_cleanup(void *ud) {
+    ig_esc_reg_t *r = (ig_esc_reg_t *)ud;
+    if (!r || !r->ctx) return;
+    ig_ctx_t *ctx = r->ctx;
+    for (uint32_t i = 0u; i < ctx->esc_stack_len; i++) {
+        if (ctx->esc_stack[i].id == r->id) {
+            for (uint32_t j = i + 1u; j < ctx->esc_stack_len; j++) {
+                ctx->esc_stack[j - 1u] = ctx->esc_stack[j];
+            }
+            ctx->esc_stack_len--;
+            break;
+        }
+    }
+}
+
+void ig_on_escape(ig_ctx_t *ctx, ig_win_t win, ig_escape_fn fn, void *ud) {
+    if (!ctx || !fn || ctx->esc_stack_len >= 32u) return;
+    uint32_t id = ++ctx->next_esc_id;
+    if (id == 0u) id = ++ctx->next_esc_id;
+    ig_esc_reg_t *r = (ig_esc_reg_t *)ig_scope_alloc(ctx, sizeof(ig_esc_reg_t));
+    if (!r) return;
+    r->ctx = ctx;
+    r->id  = id;
+    ctx->esc_stack[ctx->esc_stack_len].win = win;
+    ctx->esc_stack[ctx->esc_stack_len].fn  = fn;
+    ctx->esc_stack[ctx->esc_stack_len].ud  = ud;
+    ctx->esc_stack[ctx->esc_stack_len].id  = id;
+    ctx->esc_stack_len++;
+    ig_on_cleanup(ctx, ig_esc_cleanup, r);
+}
+
+bool ig_escape_try_unwind(ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx || ctx->esc_stack_len == 0u) return false;
+    for (int i = (int)ctx->esc_stack_len - 1; i >= 0; i--) {
+        ig_win_t ew = ctx->esc_stack[i].win;
+        if (!ig_win_is_null(ew) && !ig_win_is_null(win) && !ig_win_eq(ew, win)) continue;
+        ig_escape_fn fn = ctx->esc_stack[i].fn;
+        void *ud = ctx->esc_stack[i].ud;
+        if (fn && fn(ctx, ud)) return true;
+    }
+    return false;
 }
 
 void ig_focus_trap_push(ig_ctx_t *ctx, ig_node_t modal_root, ig_node_t restore_focus) {

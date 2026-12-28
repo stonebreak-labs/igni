@@ -649,7 +649,26 @@ bool ig_a11y_dump_diagnose_json(const ig_ctx_t *ctx, ig_win_t win,
     ig_str_buf_append_cstr(out, "],\"audit\":");
     if (aud.len > 0u) ig_str_buf_append(out, aud.data, aud.len);
     else              ig_str_buf_append_cstr(out, "{\"ok\":true,\"issue_count\":0,\"issues\":[]}");
-    ig_str_buf_append_cstr(out, "}");
+    {
+        ig_perf_stats_t ps = ig_ctx_perf_stats(ctx);
+        char pbuf[384];
+        snprintf(pbuf, sizeof(pbuf),
+                 ",\"perf\":{\"signal_writes\":%llu,\"effect_runs\":%llu,"
+                 "\"effect_max_flush_depth\":%u,\"effect_cycle_trips\":%u,"
+                 "\"nodes_created\":%llu,\"nodes_destroyed\":%llu,"
+                 "\"scopes_created\":%llu,\"scopes_disposed\":%llu,"
+                 "\"layout_passes\":%llu,\"layout_nodes_visited\":%llu,"
+                 "\"paint_dirty_frames\":%llu,\"render_plan_rebuilds\":%llu,"
+                 "\"active_frame_cbs\":%u,\"active_anims\":%u}}",
+                 (unsigned long long)ps.signal_writes, (unsigned long long)ps.effect_runs,
+                 ps.effect_max_flush_depth, ps.effect_cycle_trips,
+                 (unsigned long long)ps.nodes_created, (unsigned long long)ps.nodes_destroyed,
+                 (unsigned long long)ps.scopes_created, (unsigned long long)ps.scopes_disposed,
+                 (unsigned long long)ps.layout_passes, (unsigned long long)ps.layout_nodes_visited,
+                 (unsigned long long)ps.paint_dirty_frames, (unsigned long long)ps.render_plan_rebuilds,
+                 ps.active_frame_cbs, ps.active_anims);
+        ig_str_buf_append_cstr(out, pbuf);
+    }
 
     ig_str_buf_free(&aud);
     ig_str_buf_free(&acc.zs);

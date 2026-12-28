@@ -1088,6 +1088,90 @@ static void ig_img_scope_cleanup_cb_(void *ud) {
     pthread_mutex_unlock(&g_img_mu);
 }
 
+/* ==================== In-Memory Decoded RGBA LRU Cache (0ms Tab Revisits) ==================== */
+
+#define IG_IMG_MEM_LRU_CAP   64u
+#define IG_IMG_MEM_MAX_ENTRY (2u * 1024u * 1024u)
+#define IG_IMG_MEM_MAX_TOTAL (24u * 1024u * 1024u)
+
+typedef struct {
+    char      url[512];
+    uint8_t  *rgba;
+    uint32_t  w, h;
+    size_t    bytes;
+    ig_rgba_t accent;
+    uint32_t  lru;
+    bool      used;
+} ig_img_mem_slot_t;
+
+static ig_img_mem_slot_t g_img_mem_lru[IG_IMG_MEM_LRU_CAP];
+static size_t            g_img_mem_bytes = 0u;
+static uint32_t          g_img_mem_clock = 0u;
+
+static bool ig_img_mem_lookup_locked_(const char *url, uint8_t **out_rgba, uint32_t *out_w,
+                                      uint32_t *out_h, ig_rgba_t *out_acc) {
+    if (!url || !url[0] || strlen(url) >= sizeof(g_img_mem_lru[0].url)) return false;
+    for (uint32_t i = 0u; i < IG_IMG_MEM_LRU_CAP; i++) {
+        if (g_img_mem_lru[i].used && strcmp(g_img_mem_lru[i].url, url) == 0 && g_img_mem_lru[i].rgba) {
+            g_img_mem_lru[i].lru = ++g_img_mem_clock;
+            uint8_t *copy = (uint8_t *)malloc(g_img_mem_lru[i].bytes);
+            if (!copy) return false;
+            memcpy(copy, g_img_mem_lru[i].rgba, g_img_mem_lru[i].bytes);
+            *out_rgba = copy;
+            *out_w    = g_img_mem_lru[i].w;
+            *out_h    = g_img_mem_lru[i].h;
+            *out_acc  = g_img_mem_lru[i].accent;
+            return true;
+        }
+    }
+    return false;
+}
+
+static void ig_img_mem_store_locked_(const char *url, const uint8_t *rgba, uint32_t w, uint32_t h,
+                                     ig_rgba_t acc) {
+    if (!url || !url[0] || !rgba || w == 0u || h == 0u) return;
+    if (strlen(url) >= sizeof(g_img_mem_lru[0].url)) return;
+    size_t bytes = (size_t)w * (size_t)h * 4u;
+    if (bytes == 0u || bytes > IG_IMG_MEM_MAX_ENTRY) return;
+    int slot = -1;
+    for (uint32_t i = 0u; i < IG_IMG_MEM_LRU_CAP; i++) {
+        if (g_img_mem_lru[i].used && strcmp(g_img_mem_lru[i].url, url) == 0) { slot = (int)i; break; }
+        if (!g_img_mem_lru[i].used && slot < 0) slot = (int)i;
+    }
+    while (g_img_mem_bytes + bytes > IG_IMG_MEM_MAX_TOTAL || slot < 0) {
+        uint32_t oldest = UINT32_MAX;
+        int victim = -1;
+        for (uint32_t i = 0u; i < IG_IMG_MEM_LRU_CAP; i++) {
+            if (g_img_mem_lru[i].used && g_img_mem_lru[i].lru < oldest) {
+                oldest = g_img_mem_lru[i].lru;
+                victim = (int)i;
+            }
+        }
+        if (victim < 0) break;
+        free(g_img_mem_lru[victim].rgba);
+        g_img_mem_bytes -= g_img_mem_lru[victim].bytes;
+        memset(&g_img_mem_lru[victim], 0, sizeof(g_img_mem_lru[victim]));
+        if (slot < 0) slot = victim;
+    }
+    if (slot < 0) return;
+    uint8_t *copy = (uint8_t *)malloc(bytes);
+    if (!copy) return;
+    memcpy(copy, rgba, bytes);
+    if (g_img_mem_lru[slot].used) {
+        free(g_img_mem_lru[slot].rgba);
+        g_img_mem_bytes -= g_img_mem_lru[slot].bytes;
+    }
+    snprintf(g_img_mem_lru[slot].url, sizeof(g_img_mem_lru[slot].url), "%s", url);
+    g_img_mem_lru[slot].rgba   = copy;
+    g_img_mem_lru[slot].w      = w;
+    g_img_mem_lru[slot].h      = h;
+    g_img_mem_lru[slot].bytes  = bytes;
+    g_img_mem_lru[slot].accent = acc;
+    g_img_mem_lru[slot].lru    = ++g_img_mem_clock;
+    g_img_mem_lru[slot].used   = true;
+    g_img_mem_bytes += bytes;
+}
+
 static void ig_img_deliver_ui_cb_(ig_ctx_t *ctx, void *payload, void *ud) {
     (void)ud;
     uint32_t id = (uint32_t)(uintptr_t)payload;
@@ -1170,6 +1254,9 @@ static void *ig_img_worker_main_(void *arg) {
         ig_rgba_t acc = dec_ok ? ig_image_extract_accent(rgba, w, h) : (ig_rgba_t){0};
 
         pthread_mutex_lock(&g_img_mu);
+        if (dec_ok && rgba && url_copy[0]) {
+            ig_img_mem_store_locked_(url_copy, rgba, w, h, acc);
+        }
         j = ig_img_job_resolve_locked_(id);
         if (!j) {
             free(rgba);
@@ -1214,6 +1301,25 @@ static void ig_img_ensure_workers_locked_(void) {
 bool ig_image_load_url_async(ig_ctx_t *ctx, const char *url, uint32_t flags,
                               ig_image_load_cb_t cb, void *ud) {
     if (!ctx || !url || !url[0]) return false;
+
+    /* 0. Fast-path in-memory decoded RGBA LRU hit (0ms synchronous delivery, zero disk/network/decode!) */
+    {
+        uint8_t *cached_rgba = NULL;
+        uint32_t cw = 0u, ch = 0u;
+        ig_rgba_t cacc = { 0 };
+        pthread_mutex_lock(&g_img_mu);
+        bool hit = ig_img_mem_lookup_locked_(url, &cached_rgba, &cw, &ch, &cacc);
+        pthread_mutex_unlock(&g_img_mu);
+        if (hit && cached_rgba) {
+            ig_image_t img = ig_image_create_rgba8(ctx, cached_rgba, cw, ch, flags);
+            free(cached_rgba);
+            if (!ig_image_is_null(img)) {
+                ig_img_record_accent_(img, cacc);
+                if (cb) cb(ctx, img, cw, ch, true, ud);
+                return true;
+            }
+        }
+    }
 
     const ig_backend_vtable_t *vt = ig_ctx_backend(ctx);
     bool is_live  = (vt && vt->wake != NULL);

@@ -423,6 +423,18 @@ fn fs_main(in : VsOut) -> @location(0) vec4<f32> {
         let uv_n = in.v_local / max(in.v_size, vec2<f32>(1.0, 1.0));
         let t = clamp(length((uv_n - vec2<f32>(0.5, 0.5)) * 2.0), 0.0, 1.0);
         fill_srgb = evalGradient(q, t);
+    } else if (bg_kind == 4) {
+        fill_srgb = q.fill_rgba;
+        if (q.params.w >= -0.001) {
+            let sc = max(q.extra1.z, 1.0);
+            let diag = (in.v_world_px.x * 0.927 + in.v_world_px.y * 0.375) / (520.0 * sc);
+            let wave = fract(diag - q.params.w);
+            var band = smoothstep(0.28, 0.0, abs(wave - 0.5));
+            band = band * band * (3.0 - 2.0 * band);
+            let base_luma = dot(fill_srgb.rgb, vec3<f32>(0.2126, 0.7152, 0.0722));
+            let amp = select(0.48, 0.14, base_luma < 0.45);
+            fill_srgb = vec4<f32>(mix(fill_srgb.rgb, vec3<f32>(1.0), band * amp), fill_srgb.a);
+        }
     }
 
     let rim_srgb_in = q.extra1.x;

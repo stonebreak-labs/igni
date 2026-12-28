@@ -10,7 +10,8 @@ Never write throwaway Python, Node, Playwright, or multi-PNG bash loops. Use `ig
 ## 1. One-Shot Mechanical + Visual Gate (`igni check` — TOON Default, `--json` Opt-In)
 ```bash
 # Works on project dirs, .c files, binaries, OR hot-reload .so modules (--bare stage):
-# Chains build + lint --strict-hygiene + verify --stress-text + igni audit --explore --dynamic-gate
+# Chains build + lint --strict-hygiene (incl. SIGNAL_EFFECT_CYCLE, TICK_OR_FRAME_REMOUNT, ALLOC_IN_HOT_CALLBACK, OPAQUE_HOVER_ALPHA_MISMATCH)
+# + verify --stress-text + igni audit --explore --dynamic-gate (incl. INFINITE_EFFECT_LOOP, IDLE_WAKEUP_STORM, HOVER_THRASH, HOVER_FLASH_DEFECT, SCROLL_LAYOUT_THRASH, TAB_SWITCH_THRASH)
 # + auto-discovered refs/<app> 3-column [Reference | Current | Diff] parity (--no-ref to opt out)
 # + always-on contact_sheet.png (and optional --backdrop <png> frosted-overlay compositing):
 igni check <app-dir|bin|mod.so> --stress-text [--backdrop bg.png] [--screenshots-dir /tmp/chk]
@@ -23,7 +24,8 @@ igni check <app-dir|bin|mod.so> --stress-text [--backdrop bg.png] [--screenshots
 igni workbench <app-or-entry.c> [-I <dir>] --detach   # add --bare for chrome-free guest .so hosting
 
 # 1-call live troubleshooting journey (auto-connects to /tmp/igni-workbench.sock; --audit-each audits every mutating step)
-igni ctl --audit-each --cmd "hover-label 'Trigger'; wait 450; screenshot /tmp/h.png; click-label 'Trigger'; wait 120; screenshot /tmp/p.png; diagnose"
+igni ctl --audit-each --cmd "hover-label 'Trigger'; wait 450; screenshot /tmp/h.png; click-label 'Trigger'; wait 120; screenshot /tmp/p.png; perf; diagnose"
+# `perf` / `diagnose` expose live signal_writes, effect_runs, effect_cycle_trips, nodes_created, scopes_disposed & layout_passes.
 # Add --keep-going (-k) to run all steps; if Workbench exits/crashes, <sock>.status reports exact exit reason/signal.
 
 # Review pins, hot-reload, A/B picks & clean shutdown (`ctl --cmd quit` exits 0 on clean user_close)

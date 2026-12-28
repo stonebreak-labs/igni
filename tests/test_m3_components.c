@@ -6524,6 +6524,177 @@ static void test_v05_popover_escape_yields_to_child_unwind(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    int parent_clicks;
+    int child_clicks;
+    int wheel_sum;
+    int esc_order[4];
+    int esc_n;
+    bool esc1_consume;
+    bool esc2_consume;
+} v05_craft_st_t;
+
+static void v05_craft_parent_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((v05_craft_st_t *)ud)->parent_clicks++;
+}
+
+static void v05_craft_child_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    ((v05_craft_st_t *)ud)->child_clicks++;
+}
+
+static void v05_craft_wheel_step(ig_ctx_t *ctx, int32_t step, uint32_t mods, void *ud) {
+    (void)ctx; (void)mods;
+    ((v05_craft_st_t *)ud)->wheel_sum += step;
+}
+
+static bool v05_craft_esc1(ig_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    v05_craft_st_t *st = (v05_craft_st_t *)ud;
+    if (!st->esc1_consume) return false;
+    if (st->esc_n < 4) st->esc_order[st->esc_n++] = 1;
+    st->esc1_consume = false;
+    return true;
+}
+
+static bool v05_craft_esc2(ig_ctx_t *ctx, void *ud) {
+    (void)ctx;
+    v05_craft_st_t *st = (v05_craft_st_t *)ud;
+    if (!st->esc2_consume) return false;
+    if (st->esc_n < 4) st->esc_order[st->esc_n++] = 2;
+    st->esc2_consume = false;
+    return true;
+}
+
+static void test_v05_native_craft_hover_motion_and_escape(void) {
+    /* 1. Premultiplied alpha mix prevents mid-transition grey RGB spike */
+    ig_rgba_t dark_card = { 0.08f, 0.09f, 0.11f, 0.86f };
+    ig_rgba_t white_hov = { 1.00f, 1.00f, 1.00f, 0.075f };
+    ig_rgba_t mid = ig_rgba_mix_premul(dark_card, white_hov, 0.5f);
+    CHECK(mid.r < 0.28f && mid.g < 0.28f && mid.b < 0.30f,
+          "v05-craft: ig_rgba_mix_premul stays dark without grey RGB spike");
+
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "CraftTest", 800.0f, 600.0f, 1.0f);
+    v05_craft_st_t st;
+    memset(&st, 0, sizeof(st));
+    st.esc1_consume = true;
+    st.esc2_consume = true;
+
+    ig_node_t card = IG_NODE_NULL, rev_btn = IG_NODE_NULL, stop_btn = IG_NODE_NULL, anchor = IG_NODE_NULL;
+    ig_sig_t pop_open = ig_sig_bool(ctx, false);
+
+    ig_scope_t esc_sc = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, esc_sc);
+    ig_on_escape(ctx, win, v05_craft_esc1, &st);
+    ig_scope_pop(ctx);
+
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        ig_node_t col = ig_build_box(ctx, &(const ig_box_t){
+            .dir = IG_DIR_COL, .gap = ig_px(12.0f),
+        });
+        ig_builder_push(ctx, col);
+
+        card = ig_build_box(ctx, &(const ig_box_t){
+            .w = ig_px(240.0f), .h = ig_px(96.0f),
+            .bg_tok = IG_TOK_SURFACE_CARD,
+            .hover_bg_tok = IG_TOK_SURFACE_HOVER,
+            .hover_lift_px = 2.0f,
+            .press_scale = 0.97f,
+            .enter_trans = IG_TRANS_FADE_UP,
+            .on_click = v05_craft_parent_click,
+            .on_wheel_step = v05_craft_wheel_step,
+            .ud = &st,
+        });
+        ig_builder_push(ctx, card);
+        rev_btn = ig_build_box(ctx, &(const ig_box_t){
+            .w = ig_px(40.0f), .h = ig_px(40.0f),
+            .show_on_parent_hover = true,
+            .bg_tok = IG_TOK_ACCENT,
+        });
+        stop_btn = ig_build_button(ctx, &(const ig_btn_t){
+            .label = "RowAction",
+            .on_click = v05_craft_child_click,
+            .ud = &st,
+            .stop_click_propagation = true,
+        });
+        ig_builder_pop(ctx);
+
+        anchor = ig_build_button(ctx, &(const ig_btn_t){ .label = "OpenPop" });
+        ig_node_t pop = ig_build_popover(ctx, &(const ig_popover_t){
+            .anchor = anchor, .open = pop_open, .w = ig_px(260.0f), .h = ig_px(120.0f),
+        });
+        ig_builder_push(ctx, pop);
+        ig_build_text(ctx, "Popover body", NULL);
+        ig_builder_pop(ctx);
+        ig_builder_pop(ctx);
+    }
+
+    ig_layout_solve(ctx, win);
+
+    /* 2. show_on_parent_hover starts with IG_PE_NONE while hidden */
+    CHECK(ig_node_get_style(ctx, rev_btn)->pointer_events == IG_PE_NONE,
+          "v05-craft: show_on_parent_hover child has IG_PE_NONE while hidden");
+
+    /* 3. Hover card: opaque card stays opaque (alpha >= 0.80), lift animates, reveal restores PE_AUTO */
+    ig_rect_t cr = ig_node_rect(ctx, card);
+    ig_input_pointer_move(ctx, win, cr.x + cr.w - 10.0f, cr.y + cr.h * 0.5f, 200u);
+    for (uint64_t t = 224u; t <= 400u; t += 24u) {
+        ig_anim_tick(ctx, t);
+        ig_rgba_t bg = ig_node_get_style(ctx, card)->bg_color;
+        CHECK(bg.a >= 0.80f && bg.r < 0.35f,
+              "v05-craft: opaque card hover stays opaque with 0 grey flash mid-transition");
+    }
+    CHECK(ig_node_get_style(ctx, rev_btn)->pointer_events == IG_PE_AUTO,
+          "v05-craft: show_on_parent_hover restores IG_PE_AUTO on parent hover");
+    CHECK(ig_node_get_style(ctx, card)->transform.ty <= -1.5f,
+          "v05-craft: hover_lift_px lifted card smoothly on GPU transform");
+
+    /* 4. on_wheel_step normalizes wheel sign */
+    ig_input_wheel(ctx, win, cr.x + cr.w - 10.0f, cr.y + cr.h * 0.5f, 0.0f, 36.0f, 410u);
+    ig_input_wheel(ctx, win, cr.x + cr.w - 10.0f, cr.y + cr.h * 0.5f, 0.0f, -12.0f, 420u);
+    CHECK(st.wheel_sum == 0, "v05-craft: on_wheel_step fired +1 and -1 normalized steps");
+
+    /* 5. stop_click_propagation on child button prevents parent card on_click */
+    ig_rect_t sr = ig_node_rect(ctx, stop_btn);
+    ig_input_pointer_move(ctx, win, sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, 430u);
+    ig_input_pointer_down(ctx, win, sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, 0u, 435u);
+    ig_input_pointer_up(ctx, win, sr.x + sr.w * 0.5f, sr.y + sr.h * 0.5f, 0u, 440u);
+    CHECK(st.child_clicks == 1 && st.parent_clicks == 0,
+          "v05-craft: stop_click_propagation kept parent card click at 0");
+
+    /* 6. ig_on_escape LIFO stack unwinds before Popover closes and auto-cleans on scope dispose */
+    ig_sig_set_bool(ctx, pop_open, true);
+    ig_layout_solve(ctx, win);
+    ig_scope_t esc_sc2 = ig_scope_create(ctx, ig_scope_current(ctx));
+    ig_scope_push(ctx, esc_sc2);
+    ig_on_escape(ctx, win, v05_craft_esc2, &st);
+    ig_scope_pop(ctx);
+
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 450u);
+    CHECK(st.esc_n == 1 && st.esc_order[0] == 2 && ig_sig_get_bool(ctx, pop_open),
+          "v05-craft: ig_on_escape unwinds newest handler #2 before Popover closes");
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 460u);
+    CHECK(st.esc_n == 2 && st.esc_order[1] == 1 && ig_sig_get_bool(ctx, pop_open),
+          "v05-craft: ig_on_escape unwinds older handler #1 before Popover closes");
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 470u);
+    CHECK(!ig_sig_get_bool(ctx, pop_open),
+          "v05-craft: unconsumed Escape falls through to close Popover");
+
+    /* Disposed scope auto-unregisters its Escape handler */
+    st.esc1_consume = true;
+    ig_scope_dispose(ctx, esc_sc);
+    ig_scope_dispose(ctx, esc_sc2);
+    ig_sig_set_bool(ctx, pop_open, true);
+    ig_layout_solve(ctx, win);
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 480u);
+    CHECK(st.esc_n == 2 && !ig_sig_get_bool(ctx, pop_open),
+          "v05-craft: disposed scope auto-unregistered Escape handler (0 UAF)");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -6562,6 +6733,7 @@ int main(void) {
     test_v05_hints_ergonomic_and_non_occluding();
     test_v05_tooltip_clears_on_target_unmount();
     test_v05_popover_escape_yields_to_child_unwind();
+    test_v05_native_craft_hover_motion_and_escape();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -473,6 +473,19 @@ void main() {
         vec2 uv_n = v_local / max(v_size, vec2(1.0));
         float t = clamp(length((uv_n - vec2(0.5)) * 2.0), 0.0, 1.0);
         fill_srgb = evalGradient(q, t);
+    } else if (bg_kind == 4) {
+        /* World-space synchronized diagonal specular shimmer wave for skeletons */
+        fill_srgb = q.fill_rgba;
+        if (q.params.w >= -0.001) {
+            float sc = max(q.extra1.z, 1.0);
+            float diag = (v_world_px.x * 0.927 + v_world_px.y * 0.375) / (520.0 * sc);
+            float wave = fract(diag - q.params.w);
+            float band = smoothstep(0.28, 0.0, abs(wave - 0.5));
+            band = band * band * (3.0 - 2.0 * band);
+            float base_luma = dot(fill_srgb.rgb, vec3(0.2126, 0.7152, 0.0722));
+            float amp = (base_luma < 0.45) ? 0.14 : 0.48;
+            fill_srgb.rgb = mix(fill_srgb.rgb, vec3(1.0), band * amp);
+        }
     }
 
     float rim_srgb_in  = q.extra1.x;
