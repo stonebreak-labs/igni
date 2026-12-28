@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "ig_wayland.h"
 #include "ig_linux_os.h"
 #ifndef IG_NO_CTL

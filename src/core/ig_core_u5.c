@@ -1,0 +1,12 @@
+/* Igni Core Unity Shard 5: Menus, Palette, Hints, Inspector, Keymap, VGrid, DataGrid (~7.3k LOC) */
+#include "ig_comp_hovercard.c"
+#include "ig_comp_menus.c"
+#include "ig_comp_palette.c"
+#include "ig_comp_hints.c"
+#include "ig_comp_inspector.c"
+#include "ig_keymap.c"
+#include "ig_collections.c"
+#include "ig_vgrid.c"
+#include "ig_comp_listitem.c"
+#include "ig_datagrid.c"
+#include "ig_resource.c"

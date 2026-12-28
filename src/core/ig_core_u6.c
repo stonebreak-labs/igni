@@ -1,0 +1,11 @@
+/* Igni Core Unity Shard 6: Forms, Pickers, Charts, Agent Engine/UI, Find-in-Page (~7.5k LOC) */
+#include "ig_comp_forms.c"
+#include "ig_comp_number.c"
+#include "ig_comp_datepicker.c"
+#include "ig_comp_menubar.c"
+#include "ig_comp_colorpicker.c"
+#include "ig_comp_avatar.c"
+#include "ig_comp_chart.c"
+#include "ig_agent.c"
+#include "ig_agent_ui.c"
+#include "ig_find.c"

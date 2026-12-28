@@ -1,4 +1,6 @@
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "igni_cmds.h"
 #include "igni_toon.h"
 #include <igni/igni.h>

@@ -1,0 +1,11 @@
+/* Igni Core Unity Shard 2: Audit, Vector, Image, Temporal, Render Plan, Builder, Doc (~7.6k LOC) */
+#include "ig_audit.c"
+#include "ig_a11y_query.c"
+#include "ig_vector.c"
+#include "ig_vector_icons.c"
+#include "ig_image.c"
+#include "ig_temporal.c"
+#include "ig_render_plan.c"
+#include "ig_builder.c"
+#include "ig_interactive.c"
+#include "ig_doc.c"

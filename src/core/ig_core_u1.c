@@ -1,0 +1,12 @@
+/* Igni Core Unity Shard 1: Layout Solvers, Events, Gestures, Anim, Async, A11y (~7.5k LOC) */
+#include "ig_layout_solve.c"
+#include "ig_layout_scroll.c"
+#include "ig_layout_baseline.c"
+#include "ig_layout_sticky.c"
+#include "ig_layout_grid.c"
+#include "ig_layout_fit.c"
+#include "ig_event.c"
+#include "ig_gesture.c"
+#include "ig_anim.c"
+#include "ig_async.c"
+#include "ig_a11y.c"

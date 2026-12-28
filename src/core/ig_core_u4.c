@@ -1,0 +1,13 @@
+/* Igni Core Unity Shard 4: Core Controls, Inputs, TextArea, Sliders, Nav, Lists, Overlays (~7.5k LOC) */
+#include "ig_comp_buttons.c"
+#include "ig_comp_rich.c"
+#include "ig_comp_inputs.c"
+#include "ig_comp_textarea_view.c"
+#include "ig_comp_textarea.c"
+#include "ig_comp_sliders.c"
+#include "ig_comp_nav.c"
+#include "ig_comp_nav_menu.c"
+#include "ig_comp_lists.c"
+#include "ig_comp_tree.c"
+#include "ig_comp_dnd.c"
+#include "ig_comp_overlays.c"
