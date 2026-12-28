@@ -1599,9 +1599,9 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "02",
-                .title     = "Map a Codebase Without Broad Greps (`igni index`)",
-                .body      = "Run `igni index` on a folder to list its source files, routes, shaders, and visible UI labels directly from disk in under 15 ms, with no background daemon or stale cache. Use `outline` to inspect a file's structs, functions, header prototypes, and widgets, or `find` to jump straight to a label or symbol.",
-                .shell_cmd = "igni index my-app && igni index find \"Export\" my-app",
+                .title     = "Static C11 Analysis Without Broad Greps (`igni index`)",
+                .body      = "Run `igni index` on a folder for a zero-daemon map of source files, routes, shaders, and UI labels. Drill in with `outline <file>` (structs, functions, header prototypes, widgets), `refs <sym|.field>` (semantic def/proto/call/callback/field_read/field_write cross-references skipping comments), `callers`/`callees <fn>` (direct calls plus Igni callback registrations), `signals [query]` (creates, reads, writes, and reactive binds), and `includes <file>` (transitive `#include` graph).",
+                .shell_cmd = "igni index my-app && igni index callers on_submit my-app && igni index signals my-app",
             },
             {
                 .num       = "03",
@@ -1627,8 +1627,8 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num       = "05",
                 .title     = "Verify Layout, Contrast & Browser Parity (`igni check`, `igni verify`)",
-                .body      = "Run `igni check` on a source folder, a compiled binary, or a standalone `.so` plugin. In one pass it builds, runs strict lint hygiene, exercises controls and overlays, runs optional `--journey <file.ctl>` motion filmstrips, tests hostile text wrapping (`--stress-text`), and saves a multi-viewport `contact_sheet.png`. Add `--backdrop <png>` to check frosted surfaces over a real wallpaper, `--ref ./refs` for visual regression diffs, or `igni verify --wasm` to verify pixel parity against Chromium and Firefox/Zen.",
-                .shell_cmd = "igni check my-app --stress-text --ref ./refs",
+                .body      = "Run `igni check` on a source folder, a compiled binary, or a standalone `.so` plugin. In one pass it builds, runs strict lint hygiene, exercises controls and overlays, runs optional `--journey <file.ctl>` motion filmstrips, tests hostile text wrapping (`--stress-text`), auto-discovers `refs/<app>` visual regression baselines when present (`--no-ref` to skip), and saves a multi-viewport `contact_sheet.png`. Add `--backdrop <png>` to check frosted surfaces over a real wallpaper, or `igni verify --wasm` to verify pixel parity against Chromium and Firefox/Zen.",
+                .shell_cmd = "igni check my-app --stress-text",
             },
             {
                 .num       = "06",
@@ -1638,20 +1638,18 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num        = "07",
-                .title      = "Turn Recurring Mistakes into Guardrails (`igni learn` & Agent Hooks)",
-                .body       = "When `igni check` or `igni lint` catches a recurring failure, pipe its `--json` output into `igni learn ingest` to track patterns locally, then run `igni learn propose` to draft lint rules or regression tests. If you work with AI coding agents, a short `PreToolUse` hook nudges them to reach for `igni index`, `igni doc`, `igni build`, and `igni check` first instead of broad greps or throwaway browser scripts.",
+                .title      = "Turn Recurring Mistakes into Guardrails (`igni learn` & Lean Agent Hooks)",
+                .body       = "When `igni check` or `igni lint` catches a recurring failure, pipe its `--json` output into `igni learn ingest` to track patterns locally, then run `igni learn propose` to draft lint rules or regression tests. Keep AI coding agent setups simple: put `igni` directly on `PATH`, point agents at the shipped `skills/igni-*` reference cards, and reserve hooks strictly for high-signal build and crash invariants rather than brittle regex command denylists.",
                 .code_title = "hooks/igni_pretool.sh",
                 .code       =
                     "#!/usr/bin/env bash\n"
-                    "# Guide coding agents toward Igni's native index, build, and check commands\n"
+                    "# Keep hooks minimal: enforce structured `igni build` over ad-hoc module build scripts\n"
                     "case \"$TOOL_CMD\" in\n"
-                    "  *\"grep -r\"*|*\"rg \"*|*\"sed -n\"*)\n"
-                    "    echo \"Use 'igni index <dir>', 'outline', or 'find' (< 15 ms) first.\" >&2; exit 2 ;;\n"
-                    "  *\"ctl run\"*\"screenshot\"*)\n"
-                    "    echo \"Use 'igni check <app> --stress-text' (writes contact_sheet.png automatically).\" >&2; exit 2 ;;\n"
-                    "  *playwright*|*puppeteer*|*\"node \"*\".mjs\"*)\n"
-                    "    echo \"Stay native-first: use 'igni check', 'igni ctl', or 'igni verify --wasm'.\" >&2; exit 2 ;;\n"
-                    "esac",
+                    "  *\"make \"*\"-mod\"*)\n"
+                    "    echo \"Use 'igni build <entry.c> --mod -I src -o build/<name>.so' for TOON diagnostics.\" >&2; exit 2 ;;\n"
+                    "esac\n"
+                    "# Record recurring failures from CI or local runs:\n"
+                    "# igni check my-app --json | igni learn ingest - && igni learn propose",
             },
         },
         .gotcha_title = "Tips for Fast Terminal & Agent Loops",

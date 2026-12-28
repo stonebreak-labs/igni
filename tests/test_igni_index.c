@@ -634,12 +634,71 @@ static void test_cli_binaries(void) {
     }
 }
 
+static void test_static_analysis_queries(void) {
+    /* 1. Semantic refs: def, proto, call, field_write vs comments excluded */
+    char *r1_av[] = { "igni", "refs", "ig_win_palette_peek", ".", "--json", NULL };
+    cap_t r1 = run_inproc(5, r1_av);
+    CHECK(r1.rc == 0 && is_valid_json(r1.out), "index refs ig_win_palette_peek valid JSON");
+    CHECK(strstr(r1.out, "\"role\":\"def\"") != NULL &&
+          strstr(r1.out, "\"role\":\"proto\"") != NULL &&
+          strstr(r1.out, "\"role\":\"call\"") != NULL &&
+          strstr(r1.out, "wb_reset_guest_overlays") != NULL,
+          "index refs classifies def, proto, and callers accurately");
+    cap_free(&r1);
+
+    /* 2. Member-only refs (.portal_root) classify field_write & field_read */
+    char *r2_av[] = { "igni", "refs", ".portal_root", "src/core", "--json", NULL };
+    cap_t r2 = run_inproc(5, r2_av);
+    CHECK(r2.rc == 0 && is_valid_json(r2.out), "index refs .portal_root valid JSON");
+    CHECK(strstr(r2.out, "\"role\":\"field_write\"") != NULL &&
+          strstr(r2.out, "\"role\":\"field_read\"") != NULL,
+          "index refs .portal_root distinguishes field_write and field_read");
+    cap_free(&r2);
+
+    /* 3. Call graph: callers catches callback registrations + callees resolves defined functions */
+    char *cg1_av[] = { "igni", "callers", "pal_key_cap", "src/core", "--json", NULL };
+    cap_t cg1 = run_inproc(5, cg1_av);
+    CHECK(cg1.rc == 0 && is_valid_json(cg1.out), "index callers pal_key_cap valid JSON");
+    CHECK(strstr(cg1.out, "\"caller\":\"ig_palette_create\"") != NULL &&
+          strstr(cg1.out, "\"via\":\"callback\"") != NULL,
+          "index callers resolves callback registration (ig_node_on -> pal_key_cap)");
+    cap_free(&cg1);
+
+    char *cg2_av[] = { "igni", "callees", "pal_key_cap", "src/core", "--json", NULL };
+    cap_t cg2 = run_inproc(5, cg2_av);
+    CHECK(cg2.rc == 0 && is_valid_json(cg2.out), "index callees pal_key_cap valid JSON");
+    CHECK(strstr(cg2.out, "\"callee\":\"ig_palette_open\"") != NULL &&
+          strstr(cg2.out, "\"defined\":true") != NULL,
+          "index callees lists project-defined callees");
+    cap_free(&cg2);
+
+    /* 4. Signal dataflow merges .sig bindings with creates/reads/writes */
+    char *sg_av[] = { "igni", "signals", "examples/hello_app", "--json", NULL };
+    cap_t sg = run_inproc(4, sg_av);
+    CHECK(sg.rc == 0 && is_valid_json(sg.out), "index signals examples/hello_app valid JSON");
+    CHECK(strstr(sg.out, "\"signal\":\"s->count\"") != NULL &&
+          strstr(sg.out, "\"signal\":\"s->turbo\"") != NULL &&
+          strstr(sg.out, "\"signal\":\"s->turbo.sig\"") == NULL,
+          "index signals normalizes .sig bindings and tracks count/turbo");
+    cap_free(&sg);
+
+    /* 5. Include graph resolves local & system includes transitively */
+    char *inc_av[] = { "igni", "includes", "tools/igni_index.c", "--json", NULL };
+    cap_t inc = run_inproc(4, inc_av);
+    CHECK(inc.rc == 0 && is_valid_json(inc.out), "index includes tools/igni_index.c valid JSON");
+    CHECK(strstr(inc.out, "\"include\":\"igni_index_analyze.h\",\"system\":false") != NULL &&
+          strstr(inc.out, "\"include\":\"../include/igni/core/ig_version.h\",\"system\":false") != NULL,
+          "index includes resolves transitive local headers");
+    cap_free(&inc);
+}
+
 int main(void) {
     printf("Running test_igni_index...\n");
     test_real_repo_map();
     test_real_repo_outline();
     test_real_repo_find();
     test_edge_cases_and_torture();
+    test_static_analysis_queries();
     test_cli_binaries();
     printf("test_igni_index: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

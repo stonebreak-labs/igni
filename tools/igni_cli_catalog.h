@@ -27,9 +27,9 @@
 #define IG_CLI_COMMANDS(X) \
     /* Everyday Loop (TOON-first default; --json for lossless RFC 8259 JSON) */ \
     X(index, \
-      "index [outline <file>|find <query>] [dir] [--json]", \
-      "Sub-15ms pure-C11 codebase map, .h prototypes, outlines, routes, shaders & UI labels", \
-      "Map files, .h prototypes, outlines, routes & UI labels in <15ms") \
+      "index [outline <file>|find|refs|callers|callees|signals|includes] [args] [--json]", \
+      "Pure-C11 static analysis: map, outlines, semantic refs, call graph, signal dataflow & #include graph", \
+      "Static C11 map, refs, call graph, signal flow & includes") \
     X(init, \
       "init <dir> [--template hello|dashboard|editor] [--blueprint <name>] [--canonical]", \
       "Scaffold a pure-C11 Igni project + standalone Makefile (<igni/short.h> default, 5 blueprints)", \

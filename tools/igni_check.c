@@ -813,11 +813,60 @@ static void chk_emit_verdict(const chk_state_t *st, bool all_ok) {
     ig_toon_cap_end(&tcap);
 }
 
+static bool chk_dir_has_png(const char *dir) {
+    DIR *dp = opendir(dir);
+    if (!dp) return false;
+    struct dirent *de;
+    bool found = false;
+    while ((de = readdir(dp)) != NULL) {
+        if (chk_ends_with(de->d_name, ".png")) { found = true; break; }
+    }
+    closedir(dp);
+    return found;
+}
+
+static bool chk_auto_find_ref_dir(const char *target, bool is_dir, char *out, size_t cap) {
+    if (!target || !target[0]) return false;
+    const char *base = strrchr(target, '/');
+    base = base ? (base + 1) : target;
+    char slug[128];
+    snprintf(slug, sizeof(slug), "%s", base);
+    size_t sl = strlen(slug);
+    if (sl > 7u && strcmp(slug + sl - 7u, "_mod.so") == 0) slug[sl - 7u] = '\0';
+    else if (sl > 3u && strcmp(slug + sl - 3u, ".so") == 0) slug[sl - 3u] = '\0';
+    else if (sl > 2u && strcmp(slug + sl - 2u, ".c") == 0) slug[sl - 2u] = '\0';
+    const char *sp = slug;
+    if (strncmp(sp, "ogre-", 5) == 0 || strncmp(sp, "ogre_", 5) == 0) sp += 5;
+    char clean[128];
+    snprintf(clean, sizeof(clean), "%s", sp);
+    sl = strlen(clean);
+    if (sl > 4u && strcmp(clean + sl - 4u, "-dev") == 0) clean[sl - 4u] = '\0';
+    else if (sl > 4u && strcmp(clean + sl - 4u, "_mod") == 0) clean[sl - 4u] = '\0';
+
+    if (clean[0] && strcmp(clean, ".") != 0 && strcmp(clean, "..") != 0) {
+        snprintf(out, cap, "refs/%s", clean);
+        if (chk_dir_has_png(out)) return true;
+    }
+    if (is_dir) {
+        snprintf(out, cap, "%s/refs", target);
+        if (chk_dir_has_png(out)) return true;
+    } else {
+        const char *slash = strrchr(target, '/');
+        if (slash && slash > target) {
+            snprintf(out, cap, "%.*s/refs", (int)(slash - target), target);
+            if (chk_dir_has_png(out)) return true;
+        }
+    }
+    return false;
+}
+
 int igni_cmd_check(int argc, char **argv) {
     chk_state_t st;
     memset(&st, 0, sizeof(st));
     st.max_diff_mae = 0.25;
     st.dynamic_gate = true;
+    bool no_ref = false;
+    char auto_ref_buf[512] = "";
     st.build_ok = st.lint_ok = st.verify_ok = st.audit_ok = st.ref_ok = st.wasm_ok = st.journey_ok = true;
     st.wasm_skip = st.journey_skip = true;
 
@@ -846,6 +895,7 @@ int igni_cmd_check(int argc, char **argv) {
         else if (strcmp(argv[i], "--ref-sheet") == 0 && i + 1 < argc)         st.ref_sheet = argv[++i];
         else if (strcmp(argv[i], "--sdk") == 0 && i + 1 < argc)               st.sdk_dir = argv[++i];
         else if (strcmp(argv[i], "--ref") == 0 && i + 1 < argc)               st.ref_path = argv[++i];
+        else if (strcmp(argv[i], "--no-ref") == 0)                            no_ref = true;
         else if (strcmp(argv[i], "--max-diff-mae") == 0 && i + 1 < argc) {
             st.max_diff_mae = ig_tool_strtod(argv[++i], NULL);
             if (st.max_diff_mae < 0.0) st.max_diff_mae = 0.0;
@@ -892,6 +942,10 @@ int igni_cmd_check(int argc, char **argv) {
         st.app_args[2] = "--module";
         st.app_args[3] = st.target;
         st.app_argc   += 4;
+    }
+
+    if (!st.ref_path && !no_ref && chk_auto_find_ref_dir(st.target, st.is_dir, auto_ref_buf, sizeof(auto_ref_buf))) {
+        st.ref_path = auto_ref_buf;
     }
 
     ssize_t slen = readlink("/proc/self/exe", st.self_exe, sizeof(st.self_exe) - 1u);

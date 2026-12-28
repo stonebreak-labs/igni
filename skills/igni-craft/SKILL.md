@@ -7,18 +7,23 @@ description: Core Igni pure-C11 workflow (igni index -> build/workbench -> check
 
 ## 1. 3-Command Agent Loop (TOON Default across All 15 Commands; `--json` Opt-In)
 ```bash
-# 1. Orient (< 15 ms index with .h prototypes; < 3 ms batched C11 struct/enum/callback docs & auto-generated short ref)
-./bin/igni index <subdir>                        # + outline <file.c> / find <query>
-./bin/igni doc short                             # auto-generated <igni/short.h> macro & field cheat-sheet
-./bin/igni doc show ig_box_t ig_popover_t ig_align_t ig_ev_fn
-./bin/igni schema --compact
+# 1. Orient (real pure-C11 static analysis + < 3 ms batched C11 struct/enum/callback docs)
+igni index <subdir>                              # project map, routes & shaders
+igni index outline <file.c>                      # file TOC (types, fns, widgets)
+igni index refs <sym|.field> [dir]               # semantic cross-refs (def/proto/call/callback/field_read/field_write)
+igni index callers <fn> [dir] [--depth N]        # direct & callback call graph (also `callees`)
+igni index signals [query] [dir]                 # reactive signal creates/reads/writes/binds
+igni index includes <file|dir> [--depth N]       # transitive #include graph
+igni doc short                                   # auto-generated <igni/short.h> macro & field cheat-sheet
+igni doc show ig_box_t ig_popover_t ig_align_t ig_ev_fn
+igni schema --compact
 
 # 2. Build & Hot-Reload (< 1 s -O0; auto #include "..." multi-TU across -I dirs & structured TOON diagnostics)
-./bin/igni build <app-or-entry.c> [--mod | --wasm | --release] [--strict] [-I <inc_dir>] [-l <lib>] [-o <out>]
-./bin/igni workbench <app-or-entry.c> [-I <inc_dir>] --detach   # live hot-reload; troubleshoot via `igni ctl --cmd "..."`
+igni build <app-or-entry.c> [--mod | --wasm | --release] [--strict] [-I <inc_dir>] [-l <lib>] [-o <out>]
+igni workbench <app-or-entry.c> [-I <inc_dir>] --detach   # live hot-reload; troubleshoot via `igni ctl --cmd "..."`
 
-# 3. Verify in 1 Shot (dir, bin, or .so; always writes contact_sheet.png + --strict-hygiene + optional --journey)
-./bin/igni check <app-or-mod.so> --stress-text [--journey refs/<app>/journey.ctl] [--backdrop <png>] [--ref refs/<dir>]
+# 3. Verify in 1 Shot (dir, bin, or .so; auto-discovers refs/<app>, writes contact_sheet.png + --strict-hygiene)
+igni check <app-or-mod.so> --stress-text [--journey refs/<app>/journey.ctl] [--backdrop <png>] [--no-ref]
 ```
 
 ## 2. Canonical Retained `<igni/short.h>` Module (Mount-Once, Zero Tick Remounts)

@@ -543,12 +543,12 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  \"cli_flags\": [\"--size WxH\", \"--font-size N\", \"--zoom F\", \"--reduced-motion\", \"--dark\", \"--light\", \"--theme dark|light\", \"--dpi S\", \"--route HASH\", \"--headless\", \"--audit-json\", \"--dump-tree\", \"--trace-json\", \"--render-png PATH\", \"--ctl-sock PATH\"],\n"
     "  \"tool_count\": 15,\n"
     "  \"tools\": [\n"
-    "    {\"name\": \"igni index\", \"summary\": \"Sub-15ms pure-C11 codebase map, outline, route, shader & UI-label lookup (index [dir], outline <file>, find <query>, --json)\"},\n"
+    "    {\"name\": \"igni index\", \"summary\": \"Pure-C11 static analysis: map, outline, find, semantic refs (def/proto/call/callback/field_read/field_write), direct+callback callers/callees, reactive signal dataflow & transitive #include graphs (--json)\"},\n"
     "    {\"name\": \"igni init\", \"summary\": \"Pure-.c project scaffolder (<igni/short.h> by default, --canonical, --template hello|dashboard|editor, --blueprint ide-inspector|media-shader|utility-popout|data-saas|ai-workstation)\"},\n"
     "    {\"name\": \"igni build\", \"summary\": \"Sub-second -O0 pure-C11 incremental builder for native, --release, --mod (.so, atomic rename), and --wasm targets with -I/-l/--strict, multi-TU #include discovery, structured TOON diagnostics, auto shaders/*.frag & WASM chunks/*.c splitting\"},\n"
     "    {\"name\": \"igni run\", \"summary\": \"Incrementally build via igni build and directly execute native binary or serve --wasm on localhost\"},\n"
     "    {\"name\": \"igni workbench\", \"summary\": \"Zero-config live hot-reload co-development studio (<2ms .so reloads, two-scope state_scope/mod_scope isolation, --bare, --live, --detach, -I/-l forwarding, --shader live GLSL 450 playground, inotify auto-rebuild, Element Inspector, pins, A/B review & <sock>.status telemetry)\"},\n"
-    "    {\"name\": \"igni check\", \"summary\": \"One-command gate for dirs/bins/.so chaining igni build + igni lint (--strict-hygiene) + igni verify (--stress-text) + 1152ms dynamic live-tick/chaos/shader-jitter gates + --journey <file.ctl> + igni audit --explore + --ref 3-col visual diff + always-on Contact-Sheet PNG\"},\n"
+    "    {\"name\": \"igni check\", \"summary\": \"One-command gate for dirs/bins/.so chaining igni build + igni lint (--strict-hygiene) + igni verify (--stress-text) + 1152ms dynamic live-tick/chaos/shader-jitter gates + --journey <file.ctl> + igni audit --explore + auto-discovered refs/<app> (--ref/--no-ref) 3-col visual diff + always-on Contact-Sheet PNG\"},\n"
     "    {\"name\": \"igni lint\", \"summary\": \"Token-aware multi-line C11 static design-system, deep 2-hop call-graph anti-off-road (RAW_BOX_SLIDER, VECTOR_RAW_PX_STROKE, MANUAL_HOVER_BOILERPLATE, COARSE_REACTIVE_SLOT, DEMO_MODE_BYPASS, UNDEBOUNCED_RPC, SYNC_IO_UI_THREAD), hygiene (--strict-hygiene) & core-isolation linter (--json)\"},\n"
     "    {\"name\": \"igni shader\", \"summary\": \"Single-source GLSL 450 fragment shader scaffolder, portable-subset linter (SH001..SH011 including anti-phase-jump checks), WGSL/WebGL2/SPIR-V transpiler, minifier & DEFLATE C11 header packer (init, check, compile, --json)\"},\n"
     "    {\"name\": \"igni verify\", \"summary\": \"Parallel multi-core matrix auditor across views x viewports x fractional DPI (--dpi) x fonts x themes (--wcag-200, --stress-text, --json) plus pure-C11 Native-vs-Browser mechanical parity gate (--wasm <site_dir>, --routes, --browser auto|chromium|zen|all, --settled-hash, --max-rect-delta, --max-mae, --max-region-mae, --no-zoom-out, --require-webgpu, --require-zen)\"},\n"
@@ -1112,9 +1112,14 @@ static const char *const k_igni_init_templates[IG_INIT_TMPL_COUNT] = {
     "  --max-fn-lines N    Function line limit (default: 220)\n",
     /* [26] igni index --help */
     "Usage:\n"
-    "  igni index [dir] [--json] [--max-lines <N>]           Project map, routes & shaders\n"
-    "  igni index outline <file> [--json]                    File TOC (types, fns, prototypes, widgets)\n"
-    "  igni index find <query> [dir] [--json] [--limit <N>]  Symbol, route & UI-label lookup\n",
+    "  igni index [dir] [--json] [--max-lines <N>]                    Project map, routes & shaders\n"
+    "  igni index outline <file> [--json]                             File TOC (types, fns, prototypes, widgets)\n"
+    "  igni index find <query> [dir] [--json] [--limit <N>]           Symbol, route & UI-label lookup\n"
+    "  igni index refs <sym|.field|\"str\"> [dir] [--limit <N>] [--json] Semantic cross-references\n"
+    "  igni index callers <fn> [dir] [--depth <N>] [--limit <N>] [--json] Direct & callback callers\n"
+    "  igni index callees <fn> [dir] [--depth <N>] [--limit <N>] [--json] Direct & callback callees\n"
+    "  igni index signals [query] [dir] [--limit <N>] [--json]        Reactive signal dataflow\n"
+    "  igni index includes <file|dir> [--depth <N>] [--json]          #include dependency graph\n",
     /* [27] igni doc --help */
     "Usage:\n"
     "  igni doc short [--json]     Auto-generated <igni/short.h> macro & field cheat-sheet\n"

@@ -27,7 +27,7 @@
 
 Use `./bin/igni` for all apps (TOON-first compact default across all 15 commands; pass `--json` when lossless JSON is needed):
 ```bash
-./bin/igni index <subdir>                                     # + outline <file.c> / find <query> (incl. .h prototypes)
+./bin/igni index <subdir>                                     # + outline|find|refs|callers|callees|signals|includes
 ./bin/igni doc <type_or_sym> [...]                            # batched < 3 ms C11 struct/enum/callback & widget docs
 ./bin/igni build <app> [--mod | --wasm | --release]           # auto-discovers #include "..." companion TUs
 ./bin/igni workbench <app> --live [--bare]                    # or --detach + igni ctl diagnose
@@ -56,5 +56,5 @@ Build orchestration lives in pure C11 (`build.c` + `tools/build_*.h`, invoked vi
   `make update-api-docs && make studio-sdk && make all tools musl-tools wasm-sdk-objs site-data`
 - **Dynamic Benchmarks & Hard Caps (never hand-edit numbers or raise caps unilaterally):**
   - `make update-benchmarks` (`tools/gen_benchmarks.c` → `site_benchmarks_data.h`), followed by `make site-data && ./bin/igni build examples/flagship_site --wasm --release --out site/igni_site.wasm` (`make update-benchmarks-ci` in CI).
-  - `make bench-tools` (10 CLI latency budgets) & `make bench-m1` (`< 25 ms` 100k mount, `< 120 ns` paint-only update, `<= 8` dirty-subtree visits, `< 25 µs/frame` 100k vscroll, `64 B`/`40 B` hot slabs). Halt and escalate to the user before raising any `*_MAX_BYTES`/perf cap.
+  - `make bench-tools` (12 CLI latency budgets) & `make bench-m1` (`< 25 ms` 100k mount, `< 120 ns` paint-only update, `<= 8` dirty-subtree visits, `< 25 µs/frame` 100k vscroll, `64 B`/`40 B` hot slabs). Halt and escalate to the user before raising any `*_MAX_BYTES`/perf cap.
 - **Core Shaders & Release:** Internal optical passes (`ui_sdf`, `ui_vector`, `ui_blur`, `ui_shader.vert`) stay synced across Vulkan (`make shaders`), `shaders/webgpu/*.wgsl`, and `shaders/webgl2/*`. Never `git push` or tag without explicit user approval.

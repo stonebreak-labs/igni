@@ -213,6 +213,8 @@ int main(int argc, char **argv) {
     };
     char *schema_argv[] = { "./bin/igni", "schema", "--compact", NULL };
     char *doc_argv[]    = { "./bin/igni", "doc", "list", "--json", NULL };
+    char *idx_refs_av[] = { "./bin/igni", "index", "refs", "ig_win_palette_peek", "src", NULL };
+    char *idx_cg_av[]   = { "./bin/igni", "index", "callers", "ig_palette_open", "src/core", NULL };
     char *doctor_argv[] = { "./bin/igni", "doctor", "--wasm", "site", NULL };
     char *v20_argv[] = {
         "./bin/igni", "verify", "--bin", "./bin/igni-site",
@@ -251,11 +253,13 @@ int main(int argc, char **argv) {
                         has_exe_in_path("chromium-browser");
     bool has_site_wasm = (access("./site/igni_site.wasm", R_OK) == 0);
 
-    bench_row_t rows[10];
+    bench_row_t rows[12];
     int n = 0;
     rows[n++] = measure_cmd("igni lint (41 files)",              lint_argv,      50.0);
     rows[n++] = measure_cmd("igni schema --compact",             schema_argv,    50.0);
     rows[n++] = measure_cmd("igni doc list --json",              doc_argv,       50.0);
+    rows[n++] = measure_cmd("igni index refs (src/)",            idx_refs_av,    35.0);
+    rows[n++] = measure_cmd("igni index callers (src/core)",     idx_cg_av,      50.0);
     rows[n++] = measure_cmd("igni doctor --wasm site",           doctor_argv,   200.0);
     rows[n++] = measure_ctl_roundtrip(50.0);
     rows[n++] = measure_cmd("igni verify (20-case site)",        v20_argv,     3000.0);

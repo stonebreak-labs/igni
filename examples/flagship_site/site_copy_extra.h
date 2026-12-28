@@ -248,7 +248,7 @@ static const char *const k_sc_bench_copy[15] = {
     /* 1: toolchain intro */
     "One " IG_BENCH_IGNI_MUSL_STR " static C11 binary (igni) packs all " IG_BENCH_TOOL_COUNT_STR
     " subcommands \xE2\x80\x94 replacing hundreds of megabytes of indexers, bundlers, Playwright, Storybook, and axe-core with "
-    "igni index (< 15 ms), igni build (< 1 s), igni workbench --live (< 2 ms .so swap), and 1-command igni check --stress-text straight on native metal.",
+    "igni index (pure-C11 static refs, call graphs & signal flow), igni build (< 1 s), igni workbench --live (< 2 ms .so swap), and 1-command igni check --stress-text straight on native metal.",
     /* 2: toolchain footnote */
     "Igni CLI timings are measured live on Linux x86_64 (" IG_BENCH_DATE_UTC "). "
     "Typical Stack ranges reflect standard ecosystem times for Playwright, ESLint, Vite, Storybook, and Cargo.",
@@ -286,8 +286,8 @@ static const char *const k_sc_bench_copy[15] = {
 
 static const site_title_body_t k_sc_home_cli_loops[3] = {
     {
-        "Blueprints & Instant Indexing",
-        "`igni init --blueprint` scaffolds ready-to-run `<igni/short.h>` apps, while `igni index` maps source files, routes, shaders, and UI labels straight from disk in under 15 ms.",
+        "Blueprints & Static C11 Analysis",
+        "`igni init --blueprint` scaffolds ready-to-run `<igni/short.h>` apps, while `igni index` runs single-pass C11 static analysis (`map`, `outline`, `refs`, `callers`/`callees`, `signals`, `includes`) straight from disk with zero daemon.",
     },
     {
         "Fast Builds & Detached Studio",
@@ -295,7 +295,7 @@ static const site_title_body_t k_sc_home_cli_loops[3] = {
     },
     {
         "One-Command Verification",
-        "`igni check` runs build, strict lint, hostile text wrapping, live-tick click stability, `--ref` visual diffs, and multi-route WCAG audits in one pass, returning compact TOON (`--json` opt-in) and a single contact sheet.",
+        "`igni check` runs build, strict lint, hostile text wrapping, live-tick click stability, auto-discovered `refs/<app>` visual diffs, and multi-route WCAG audits in one pass, returning compact TOON (`--json` opt-in) and a single contact sheet.",
     },
 };
 
@@ -315,9 +315,9 @@ static const char *const k_sc_home_copy[36] = {
     " binary \xE2\x80\x94 replacing separate indexers, bundlers, Storybook, linters, Playwright, and axe-core with zero Node and zero Python. "
     "Index projects in milliseconds, build and hot-reload views in place, and verify every route and overlay in one command.",
     /* 4: Quickstart shell snippet */
-    "igni init my_app --blueprint ide-inspector && igni index my_app --json\n"
-    "igni workbench my_app --detach --json\n"
-    "igni check my_app --stress-text --screenshots-dir /tmp/chk --json",
+    "igni init my_app --blueprint ide-inspector && igni index my_app\n"
+    "igni index signals my_app && igni workbench my_app --detach\n"
+    "igni check my_app --stress-text --screenshots-dir /tmp/chk",
     /* 5: Craft section intro */
     "Every surface, glyph, and signal update is built from first principles for 144 Hz clarity on desktop and browser GPUs alike.",
     /* 6: Craft card 1 */
@@ -327,8 +327,8 @@ static const char *const k_sc_home_copy[36] = {
     /* 8: Craft card 3 */
     "Views mount once into flat C arrays. Updating a color, slider, opacity, or theme touches only the bound leaf node and skips layout completely, while closing a view frees its entire scope in one sweep.",
     /* 9: AI agents card subtext */
-    "All " IG_BENCH_TOOL_COUNT_STR " igni commands return structured JSON offline in milliseconds and ship with "
-    IG_BENCH_SKILL_COUNT_STR " built-in Agent Skills \xE2\x80\x94 so coding agents write accessible, zero-overflow UI and verify every route in Workbench or CI without guessing.",
+    "All " IG_BENCH_TOOL_COUNT_STR " igni commands return compact TOON (`--json` opt-in) offline in milliseconds and ship with "
+    IG_BENCH_SKILL_COUNT_STR " built-in Agent Skills \xE2\x80\x94 so coding agents analyze C11 call graphs and signal flow, build cleanly, and verify every route in Workbench or CI without guessing.",
     /* 10..13: Blackhole stage a11y */
     "Jump to Beat 1: Igni footprints in focus",
     "Jump to Beat 2: Native toolkits GPUI and Qt 6",
@@ -364,17 +364,17 @@ static const char *const k_sc_home_copy[36] = {
 /* ==================== 7. Docs Demos, Icon Names & Music Player Lyrics ==================== */
 
 static const char *const k_sc_docs_cmds[4] = {
-    "igni init my_app --blueprint ide-inspector && igni index my_app",
+    "igni index my_app && igni index refs .portal_root my_app",
     "igni build my_app && igni build my_app --wasm --release",
     "igni workbench my_app --live",
-    "igni check my_app --stress-text --ref ./refs",
+    "igni check my_app --stress-text",
 };
 
 static const char *const k_sc_docs_descs[4] = {
-    "Scaffolds a ready-to-run <igni/short.h> app (with a standalone Makefile) and maps its files, routes, shaders, and UI labels straight from disk in under 15 ms.",
+    "Maps files, routes, and shaders, then runs pure-C11 static analysis (`outline`, `refs`, `callers`/`callees`, `signals`, `includes`) straight from disk with zero daemon.",
     "Compiles native Linux binaries and freestanding WebAssembly in under a second, discovering local C files, compiling shaders, and splitting lazy route chunks automatically.",
     "Opens a native Workbench studio with < 2 ms .so hot-reload, responsive breakpoints, Element Inspector, and side-by-side A/B variant comparison.",
-    "Builds, runs strict lint (" IG_BENCH_LINT_MS_STR "), stress-tests text wrapping, audits routes and overlays, diffs against ./refs, and saves a single contact_sheet.png.",
+    "Builds, runs strict lint (" IG_BENCH_LINT_MS_STR "), stress-tests text wrapping, audits routes and overlays, auto-diffs against refs/<app> when present, and saves a single contact_sheet.png.",
 };
 
 static const char *const k_sc_docs_br[4 * 4] = {
@@ -497,7 +497,7 @@ static const char *const k_sc_cw_copy[52] = {
     "Analytical single-quad erf SDF shadows & inner top rims",
     "Pooled Dual Kawase frosted backdrop blur & 2D vectors",
     "Single-source GLSL 450 shaders -> SPIR-V, WGSL & WebGL2",
-    "igni index: < 15 ms symbol, route & shader mapping",
+    "igni index: pure-C11 static analysis (refs, callers, signals, includes)",
     "igni build: sub-second -O0 native, --mod & --wasm builds",
     "igni workbench --live: < 2 ms .so hot-reload & A/B diffs",
     "igni check --stress-text: 1-shot audit + contact sheet",

@@ -950,30 +950,48 @@ static int run_find(const char *query, const char *root, bool json, uint32_t lim
     return 0;
 }
 
+#include "igni_index_analyze.h"
+
 /* ==================== CLI Entrypoint ==================== */
 
 int igni_cmd_index(int argc, char **argv) {
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "-h") == 0 || strcmp(argv[i], "--help") == 0) {
             printf("Usage:\n"
-                   "  igni index [dir] [--json] [--max-lines <N>]           Project map, routes & shaders\n"
-                   "  igni index outline <file> [--json]                    File TOC (types, fns, widgets)\n"
-                   "  igni index find <query> [dir] [--json] [--limit <N>]  Symbol, route & UI-label lookup\n");
+                   "  igni index [dir] [--json] [--max-lines <N>]                    Project map, routes & shaders\n"
+                   "  igni index outline <file> [--json]                             File TOC (types, fns, widgets)\n"
+                   "  igni index find <query> [dir] [--json] [--limit <N>]           Symbol, route & UI-label lookup\n"
+                   "  igni index refs <sym|.field|\"str\"> [dir] [--limit <N>] [--json] Semantic cross-references\n"
+                   "  igni index callers <fn> [dir] [--depth <N>] [--limit <N>] [--json] Direct & callback callers\n"
+                   "  igni index callees <fn> [dir] [--depth <N>] [--limit <N>] [--json] Direct & callback callees\n"
+                   "  igni index signals [query] [dir] [--limit <N>] [--json]        Reactive signal dataflow\n"
+                   "  igni index includes <file|dir> [--depth <N>] [--json]          #include dependency graph\n");
             return 0;
         }
     }
     int mode = 0, arg_i = 1;
-    if (argc >= 2 && strcmp(argv[1], "outline") == 0) { mode = 1; arg_i = 2; }
-    else if (argc >= 2 && strcmp(argv[1], "find") == 0) { mode = 2; arg_i = 2; }
+    if (argc >= 2) {
+        if (strcmp(argv[1], "outline") == 0)       { mode = 1; arg_i = 2; }
+        else if (strcmp(argv[1], "find") == 0)     { mode = 2; arg_i = 2; }
+        else if (strcmp(argv[1], "refs") == 0)     { mode = 3; arg_i = 2; }
+        else if (strcmp(argv[1], "callers") == 0)  { mode = 4; arg_i = 2; }
+        else if (strcmp(argv[1], "callees") == 0)  { mode = 5; arg_i = 2; }
+        else if (strcmp(argv[1], "signals") == 0)  { mode = 6; arg_i = 2; }
+        else if (strcmp(argv[1], "includes") == 0) { mode = 7; arg_i = 2; }
+    }
     const char *p1 = NULL, *p2 = NULL;
     bool json = false;
-    uint32_t max_lines = 1000u, limit = 40u;
+    uint32_t max_lines = 1000u, limit = 60u, depth = 1u;
+    if (mode == 2) limit = 40u;
+    if (mode == 7) depth = 4u;
     for (int i = arg_i; i < argc; i++) {
         if (strcmp(argv[i], "--json") == 0) json = true;
         else if (mode == 0 && strcmp(argv[i], "--max-lines") == 0 && i + 1 < argc) {
             long v = strtol(argv[++i], NULL, 10); max_lines = (v > 0) ? (uint32_t)v : 1000u;
-        } else if (mode == 2 && strcmp(argv[i], "--limit") == 0 && i + 1 < argc) {
+        } else if (strcmp(argv[i], "--limit") == 0 && i + 1 < argc) {
             long v = strtol(argv[++i], NULL, 10); limit = (v > 0) ? (uint32_t)v : 1u;
+        } else if (strcmp(argv[i], "--depth") == 0 && i + 1 < argc) {
+            long v = strtol(argv[++i], NULL, 10); depth = (v > 0) ? (uint32_t)v : 1u;
         } else if (argv[i][0] == '-') {
             fprintf(stderr, "igni index: unknown option '%s'\n", argv[i]); return 2;
         } else if (!p1) p1 = argv[i];
@@ -981,5 +999,14 @@ int igni_cmd_index(int argc, char **argv) {
     }
     if (mode == 1) { if (!p1) { fprintf(stderr, "igni index outline: missing <file>\n"); return 2; } return run_outline(p1, json); }
     if (mode == 2) { if (!p1) { fprintf(stderr, "igni index find: missing <query>\n"); return 2; } return run_find(p1, p2 ? p2 : ".", json, limit); }
+    if (mode == 3) return run_refs(p1, p2 ? p2 : ".", json, limit);
+    if (mode == 4) return run_callgraph(p1, p2 ? p2 : ".", true, depth, json, limit);
+    if (mode == 5) return run_callgraph(p1, p2 ? p2 : ".", false, depth, json, limit);
+    if (mode == 6) {
+        struct stat st;
+        if (p1 && !p2 && stat(p1, &st) == 0 && S_ISDIR(st.st_mode)) return run_signals(NULL, p1, json, limit);
+        return run_signals(p1, p2 ? p2 : ".", json, limit);
+    }
+    if (mode == 7) return run_includes(p1 ? p1 : ".", depth, json);
     return run_map(p1 ? p1 : ".", json, max_lines);
 }

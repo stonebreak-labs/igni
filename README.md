@@ -32,7 +32,7 @@ SolidJS-style fine-grained signals, scope-owned memory, Flexbox & CSS Grid, and 
   - **Declarative Craft, Custom Components, Keymaps, Motion & Collections:** Flattened `BOX` specs (`0` `.layout`/`.style` nesting), first-class custom `COMPONENT`/`CALL_COMPONENT` & slotted `CONTAINER`/`CALL_CONTAINER` builders (`0` `_ig_ctx` leaks via `VIEW(ctx)`, returning `ig_node_t` with explicit `ig_node_*` decorators & `IG_*_CONST` `.rodata` initializers), declarative `.pos` (`IG_POS_STICKY` pinned scroll headers) / `.inset` / `.aspect_ratio` / `.interactive` / `.show_on_parent_hover` / `.menu_items`, scope-owned `ig_keymap_t` command registry, built-in 144 Hz spring & FLIP transitions, stack-first `ig_sig_fmt` / `ig_tsig_fmt`, 1-line persistent `ig_psig_*`, `IG_FOR_SLICE` + `ig_selection_t` multi-selection, and 100k-card 2D `IG_VGRID`.
   - **Component, Vector & 2D Canvas Ergonomics:** `IG_SLIDER_SLIM` + `.buffered_sig` + user-only `.on_input`/`.on_commit`, 65 built-in 24×24 icons (`IG_STROKE_VIEWBOX` optical hairline floor) + `IG_BTN_CIRCLE` + custom `.on_paint_vec`, `IG_LIST_ITEM`, `IG_INLINE_EDIT`, 64-bit keyed custom-row `IG_DND_LIST` (`Alt+Up`/`Alt+Down`), immediate-inside-retained `IG_CANVAS_2D` + `ig_viewport_2d_t` pan/zoom camera, and dual-texture `u_image` + `u_image_b` custom shaders.
   - **Editorial Typography, Auto LCD/OLED Subpixel, Color Emoji, Wayland IME & Desktop Pacing:** Spacing-locked 4-phase vertical-hinted typography with automatic per-monitor Wayland 3× LCD RGB/BGR subpixel (`dualSrcBlend`) & OLED `0 LSB` grayscale (`ig_theme_set_subpixel_policy`), `IG_ALIGN_BASELINE`, OpenType `.tabular_nums`, `.letter_spacing_em`, `.weight`, opt-in `IG_ARC_TEXT` (`ARC_TEXT`), HarfBuzz multi-font script fallback & RGBA8 Color Emoji atlas, Wayland `zwp_text_input_v3` IME caret anchoring, vblank-locked `wl_surface.frame` pacing, `fit_content_h`/`fit_content_w` auto-sizing popouts, discrete `axis_value120` (`ev->wheel_steps` + `ig_gesture.h`), `IG_KEY_CHAR`, `ev->click_count`, `IG_EV_POINTER_CANCEL`, and opt-in `ig_asset_load.h` SVG + Fontconfig PUA loader.
-  - **TOON-First 15-Command Agent CLI & Dynamic Motion Gates:** Compact TOON output by default across all 15 commands (`--json` lossless opt-in), `< 3 ms` batched C11 struct/enum/callback lookup in `igni doc`, `.h` prototype indexing in `igni index`, zero-config `#include "..."` multi-TU `igni build`, `<igni/short.h>` default + 5 production blueprints (`igni init --blueprint <ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>`), `on_unmount`/`on_destroy` + `--bare` / `--detach` `igni workbench`, `.so`-native `igni check` (`--backdrop <png>`, always-on `contact_sheet.png`, `1152 ms` live-tick remount/click-cancelled gate, `--ref` 3-column visual diff, rendered-pixel shader/vector contrast audit), `.frosted` translucent overlays, anti-off-road `igni lint`, and `igni doctor --wasm <site_dir>` web-shell diagnostics.
+  - **TOON-First 15-Command Agent CLI, Static C11 Analysis & Dynamic Motion Gates:** Compact TOON output by default across all 15 commands (`--json` lossless opt-in), `< 3 ms` batched C11 struct/enum/callback lookup in `igni doc`, real pure-C11 static analysis in `igni index` (`map`, `outline`, `find`, semantic `refs`, direct+callback `callers`/`callees`, reactive `signals`, transitive `includes`), zero-config `#include "..."` multi-TU `igni build`, `<igni/short.h>` default + 5 production blueprints (`igni init --blueprint <ide-inspector|media-shader|utility-popout|data-saas|ai-workstation>`), `on_unmount`/`on_destroy` + `--bare` / `--detach` `igni workbench`, multi-app/popover-scoped command palettes & jump hints, `.so`-native `igni check` (auto-discovered `refs/<app>`, `--backdrop <png>`, always-on `contact_sheet.png`, `1152 ms` live-tick remount/click-cancelled gate, `--ref` 3-column visual diff, rendered-pixel shader/vector contrast audit), `.frosted` translucent overlays, anti-off-road `igni lint`, and `igni doctor --wasm <site_dir>` web-shell diagnostics.
 - **Previously in `v0.4.1`:** Core wrapped-text prewrap cache, `O(log N)` hover URL truncation, lazy browser host JS split (`igni_webgpu.js` / `igni_webgl2.js` / `igni_web_os.js`), zero-flash WASM chunks, and Wayland `ext-session-lock-v1` multi-output session lock.
 - **Previously in `v0.4.0`:** GPU image pipeline & external surfaces (`IG_IMAGE`, `DMA-BUF`/`VkImage`/`GPUExternalTexture`), native OS plumbing & browser ergonomics, reactive `IG_TABLE` & 100k-row `IG_DATA_GRID`, pure-C11 AI/Agent primitives, unified 15-command `igni` CLI, and Guided Workbench Studio (`#/studio`).
 - **Previously in `v0.3.x`:** Wayland `wlr-layer-shell-unstable-v1` + transparent windows, core `Ctrl+F` Find bar (`ig_win_find()`), browser ARIA/clipboard/link ergonomics, single-source GLSL 450 `igni shader`, declarative `IG_ROUTER`, Workbench A/B Review, and multi-route `igni verify --wasm`.
@@ -137,7 +137,7 @@ Additional repo build targets:
 ```bash
 make release          # Stripped native Linux binaries (345 KB Hello, 1.4 MB Site)
 make wasm             # Freestanding clang --target=wasm32 -nostdlib (no Emscripten, no npm)
-make musl-tools       # Static zero-dependency CLI -> bin/musl/igni (625 KB)
+make musl-tools       # Static zero-dependency CLI -> bin/musl/igni (642 KB)
 ```
 
 <a id="ai-agents"></a>
@@ -150,22 +150,23 @@ Start by reading the 5 bundled engineering skills in `skills/`:
 - **[igni-testing](skills/igni-testing/SKILL.md)** — one-command `igni check --stress-text` + Contact-Sheet PNG, `--strict-hygiene`, `verify --dpi`, native `touch-swipe`, `ctl`, Workbench review pins & A/B review, WASM chunk checks
 - **[igni-backends](skills/igni-backends/SKILL.md)** — Thin-Host law, `ig_backend_vtable_t`, GPU capability tiering, porting
 
-All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one unified pure-C11 binary (`bin/igni`, with 14 headless commands in the `625 KB` static zero-dependency `bin/musl/igni` for CI; `workbench` is native Wayland+Vulkan) with compact TOON output by default and lossless `--json` opt-in — zero browser, zero Node, zero Playwright, and zero Python required.
+All 15 indexing, build, live studio, shader compiler, documentation, and verification commands ship inside one unified pure-C11 binary (`bin/igni`, with 14 headless commands in the `642 KB` static zero-dependency `bin/musl/igni` for CI; `workbench` is native Wayland+Vulkan) with compact TOON output by default and lossless `--json` opt-in — zero browser, zero Node, zero Playwright, and zero Python required.
 
 ### Golden 3-Command Agent Loop
 
 ```bash
-# 1. Orient in < 15 ms (TOON default; add --json for lossless JSON)
+# 1. Orient with real pure-C11 static analysis (TOON default; add --json for lossless JSON)
 igni index examples/my-app
-igni index outline examples/my-app/main.c
-igni doc ig_box_spec_t ig_button_spec_t   # batched < 3 ms C11 struct/enum/callback lookup
+igni index refs .portal_root examples/my-app       # semantic def/proto/call/callback/field refs
+igni index callers on_submit examples/my-app       # direct + callback call graph (also `callees`, `signals`, `includes`)
+igni doc ig_box_t ig_button_t                      # batched < 3 ms C11 struct/enum/callback lookup
 
 # 2. Build (< 1 s -O0, auto multi-TU + shaders/*.frag + WASM chunks/*.c) & hot-reload live
 igni build examples/my-app --mod
 igni build examples/my-app --wasm
 igni workbench examples/my-app --live     # or: --detach / --bare for frameless popouts
 
-# 3. Verify in 1 shot + inspect 1 labeled contact_sheet.png (.so-native, optional --backdrop <png>)
+# 3. Verify in 1 shot + inspect 1 labeled contact_sheet.png (.so-native, auto-discovers refs/<app>)
 #    Chains build + lint (--strict-hygiene) + verify (--stress-text) + live-tick stability + audit --explore
 igni check examples/my-app --stress-text --screenshots-dir /tmp/chk
 ```
@@ -175,7 +176,7 @@ igni check examples/my-app --stress-text --screenshots-dir /tmp/chk
 
 | Command | Purpose |
 | :--- | :--- |
-| `igni index [outline <file>\|find <q>] [dir] [--json]` | Sub-15 ms pure-C11 codebase map, file outline, route, shader & UI-label lookup |
+| `igni index [outline\|find\|refs\|callers\|callees\|signals\|includes]` | Pure-C11 static analysis: map, file outline, semantic cross-refs, direct+callback call graph, reactive signal dataflow & transitive `#include` graph |
 | `igni init <dir> [--blueprint <name>\|--template <name>]` | Scaffold a standalone `<igni/short.h>` app (or 5 production blueprints: `ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, `ai-workstation`) |
 | `igni build [path] [--release\|--mod\|--wasm]` | Fast `-O0` native, release, `.so` Workbench module, or auto-chunked freestanding WASM builder |
 | `igni run [path] [--release\|--wasm]` | Incrementally build and launch a native app directly or serve `--wasm` on localhost |
@@ -207,9 +208,9 @@ Measured on **AMD Ryzen 9 8940HX**, Clang `-O3 -flto` release engine, Linux `x86
 | **100,000-Row Virtualized Scroll** | `3.18 µs/frame` | `O(visible)`, `27` row scopes mounted |
 | **Render Plan Compile (243 nodes)** | `7.3 µs` | Cached vectors & layout-time text prewrap |
 | **Headless Core WASM** | `67 KB` (`29 KB` Br) | Freestanding `wasm32`, `-nostdlib` + `wasm-opt` |
-| **Hello App (WASM)** | `202 KB` (`88 KB` Br) | Freestanding `wasm32` (`93 KB` gz; lazy WebGPU host JS + shaders) |
-| **Minimal App / Hello (Native Linux)** | `289 KB` / `345 KB` | Stripped FatLTO `libigni_release.a` + Wayland + Vulkan (`346 KB` consumer `--release`) |
-| **Static `igni` CLI (`musl`)** | `625 KB` | All 14 headless index, build, run, check, dev, shader, audit & test tools (`0` `.so` deps; native `bin/igni` adds `workbench` for 15) |
+| **Hello App (WASM)** | `205.7 KB` (`89 KB` Br) | Freestanding `wasm32` (`95 KB` gz; lazy WebGPU host JS + shaders) |
+| **Minimal App / Hello (Native Linux)** | `289 KB` / `350 KB` | Stripped FatLTO `libigni_release.a` + Wayland + Vulkan (`351 KB` consumer `--release`) |
+| **Static `igni` CLI (`musl`)** | `642 KB` | All 14 headless static-analysis, build, run, check, dev, shader, audit & test tools (`0` `.so` deps; native `bin/igni` adds `workbench` for 15) |
 
 Native Linux binaries dynamically link system Wayland, Vulkan, FreeType, HarfBuzz, Fontconfig, and xkbcommon; WebAssembly builds are freestanding (no Emscripten or libc runtime; browser host JS + shaders add `48 KB` Brotli on WebGPU or `36 KB` Br JS on WebGL2, with `igni_web_os.js` lazy-loaded on demand).
 
