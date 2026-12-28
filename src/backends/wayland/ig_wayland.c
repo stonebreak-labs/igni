@@ -2812,7 +2812,7 @@ void ig_wl_backend_destroy(ig_wl_backend_t *be) {
     if (be->timer_fd  >= 0) close(be->timer_fd);
     if (be->wake_fd   >= 0) close(be->wake_fd);
     if (be->ctl_fd    >= 0) close(be->ctl_fd);
-    if (be->ctl_sock_path[0]) unlink(be->ctl_sock_path);
+    if (be->ctl_sock_path[0] && !be->ctl_sock_keep_on_destroy) unlink(be->ctl_sock_path);
     if (be->xkb_state)  xkb_state_unref(be->xkb_state);
     if (be->xkb_keymap) xkb_keymap_unref(be->xkb_keymap);
     if (be->xkb_ctx)    xkb_context_unref(be->xkb_ctx);
@@ -3783,11 +3783,73 @@ void ig_wl_session_lock_unlock_and_destroy(ig_wl_backend_t *be) {
 
 /* ==================== Agent-Native Control Socket (--ctl-sock) ==================== */
 
-static volatile sig_atomic_t g_wl_sig_stop = 0;
-static void wl_sig_handler(int sig) { (void)sig; g_wl_sig_stop = 1; }
+static volatile sig_atomic_t g_wl_sig_stop    = 0;
+static volatile int          g_wl_sig_wake_fd = -1;
+static char g_wl_last_disconnect[256] = "";
+static void wl_sig_handler(int sig) {
+    (void)sig;
+    g_wl_sig_stop = 1;
+    int fd = g_wl_sig_wake_fd;
+    if (fd >= 0) {
+        uint64_t one = 1u;
+        ssize_t w = write(fd, &one, sizeof(one));
+        (void)w;
+    }
+}
+
+const char *ig_wl_last_disconnect_msg(void) {
+    return g_wl_last_disconnect;
+}
+
+bool ig_wl_sig_stopped(void) {
+    return g_wl_sig_stop != 0;
+}
+
+static void wl_report_disconnect(ig_wl_backend_t *be, const char *where, int saved_errno, short revents);
+static int  wl_dispatch_pending_guarded(ig_wl_backend_t *be);
+
+static void wl_drain_nonblock(ig_wl_backend_t *be) {
+    if (!be || be->headless || !be->dpy || !be->running || be->wl_error_exit || be->in_wl_dispatch) return;
+    if (wl_display_get_error(be->dpy) != 0) {
+        wl_report_disconnect(be, "display error", errno, 0);
+        return;
+    }
+    int wl_fd = wl_display_get_fd(be->dpy);
+    if (wl_fd < 0) return;
+    for (int pass = 0; pass < 4 && be->running; pass++) {
+        while (wl_display_prepare_read(be->dpy) != 0) {
+            if (wl_dispatch_pending_guarded(be) < 0) {
+                wl_report_disconnect(be, "dispatch_pending", errno, 0);
+                return;
+            }
+            if (!be->running) return;
+        }
+        struct pollfd p = { .fd = wl_fd, .events = POLLIN, .revents = 0 };
+        int pr = poll(&p, 1, 0);
+        if (pr > 0 && (p.revents & POLLIN)) {
+            if (wl_display_read_events(be->dpy) < 0) {
+                wl_report_disconnect(be, "read_events", errno, p.revents);
+                return;
+            }
+            if (wl_dispatch_pending_guarded(be) < 0) {
+                wl_report_disconnect(be, "dispatch_pending", errno, p.revents);
+                return;
+            }
+            wl_flush_pending_motion(be);
+            continue;
+        }
+        wl_display_cancel_read(be->dpy);
+        if (pr > 0 && (p.revents & (POLLHUP | POLLERR | POLLNVAL))) {
+            wl_report_disconnect(be, "poll", 0, p.revents);
+        }
+        break;
+    }
+    (void)wl_display_flush(be->dpy);
+}
 
 static void ctl_settle_frame(ig_wl_backend_t *be) {
     if (!be || !be->ctx) return;
+    wl_drain_nonblock(be);
     ig_win_t win = be->primary_win;
     (void)ig_async_drain(be->ctx);
     (void)ig_timers_tick(be->ctx, wl_now_ms(be));
@@ -3800,6 +3862,7 @@ static void ctl_settle_frame(ig_wl_backend_t *be) {
         if (i >= 3 && !had_anim && !still_anim) break;
     }
     wl_sync_cursor(be);
+    wl_drain_nonblock(be);
 }
 
 #ifndef IG_NO_CTL
@@ -5325,10 +5388,10 @@ static void wl_report_disconnect(ig_wl_backend_t *be, const char *where, int sav
         const struct wl_interface *iface = NULL;
         uint32_t obj_id = 0u;
         uint32_t proto_code = wl_display_get_protocol_error(be->dpy, &iface, &obj_id);
-        fprintf(stderr,
-                "[igni wayland] compositor disconnected (wl_err=%d, errno=%d): %s — protocol error %u on %s@%u\n",
-                wl_err, saved_errno, where ? where : "event loop",
-                proto_code, (iface && iface->name) ? iface->name : "unknown", obj_id);
+        snprintf(g_wl_last_disconnect, sizeof(g_wl_last_disconnect),
+                 "compositor disconnected (wl_err=%d, errno=%d): %s — protocol error %u on %s@%u",
+                 wl_err, saved_errno, where ? where : "event loop",
+                 proto_code, (iface && iface->name) ? iface->name : "unknown", obj_id);
     } else {
         int err_code = wl_err ? wl_err : saved_errno;
         const char *reason = err_code ? strerror(err_code)
@@ -5336,10 +5399,12 @@ static void wl_report_disconnect(ig_wl_backend_t *be, const char *where, int sav
                            : ((revents & POLLERR) ? "socket error (POLLERR)"
                            : ((revents & POLLNVAL) ? "invalid fd (POLLNVAL)"
                            : "unexpected socket disconnect")));
-        fprintf(stderr,
-                "[igni wayland] compositor disconnected (wl_err=%d, errno=%d): %s — %s\n",
-                wl_err, saved_errno, where ? where : "event loop", reason);
+        snprintf(g_wl_last_disconnect, sizeof(g_wl_last_disconnect),
+                 "compositor disconnected (wl_err=%d, errno=%d): %s — %s",
+                 wl_err, saved_errno, where ? where : "event loop", reason);
     }
+    fprintf(stderr, "[igni wayland] %s\n", g_wl_last_disconnect);
+    fflush(stderr);
 }
 
 static int wl_dispatch_pending_guarded(ig_wl_backend_t *be) {
@@ -5358,18 +5423,35 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
 
     be->primary_win = primary_win;
     be->wl_error_exit = false;
+    g_wl_last_disconnect[0] = '\0';
     be->running = true;
     g_wl_sig_stop = 0;
-    signal(SIGINT, wl_sig_handler);
-    signal(SIGTERM, wl_sig_handler);
+    g_wl_sig_wake_fd = be->wake_fd;
+    {
+        struct sigaction sa;
+        memset(&sa, 0, sizeof(sa));
+        sa.sa_handler = wl_sig_handler;
+        sigemptyset(&sa.sa_mask);
+        sa.sa_flags = 0;
+        (void)sigaction(SIGINT,  &sa, NULL);
+        (void)sigaction(SIGTERM, &sa, NULL);
+    }
 
     int wl_fd = (!be->headless && be->dpy) ? wl_display_get_fd(be->dpy) : -1;
     bool first_frame = true;
     bool has_primary = !ig_win_is_null(primary_win);
 
     while (be->running && !g_wl_sig_stop && (!has_primary || ig_win_is_alive(be->ctx, primary_win))) {
+        double frame_t0 = wl_now_ms(be);
         wl_pacing_step_out_t pst = wl_pacing_step_and_render(be, primary_win, has_primary, first_frame);
+        double frame_dt = wl_now_ms(be) - frame_t0;
+        if (!first_frame && !be->headless && frame_dt > 25.0) {
+            fprintf(stderr, "[igni wayland] main-thread stall: %.1f ms (render/tick)\n", frame_dt);
+            fflush(stderr);
+        }
         first_frame = false;
+        if (!be->running) break;
+        wl_drain_nonblock(be);
         if (!be->running) break;
 
         arm_core_timerfd(be, wl_now_ms(be));
@@ -5387,6 +5469,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                     break;
                 }
                 dispatched = true;
+                if (!be->running) break;
             }
             if (!be->running) break;
             if (wl_display_flush(be->dpy) < 0) {
@@ -5400,7 +5483,25 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                 }
             }
             if (dispatched) {
-                wl_display_cancel_read(be->dpy);
+                /* Drain any queued high-Hz pointer bursts from wl_fd before looping back
+                 * to render so compositor-side 4 KiB wire buffers cannot overflow. */
+                struct pollfd wlp = { .fd = wl_fd, .events = POLLIN, .revents = 0 };
+                if (wl_fd >= 0 && poll(&wlp, 1, 0) > 0 && (wlp.revents & POLLIN)) {
+                    if (wl_display_read_events(be->dpy) < 0) {
+                        wl_report_disconnect(be, "read_events", errno, wlp.revents);
+                        break;
+                    }
+                    if (wl_dispatch_pending_guarded(be) < 0) {
+                        wl_report_disconnect(be, "dispatch_pending", errno, wlp.revents);
+                        break;
+                    }
+                } else {
+                    wl_display_cancel_read(be->dpy);
+                    if (wlp.revents & (POLLHUP | POLLERR | POLLNVAL)) {
+                        wl_report_disconnect(be, "poll", 0, wlp.revents);
+                        break;
+                    }
+                }
                 wl_flush_pending_motion(be);
                 continue;
             }
@@ -5523,7 +5624,7 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
 #ifndef IG_NO_CTL
         if (pr > 0 && be->ctl_fd >= 0 && (pfds[4].revents & POLLIN)) {
             for (;;) {
-                int cfd = accept(be->ctl_fd, NULL, NULL);
+                int cfd = accept4(be->ctl_fd, NULL, NULL, SOCK_CLOEXEC);
                 if (cfd < 0) break;
                 struct ucred cred;
                 socklen_t cred_len = (socklen_t)sizeof(cred);
@@ -5534,23 +5635,45 @@ void ig_wl_backend_run(ig_wl_backend_t *be, ig_win_t primary_win) {
                     continue;
                 }
                 wl_handle_ctl_client(be, cfd);
+                if (be->on_ctl_done) be->on_ctl_done(be->on_ctl_cmd_ud);
+                wl_drain_nonblock(be);
                 if (!be->running) break;
             }
         }
 #endif
-        if (pr > 0) {
+        if (pr > 0 && be->running) {
             bool synced_time = false;
-            for (uint32_t i = 0u; i < n_extra; i++) {
-                if (pfds[5u + i].revents != 0 && extra_snap[i].fn) {
-                    if (!synced_time) {
-                        (void)ig_timers_tick(be->ctx, wl_now_ms(be));
-                        synced_time = true;
+            for (uint32_t i = 0u; i < n_extra && be->running; i++) {
+                if (pfds[5u + i].revents == 0 || !extra_snap[i].fn) continue;
+                /* Re-verify entry is still registered: a prior ctl reload or extra_fd callback
+                 * may have unregistered this fd and unloaded its .so! */
+                bool still_registered = false;
+                for (uint32_t k = 0u; k < be->extra_fd_count; k++) {
+                    if (be->extra_fds[k].fd == extra_snap[i].fd &&
+                        be->extra_fds[k].fn == extra_snap[i].fn &&
+                        be->extra_fds[k].ud == extra_snap[i].ud) {
+                        still_registered = true;
+                        break;
                     }
-                    extra_snap[i].fn(extra_snap[i].fd, pfds[5u + i].revents, extra_snap[i].ud);
                 }
+                if (!still_registered) continue;
+                if (!synced_time) {
+                    (void)ig_timers_tick(be->ctx, wl_now_ms(be));
+                    synced_time = true;
+                }
+                double e_t0 = wl_now_ms(be);
+                extra_snap[i].fn(extra_snap[i].fd, pfds[5u + i].revents, extra_snap[i].ud);
+                double e_dt = wl_now_ms(be) - e_t0;
+                if (!be->headless && e_dt > 25.0) {
+                    fprintf(stderr, "[igni wayland] main-thread stall: %.1f ms (extra_fd=%d)\n",
+                            e_dt, extra_snap[i].fd);
+                    fflush(stderr);
+                }
+                wl_drain_nonblock(be);
             }
         }
     }
+    g_wl_sig_wake_fd = -1;
 }
 
 /* ==================== Standard Agent-Native CLI & App Runner ==================== */

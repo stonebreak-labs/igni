@@ -439,6 +439,8 @@ struct ig_wl_backend {
     /* Optional custom ctl socket command hook (e.g. workbench `reload`, `workbench-status`) */
     bool (*on_ctl_cmd)(ig_ctx_t *ctx, const char *line, ig_str_buf_t *resp, void *ud);
     void *on_ctl_cmd_ud;
+    void (*on_ctl_done)(void *ud);
+    bool  ctl_sock_keep_on_destroy; /* observer owns unlink after writing exit evidence */
 
     /* Extra poll() file descriptors (e.g. inotify_fd, D-Bus fd, DnD pipe fd for 0% idle CPU) */
     ig_wl_extra_fd_t                      extra_fds[IG_WL_MAX_EXTRA_FDS];
@@ -488,6 +490,8 @@ void ig_wl_cli_init(ig_wl_cli_t *cli, float default_w, float default_h);
 void ig_wl_cli_parse(ig_wl_cli_t *cli, int argc, char **argv);
 bool ig_wl_backend_listen_ctl(ig_wl_backend_t *be, const char *sock_path);
 int  ig_wl_app_run(const ig_wl_app_desc_t *desc, int argc, char **argv);
+const char *ig_wl_last_disconnect_msg(void);
+bool        ig_wl_sig_stopped(void);
 
 /* Initialize Wayland+Vulkan (or Headless Vulkan) backend and bind it onto `ctx` */
 bool ig_wl_backend_init(ig_wl_backend_t *be, ig_ctx_t *ctx, bool headless, const char *app_name);

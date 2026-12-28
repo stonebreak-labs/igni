@@ -23,7 +23,7 @@ static void wb_detach_print_result(bool ok, bool json, pid_t pid,
         wb_detach_json_fputs(stdout, sock);
         fputs(",\"log\":", stdout);
         wb_detach_json_fputs(stdout, log_path);
-        fputs("}\n", stdout);
+        fprintf(stdout, ",\"session\":\"%s\"}\n", wb_session);
     } else {
         fputs("{\"ok\":false,\"detached\":false,\"sock\":", stdout);
         wb_detach_json_fputs(stdout, sock);
@@ -252,7 +252,9 @@ static bool wb_sock_probe_and_stop(const char *sock_path, char *err_out, size_t 
     }
 
     char qresp[128];
-    (void)wb_sock_send_cmd(sock_path, "quit", qresp, sizeof(qresp), 500, NULL);
+    if (!wb_sock_send_cmd(sock_path, "workbench-replace", qresp, sizeof(qresp), 500, NULL) ||
+        !strstr(qresp, "\"ok\":true"))
+        (void)wb_sock_send_cmd(sock_path, "quit", qresp, sizeof(qresp), 500, NULL);
     bool gone = wb_wait_pid_esrch(old_pid, 100, 15);
     if (!gone) {
         (void)kill(old_pid, SIGTERM);
@@ -298,7 +300,8 @@ static void wb_detach_reap_child(pid_t pid) {
     pid_t wp = waitpid(pid, &st, WNOHANG);
     if (wp == pid || (wp < 0 && errno == ECHILD)) return;
 
-    (void)kill(pid, SIGTERM);
+    /* The worker may just have closed its readiness pipe. Let its parent
+     * finish recording the wait status before aborting a stuck startup. */
     for (int i = 0; i < 30; i++) {
         wp = waitpid(pid, &st, WNOHANG);
         if (wp == pid || (wp < 0 && errno == ECHILD)) return;
@@ -313,8 +316,9 @@ static void wb_detach_reap_child(pid_t pid) {
 
 static void wb_detach_signal_ready(wb_cli_t *cli) {
     if (!cli || cli->ready_pipe_fd < 0) return;
-    static const char k_ok[] = "OK\n";
-    ssize_t nw = write(cli->ready_pipe_fd, k_ok, sizeof(k_ok) - 1u);
+    char ready[48];
+    int n = snprintf(ready, sizeof(ready), "OK:%ld\n", (long)getpid());
+    ssize_t nw = write(cli->ready_pipe_fd, ready, (size_t)n);
     (void)nw;
     close(cli->ready_pipe_fd);
     cli->ready_pipe_fd = -1;
@@ -369,10 +373,11 @@ static bool wb_detach_validate_sync(wb_cli_t *cli, char *err_out, size_t err_cap
             return false;
         }
     }
-    return wb_sock_probe_and_stop(cli->ctl_sock, err_out, err_cap);
+    return wb_event_preflight(cli->ctl_sock, err_out, err_cap) &&
+           wb_sock_probe_and_stop(cli->ctl_sock, err_out, err_cap);
 }
 
-static bool wb_detach_parent_wait(pid_t pid, int read_fd, const char *sock_path,
+static bool wb_detach_parent_wait(pid_t pid, pid_t *worker, int read_fd, const char *sock_path,
                                   char *err_out, size_t err_cap) {
     char rbuf[512];
     size_t rlen = 0u;
@@ -407,7 +412,7 @@ static bool wb_detach_parent_wait(pid_t pid, int read_fd, const char *sock_path,
 
     while (rlen > 0u && (rbuf[rlen - 1u] == '\n' || rbuf[rlen - 1u] == '\r')) rbuf[--rlen] = '\0';
 
-    if (strncmp(rbuf, "OK", 2) != 0) {
+    if (strncmp(rbuf, "OK:", 3) != 0 || (*worker = (pid_t)strtol(rbuf + 3, NULL, 10)) <= 1) {
         int st = 0;
         pid_t wp = waitpid(pid, &st, WNOHANG);
         if (strncmp(rbuf, "ERR:", 4) == 0 && rbuf[4]) {
@@ -429,7 +434,8 @@ static bool wb_detach_parent_wait(pid_t pid, int read_fd, const char *sock_path,
     bool sock_ready = false;
     while (wb_now_ms() < sock_deadline) {
         char resp[512];
-        if (wb_sock_send_cmd(sock_path, "workbench-status", resp, sizeof(resp), 400, NULL) &&
+        pid_t peer = -1;
+        if (wb_sock_send_cmd(sock_path, "workbench-status", resp, sizeof(resp), 400, &peer) && peer == *worker &&
             strstr(resp, "\"ok\":true") != NULL) {
             sock_ready = true;
             break;
@@ -488,12 +494,17 @@ static bool wb_detach_launch(wb_cli_t *cli, bool json, const char *log_path,
             wb_detach_signal_error(cli, rerr);
             _exit(1);
         }
+        if (!wb_spawn_observed(cli, log_path)) {
+            wb_detach_signal_error(cli, "failed to start detached event observer");
+            _exit(1);
+        }
         *is_child_out = true;
         return true;
     }
 
     close(rpipe[1]);
-    if (!wb_detach_parent_wait(pid, rpipe[0], cli->ctl_sock, err, sizeof(err))) {
+    pid_t worker = -1;
+    if (!wb_detach_parent_wait(pid, &worker, rpipe[0], cli->ctl_sock, err, sizeof(err))) {
         wb_cleanup_stage_files(cli);
         wb_cleanup_dead_child_sock(cli->ctl_sock);
         wb_detach_print_result(false, json, pid, cli->ctl_sock, log_path, err);
@@ -501,7 +512,7 @@ static bool wb_detach_launch(wb_cli_t *cli, bool json, const char *log_path,
         return false;
     }
 
-    wb_detach_print_result(true, json, pid, cli->ctl_sock, log_path, NULL);
+    wb_detach_print_result(true, json, worker, cli->ctl_sock, log_path, NULL);
     *parent_rc_out = 0;
     return true;
 }

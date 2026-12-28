@@ -134,7 +134,14 @@ static int split_cmd_words(char *s, char **argv, int max_n) {
 }
 
 static void wb_update_status(wb_cli_t *cli) {
-    if (!cli || !cli->wb) return;
+    if (!cli) return;
+    wb_current.gen = cli->reload_gen;
+    snprintf(wb_current.artifact, sizeof(wb_current.artifact), "%s", cli->loaded_copy);
+    if (cli->build_in_flight) wb_emit("building", 0, NULL);
+    else if (*cli->build_err || *cli->last_err)
+        wb_emit("rejected", -1, *cli->build_err ? cli->build_err : cli->last_err);
+    else wb_emit("loaded", -1, NULL);
+    if (!cli->wb) return;
     char buf[256];
     if (cli->build_in_flight) {
         snprintf(buf, sizeof(buf), "Rebuilding...  |  Gen #%u", cli->reload_gen);
@@ -155,7 +162,91 @@ static void wb_update_status(wb_cli_t *cli) {
     }
 }
 
-static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_cap) {
+static ig_node_t wb_stage_target(const wb_cli_t *cli) {
+    if (!cli || !cli->ctx) return IG_NODE_NULL;
+    if (cli->wb) return ig_wb_stage_root(cli->wb);
+    if (ig_node_is_alive(cli->ctx, cli->bare_stage)) return cli->bare_stage;
+    return ig_win_root(cli->ctx, cli->win);
+}
+
+static void wb_close_all_dls(wb_cli_t *cli) {
+    if (cli->dl_handle) dlclose(cli->dl_handle);
+    if (cli->state_dl) dlclose(cli->state_dl);
+    cli->dl_handle = cli->state_dl = NULL;
+}
+
+static void *wb_mod_base(const void *sym) {
+    if (!sym) return NULL;
+    Dl_info info;
+    memset(&info, 0, sizeof(info));
+    return (dladdr(sym, &info) != 0) ? info.dli_fbase : NULL;
+}
+
+static void wb_purge_guest_extra_fds(wb_cli_t *cli, const void *mod_sym) {
+    if (!cli || !cli->be || !mod_sym) return;
+    const void *base = wb_mod_base(mod_sym);
+    if (!base) return;
+    ig_wl_backend_t *be = cli->be;
+    for (uint32_t i = be->extra_fd_count; i > 0u; i--) {
+        ig_wl_extra_fd_t *ef = &be->extra_fds[i - 1u];
+        if (!ef->fn) continue;
+        Dl_info fn_info;
+        memset(&fn_info, 0, sizeof(fn_info));
+        if (dladdr((const void *)(uintptr_t)ef->fn, &fn_info) != 0 &&
+            fn_info.dli_fbase == base) {
+            ig_wl_backend_remove_fd(be, ef->fd);
+        }
+    }
+}
+
+static bool wb_pal_fn_in_module(ig_palette_cmd_fn fn, void *ud, void *pred_ud) {
+    (void)ud;
+    const void *base = pred_ud;
+    if (!fn || !base) return false;
+    Dl_info fn_info;
+    memset(&fn_info, 0, sizeof(fn_info));
+    return dladdr((const void *)(uintptr_t)fn, &fn_info) != 0 && fn_info.dli_fbase == base;
+}
+
+static void wb_reset_guest_overlays(wb_cli_t *cli) {
+    if (!cli || !cli->ctx || ig_win_is_null(cli->win)) return;
+    ig_input_pointer_cancel(cli->ctx, cli->win);
+    ig_find_t *f = ig_win_find_peek(cli->ctx, cli->win);
+    if (f && ig_find_is_open(f)) ig_find_close(f);
+    ig_hints_t *h = ig_win_hints_peek(cli->ctx, cli->win);
+    if (h && ig_hints_is_open(h)) ig_hints_close(h);
+    ig_palette_t *pal = ig_win_palette(cli->ctx, cli->win);
+    if (pal && ig_palette_is_open(pal)) ig_palette_close(pal);
+}
+
+/* Drop guest palette commands that point into a module image about to be unloaded. */
+static void wb_purge_guest_palette(wb_cli_t *cli, const void *mod_sym) {
+    if (!cli || !cli->ctx || ig_win_is_null(cli->win) || !mod_sym) return;
+    const void *base = wb_mod_base(mod_sym);
+    if (!base) return;
+    ig_palette_t *pal = ig_win_palette(cli->ctx, cli->win);
+    if (pal) (void)ig_palette_remove_where(pal, wb_pal_fn_in_module, (void *)(uintptr_t)base);
+}
+
+/* Cancel queued inotify debounce work for content already superseded by a build. */
+static void wb_watch_cancel_debounce(wb_cli_t *cli) {
+    if (!cli) return;
+    if (cli->ctx && ig_timer_is_alive(cli->ctx, cli->debounce_timer)) {
+        ig_timer_cancel(cli->ctx, cli->debounce_timer);
+    }
+    cli->debounce_timer        = IG_TIMER_NULL;
+    cli->pending_src_rebuild   = false;
+    cli->pending_so_reload     = false;
+    cli->pending_shader_reload = false;
+}
+
+static void wb_watch_drain_events(wb_cli_t *cli) {
+    if (!cli || cli->inotify_fd < 0) return;
+    _Alignas(struct inotify_event) char evbuf[4096];
+    while (read(cli->inotify_fd, evbuf, sizeof(evbuf)) > 0) {}
+}
+
+static bool wb_exec_build(wb_cli_t *cli_or_null, const wb_build_req_t *req, char *err_out, size_t err_cap) {
     if (err_out && err_cap > 0u) err_out[0] = '\0';
     if (!req || (!req->build_cmd[0] && !req->auto_build_path[0])) return true;
 
@@ -170,9 +261,16 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
         argv[k++] = (char *)"build";
         argv[k++] = (char *)req->auto_build_path;
         argv[k++] = (char *)"--mod";
+        for (size_t ii = 0u; ii < req->extra_inc_count && k + 2 < 30; ii++) {
+            argv[k++] = (char *)"-I";
+            argv[k++] = (char *)req->extra_incs[ii];
+        }
+        for (size_t li = 0u; li < req->extra_lib_count && k + 2 < 30; li++) {
+            argv[k++] = (char *)"-l";
+            argv[k++] = (char *)req->extra_libs[li];
+        }
         argv[k++] = (char *)"--out";
         argv[k++] = (char *)req->so_path;
-        argv[k++] = (char *)"--force";
         argv[k]   = NULL;
     }
 
@@ -189,6 +287,7 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
         return false;
     }
     if (pid == 0) {
+        (void)signal(SIGPIPE, SIG_DFL);
         (void)dup2(pfd[1], STDOUT_FILENO);
         (void)dup2(pfd[1], STDERR_FILENO);
         close(pfd[0]);
@@ -197,6 +296,11 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
         _exit(127);
     }
     close(pfd[1]);
+    if (cli_or_null && cli_or_null->build_mu_inited) {
+        pthread_mutex_lock(&cli_or_null->build_mu);
+        cli_or_null->build_child_pid = pid;
+        pthread_mutex_unlock(&cli_or_null->build_mu);
+    }
 
     char out[512];
     size_t len = 0u;
@@ -218,6 +322,11 @@ static bool wb_exec_build(const wb_build_req_t *req, char *err_out, size_t err_c
 
     int st = 0;
     while (waitpid(pid, &st, 0) < 0 && errno == EINTR) {}
+    if (cli_or_null && cli_or_null->build_mu_inited) {
+        pthread_mutex_lock(&cli_or_null->build_mu);
+        if (cli_or_null->build_child_pid == pid) cli_or_null->build_child_pid = -1;
+        pthread_mutex_unlock(&cli_or_null->build_mu);
+    }
     int rc = WIFEXITED(st) ? WEXITSTATUS(st) : 128;
     if (rc != 0) {
         for (size_t i = 0u; out[i]; i++) {
@@ -239,14 +348,25 @@ static void wb_fill_build_req(const wb_cli_t *cli, wb_build_req_t *req) {
     snprintf(req->auto_build_path, sizeof(req->auto_build_path), "%s", cli->auto_build_path);
     snprintf(req->self_exe, sizeof(req->self_exe), "%s", cli->self_exe);
     snprintf(req->so_path, sizeof(req->so_path), "%s", cli->so_path);
+    req->extra_inc_count = cli->extra_inc_count;
+    for (size_t i = 0u; i < cli->extra_inc_count && i < 8u; i++) {
+        snprintf(req->extra_incs[i], sizeof(req->extra_incs[i]), "%s", cli->extra_incs[i]);
+    }
+    req->extra_lib_count = cli->extra_lib_count;
+    for (size_t i = 0u; i < cli->extra_lib_count && i < 8u; i++) {
+        snprintf(req->extra_libs[i], sizeof(req->extra_libs[i]), "%s", cli->extra_libs[i]);
+    }
 }
 
 static bool wb_run_build_cmd(wb_cli_t *cli) {
     if (!cli || (!cli->build_cmd[0] && !cli->auto_build_path[0])) return true;
+    wb_watch_cancel_debounce(cli);
+    wb_watch_drain_events(cli);
+    ++wb_current.attempt;
     wb_build_req_t req;
     wb_fill_build_req(cli, &req);
     char err[512];
-    if (!wb_exec_build(&req, err, sizeof(err))) {
+    if (!wb_exec_build(cli, &req, err, sizeof(err))) {
         snprintf(cli->build_err, sizeof(cli->build_err), "%s", err);
         wb_update_status(cli);
         return false;
@@ -256,6 +376,11 @@ static bool wb_run_build_cmd(wb_cli_t *cli) {
 }
 
 static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
+    if (!cli || !cli->ctx) return false;
+    if (cli->reloading) {
+        cli->pending_reload_retrigger = true;
+        return false;
+    }
     double t0 = wb_now_ms();
     struct stat st;
     if (stat(cli->so_path, &st) != 0 || st.st_size < 1024) {
@@ -299,32 +424,65 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
         return false;
     }
 
+    cli->reloading = true;
+
     bool was_sh_iso = false;
     char prev_sh_iso_name[64];
     prev_sh_iso_name[0] = '\0';
     if (cli->wb) {
         ig_wb_begin_guest_reload(cli->wb, &was_sh_iso, prev_sh_iso_name, sizeof(prev_sh_iso_name));
     }
+    wb_reset_guest_overlays(cli);
 
-    ig_node_t stage_content = cli->wb ? ig_wb_stage_root(cli->wb) : ig_win_root(cli->ctx, cli->win);
-    bool state_replaced = (m->state_size != cli->mod_state_size) && (cli->mod_state != NULL);
-    if (cli->mod && cli->mod->on_unmount) {
-        cli->mod->on_unmount(cli->ctx, cli->mod_state);
+    ig_node_t stage_content = wb_stage_target(cli);
+    bool state_replaced = cli->mod_inited && (m->state_size != cli->mod_state_size);
+    const ig_workbench_module_t *old_mod = cli->mod;
+    if (old_mod && old_mod->on_unmount) {
+        old_mod->on_unmount(cli->ctx, cli->mod_state);
     }
     if (!ig_scope_is_null(cli->mod_scope)) {
         ig_scope_dispose(cli->ctx, cli->mod_scope);
         cli->mod_scope = IG_SCOPE_NULL;
     }
-    ig_node_clear_children(cli->ctx, stage_content);
-    if (state_replaced && cli->mod && cli->mod->on_destroy) {
-        cli->mod->on_destroy(cli->ctx, cli->mod_state);
+    if (ig_node_is_alive(cli->ctx, stage_content)) {
+        ig_node_clear_children(cli->ctx, stage_content);
+    }
+    (void)ig_async_drain(cli->ctx);
+
+    if (state_replaced) {
+        if (!ig_scope_is_null(cli->state_scope)) {
+            ig_scope_dispose(cli->ctx, cli->state_scope);
+            cli->state_scope = IG_SCOPE_NULL;
+        }
+        (void)ig_async_drain(cli->ctx);
+        if (old_mod && old_mod->on_destroy) {
+            old_mod->on_destroy(cli->ctx, cli->mod_state);
+        }
     }
 
+    /* Strip any guest-leaked event-loop fds / palette commands pointing into the
+     * old .so before swapping handles so no reachable callback can enter it. */
+    if (old_mod) {
+        wb_purge_guest_extra_fds(cli, (const void *)old_mod);
+        wb_purge_guest_palette(cli, (const void *)old_mod);
+    }
+
+    /* Only on_init may register persistent callbacks. Keep its image and
+     * symbols until the owning state scope and its completions are gone. */
+    if (state_replaced && cli->state_dl) {
+        dlclose(cli->state_dl);
+        cli->state_dl = NULL;
+        unlink(cli->state_copy);
+    }
     if (cli->dl_handle) {
-        dlclose(cli->dl_handle);
-        if (cli->loaded_copy[0]) unlink(cli->loaded_copy);
+        if (!state_replaced && !cli->state_dl && old_mod && old_mod->on_init) {
+            cli->state_dl = cli->dl_handle;
+            snprintf(cli->state_copy, sizeof(cli->state_copy), "%s", cli->loaded_copy);
+        } else {
+            dlclose(cli->dl_handle);
+            unlink(cli->loaded_copy);
+        }
     }
-
     cli->dl_handle = h;
     snprintf(cli->loaded_copy, sizeof(cli->loaded_copy), "%s", copy_path);
     cli->mod            = m;
@@ -334,20 +492,38 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
     cli->last_err[0]    = '\0';
     cli->build_err[0]   = '\0';
 
-    bool fresh_state = false;
-    if (m->state_size != cli->mod_state_size) {
+    bool fresh_state = !cli->mod_inited || state_replaced;
+    if (fresh_state) {
         free(cli->mod_state);
         cli->mod_state      = m->state_size > 0u ? calloc(1u, m->state_size) : NULL;
         cli->mod_state_size = m->state_size;
-        fresh_state         = (m->state_size > 0u);
+        cli->mod_inited     = true;
     }
 
-    cli->mod_scope = ig_scope_create(cli->ctx, ig_scope_current(cli->ctx));
+    ig_scope_t owner_parent = (!ig_scope_is_null(cli->guest_scope_parent) &&
+                               ig_scope_is_alive(cli->ctx, cli->guest_scope_parent))
+                            ? cli->guest_scope_parent
+                            : (!ig_scope_is_null(cli->guest_owner_scope) &&
+                               ig_scope_is_alive(cli->ctx, cli->guest_owner_scope))
+                              ? cli->guest_owner_scope
+                              : ig_scope_current(cli->ctx);
+
+    /* Persistent state_scope lives across same-state_size hot-reloads so on_init()
+     * signals, docs, and ig_resource_t pointers in mod_state never UAF on reload! */
+    if (fresh_state) {
+        cli->state_scope = ig_scope_create(cli->ctx, owner_parent);
+        if (m->on_init) {
+            ig_scope_push(cli->ctx, cli->state_scope);
+            m->on_init(cli->ctx, cli->mod_state);
+            ig_scope_pop(cli->ctx);
+        }
+    }
+
+    cli->mod_scope = ig_scope_create(cli->ctx, owner_parent);
     ig_scope_push(cli->ctx, cli->mod_scope);
     ig_ab_begin_reload(cli->ctx);
-    if (fresh_state && m->on_init) m->on_init(cli->ctx, cli->mod_state);
     if (is_reload && m->on_reload) m->on_reload(cli->ctx, cli->mod_state, cli->reload_gen);
-    if (m->on_mount) {
+    if (m->on_mount && ig_node_is_alive(cli->ctx, stage_content)) {
         ig_builder_push(cli->ctx, stage_content);
         m->on_mount(cli->ctx, stage_content, cli->mod_state);
         ig_builder_pop(cli->ctx);
@@ -360,6 +536,7 @@ static bool wb_load_module(wb_cli_t *cli, bool is_reload) {
         ig_wb_finish_shader_restore(cli->wb, was_sh_iso, prev_sh_iso_name);
     }
     wb_update_status(cli);
+    cli->reloading = false;
     return true;
 }
 
@@ -414,12 +591,20 @@ static bool wb_load_shader(wb_cli_t *cli, bool is_reload) {
         return false;
     }
 
-    ig_node_t stage_content = ig_wb_stage_root(cli->wb);
+    if (cli->reloading) {
+        cli->pending_reload_retrigger = true;
+        free(src);
+        return false;
+    }
+    cli->reloading = true;
+    ig_node_t stage_content = wb_stage_target(cli);
     if (!ig_scope_is_null(cli->mod_scope)) {
         ig_scope_dispose(cli->ctx, cli->mod_scope);
         cli->mod_scope = IG_SCOPE_NULL;
     }
-    ig_node_clear_children(cli->ctx, stage_content);
+    if (ig_node_is_alive(cli->ctx, stage_content)) {
+        ig_node_clear_children(cli->ctx, stage_content);
+    }
 
     if (ig_sig_is_null(cli->shader_animate_sig)) {
         cli->shader_animate_sig = ig_sig_bool(cli->ctx, true);
@@ -472,13 +657,17 @@ static bool wb_load_shader(wb_cli_t *cli, bool is_reload) {
     free(src);
 
     cli->last_reload_ms = wb_now_ms() - t0;
-    ig_wb_notify_guest_reloaded(cli->wb, cli->reload_gen, cli->last_reload_ms, fname, is_reload);
+    if (cli->wb) {
+        ig_wb_notify_guest_reloaded(cli->wb, cli->reload_gen, cli->last_reload_ms, fname, is_reload);
+    }
     wb_update_status(cli);
+    cli->reloading = false;
     return true;
 }
 
 static bool wb_reload_active(wb_cli_t *cli, bool is_reload) {
     if (!cli) return false;
+    wb_emit("reload", 1, NULL);
     if (cli->shader_path[0]) return wb_load_shader(cli, is_reload);
     return wb_load_module(cli, is_reload);
 }
@@ -487,6 +676,7 @@ static bool wb_reload_active(wb_cli_t *cli, bool is_reload) {
 
 static bool wb_name_is_c_or_h(const char *name);
 static bool wb_start_async_build(wb_cli_t *cli);
+static bool wb_start_async_build_ex(wb_cli_t *cli, bool force_reload);
 
 static void wb_drain_inotify_after_build(wb_cli_t *cli) {
     if (!cli || cli->inotify_fd < 0) return;
@@ -516,6 +706,29 @@ static void wb_drain_inotify_after_build(wb_cli_t *cli) {
             off += (ssize_t)(sizeof(struct inotify_event) + ev->len);
         }
     }
+}
+
+static bool wb_files_equal(const char *a, const char *b) {
+    if (!a || !a[0] || !b || !b[0]) return false;
+    int fa = open(a, O_RDONLY);
+    if (fa < 0) return false;
+    int fb = open(b, O_RDONLY);
+    if (fb < 0) { close(fa); return false; }
+    struct stat sa, sb;
+    bool eq = (fstat(fa, &sa) == 0 && fstat(fb, &sb) == 0 && sa.st_size == sb.st_size);
+    char ba[4096], bb[4096];
+    while (eq) {
+        ssize_t na = read(fa, ba, sizeof(ba));
+        if (na < 0 && errno == EINTR) continue;
+        ssize_t nb = read(fb, bb, sizeof(bb));
+        if (nb < 0 && errno == EINTR) continue;
+        if (na != nb) { eq = false; break; }
+        if (na <= 0) break;
+        if (memcmp(ba, bb, (size_t)na) != 0) { eq = false; break; }
+    }
+    close(fa);
+    close(fb);
+    return eq;
 }
 
 static void wb_on_async_build_done(ig_ctx_t *ctx, void *payload, void *ud) {
@@ -551,10 +764,25 @@ static void wb_on_async_build_done(ig_ctx_t *ctx, void *payload, void *ud) {
         cli->build_err[0] = '\0';
         wb_drain_inotify_after_build(cli);
         cli->build_in_flight = false;
+        bool force_reload = cli->build_force_reload;
+        cli->build_force_reload = false;
+        if (cli->build_pending_retrigger && !cli->build_shutting_down) {
+            /* A newer save landed while this build ran: discard the superseded
+             * artifact and coalesce straight into the next build, preserving force_reload. */
+            cli->build_pending_retrigger = false;
+            (void)wb_start_async_build_ex(cli, force_reload);
+            return;
+        }
+        if (!force_reload && cli->loaded_copy[0] &&
+            wb_files_equal(cli->so_path, cli->loaded_copy)) {
+            wb_update_status(cli);
+            return;
+        }
         (void)wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
     } else {
         snprintf(cli->build_err, sizeof(cli->build_err), "%s", err_buf);
         cli->build_in_flight = false;
+        cli->build_force_reload = false;
         wb_update_status(cli);
     }
 
@@ -567,7 +795,7 @@ static void wb_on_async_build_done(ig_ctx_t *ctx, void *payload, void *ud) {
 static void *wb_build_worker(void *arg) {
     wb_cli_t *cli = (wb_cli_t *)arg;
     char err_buf[512];
-    bool ok = wb_exec_build(&cli->build_req, err_buf, sizeof(err_buf));
+    bool ok = wb_exec_build(cli, &cli->build_req, err_buf, sizeof(err_buf));
 
     pthread_mutex_lock(&cli->build_mu);
     cli->build_res_ok = ok;
@@ -584,14 +812,21 @@ static void *wb_build_worker(void *arg) {
 }
 
 static bool wb_start_async_build(wb_cli_t *cli) {
+    return wb_start_async_build_ex(cli, false);
+}
+
+static bool wb_start_async_build_ex(wb_cli_t *cli, bool force_reload) {
     if (!cli) return false;
+    wb_watch_cancel_debounce(cli);
     if (!cli->build_cmd[0] && !cli->auto_build_path[0]) {
         return wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
     }
     if (cli->build_in_flight) {
         cli->build_pending_retrigger = true;
+        if (force_reload) cli->build_force_reload = true;
         return true;
     }
+    cli->build_force_reload = force_reload;
     if (cli->build_thread_active) {
         (void)pthread_join(cli->build_thread, NULL);
         cli->build_thread_active = false;
@@ -601,6 +836,7 @@ static bool wb_start_async_build(wb_cli_t *cli) {
         return wb_reload_active(cli, cli->mod != NULL || cli->reload_gen > 0u);
     }
 
+    ++wb_current.attempt;
     wb_fill_build_req(cli, &cli->build_req);
     pthread_mutex_lock(&cli->build_mu);
     cli->build_res_ready  = false;
@@ -624,10 +860,15 @@ static bool wb_start_async_build(wb_cli_t *cli) {
 
 static void wb_join_build_thread(wb_cli_t *cli) {
     if (!cli) return;
+    pid_t child = -1;
     if (cli->build_mu_inited) {
         pthread_mutex_lock(&cli->build_mu);
         cli->build_shutting_down = true;
+        child = cli->build_child_pid;
         pthread_mutex_unlock(&cli->build_mu);
+    }
+    if (child > 1) {
+        (void)kill(child, SIGTERM);
     }
     if (cli->build_thread_active) {
         (void)pthread_join(cli->build_thread, NULL);
@@ -641,21 +882,34 @@ static void wb_on_cleanup(void *ud) {
     wb_cli_t *cli = (wb_cli_t *)ud;
     if (!cli) return;
     wb_join_build_thread(cli);
-    if (cli->mod && cli->mod->on_unmount) {
-        cli->mod->on_unmount(cli->ctx, cli->mod_state);
+    wb_reset_guest_overlays(cli);
+    const ig_workbench_module_t *mod = cli->mod;
+    if (mod && mod->on_unmount) {
+        mod->on_unmount(cli->ctx, cli->mod_state);
     }
     if (cli->ctx && !ig_scope_is_null(cli->mod_scope)) {
         ig_scope_dispose(cli->ctx, cli->mod_scope);
         cli->mod_scope = IG_SCOPE_NULL;
     }
     if (cli->ctx) {
-        ig_node_t st = cli->wb ? ig_wb_stage_root(cli->wb) : ig_win_root(cli->ctx, cli->win);
-        if (!ig_node_is_null(st)) ig_node_clear_children(cli->ctx, st);
+        ig_node_t st = wb_stage_target(cli);
+        if (ig_node_is_alive(cli->ctx, st)) ig_node_clear_children(cli->ctx, st);
+        (void)ig_async_drain(cli->ctx);
     }
-    if (cli->mod && cli->mod->on_destroy) {
-        cli->mod->on_destroy(cli->ctx, cli->mod_state);
+    if (cli->ctx && !ig_scope_is_null(cli->state_scope)) {
+        ig_scope_dispose(cli->ctx, cli->state_scope);
+        cli->state_scope = IG_SCOPE_NULL;
+        (void)ig_async_drain(cli->ctx);
     }
-    cli->mod = NULL;
+    if (mod && mod->on_destroy) {
+        mod->on_destroy(cli->ctx, cli->mod_state);
+    }
+    if (mod) {
+        wb_purge_guest_extra_fds(cli, (const void *)mod);
+        wb_purge_guest_palette(cli, (const void *)mod);
+    }
+    cli->mod        = NULL;
+    cli->mod_inited = false;
 }
 
 static void wb_pump_wl_while_building(wb_cli_t *cli) {
@@ -668,17 +922,27 @@ static void wb_pump_wl_while_building(wb_cli_t *cli) {
         if (!cli->build_in_flight) break;
 
         if (wl_fd >= 0 && be->dpy) {
-            if (wl_display_get_error(be->dpy) != 0) break;
+            if (wl_display_get_error(be->dpy) != 0) { be->running = false; break; }
+            bool read_prepared = false;
             while (wl_display_prepare_read(be->dpy) != 0) {
-                if (wl_display_dispatch_pending(be->dpy) < 0) {
+                be->in_wl_dispatch = true;
+                int drc = wl_display_dispatch_pending(be->dpy);
+                be->in_wl_dispatch = false;
+                if (drc < 0) {
                     be->running = false;
                     return;
                 }
+                if (!be->running || g_wb_quit) return;
             }
+            read_prepared = true;
             bool need_out = false;
             if (wl_display_flush(be->dpy) < 0) {
                 if (errno == EAGAIN) need_out = true;
-                else { wl_display_cancel_read(be->dpy); break; }
+                else {
+                    if (read_prepared) wl_display_cancel_read(be->dpy);
+                    be->running = false;
+                    break;
+                }
             }
             struct pollfd pfds[2] = {
                 { .fd = wl_fd,       .events = (short)(POLLIN | (need_out ? POLLOUT : 0)), .revents = 0 },
@@ -686,19 +950,25 @@ static void wb_pump_wl_while_building(wb_cli_t *cli) {
             };
             int pr = poll(pfds, 2, 16);
             if (pr > 0 && (pfds[0].revents & POLLIN)) {
-                if (wl_display_read_events(be->dpy) < 0 ||
-                    wl_display_dispatch_pending(be->dpy) < 0) {
+                int rrc = wl_display_read_events(be->dpy);
+                read_prepared = false;
+                be->in_wl_dispatch = true;
+                int drc = (rrc >= 0) ? wl_display_dispatch_pending(be->dpy) : -1;
+                be->in_wl_dispatch = false;
+                if (rrc < 0 || drc < 0) {
                     be->running = false;
                     break;
                 }
-            } else {
+            } else if (read_prepared) {
                 wl_display_cancel_read(be->dpy);
+                read_prepared = false;
             }
             if (pr > 0 && (pfds[0].revents & (POLLHUP | POLLERR | POLLNVAL))) {
+                be->running = false;
                 break;
             }
             if (pr > 0 && (pfds[0].revents & POLLOUT)) {
-                if (wl_display_flush(be->dpy) < 0 && errno != EAGAIN) break;
+                if (wl_display_flush(be->dpy) < 0 && errno != EAGAIN) { be->running = false; break; }
             }
             if (pr > 0 && be->wake_fd >= 0 && (pfds[1].revents & POLLIN)) {
                 uint64_t exp = 0u;
@@ -843,11 +1113,10 @@ static void wb_debounce_fire(ig_ctx_t *ctx, void *ud) {
         if (cli->build_in_flight) return;
         struct stat st;
         if (stat(cli->so_path, &st) == 0 && st.st_size >= 1024) {
-            if (!cli->mod ||
-                st.st_mtim.tv_sec  != cli->last_mtime.tv_sec ||
-                st.st_mtim.tv_nsec != cli->last_mtime.tv_nsec) {
-                (void)wb_load_module(cli, cli->mod != NULL);
-            }
+            /* Our own build output changed the .so we already loaded: never reload
+             * identical bytes on top of the load that produced them. */
+            if (cli->loaded_copy[0] && wb_files_equal(cli->so_path, cli->loaded_copy)) return;
+            (void)wb_load_module(cli, cli->mod != NULL);
         }
     }
 }

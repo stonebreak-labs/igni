@@ -16,6 +16,7 @@
  */
 
 #include <ctype.h>
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <signal.h>
@@ -64,6 +65,7 @@ static proc_res_t run_exec(char *const argv[]) {
         (void)dup2(pfd[1], STDERR_FILENO);
         close(pfd[0]);
         close(pfd[1]);
+        if (getenv("IG_TEST_WB_ASAN") && !strcmp(argv[0], "./bin/igni")) execv("./bin/igni-asan", argv);
         execvp(argv[0], argv);
         _exit(127);
     }
@@ -869,7 +871,495 @@ static void test_shader_ubo_drift_gate(void) {
     rmdir(tmp_root);
 }
 
+/* ==================== 4e. Bulletproof Reload Torture (state_scope, ig_resource_t, Palette, Hints, --bare, Errors) ==================== */
+
+static void write_torture_mod(const char *path, int variant, bool extra_state_field, bool syntax_err) {
+    char src[8192];
+    if (syntax_err) {
+        snprintf(src, sizeof(src),
+                 "#include <igni/igni.h>\n"
+                 "THIS_IS_A_BROKEN_MID_SESSION_EDIT\n");
+        write_text_file(path, src);
+        return;
+    }
+    snprintf(src, sizeof(src),
+        "#include <igni/short.h>\n"
+        "#include <stdio.h>\n"
+        "#include <stdlib.h>\n"
+        "#include <string.h>\n"
+        "#include <unistd.h>\n"
+        "#include <sys/socket.h>\n"
+        "#include <sys/un.h>\n"
+        "#include <igni/backends/ig_image_load.h>\n"
+        "static void t_image(ig_ctx_t *ctx,ig_image_t img,uint32_t w,uint32_t h,bool ok,void *ud){\n"
+        "    (void)ctx;(void)img;(void)w;(void)h;(void)ok;(void)ud;\n"
+        "}\n"
+        "typedef struct {\n"
+        "    ig_resource_t *res;\n"
+        "    ig_sig_t       hits;\n"
+        "    ig_doc_t       doc;\n"
+        "    int            fetches;\n"
+        "    int            unmounts;\n"
+        "    int            destroys;\n"
+        "    ig_win_t       win;\n"
+        "    int            tick_armed;\n"
+        "    int            route_armed;\n"
+        "    int            async_hits;\n"
+        "%s"
+        "} torture_state_t;\n"
+        "\n"
+        "static void t_free_str(void *p, void *ud) { (void)ud; free(p); }\n"
+        "static bool t_is_empty(const void *p, void *ud) { (void)ud; const char *s = (const char *)p; return !s || !s[0]; }\n"
+        "static void t_fetch(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {\n"
+        "    (void)ctx;\n"
+        "    torture_state_t *st = (torture_state_t *)ud;\n"
+        "    st->fetches++;\n"
+        "    char *msg = (char *)malloc(64u);\n"
+        "    if (msg) snprintf(msg, 64u, \"ResData v%d fetch=%%d\", st->fetches);\n"
+        "    ig_resource_resolve(req, msg, t_free_str, NULL);\n"
+        "}\n"
+        "static void t_mount_ready(ig_ctx_t *ctx, void *data, void *ud) {\n"
+        "    (void)ud;\n"
+        "    const char *s = (const char *)data;\n"
+        "    VIEW(ctx) {\n"
+        "        TEXT(s ? s : \"(null)\", .role = IG_TYPE_BODY, .fg_tok = IG_TOK_FG_PRIMARY);\n"
+        "    }\n"
+        "}\n"
+        "static void t_on_refetch(ig_ev_t *ev, void *ud) {\n"
+        "    torture_state_t *st = (torture_state_t *)ud;\n"
+        "    if (st && st->res) ig_resource_refetch(ev->ctx, st->res);\n"
+        "}\n"
+        "static void t_pal_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) {\n"
+        "    (void)id;\n"
+        "    torture_state_t *st = (torture_state_t *)ud;\n"
+        "    if (st && ig_sig_is_alive(ctx, st->hits)) {\n"
+        "        ig_sig_set_i32(ctx, st->hits, ig_sig_get_i32(ctx, st->hits) + 1);\n"
+        "    }\n"
+        "}\n"
+        "static void t_on_init(ig_ctx_t *ctx, void *raw) {\n"
+        "    torture_state_t *st = (torture_state_t *)raw;\n"
+        "    st->hits = ig_sig_i32(ctx, 0);\n"
+        "    st->doc  = ig_doc_create(ctx, \"persisted\");\n"
+        "    st->res  = ig_resource_create(ctx, &(const ig_resource_desc_t){\n"
+        "        .fetch     = t_fetch,\n"
+        "        .free_data = t_free_str,\n"
+        "        .is_empty  = t_is_empty,\n"
+        "        .ud        = st,\n"
+        "    });\n"
+        "}\n"
+        "static void t_on_unmount(ig_ctx_t *ctx, void *raw) {\n"
+        "    (void)ctx;\n"
+        "    torture_state_t *st = (torture_state_t *)raw;\n"
+        "    if (st) st->unmounts++;\n"
+        "    (void)ig_resource_refetch(ctx,st->res);\n"
+        "}\n"
+        "static void t_on_destroy(ig_ctx_t *ctx, void *raw) {\n"
+        "    (void)ctx;\n"
+        "    torture_state_t *st = (torture_state_t *)raw;\n"
+        "    if (st) st->destroys++;\n"
+        "}\n"
+        "static void t_tick_timer_cb(ig_ctx_t *ctx, void *ud) {\n"
+        "    torture_state_t *st = (torture_state_t *)ud;\n"
+        "    if (st && ig_sig_is_alive(ctx, st->hits)) {\n"
+        "        ig_sig_set_i32(ctx, st->hits, ig_sig_get_i32(ctx, st->hits) + 1);\n"
+        "    }\n"
+        "}\n"
+        "static void t_route_key_cb(ig_ev_t *ev, void *ud) { (void)ev; (void)ud; }\n"
+        "static void t_async_cb(ig_ctx_t *ctx, void *payload, void *ud) {\n"
+        "    (void)ctx; (void)payload;\n"
+        "    torture_state_t *st = (torture_state_t *)ud;\n"
+        "    if (st) st->async_hits++;\n"
+        "}\n"
+        "static bool t_on_tick(ig_ctx_t *ctx, float dt_sec, void *raw) {\n"
+        "    (void)dt_sec;\n"
+        "    torture_state_t *st = (torture_state_t *)raw;\n"
+        "    if (st && !st->tick_armed) {\n"
+        "        st->tick_armed = 1;\n"
+        "        (void)ig_timer_every(ctx, 25u, t_tick_timer_cb, st);\n"
+        "    }\n"
+        "    return false;\n"
+        "}\n"
+        "static void t_on_route(ig_ctx_t *ctx, const char *hash, void *raw) {\n"
+        "    if (hash && strstr(hash,\"fault-stall\")) sleep(3);\n"
+        "    if (hash && strstr(hash,\"fault-exit\")) _exit(17);\n"
+        "    if (hash && strstr(hash,\"fault-display\")) {\n"
+        "        for(int fd=3;fd<256;++fd) { struct sockaddr_un a={0}; socklen_t n=sizeof(a);\n"
+        "            if (!getpeername(fd,(struct sockaddr*)&a,&n) && a.sun_family==AF_UNIX &&\n"
+        "                strstr(a.sun_path,getenv(\"WAYLAND_DISPLAY\"))) shutdown(fd,SHUT_RDWR); }\n"
+        "    }\n"
+        "    torture_state_t *st = (torture_state_t *)raw;\n"
+        "    if (st && !st->route_armed) {\n"
+        "        st->route_armed = 1;\n"
+        "        ig_node_t wr = ig_win_root(ctx, st->win);\n"
+        "        if (ig_node_is_alive(ctx, wr)) ig_node_on(ctx, wr, IG_EV_KEY_DOWN, false, t_route_key_cb, st);\n"
+        "    }\n"
+        "}\n"
+        "static void t_on_mount(ig_ctx_t *ctx, ig_node_t root, void *raw) {\n"
+        "    torture_state_t *st = (torture_state_t *)raw;\n"
+        "    ig_win_t win = ig_node_window(ctx, root);\n"
+        "    st->win = win;\n"
+        "    (void)ig_image_load_url_async(ctx,\"/dev/null\",0,t_image,st);\n"
+        "    ig_palette_t *pal = ig_win_palette(ctx, win);\n"
+        "    if (pal) {\n"
+        "        ig_palette_clear_cmds(pal);\n"
+        "        ig_palette_add_cmd(pal, 1u, \"Torture\", \"Bump Hits\", \"\", t_pal_cmd, st);\n"
+        "    }\n"
+        "    (void)ig_win_hints(ctx, win);\n"
+        "    ig_toast_mgr_t *tm = ig_win_toasts(ctx, win);\n"
+        "    if (tm) ig_toast_push(tm, \"Reload Ready\", IG_TONE_ACCENT, 2000u);\n"
+        "    (void)ig_async_post(ctx, t_async_cb, st, st);\n"
+        "    ig_pointer_capture(ctx, root);\n"
+        "    MOUNT(ctx, root) {\n"
+        "        BOX(.fill = true, .dir = IG_DIR_COL, .gap = rem(0.6f), .pad = pad_rem(1.0f), .bg_tok = IG_TOK_SURFACE_BASE) {\n"
+        "            TEXT(\"Torture Variant %d\", .role = IG_TYPE_H3);\n"
+        "            BUTTON(.label = \"Refetch\", .variant = IG_BTN_SOLID, .on_click = t_on_refetch, .ud = st);\n"
+        "            RESOURCE_VIEW(.resource = st->res, .mount_ready = t_mount_ready, .ud = st);\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) {\n"
+        "    static const ig_workbench_module_t k_mod = {\n"
+        "        .abi_version = IGNI_WORKBENCH_ABI_VERSION,\n"
+        "        .state_size  = sizeof(torture_state_t),\n"
+        "        .title       = \"Torture Module\",\n"
+        "        .on_init     = t_on_init,\n"
+        "        .on_mount    = t_on_mount,\n"
+        "        .on_tick     = t_on_tick,\n"
+        "        .on_route    = t_on_route,\n"
+        "        .on_unmount  = t_on_unmount,\n"
+        "        .on_destroy  = t_on_destroy,\n"
+        "    };\n"
+        "    return &k_mod;\n"
+        "}\n",
+        extra_state_field ? "    uint64_t       extra_pad[4];\n" : "",
+        variant, variant);
+    write_text_file(path, src);
+}
+
+static FILE *subscribe_events(const char *sock) {
+    struct sockaddr_un sa = { .sun_family = AF_UNIX };
+    snprintf(sa.sun_path, sizeof(sa.sun_path), "%.99s.events", sock);
+    int fd = socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+    struct timeval tv = { .tv_sec = 6 };
+    if (fd < 0) return NULL;
+    setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof(tv));
+    if (connect(fd, (struct sockaddr *)&sa, sizeof(sa))) { close(fd); return NULL; }
+    return fdopen(fd, "r");
+}
+
+static void test_workbench_monitor(void) {
+    char dir[] = "/tmp/ig-observe-XXXXXX";
+    if (!mkdtemp(dir)) { CHECK(false, "observer tempdir"); return; }
+    char path[256], sock[96], logp[128], mod[128], line[65536], id[33] = "";
+    snprintf(sock, sizeof(sock), "%s/ctl", dir);
+    snprintf(logp, sizeof(logp), "%s/log", dir);
+    snprintf(mod, sizeof(mod), "%s/mod.c", dir);
+    write_torture_mod(mod, 1, false, false);
+    const char *reason[] = {"signal", "killed", "unexpected_exit", "user_close", "compositor_disconnect"};
+    for (int i = 0; i < 5; ++i) {
+        if (i == 4 && !getenv("WAYLAND_DISPLAY")) continue;
+        char *av[] = {"./bin/igni","workbench",mod,"--detach","--ctl-sock",sock,"--log",logp,"--json",
+                      i == 4 ? "--live" : "--headless",NULL};
+        proc_res_t r = run_exec(av);
+        pid_t pid = (pid_t)parse_json_pid(r.out);
+        CHECK(!r.rc && pid > 1, "isolated monitor worker ready");
+        proc_free(&r);
+        if (pid <= 1) break;
+        FILE *events = subscribe_events(sock);
+        CHECK(events && fgets(line, sizeof(line), events) && strstr(line, "\"reload_gen\":1"), "snapshot on attach");
+        if (events) fclose(events);
+        events = subscribe_events(sock);
+        if (!events || !fgets(line, sizeof(line), events)) {
+            CHECK(false, "reattach after lost subscriber"); kill(pid, SIGTERM); break;
+        }
+        char previous[33];
+        memcpy(previous, id, sizeof(id));
+        CHECK(sscanf(line, "{\"session\":\"%32[0-9a-f]\"", id) == 1 && strlen(id) == 32 &&
+              strcmp(previous, id), "new unique session per launch");
+        if (*previous) {
+            char *resolve[] = {"./bin/igni","ctl","--sock",sock,"incident-resolve",previous,"monitor-regression",NULL};
+            proc_res_t proof = run_exec(resolve);
+            CHECK((proof.rc == 0) == (i != 4), "resolve only retained incidents after deliberate verification");
+            proc_free(&proof);
+        }
+        if (i < 2) kill(pid, i ? SIGKILL : SIGABRT);
+        else {
+            char *run[] = {"./bin/igni","ctl","--sock",sock,"--cmd",i == 2 ? "route #fault-exit" :
+                i == 3 ? "type PRIVATE; route #fault-stall; quit" : "route #fault-display",NULL};
+            proc_res_t result = run_exec(run);
+            proc_free(&result);
+        }
+        int stalls = 0, exits = 0;
+        char match[128];
+        snprintf(match, sizeof(match), "\"reason\":\"%s\"", reason[i]);
+        while (fgets(line, sizeof(line), events)) {
+            CHECK(!strstr(line, "PRIVATE"), "no raw text in history");
+            if (strstr(line, "\"status\":\"stalled\"")) ++stalls;
+            if (strstr(line, match)) ++exits;
+        }
+        fclose(events);
+        CHECK(stalls == (i == 3) && exits == 1, reason[i]);
+        CHECK(wait_pid_gone(pid, 500) && wait_file_gone(sock, 500), "worker reaped and no replacement");
+        if (kill(pid, 0) == 0) kill(pid, SIGTERM);
+        snprintf(path, sizeof(path), "%s.%s.incident.json", sock, id);
+        struct stat st;
+        CHECK(i == 3 ? access(path, F_OK) != 0 : !stat(path, &st) && (st.st_mode & 0777) == 0600,
+              "private incident remains after socket loss, not after intentional close");
+    }
+}
+
+static void test_workbench_reload_torture_and_bare(void) {
+    char tmp_dir[] = "/tmp/ig_v5_m4_tor_XXXXXX";
+    if (!mkdtemp(tmp_dir)) {
+        CHECK(false, "mkdtemp for workbench reload torture");
+        return;
+    }
+    char mod_c[340], sock[340], status_p[380], logp[340];
+    snprintf(mod_c,    sizeof(mod_c),    "%s/torture_mod.c", tmp_dir);
+    snprintf(sock,     sizeof(sock),     "%s/wb.sock",       tmp_dir);
+    snprintf(status_p, sizeof(status_p), "%s.status",        sock);
+    snprintf(logp,     sizeof(logp),     "%s/wb.log",        tmp_dir);
+
+    /* Run torture in BOTH standard Workbench mode and --bare mode */
+    for (int mode = 0; mode < 2; mode++) {
+        bool bare = (mode == 1);
+        write_torture_mod(mod_c, 1, false, false);
+
+        char *av_std[] = {
+            "./bin/igni", "workbench", mod_c,
+            "--detach", "--headless", "--ctl-sock", sock, "--log", logp, "--json", NULL
+        };
+        char *av_bare[] = {
+            "./bin/igni", "workbench", mod_c, "--bare",
+            "--detach", "--headless", "--ctl-sock", sock, "--log", logp, "--json", NULL
+        };
+        if (getenv("IG_TEST_WB_WAYLAND")) { av_std[4] = "--live"; av_bare[5] = "--live"; }
+        proc_res_t sr = run_exec(bare ? av_bare : av_std);
+        long pid = parse_json_pid(sr.out);
+        CHECK(sr.rc == 0 && pid > 1 && sr.out && strstr(sr.out, "\"detached\":true") != NULL,
+              bare ? "torture(--bare): detached workbench started" : "torture(std): detached workbench started");
+        if (sr.rc != 0 || pid <= 1) {
+            fprintf(stderr, "torture start fail (bare=%d): %s\n", bare, sr.out ? sr.out : "");
+            proc_free(&sr);
+            continue;
+        }
+        proc_free(&sr);
+
+        /* 1. Verify initial on_init ig_resource_t rendered + open palette (Ctrl+K) BEFORE reload */
+        {
+            char *av[] = {
+                "./bin/igni", "ctl", "--json", "--sock", sock,
+                "--cmd", "assert-visible \"ResData v1 fetch=1\"; key Ctrl+k; wait 32", NULL
+            };
+            proc_res_t r = run_exec(av);
+            CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL,
+                  bare ? "torture(--bare): gen1 resource + open palette ok" : "torture(std): gen1 resource + open palette ok");
+            proc_free(&r);
+        }
+
+        /* 2. Hot-reload 3x with SAME state_size while palette/timers/route-listeners are active */
+        for (int gen = 2; gen <= 4; gen++) {
+            write_torture_mod(mod_c, gen, false, false);
+            char *rl_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "reload", NULL };
+            proc_res_t rl = run_exec(rl_av);
+            CHECK(rl.rc == 0 && rl.out && strstr(rl.out, "\"ok\":true") != NULL,
+                  bare ? "torture(--bare): same-state_size reload survived" : "torture(std): same-state_size reload survived");
+            proc_free(&rl);
+
+            char *chk_av[] = {
+                "./bin/igni", "ctl", "--json", "--sock", sock,
+                "--cmd", "route #/step; wait 40; click-label \"Refetch\"; wait 32; key Ctrl+k; wait 16; key Escape; key f; wait 16; key Escape", NULL
+            };
+            proc_res_t ck = run_exec(chk_av);
+            CHECK(ck.rc == 0 && ck.out && strstr(ck.out, "\"ok\":true") != NULL,
+                  bare ? "torture(--bare): post-reload Refetch + Ctrl+K palette + f hints 0 crash"
+                       : "torture(std): post-reload Refetch + Ctrl+K palette + f hints 0 crash");
+            if (ck.rc != 0 && ck.out) fprintf(stderr, "torture post-reload fail (bare=%d, gen=%d): %s\n", bare, gen, ck.out);
+            proc_free(&ck);
+        }
+
+        /* 2b. Repeated same-size reloads must keep descriptors & mappings bounded:
+         * compare after warm-up (4 reloads) vs after 8 more so ASan's fixed shadow
+         * overhead does not skew the absolute count. */
+        {
+            int fd_warm = 0, map_warm = 0, fd_after = 0, map_after = 0;
+            for (int extra = 0; extra < 8; extra++) {
+                char *rl_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "reload", NULL };
+                proc_res_t rl = run_exec(rl_av);
+                CHECK(rl.rc == 0 && rl.out && strstr(rl.out, "\"ok\":true") != NULL,
+                      bare ? "torture(--bare): repeated unmount reload stays healthy"
+                           : "torture(std): repeated unmount reload stays healthy");
+                proc_free(&rl);
+                if (extra == 3 || extra == 7) {
+                    int fdc = 0, mapc = 0;
+                    char fdp[64], mp[64];
+                    snprintf(fdp, sizeof(fdp), "/proc/%ld/fd", pid);
+                    DIR *dp = opendir(fdp);
+                    if (dp) {
+                        struct dirent *de;
+                        while ((de = readdir(dp)) != NULL) if (de->d_name[0] != '.') fdc++;
+                        closedir(dp);
+                    }
+                    snprintf(mp, sizeof(mp), "/proc/%ld/maps", pid);
+                    FILE *mf = fopen(mp, "rb");
+                    if (mf) {
+                        char lb[512];
+                        while (fgets(lb, sizeof(lb), mf)) mapc++;
+                        fclose(mf);
+                    }
+                    if (extra == 3) { fd_warm = fdc; map_warm = mapc; }
+                    else            { fd_after = fdc; map_after = mapc; }
+                }
+            }
+            CHECK(kill((pid_t)pid, 0) == 0 && fd_warm > 0 && fd_after > 0 && fd_after <= fd_warm + 2,
+                  bare ? "torture(--bare): descriptor count bounded after repeated reloads"
+                       : "torture(std): descriptor count bounded after repeated reloads");
+            CHECK(map_warm > 0 && map_after > 0 && map_after <= map_warm + 24,
+                  bare ? "torture(--bare): mapping count bounded after repeated reloads"
+                       : "torture(std): mapping count bounded after repeated reloads");
+        }
+
+        /* 3. Mid-session broken edit -> reload fails gracefully, workbench stays alive -> recover */
+        write_torture_mod(mod_c, 4, false, true);
+        {
+            char *rl_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "reload", NULL };
+            proc_res_t rl = run_exec(rl_av);
+            CHECK(rl.rc != 0 && kill((pid_t)pid, 0) == 0,
+                  bare ? "torture(--bare): broken edit fails reload cleanly without crashing workbench"
+                       : "torture(std): broken edit fails reload cleanly without crashing workbench");
+            proc_free(&rl);
+        }
+
+        /* 4. State-size change -> disposes state_scope + on_destroy + fresh on_init -> recovers */
+        write_torture_mod(mod_c, 5, true, false);
+        {
+            char *rl_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "reload", NULL };
+            proc_res_t rl = run_exec(rl_av);
+            CHECK(rl.rc == 0 && rl.out && strstr(rl.out, "\"ok\":true") != NULL,
+                  bare ? "torture(--bare): recovery + state_size change reload ok"
+                       : "torture(std): recovery + state_size change reload ok");
+            proc_free(&rl);
+
+            char *av[] = {
+                "./bin/igni", "ctl", "--json", "--sock", sock,
+                "--cmd", "assert-visible \"ResData v5 fetch=1\"; click-label \"Refetch\"; wait 32; assert-visible \"ResData v5 fetch=2\"", NULL
+            };
+            proc_res_t ck = run_exec(av);
+            CHECK(ck.rc == 0 && ck.out && strstr(ck.out, "\"ok\":true") != NULL,
+                  bare ? "torture(--bare): fresh state_scope resource after state_size change works"
+                       : "torture(std): fresh state_scope resource after state_size change works");
+            if (ck.rc != 0 && ck.out) fprintf(stderr, "torture state_size fail (bare=%d): %s\n", bare, ck.out);
+            proc_free(&ck);
+        }
+
+        /* 5. Clean exit (SIGTERM on std mode, ctl quit on --bare mode) & verify status file */
+        if (!bare) {
+            (void)kill((pid_t)pid, SIGTERM);
+        } else {
+            char *qt_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "quit", NULL };
+            proc_res_t qt = run_exec(qt_av);
+            proc_free(&qt);
+        }
+        bool gone = wait_pid_gone((pid_t)pid, 3000);
+        if (!gone) (void)kill((pid_t)pid, SIGKILL);
+        CHECK(gone && wait_file_gone(sock, 1000),
+              bare ? "torture(--bare): clean quit + socket unlinked"
+                   : "torture(std): clean SIGTERM exit + socket unlinked");
+
+        FILE *sf = fopen(status_p, "rb");
+        char sbuf[512] = "";
+        if (sf) {
+            size_t nr = fread(sbuf, 1u, sizeof(sbuf) - 1u, sf);
+            sbuf[nr] = '\0';
+            fclose(sf);
+        }
+        CHECK(strstr(sbuf, "status=exited") != NULL &&
+              strstr(sbuf, bare ? "reason=user_close" : "reason=signal_stop") != NULL,
+              bare ? "torture(--bare): status file records user_close"
+                   : "torture(std): status file records signal_stop on SIGTERM");
+        if (!strstr(sbuf, "status=exited") ||
+            !strstr(sbuf, bare ? "reason=user_close" : "reason=signal_stop")) {
+            fprintf(stderr, "torture exit status (bare=%d): %s\n", bare ? 1 : 0, sbuf);
+            FILE *lf = fopen(logp, "rb");
+            if (lf) {
+                char lb[2048];
+                size_t ln = fread(lb, 1u, sizeof(lb) - 1u, lf);
+                lb[ln] = '\0';
+                fprintf(stderr, "torture exit log:\n%s\n", lb);
+                fclose(lf);
+            }
+        }
+    }
+
+    unlink(mod_c);
+    unlink(sock);
+    unlink(status_p);
+    unlink(logp);
+    rmdir(tmp_dir);
+}
+
+static void test_workbench_shutdown_during_build(void) {
+    char tmp_dir[] = "/tmp/ig_v5_m4_sdb_XXXXXX";
+    if (!mkdtemp(tmp_dir)) {
+        CHECK(false, "mkdtemp for shutdown-during-build test");
+        return;
+    }
+    char mod_c[340], so_p[340], sock[340], logp[340], touch_c[340];
+    snprintf(mod_c,   sizeof(mod_c),   "%s/mod.c",  tmp_dir);
+    snprintf(so_p,    sizeof(so_p),    "%s/mod.so", tmp_dir);
+    snprintf(sock,    sizeof(sock),    "%s/wb.sock", tmp_dir);
+    snprintf(logp,    sizeof(logp),    "%s/wb.log",  tmp_dir);
+    snprintf(touch_c, sizeof(touch_c), "%s/other.c", tmp_dir);
+    write_torture_mod(mod_c, 1, false, false);
+    write_text_file(touch_c, "int untouched;\n");
+
+    char *bld[] = { "./bin/igni", "build", mod_c, "--mod", "--out", so_p, NULL };
+    proc_res_t br = run_exec(bld);
+    CHECK(br.rc == 0 && access(so_p, R_OK) == 0, "shutdown-during-build: fixture module compiled");
+    proc_free(&br);
+
+    char *av[] = {
+        "./bin/igni", "workbench", "--module", so_p, "--watch", tmp_dir,
+        "--build-cmd", "sh -c \"sleep 5\"",
+        "--detach", "--headless", "--ctl-sock", sock, "--log", logp, "--json", NULL
+    };
+    proc_res_t sr = run_exec(av);
+    long pid = parse_json_pid(sr.out);
+    CHECK(sr.rc == 0 && pid > 1 && sr.out && strstr(sr.out, "\"detached\":true") != NULL,
+          "shutdown-during-build: workbench ready");
+    proc_free(&sr);
+
+    if (pid > 1) {
+        write_text_file(touch_c, "int touched_now = 1;\n");
+        sleep_ms(120);
+        char *st_av[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "workbench-status", NULL };
+        proc_res_t st = run_exec(st_av);
+        CHECK(st.rc == 0 && st.out && strstr(st.out, "\"ok\":true") != NULL,
+              "shutdown-during-build: workbench responsive while background build runs");
+        proc_free(&st);
+        (void)kill((pid_t)pid, SIGTERM);
+        bool gone = wait_pid_gone((pid_t)pid, 3000);
+        if (!gone) (void)kill((pid_t)pid, SIGKILL);
+        CHECK(gone && wait_file_gone(sock, 1000),
+              "shutdown-during-build: SIGTERM during build exits cleanly and unlinks socket");
+    }
+
+    unlink(mod_c);
+    unlink(so_p);
+    unlink(touch_c);
+    unlink(sock);
+    unlink(logp);
+    rmdir(tmp_dir);
+}
+
 int main(void) {
+    if (getenv("IG_TEST_WB_ASAN") || getenv("IG_TEST_WB_WAYLAND")) {
+        test_workbench_reload_torture_and_bare();
+        test_workbench_shutdown_during_build();
+        printf("reload torture: %d passed, %d failed\n", g_pass, g_fail);
+        return g_fail != 0;
+    }
+    test_workbench_monitor();
     test_workbench_detach_lifecycle();
     test_workbench_detach_replace_and_stale();
     test_workbench_detach_broken_c();
@@ -877,6 +1367,8 @@ int main(void) {
     test_workbench_detach_mod_dir();
     test_workbench_detach_refuses_foreign_socket();
     test_workbench_detach_main_void_shaders_and_struct_main();
+    test_workbench_reload_torture_and_bare();
+    test_workbench_shutdown_during_build();
     test_shader_ubo_drift_gate();
 
     printf("test_v5_m4_wb: %d passed, %d failed\n", g_pass, g_fail);
