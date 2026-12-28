@@ -1352,10 +1352,141 @@ static void test_workbench_shutdown_during_build(void) {
     rmdir(tmp_dir);
 }
 
+static void test_workbench_scoped_palette_and_clean_quit(void) {
+    char tmp_dir[] = "/tmp/ig_v5_m4_spal_XXXXXX";
+    if (!mkdtemp(tmp_dir)) {
+        CHECK(false, "mkdtemp for scoped palette wb test");
+        return;
+    }
+    char mod_c[340], sock[340], status_p[380], logp[340];
+    snprintf(mod_c,    sizeof(mod_c),    "%s/shell_app.c", tmp_dir);
+    snprintf(sock,     sizeof(sock),     "%s/wb.sock",     tmp_dir);
+    snprintf(status_p, sizeof(status_p), "%s.status",      sock);
+    snprintf(logp,     sizeof(logp),     "%s/wb.log",      tmp_dir);
+
+    const char *src =
+        "#include <igni/short.h>\n"
+        "#include <string.h>\n"
+        "typedef struct { ig_ctx_t *ctx; ig_win_t win; ig_sig_bool_t open; ig_palette_t *pal; ig_hints_t *hints; } st_t;\n"
+        "static void noop_cmd(ig_ctx_t *ctx, uint32_t id, void *ud) { (void)ctx; (void)id; (void)ud; }\n"
+        "static void mount_app(ig_ctx_t *ctx, ig_node_t parent, void *ud) {\n"
+        "    st_t *s = (st_t *)ud;\n"
+        "    MOUNT(ctx, parent) {\n"
+        "        BOX(.dir = IG_DIR_COL, .w = px(320.0f), .h = px(260.0f), .pad = pad_rem(0.75f),\n"
+        "            .gap = rem(0.5f), .bg_tok = IG_TOK_SURFACE_POPOVER, .clip_overflow = true, .portal_root = true) {\n"
+        "            s->pal = ig_palette_create(ctx, s->win);\n"
+        "            s->hints = ig_hints_create(ctx, s->win);\n"
+        "            ig_palette_add_cmd(s->pal, 1u, \"App\", \"Play Swamp Track\", \"P\", noop_cmd, s);\n"
+        "            BUTTON(.label = \"PlayNow\");\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "static void on_init(ig_ctx_t *ctx, void *raw) {\n"
+        "    st_t *s = (st_t *)raw; s->ctx = ctx; s->open = ig_tsig_bool(ctx, false);\n"
+        "}\n"
+        "static void on_mount(ig_ctx_t *ctx, ig_node_t root, void *raw) {\n"
+        "    st_t *s = (st_t *)raw; s->ctx = ctx; s->win = ig_node_window(ctx, root);\n"
+        "    const char *peek_lbl = (ig_win_palette_peek(ctx, s->win) == NULL) ? \"PEEK_NULL\" : \"PEEK_GHOST\";\n"
+        "    MOUNT(ctx, root) {\n"
+        "        BOX(.dir = IG_DIR_COL, .w = pct(100.0f), .h = pct(100.0f), .portal_root = true, .clip_overflow = true) {\n"
+        "            ig_node_t bar_btn = BUTTON(.label = peek_lbl);\n"
+        "            POPOVER(.anchor = bar_btn, .open = s->open.sig, .frameless = true,\n"
+        "                    .w = px(320.0f), .h = px(260.0f), .a11y_label = \"SwampApp\") {\n"
+        "                IG_SHOW(s->open.sig, mount_app, NULL, s);\n"
+        "            }\n"
+        "        }\n"
+        "    }\n"
+        "}\n"
+        "static void on_route(ig_ctx_t *ctx, const char *hash, void *raw) {\n"
+        "    st_t *s = (st_t *)raw;\n"
+        "    ig_set(ctx, s->open, hash && strstr(hash, \"app\") != NULL);\n"
+        "}\n"
+        "static const ig_workbench_module_t k_mod = {\n"
+        "    .abi_version = IGNI_WORKBENCH_ABI_VERSION, .state_size = (uint32_t)sizeof(st_t),\n"
+        "    .title = \"ScopedShell\", .on_init = on_init, .on_mount = on_mount, .on_route = on_route,\n"
+        "};\n"
+        "IG_WORKBENCH_EXPORT const ig_workbench_module_t *ig_workbench_entry(void) { return &k_mod; }\n";
+    write_text_file(mod_c, src);
+
+    char *av[] = {
+        "./bin/igni", "workbench", mod_c, "--bare",
+        "--detach", "--headless", "--ctl-sock", sock, "--log", logp, "--json", NULL
+    };
+    proc_res_t sr = run_exec(av);
+    long pid = parse_json_pid(sr.out);
+    CHECK(sr.rc == 0 && pid > 1, "scoped-wb: detached workbench started");
+    if (sr.rc != 0 || pid <= 1) fprintf(stderr, "scoped-wb start fail: %s\n", sr.out ? sr.out : "");
+    proc_free(&sr);
+    if (pid <= 1) goto cleanup;
+
+    /* 1. Closed shell: ig_win_palette_peek == NULL and Ctrl+K / ':' open zero overlays */
+    {
+        char *c1[] = {
+            "./bin/igni", "ctl", "--json", "--sock", sock,
+            "--cmd", "assert-visible \"PEEK_NULL\"; key Ctrl+k; wait 24; assert-not-visible \"No matching commands\"; key :; wait 24; assert-not-visible \"No matching commands\"",
+            NULL
+        };
+        proc_res_t r = run_exec(c1);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL,
+              "scoped-wb: no ghost palette when closed (PEEK_NULL + Ctrl+K/':' no-op)");
+        proc_free(&r);
+    }
+
+    /* 2. Open app popover: Ctrl+K and ':' open app's populated palette; reload preserves behavior */
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 1) {
+            char *rl[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "reload", NULL };
+            proc_res_t rr = run_exec(rl);
+            CHECK(rr.rc == 0 && rr.out && strstr(rr.out, "\"ok\":true") != NULL,
+                  "scoped-wb: hot-reload succeeded without creating ghost palette");
+            proc_free(&rr);
+        }
+        char *c2[] = {
+            "./bin/igni", "ctl", "--json", "--sock", sock,
+            "--cmd", "assert-visible \"PEEK_NULL\"; route #app; wait 32; "
+                     "key Ctrl+k; wait 24; assert-visible \"Play Swamp Track\"; key Escape; wait 24; "
+                     "key :; wait 24; assert-visible \"Play Swamp Track\"; key Escape; wait 24; "
+                     "key f; wait 24; key Escape; wait 24; "
+                     "route #; wait 32; key Ctrl+k; wait 24; assert-not-visible \"Play Swamp Track\"; assert-not-visible \"No matching commands\"",
+            NULL
+        };
+        proc_res_t r = run_exec(c2);
+        CHECK(r.rc == 0 && r.out && strstr(r.out, "\"ok\":true") != NULL,
+              pass == 0 ? "scoped-wb: pre-reload popover Ctrl+K / ':' / 'f' and close cleanup ok"
+                        : "scoped-wb: post-reload popover Ctrl+K / ':' / 'f' and close cleanup ok");
+        if (r.rc != 0 && r.out) fprintf(stderr, "scoped-wb pass=%d fail: %s\n", pass, r.out);
+        proc_free(&r);
+    }
+
+    /* 3. Clean `igni ctl --cmd quit` exits 0 with ok:true, and repeat quit on clean status also exits 0 */
+    {
+        char *q1[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "--cmd", "quit", NULL };
+        proc_res_t r1 = run_exec(q1);
+        CHECK(r1.rc == 0 && r1.out && strstr(r1.out, "\"ok\":true") != NULL,
+              "scoped-wb: igni ctl --cmd quit exits 0 with ok:true");
+        proc_free(&r1);
+        CHECK(wait_pid_gone((pid_t)pid, 2000) && wait_file_gone(sock, 1000),
+              "scoped-wb: workbench exited cleanly after ctl --cmd quit");
+        char *q2[] = { "./bin/igni", "ctl", "--json", "--sock", sock, "--cmd", "quit", NULL };
+        proc_res_t r2 = run_exec(q2);
+        CHECK(r2.rc == 0 && r2.out && strstr(r2.out, "\"ok\":true") != NULL,
+              "scoped-wb: repeat igni ctl --cmd quit against clean user_close status exits 0");
+        proc_free(&r2);
+    }
+
+cleanup:
+    unlink(mod_c);
+    unlink(sock);
+    unlink(status_p);
+    unlink(logp);
+    rmdir(tmp_dir);
+}
+
 int main(void) {
     if (getenv("IG_TEST_WB_ASAN") || getenv("IG_TEST_WB_WAYLAND")) {
         test_workbench_reload_torture_and_bare();
         test_workbench_shutdown_during_build();
+        test_workbench_scoped_palette_and_clean_quit();
         printf("reload torture: %d passed, %d failed\n", g_pass, g_fail);
         return g_fail != 0;
     }
@@ -1369,6 +1500,7 @@ int main(void) {
     test_workbench_detach_main_void_shaders_and_struct_main();
     test_workbench_reload_torture_and_bare();
     test_workbench_shutdown_during_build();
+    test_workbench_scoped_palette_and_clean_quit();
     test_shader_ubo_drift_gate();
 
     printf("test_v5_m4_wb: %d passed, %d failed\n", g_pass, g_fail);

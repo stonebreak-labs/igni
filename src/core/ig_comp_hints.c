@@ -17,7 +17,9 @@ typedef struct {
 struct ig_hints {
     ig_alloc_t      alloc;
     ig_ctx_t       *ctx;
+    ig_hints_t     *next;
     ig_win_t        win;
+    ig_scope_t      owner_scope;
     ig_node_t       win_root;
     ig_node_t       portal_root;
     ig_node_t       layer;
@@ -116,6 +118,32 @@ static void hints_rebuild_badges(ig_hints_t *h) {
     }
 }
 
+static bool hints_any_open_on_win(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return false;
+    for (const ig_hints_t *it = (const ig_hints_t *)ctx->hints_head; it; it = it->next) {
+        if (it->win.raw == win.raw && it->open) return true;
+    }
+    return false;
+}
+
+static ig_hints_t *hints_pick_shortcut_target(const ig_ctx_t *ctx, ig_win_t win,
+                                              ig_node_t ev_target, bool bare_key) {
+    if (!ctx) return NULL;
+    ig_hints_t *best = NULL;
+    ig_scoped_ovl_rank_t best_rank = { 0u, 0u, 0u, 0u };
+    for (ig_hints_t *it = (ig_hints_t *)ctx->hints_head; it; it = it->next) {
+        if (it->win.raw != win.raw) continue;
+        ig_node_t proot = ig_node_is_alive(ctx, it->portal_root) ? it->portal_root : it->win_root;
+        ig_scoped_ovl_rank_t rk;
+        if (!ig_comp_scoped_ovl_rank(ctx, proot, ev_target, bare_key, &rk)) continue;
+        if (!best || ig_comp_scoped_ovl_rank_better(rk, best_rank)) {
+            best      = it;
+            best_rank = rk;
+        }
+    }
+    return best;
+}
+
 static void hints_key_cap(ig_ev_t *ev, void *ud) {
     ig_hints_t *h = (ig_hints_t *)ud;
     if (ev->stop_propagation || ev->prevent_default) return;
@@ -123,18 +151,31 @@ static void hints_key_cap(ig_ev_t *ev, void *ud) {
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
 
     uint32_t sflags = ig_ctx_shortcut_flags(ev->ctx);
-    if (!(sflags & IG_SHORTCUT_DISABLE_CTRL_J) &&
-        (ev->mods & IG_MOD_CTRL) != 0u && ch == 'j') {
-        ig_hints_toggle(h);
-        ev->stop_propagation = true; ev->prevent_default = true;
+    bool is_ctrl_j = !(sflags & IG_SHORTCUT_DISABLE_CTRL_J) &&
+                     (ev->mods & IG_MOD_CTRL) != 0u && ch == 'j';
+    bool is_bare_f = !is_ctrl_j && !(sflags & IG_SHORTCUT_DISABLE_BARE_KEYS) &&
+                     ch == 'f' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
+                     !ig_focus_is_text_input(ev->ctx);
+
+    if (is_ctrl_j) {
+        if (h->open) {
+            ig_hints_close(h);
+            ev->stop_propagation = true; ev->prevent_default = true;
+            return;
+        }
+        if (hints_any_open_on_win(ev->ctx, ev->win)) return;
+        if (hints_pick_shortcut_target(ev->ctx, ev->win, ev->target, false) == h) {
+            ig_hints_open(h);
+            ev->stop_propagation = true; ev->prevent_default = true;
+        }
         return;
     }
-    if (!h->open && !(sflags & IG_SHORTCUT_DISABLE_BARE_KEYS) &&
-        ch == 'f' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
-        !ig_focus_is_text_input(ev->ctx) &&
-        !ig_comp_ovl_higher_open(ev->ctx, IG_OVL_COUNT)) {
-        ig_hints_open(h);
-        ev->stop_propagation = true; ev->prevent_default = true;
+    if (!h->open && is_bare_f) {
+        if (hints_any_open_on_win(ev->ctx, ev->win)) return;
+        if (hints_pick_shortcut_target(ev->ctx, ev->win, ev->target, true) == h) {
+            ig_hints_open(h);
+            ev->stop_propagation = true; ev->prevent_default = true;
+        }
         return;
     }
     if (!h->open) return;
@@ -196,6 +237,11 @@ static void hints_cleanup(void *ud) {
     if (!h) return;
     ig_comp_ovl_set_open(h->ctx, IG_OVL_HINTS, &h->ovl_counted, false);
     if (h->ctx) {
+        ig_hints_t **pp = (ig_hints_t **)&h->ctx->hints_head;
+        while (*pp) {
+            if (*pp == h) { *pp = h->next; break; }
+            pp = &(*pp)->next;
+        }
         for (uint32_t i = 0u; i < h->ctx->wins.count; i++) {
             if (h->ctx->wins.svc_hints[i] == h) h->ctx->wins.svc_hints[i] = NULL;
         }
@@ -219,12 +265,13 @@ static bool hints_ensure_layer(ig_hints_t *h) {
         }
         return true;
     }
-    uint32_t widx = 0u;
-    bool pushed = false;
-    if (ig_win_resolve(ctx, h->win, &widx)) {
-        ig_scope_t sc = ig_comp_win_ensure_svc_scope(ctx, widx);
-        if (!ig_scope_is_null(sc)) { ig_scope_push(ctx, sc); pushed = true; }
+    ig_scope_t sc = ig_scope_is_alive(ctx, h->owner_scope) ? h->owner_scope : IG_SCOPE_NULL;
+    if (ig_scope_is_null(sc)) {
+        uint32_t widx = 0u;
+        if (ig_win_resolve(ctx, h->win, &widx)) sc = ig_comp_win_ensure_svc_scope(ctx, widx);
     }
+    bool pushed = false;
+    if (!ig_scope_is_null(sc)) { ig_scope_push(ctx, sc); pushed = true; }
     ig_node_t saved_last = ctx->build_last;
     h->layer = ig_node_create(ctx, IG_NODE_BOX);
     ig_node_append(ctx, proot, h->layer);
@@ -258,9 +305,12 @@ ig_hints_t *ig_hints_create(ig_ctx_t *ctx, ig_win_t win) {
     h->alloc       = ctx->alloc;
     h->ctx         = ctx;
     h->win         = win;
+    h->owner_scope = ig_scope_current(ctx);
     h->win_root    = wroot;
     h->portal_root = proot;
     (void)hints_ensure_layer(h);
+    h->next = (ig_hints_t *)ctx->hints_head;
+    ctx->hints_head = h;
     h->key_lid = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN, true, hints_key_cap, h);
     ig_on_cleanup(ctx, hints_cleanup, h);
     return h;

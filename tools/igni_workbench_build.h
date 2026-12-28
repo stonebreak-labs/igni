@@ -215,7 +215,7 @@ static void wb_reset_guest_overlays(wb_cli_t *cli) {
     if (f && ig_find_is_open(f)) ig_find_close(f);
     ig_hints_t *h = ig_win_hints_peek(cli->ctx, cli->win);
     if (h && ig_hints_is_open(h)) ig_hints_close(h);
-    ig_palette_t *pal = ig_win_palette(cli->ctx, cli->win);
+    ig_palette_t *pal = ig_win_palette_peek(cli->ctx, cli->win);
     if (pal && ig_palette_is_open(pal)) ig_palette_close(pal);
 }
 
@@ -224,7 +224,7 @@ static void wb_purge_guest_palette(wb_cli_t *cli, const void *mod_sym) {
     if (!cli || !cli->ctx || ig_win_is_null(cli->win) || !mod_sym) return;
     const void *base = wb_mod_base(mod_sym);
     if (!base) return;
-    ig_palette_t *pal = ig_win_palette(cli->ctx, cli->win);
+    ig_palette_t *pal = ig_win_palette_peek(cli->ctx, cli->win);
     if (pal) (void)ig_palette_remove_where(pal, wb_pal_fn_in_module, (void *)(uintptr_t)base);
 }
 

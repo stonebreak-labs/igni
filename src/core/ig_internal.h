@@ -62,6 +62,7 @@ _Static_assert(sizeof(ig_layout_hot_t) == 64u, "ig_layout_hot_t must remain 64 b
 
 #define IG_ANCHOR_F_AUTO_SCROLL (1u << 0)
 #define IG_ANCHOR_F_NO_GUTTER   (1u << 1)
+#define IG_ANCHOR_F_POPOVER     (1u << 2)
 
 /* Cold layout extensions (allocated ONLY when margin/min/max/flex_basis/inset/anchor/grid/bp_scope/aspect_ratio used) */
 typedef struct {
@@ -985,6 +986,9 @@ struct ig_ctx {
 
     /* Optional Core-First Find-in-Page Service (NULL when unused: dead-code strips ig_find.c!) */
     void                *find_head;
+    /* Optional Scoped Command Palette / Jump Hints Lists (NULL when unused: 0 B dead-code!) */
+    void                *palette_head;
+    void                *hints_head;
     /* Optional Scoped Keymap Registry List (NULL when unused: dead-code strips ig_keymap.c!) */
     void                *keymap_head;
     uint32_t             keymap_next_token;

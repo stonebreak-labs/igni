@@ -26,7 +26,10 @@ typedef struct {
 struct ig_palette {
     ig_alloc_t      alloc;
     ig_ctx_t       *ctx;
+    ig_palette_t   *next;
     ig_win_t        win;
+    ig_scope_t      owner_scope;
+    ig_scope_t      ui_scope;
     ig_node_t       win_root;
     ig_node_t       portal_root;
     ig_node_t       scrim;
@@ -303,6 +306,32 @@ static void pal_scrim_down(ig_ev_t *ev, void *ud) {
     if (ig_node_eq(ev->target, p->scrim)) ig_palette_close(p);
 }
 
+static bool pal_any_open_on_win(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx) return false;
+    for (const ig_palette_t *it = (const ig_palette_t *)ctx->palette_head; it; it = it->next) {
+        if (it->win.raw == win.raw && it->open) return true;
+    }
+    return false;
+}
+
+static ig_palette_t *pal_pick_shortcut_target(const ig_ctx_t *ctx, ig_win_t win,
+                                              ig_node_t ev_target, bool bare_key) {
+    if (!ctx) return NULL;
+    ig_palette_t *best = NULL;
+    ig_scoped_ovl_rank_t best_rank = { 0u, 0u, 0u, 0u };
+    for (ig_palette_t *it = (ig_palette_t *)ctx->palette_head; it; it = it->next) {
+        if (it->win.raw != win.raw) continue;
+        ig_node_t proot = ig_node_is_alive(ctx, it->portal_root) ? it->portal_root : it->win_root;
+        ig_scoped_ovl_rank_t rk;
+        if (!ig_comp_scoped_ovl_rank(ctx, proot, ev_target, bare_key, &rk)) continue;
+        if (!best || ig_comp_scoped_ovl_rank_better(rk, best_rank)) {
+            best      = it;
+            best_rank = rk;
+        }
+    }
+    return best;
+}
+
 static void pal_key_cap(ig_ev_t *ev, void *ud) {
     ig_palette_t *p = (ig_palette_t *)ud;
     if (ev->stop_propagation || ev->prevent_default) return;
@@ -310,18 +339,31 @@ static void pal_key_cap(ig_ev_t *ev, void *ud) {
     if (ch >= 'A' && ch <= 'Z') ch = ch - 'A' + 'a';
 
     uint32_t sflags = ig_ctx_shortcut_flags(ev->ctx);
-    if ((ev->mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u && (ev->mods & IG_MOD_ALT) == 0u && ch == 'k') {
-        if (p->open) ig_palette_close(p);
-        else         ig_palette_open(p);
-        ev->stop_propagation = true; ev->prevent_default = true;
+    bool is_ctrl_k = (ev->mods & (IG_MOD_CTRL | IG_MOD_SUPER)) != 0u &&
+                     (ev->mods & IG_MOD_ALT) == 0u && ch == 'k';
+    bool is_bare_colon = !is_ctrl_k && !(sflags & IG_SHORTCUT_DISABLE_BARE_KEYS) &&
+                         ch == ':' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
+                         !ig_focus_is_text_input(ev->ctx);
+
+    if (is_ctrl_k) {
+        if (p->open) {
+            ig_palette_close(p);
+            ev->stop_propagation = true; ev->prevent_default = true;
+            return;
+        }
+        if (pal_any_open_on_win(ev->ctx, ev->win)) return;
+        if (pal_pick_shortcut_target(ev->ctx, ev->win, ev->target, false) == p) {
+            ig_palette_open(p);
+            ev->stop_propagation = true; ev->prevent_default = true;
+        }
         return;
     }
-    if (!p->open && !(sflags & IG_SHORTCUT_DISABLE_BARE_KEYS) &&
-        ch == ':' && (ev->mods & (IG_MOD_CTRL | IG_MOD_ALT | IG_MOD_SUPER)) == 0u &&
-        !ig_focus_is_text_input(ev->ctx) &&
-        !ig_comp_ovl_higher_open(ev->ctx, IG_OVL_COUNT)) {
-        ig_palette_open(p);
-        ev->stop_propagation = true; ev->prevent_default = true;
+    if (!p->open && is_bare_colon) {
+        if (pal_any_open_on_win(ev->ctx, ev->win)) return;
+        if (pal_pick_shortcut_target(ev->ctx, ev->win, ev->target, true) == p) {
+            ig_palette_open(p);
+            ev->stop_propagation = true; ev->prevent_default = true;
+        }
         return;
     }
     if (!p->open) return;
@@ -354,12 +396,21 @@ static void pal_cleanup(void *ud) {
     if (!p) return;
     ig_comp_ovl_set_open(p->ctx, IG_OVL_PALETTE, &p->ovl_counted, false);
     if (p->ctx) {
+        ig_palette_t **pp = (ig_palette_t **)&p->ctx->palette_head;
+        while (*pp) {
+            if (*pp == p) { *pp = p->next; break; }
+            pp = &(*pp)->next;
+        }
         for (uint32_t i = 0u; i < p->ctx->wins.count; i++) {
             if (p->ctx->wins.svc_palette[i] == p) p->ctx->wins.svc_palette[i] = NULL;
         }
     }
     if (p->trapped) { ig_focus_trap_pop_node(p->ctx, p->card, true); p->trapped = false; }
     if (p->key_lid && ig_node_is_alive(p->ctx, p->win_root)) ig_node_off(p->ctx, p->win_root, p->key_lid);
+    if (!ig_scope_is_null(p->ui_scope) && ig_scope_is_alive(p->ctx, p->ui_scope)) {
+        ig_scope_dispose(p->ctx, p->ui_scope);
+    }
+    p->ui_scope = IG_SCOPE_NULL;
     if (ig_node_is_alive(p->ctx, p->scrim)) ig_node_destroy(p->ctx, p->scrim);
     if (!ig_doc_is_null(p->query_doc)) ig_doc_destroy(p->ctx, p->query_doc);
     ig_alloc_t a = p->alloc;
@@ -379,10 +430,7 @@ static bool pal_ensure_nodes(ig_palette_t *p) {
     ig_node_t wroot = ig_win_root(ctx, p->win);
     if (ig_node_is_null(wroot) || !ig_node_is_alive(ctx, wroot)) return false;
     p->win_root = wroot;
-    ig_node_t proot = ig_comp_resolve_builder_portal_root(ctx, wroot);
-    if (!ig_node_is_alive(ctx, proot)) {
-        proot = ig_node_is_alive(ctx, p->portal_root) ? p->portal_root : wroot;
-    }
+    ig_node_t proot = ig_node_is_alive(ctx, p->portal_root) ? p->portal_root : wroot;
     p->portal_root = proot;
 
     if (ig_node_is_alive(ctx, p->scrim) && ig_node_is_alive(ctx, p->card) &&
@@ -390,6 +438,10 @@ static bool pal_ensure_nodes(ig_palette_t *p) {
         if (!ig_node_eq(ig_node_parent(ctx, p->scrim), proot)) ig_node_append(ctx, proot, p->scrim);
         return true;
     }
+    if (!ig_scope_is_null(p->ui_scope) && ig_scope_is_alive(ctx, p->ui_scope)) {
+        ig_scope_dispose(ctx, p->ui_scope);
+    }
+    p->ui_scope = IG_SCOPE_NULL;
     if (ig_node_is_alive(ctx, p->scrim)) ig_node_destroy(ctx, p->scrim);
     p->scrim = IG_NODE_NULL; p->card = IG_NODE_NULL; p->input_node = IG_NODE_NULL;
     p->results_list = IG_NODE_NULL; p->empty_row = IG_NODE_NULL;
@@ -399,11 +451,16 @@ static bool pal_ensure_nodes(ig_palette_t *p) {
     }
     if (ig_doc_is_null(p->query_doc)) p->query_doc = ig_doc_create(ctx, "");
 
-    uint32_t widx = 0u;
+    ig_scope_t parent_sc = ig_scope_is_alive(ctx, p->owner_scope) ? p->owner_scope : IG_SCOPE_NULL;
+    if (ig_scope_is_null(parent_sc)) {
+        uint32_t widx = 0u;
+        if (ig_win_resolve(ctx, p->win, &widx)) parent_sc = ig_comp_win_ensure_svc_scope(ctx, widx);
+        else parent_sc = ctx->root_scope;
+    }
     bool pushed = false;
-    if (ig_win_resolve(ctx, p->win, &widx)) {
-        ig_scope_t sc = ig_comp_win_ensure_svc_scope(ctx, widx);
-        if (!ig_scope_is_null(sc)) { ig_scope_push(ctx, sc); pushed = true; }
+    if (!ig_scope_is_null(parent_sc)) {
+        p->ui_scope = ig_scope_create(ctx, parent_sc);
+        if (!ig_scope_is_null(p->ui_scope)) { ig_scope_push(ctx, p->ui_scope); pushed = true; }
     }
     ig_node_t saved_last = ctx->build_last;
 
@@ -539,12 +596,16 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
     if (!ctx) return NULL;
     ig_node_t wroot = ig_win_root(ctx, win);
     if (ig_node_is_null(wroot)) return NULL;
+    ig_node_t proot = ig_comp_find_portal_root(ctx, ig_builder_parent(ctx));
+    if (!ig_node_is_alive(ctx, proot)) proot = wroot;
     ig_palette_t *p = (ig_palette_t *)ig_mem_calloc(&ctx->alloc, 1u, sizeof(ig_palette_t));
     if (!p) return NULL;
     p->alloc       = ctx->alloc;
     p->ctx         = ctx;
     p->win         = win;
+    p->owner_scope = ig_scope_current(ctx);
     p->win_root    = wroot;
+    p->portal_root = proot;
     p->query_doc   = ig_doc_create(ctx, "");
     if (!pal_ensure_nodes(p)) {
         if (!ig_doc_is_null(p->query_doc)) ig_doc_destroy(ctx, p->query_doc);
@@ -552,6 +613,8 @@ ig_palette_t *ig_palette_create(ig_ctx_t *ctx, ig_win_t win) {
         ig_mem_free(&a, p);
         return NULL;
     }
+    p->next = (ig_palette_t *)ctx->palette_head;
+    ctx->palette_head = p;
     p->key_lid = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN, true, pal_key_cap, p);
     ig_on_cleanup(ctx, pal_cleanup, p);
     return p;
@@ -687,6 +750,16 @@ void ig_palette_set_query(ig_palette_t *pal, const char *query) {
     pal_update_matches(pal);
 }
 
+
+ig_palette_t *ig_win_palette_peek(const ig_ctx_t *ctx, ig_win_t win) {
+    if (!ctx || ig_win_is_null(win)) return NULL;
+    uint32_t widx = ig_handle_idx(win.raw);
+    if (widx >= ctx->wins.count || !ctx->wins.alive[widx] ||
+        ctx->wins.generation[widx] != ig_handle_gen(win.raw)) {
+        return NULL;
+    }
+    return (ig_palette_t *)ctx->wins.svc_palette[widx];
+}
 
 ig_palette_t *ig_win_palette(ig_ctx_t *ctx, ig_win_t win) {
     uint32_t widx = 0u;

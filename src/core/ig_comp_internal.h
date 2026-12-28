@@ -14,6 +14,20 @@ ig_node_t      ig_comp_resolve_builder_portal_root(const ig_ctx_t *ctx, ig_node_
 ig_rect_t      ig_comp_portal_bounds(const ig_ctx_t *ctx, ig_win_t win, ig_node_t proot);
 ig_win_t       ig_comp_find_win_handle(const ig_ctx_t *ctx, ig_node_t node);
 bool           ig_comp_node_is_descendant_of(const ig_ctx_t *ctx, ig_node_t node, ig_node_t anc);
+bool           ig_comp_node_in_popover(const ig_ctx_t *ctx, ig_node_t node);
+uint32_t       ig_comp_node_depth(const ig_ctx_t *ctx, ig_node_t node);
+
+typedef struct {
+    uint32_t in_trap;
+    uint32_t in_popover;
+    uint32_t focus_in;
+    uint32_t depth;
+} ig_scoped_ovl_rank_t;
+
+bool           ig_comp_scoped_ovl_rank(const ig_ctx_t *ctx, ig_node_t portal_root,
+                                       ig_node_t ev_target, bool bare_key,
+                                       ig_scoped_ovl_rank_t *out);
+bool           ig_comp_scoped_ovl_rank_better(ig_scoped_ovl_rank_t a, ig_scoped_ovl_rank_t b);
 void           ig_comp_ovl_set_open(ig_ctx_t *ctx, ig_overlay_layer_t layer, bool *counted, bool open);
 bool           ig_comp_ovl_higher_open(const ig_ctx_t *ctx, ig_overlay_layer_t my_layer);
 ig_scope_t     ig_comp_win_ensure_svc_scope(ig_ctx_t *ctx, uint32_t widx);

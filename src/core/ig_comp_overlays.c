@@ -529,11 +529,15 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
         ig_node_set_layout(ctx, pop, &li);
 
         uint32_t pidx = 0u;
-        if (!has_h && ig_node_resolve(ctx, pop, &pidx)) {
+        if (ig_node_resolve(ctx, pop, &pidx)) {
             ig_layout_ext_t *lx = ig_node_layout_ext_ensure(ctx, pidx);
             if (lx) {
-                lx->anchor_flags = (uint8_t)(IG_ANCHOR_F_AUTO_SCROLL |
-                                             (spec->frameless ? IG_ANCHOR_F_NO_GUTTER : 0u));
+                uint8_t af = (uint8_t)IG_ANCHOR_F_POPOVER;
+                if (!has_h) {
+                    af |= (uint8_t)(IG_ANCHOR_F_AUTO_SCROLL |
+                                    (spec->frameless ? IG_ANCHOR_F_NO_GUTTER : 0u));
+                }
+                lx->anchor_flags = af;
             }
         }
 

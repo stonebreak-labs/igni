@@ -1211,40 +1211,93 @@ static int run_wait_text(const char *sock, const char *args) {
 
 /* ==================== Structured Crash/Exit Telemetry & Command Dispatch ==================== */
 
-static void ctl_print_connect_error(const char *sock) {
+typedef struct {
+    bool have_status;
+    char status[64];
+    char reason[64];
+    char detail[256];
+    char logp[256];
+    int  code;
+    long pid;
+} ctl_status_info_t;
+
+static bool ctl_read_status_file(const char *sock, ctl_status_info_t *out) {
+    memset(out, 0, sizeof(*out));
+    if (!sock || !sock[0]) return false;
     char st_path[560];
-    char status[64] = "", reason[64] = "", detail[256] = "", logp[256] = "";
-    int code = 0;
-    long pid = 0;
-    bool have_status = false;
-    if (sock && sock[0]) {
-        snprintf(st_path, sizeof(st_path), "%s.status", sock);
-        FILE *sf = fopen(st_path, "rb");
-        if (sf) {
-            have_status = true;
-            char ln[384];
-            while (fgets(ln, (int)sizeof(ln), sf)) {
-                size_t ll = strlen(ln);
-                while (ll > 0u && (ln[ll - 1u] == '\n' || ln[ll - 1u] == '\r')) ln[--ll] = '\0';
-                if (strncmp(ln, "status=", 7) == 0) snprintf(status, sizeof(status), "%.63s", ln + 7);
-                else if (strncmp(ln, "reason=", 7) == 0) snprintf(reason, sizeof(reason), "%.63s", ln + 7);
-                else if (strncmp(ln, "detail=", 7) == 0) snprintf(detail, sizeof(detail), "%.255s", ln + 7);
-                else if (strncmp(ln, "log=", 4) == 0)    snprintf(logp, sizeof(logp), "%.255s", ln + 4);
-                else if (strncmp(ln, "code=", 5) == 0)   code = atoi(ln + 5);
-                else if (strncmp(ln, "pid=", 4) == 0)    pid = atol(ln + 4);
-            }
-            fclose(sf);
-        }
+    snprintf(st_path, sizeof(st_path), "%s.status", sock);
+    FILE *sf = fopen(st_path, "rb");
+    if (!sf) return false;
+    out->have_status = true;
+    char ln[384];
+    while (fgets(ln, (int)sizeof(ln), sf)) {
+        size_t ll = strlen(ln);
+        while (ll > 0u && (ln[ll - 1u] == '\n' || ln[ll - 1u] == '\r')) ln[--ll] = '\0';
+        if (strncmp(ln, "status=", 7) == 0)      snprintf(out->status, sizeof(out->status), "%.63s", ln + 7);
+        else if (strncmp(ln, "reason=", 7) == 0) snprintf(out->reason, sizeof(out->reason), "%.63s", ln + 7);
+        else if (strncmp(ln, "detail=", 7) == 0) snprintf(out->detail, sizeof(out->detail), "%.255s", ln + 7);
+        else if (strncmp(ln, "log=", 4) == 0)    snprintf(out->logp, sizeof(out->logp), "%.255s", ln + 4);
+        else if (strncmp(ln, "code=", 5) == 0)   out->code = atoi(ln + 5);
+        else if (strncmp(ln, "pid=", 4) == 0)    out->pid = atol(ln + 4);
     }
+    fclose(sf);
+    return true;
+}
+
+static bool ctl_status_is_clean_user_close(const ctl_status_info_t *st) {
+    return st && st->have_status &&
+           strcmp(st->status, "exited") == 0 &&
+           strcmp(st->reason, "user_close") == 0 &&
+           st->code == 0;
+}
+
+static bool ctl_confirm_clean_quit(const char *sock) {
+    ctl_status_info_t st;
+    for (int attempt = 0; attempt < 16; attempt++) {
+        if (ctl_read_status_file(sock, &st)) {
+            if (ctl_status_is_clean_user_close(&st)) {
+                printf("{\"ok\":true,\"status\":\"exited\",\"reason\":\"user_close\",\"code\":0}\n");
+                return true;
+            }
+            if (st.status[0] && strcmp(st.status, "running") != 0) return false;
+        }
+        sleep_ms_ctl(10);
+    }
+    return false;
+}
+
+static bool ctl_args_are_quit_only(int argc, char **argv, int argi) {
+    int i = argi;
+    while (i < argc && (strcmp(argv[i], "--keep-going") == 0 ||
+                        strcmp(argv[i], "-k") == 0 ||
+                        strcmp(argv[i], "--audit-each") == 0)) {
+        i++;
+    }
+    if (i >= argc) return false;
+    if (strcmp(argv[i], "quit") == 0 && i + 1 == argc) return true;
+    if (strcmp(argv[i], "--cmd") == 0 && i + 2 == argc) {
+        const char *p = argv[i + 1];
+        while (*p && (isspace((unsigned char)*p) || *p == ';')) p++;
+        if (strncmp(p, "quit", 4) != 0) return false;
+        p += 4;
+        while (*p && (isspace((unsigned char)*p) || *p == ';')) p++;
+        return *p == '\0';
+    }
+    return false;
+}
+
+static void ctl_print_connect_error(const char *sock) {
+    ctl_status_info_t st;
+    (void)ctl_read_status_file(sock, &st);
     fprintf(stderr, "{\"ok\":false,\"error\":\"%s\",\"sock\":",
-            have_status ? "workbench exited/crashed" : "connect/send failed");
+            st.have_status ? "workbench exited/crashed" : "connect/send failed");
     json_fprint_escaped(stderr, sock ? sock : "");
-    if (have_status) {
-        fprintf(stderr, ",\"status\":"); json_fprint_escaped(stderr, status);
-        fprintf(stderr, ",\"reason\":"); json_fprint_escaped(stderr, reason);
-        fprintf(stderr, ",\"code\":%d,\"pid\":%ld,\"detail\":", code, pid);
-        json_fprint_escaped(stderr, detail);
-        if (logp[0]) { fprintf(stderr, ",\"log\":"); json_fprint_escaped(stderr, logp); }
+    if (st.have_status) {
+        fprintf(stderr, ",\"status\":"); json_fprint_escaped(stderr, st.status);
+        fprintf(stderr, ",\"reason\":"); json_fprint_escaped(stderr, st.reason);
+        fprintf(stderr, ",\"code\":%d,\"pid\":%ld,\"detail\":", st.code, st.pid);
+        json_fprint_escaped(stderr, st.detail);
+        if (st.logp[0]) { fprintf(stderr, ",\"log\":"); json_fprint_escaped(stderr, st.logp); }
     }
     fprintf(stderr, "}\n");
 }
@@ -1349,8 +1402,11 @@ static int exec_single_ctl_line(const char *sock, const char *line) {
 
     char *resp = NULL;
     if (!sock_send_line(sock, line, &resp)) {
-        ctl_print_connect_error(sock);
         free(resp);
+        if (strcmp(line, "quit") == 0 && ctl_confirm_clean_quit(sock)) {
+            return 0;
+        }
+        ctl_print_connect_error(sock);
         return 1;
     }
     fputs(resp, stdout);
@@ -1647,6 +1703,9 @@ static int ctl_dispatch_inner(int argc, char **argv) {
     }
 
     if ((!sock || !sock[0]) && access("/tmp/igni-workbench.sock.status", F_OK) == 0 && argi < argc) {
+        if (ctl_args_are_quit_only(argc, argv, argi) && ctl_confirm_clean_quit("/tmp/igni-workbench.sock")) {
+            return 0;
+        }
         ctl_print_connect_error("/tmp/igni-workbench.sock");
         return 1;
     }

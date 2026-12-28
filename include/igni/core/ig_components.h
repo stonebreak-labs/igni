@@ -701,6 +701,7 @@ ig_toast_mgr_t    *ig_win_toasts(ig_ctx_t *ctx, ig_win_t win);
 ig_tooltip_mgr_t  *ig_win_tooltips(ig_ctx_t *ctx, ig_win_t win);
 ig_tooltip_mgr_t  *ig_win_tooltips_peek(const ig_ctx_t *ctx, ig_win_t win);
 ig_palette_t      *ig_win_palette(ig_ctx_t *ctx, ig_win_t win);
+ig_palette_t      *ig_win_palette_peek(const ig_ctx_t *ctx, ig_win_t win);
 ig_context_menu_t *ig_win_menu(ig_ctx_t *ctx, ig_win_t win);
 ig_hints_t        *ig_win_hints(ig_ctx_t *ctx, ig_win_t win);
 ig_hints_t        *ig_win_hints_peek(const ig_ctx_t *ctx, ig_win_t win);

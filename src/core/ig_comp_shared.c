@@ -100,6 +100,58 @@ bool ig_comp_node_is_descendant_of(const ig_ctx_t *ctx, ig_node_t node, ig_node_
     return false;
 }
 
+bool ig_comp_node_in_popover(const ig_ctx_t *ctx, ig_node_t node) {
+    ig_node_t cur = node;
+    uint32_t guard = 0u;
+    while (!ig_node_is_null(cur) && guard++ < 256u) {
+        uint32_t idx = 0u;
+        if (!ig_node_resolve(ctx, cur, &idx)) break;
+        const ig_layout_ext_t *lx = ig_node_layout_ext_ro(ctx, idx);
+        if (lx && (lx->anchor_flags & IG_ANCHOR_F_POPOVER) != 0u) return true;
+        cur = ig_node_parent(ctx, cur);
+    }
+    return false;
+}
+
+uint32_t ig_comp_node_depth(const ig_ctx_t *ctx, ig_node_t node) {
+    uint32_t depth = 0u;
+    ig_node_t cur = node;
+    while (!ig_node_is_null(cur) && depth < 256u) {
+        ig_node_t p = ig_node_parent(ctx, cur);
+        if (ig_node_is_null(p)) break;
+        depth++;
+        cur = p;
+    }
+    return depth;
+}
+
+bool ig_comp_scoped_ovl_rank(const ig_ctx_t *ctx, ig_node_t portal_root,
+                             ig_node_t ev_target, bool bare_key,
+                             ig_scoped_ovl_rank_t *out) {
+    if (!ctx || !out || !ig_node_is_alive(ctx, portal_root)) return false;
+    if (!ig_node_is_effectively_visible(ctx, portal_root)) return false;
+    bool in_pop = ig_comp_node_in_popover(ctx, portal_root);
+    if (bare_key) {
+        ig_overlay_layer_t gate = in_pop ? IG_OVL_POPOVER : IG_OVL_COUNT;
+        if (ig_comp_ovl_higher_open(ctx, gate)) return false;
+    }
+    ig_node_t trap = ig_focus_trap_current(ctx);
+    ig_node_t foc  = ig_focus_get(ctx);
+    ig_node_t ref  = ig_node_is_alive(ctx, foc) ? foc : ev_target;
+    out->in_trap    = (!ig_node_is_null(trap) && ig_comp_node_is_descendant_of(ctx, portal_root, trap)) ? 1u : 0u;
+    out->in_popover = in_pop ? 1u : 0u;
+    out->focus_in   = (!ig_node_is_null(ref) && ig_comp_node_is_descendant_of(ctx, ref, portal_root)) ? 1u : 0u;
+    out->depth      = ig_comp_node_depth(ctx, portal_root);
+    return true;
+}
+
+bool ig_comp_scoped_ovl_rank_better(ig_scoped_ovl_rank_t a, ig_scoped_ovl_rank_t b) {
+    if (a.in_trap    != b.in_trap)    return a.in_trap    > b.in_trap;
+    if (a.in_popover != b.in_popover) return a.in_popover > b.in_popover;
+    if (a.focus_in   != b.focus_in)   return a.focus_in   > b.focus_in;
+    return a.depth > b.depth;
+}
+
 void ig_comp_ovl_set_open(ig_ctx_t *ctx, ig_overlay_layer_t layer, bool *counted, bool open) {
     if (!ctx || !counted || (uint32_t)layer >= (uint32_t)IG_OVL_COUNT) return;
     if (open && !*counted) {

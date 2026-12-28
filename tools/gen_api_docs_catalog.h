@@ -266,7 +266,8 @@ static const curated_meta_t k_curated[] = {
 
     { "ig_win_toasts",    "Components", "components", "Lazily fetches the window's built-in toast notification manager (auto-cleaned on window destroy)." },
     { "ig_win_tooltips",  "Components", "components", "Lazily fetches the window's viewport-clamped hover tooltip manager (450 ms desktop hover delay)." },
-    { "ig_win_palette",   "Components", "routing",    "Lazily fetches the window's built-in Ctrl+K fuzzy Command Palette." },
+    { "ig_win_palette",      "Components", "routing",    "Lazily fetches the window's built-in Ctrl+K fuzzy Command Palette." },
+    { "ig_win_palette_peek", "Components", "routing",    "Non-creating peek for the window's Command Palette service (returns NULL if never created)." },
     { "ig_win_menu",      "Components", "components", "Lazily fetches the window's built-in cascading right-click context menu manager." },
     { "ig_win_hints",     "Components", "routing",    "Lazily fetches the window's built-in Ctrl+J Vimium-style keyboard jump hints overlay." },
     { "ig_win_inspector", "Components", "igni-cli",   "Lazily fetches the window's built-in Ctrl+Shift+I live Element Inspector." },

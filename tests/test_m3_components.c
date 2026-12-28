@@ -5868,6 +5868,310 @@ static void test_v05_tooling_and_audit_defenses(void) {
     }
 }
 
+typedef struct {
+    ig_win_t      win;
+    ig_palette_t *pal;
+    ig_hints_t   *hints;
+    ig_node_t     card;
+    ig_node_t     btn;
+    ig_node_t     input;
+    ig_doc_t      doc;
+    int           exec_id;
+} v05_scoped_app_t;
+
+static void v05_scoped_pal_cb(ig_ctx_t *ctx, uint32_t id, void *ud) {
+    (void)ctx;
+    v05_scoped_app_t *a = (v05_scoped_app_t *)ud;
+    if (a) a->exec_id = (int)id;
+}
+
+static void v05_scoped_mount_app(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
+    v05_scoped_app_t *a = (v05_scoped_app_t *)ud;
+    IG_MOUNT(ctx, parent) {
+        a->card = ig_build_box(ctx, &(const ig_box_t){
+            .dir = IG_DIR_COL, .w = ig_px(320.0f), .h = ig_px(240.0f),
+            .pad = ig_pad_rem(0.75f), .gap = ig_rem(0.5f),
+            .bg_tok = IG_TOK_SURFACE_POPOVER, .clip_overflow = true, .portal_root = true,
+        });
+        ig_builder_push(ctx, a->card);
+        a->pal   = ig_palette_create(ctx, a->win);
+        a->hints = ig_hints_create(ctx, a->win);
+        ig_palette_add_cmd(a->pal, 42u, "App", "Scoped Action", "A", v05_scoped_pal_cb, a);
+        a->btn = ig_build_button(ctx, &(const ig_btn_t){ .label = "ScopedBtn" });
+        a->doc = ig_doc_create(ctx, "");
+        a->input = ig_build_textfield(ctx, &(const ig_textfield_t){
+            .doc = a->doc, .placeholder = "Type...", .a11y_label = "ScopedInput",
+        });
+        ig_builder_pop(ctx);
+    }
+}
+
+static void test_v05_scoped_multiapp_palette_and_hints(void) {
+    /* 1. ig_win_palette_peek returns NULL on fresh window & never attaches Ctrl+K */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "V05_Peek", 900.0f, 640.0f, 1.0f);
+        CHECK(ig_win_palette_peek(ctx, win) == NULL,
+              "v05-pal-peek: fresh window has NULL palette peek");
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 10u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 20u);
+        CHECK(ig_win_palette_peek(ctx, win) == NULL,
+              "v05-pal-peek: Ctrl+K and ':' do not create a ghost palette");
+        ig_palette_t *wp = ig_win_palette(ctx, win);
+        CHECK(wp != NULL && ig_win_palette_peek(ctx, win) == wp,
+              "v05-pal-peek: returns created window palette after explicit ig_win_palette()");
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 2. POPOVER + IG_SHOW app-scoped palette & hints + higher-overlay guards + clean unmount */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "V05_PopoverScoped", 1024.0f, 700.0f, 1.0f);
+        ig_sig_t  pop_open   = ig_sig_bool(ctx, false);
+        ig_sig_t  modal_open = ig_sig_bool(ctx, false);
+        v05_scoped_app_t app;
+        memset(&app, 0, sizeof(app));
+        app.win = win;
+
+        ig_node_t anchor = IG_NODE_NULL;
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            ig_node_t stage = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                .portal_root = true, .clip_overflow = true,
+            });
+            ig_builder_push(ctx, stage);
+            anchor = ig_build_button(ctx, &(const ig_btn_t){ .label = "OpenApp" });
+            ig_node_t pop = ig_build_popover(ctx, &(const ig_popover_t){
+                .anchor = anchor, .open = pop_open, .frameless = true,
+                .w = ig_px(320.0f), .h = ig_px(240.0f), .a11y_label = "Hosted App",
+            });
+            ig_builder_push(ctx, pop);
+            IG_SHOW(pop_open, v05_scoped_mount_app, NULL, &app);
+            ig_builder_pop(ctx);
+            (void)ig_build_modal(ctx, &(const ig_modal_t){
+                .title = "Blocking Modal", .open = modal_open,
+            });
+            ig_builder_pop(ctx);
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Closed popover: no overlays open */
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 10u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 12u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'j', IG_MOD_CTRL, true, 14u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 16u);
+        CHECK(app.pal == NULL && app.hints == NULL,
+              "v05-scoped: closed IG_SHOW popover has no active palette/hints");
+
+        /* Open popover (focus left on anchor, mimicking POPOVER+IG_SHOW order) */
+        ig_focus_set(ctx, anchor);
+        ig_sig_set_bool(ctx, pop_open, true);
+        ig_layout_solve(ctx, win);
+        CHECK(app.pal != NULL && app.hints != NULL,
+              "v05-scoped: open IG_SHOW mounts app-scoped palette & hints");
+
+        /* Ctrl+K opens app palette strictly inside card bounds */
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 30u);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_palette_is_open(app.pal) && ig_palette_match_count(app.pal) == 1u,
+              "v05-scoped: Ctrl+K opens popover-hosted palette with its commands");
+        ig_node_t pal_dlg = ig_a11y_find_by_label_exact(ctx, win, "Command Palette");
+        ig_rect_t card_r = ig_node_rect(ctx, app.card);
+        ig_rect_t dlg_r  = ig_node_rect(ctx, pal_dlg);
+        CHECK(dlg_r.w > 0.0f && dlg_r.x >= card_r.x - 1.0f && dlg_r.y >= card_r.y - 1.0f &&
+              dlg_r.x + dlg_r.w <= card_r.x + card_r.w + 1.0f &&
+              dlg_r.y + dlg_r.h <= card_r.y + card_r.h + 1.0f,
+              "v05-scoped: palette renders strictly inside popover portal_root bounds");
+
+        /* Escape #1 closes ONLY palette, leaving popover open */
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 40u);
+        CHECK(!ig_palette_is_open(app.pal) && ig_sig_get_bool(ctx, pop_open),
+              "v05-scoped: Escape closes inner palette before popover");
+
+        /* Bare ':' opens popover-hosted palette */
+        ig_focus_set(ctx, app.btn);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 50u);
+        CHECK(ig_palette_is_open(app.pal), "v05-scoped: bare ':' opens popover-hosted palette");
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 52u);
+
+        /* Bare 'f' and Ctrl+J open popover-hosted hints strictly scoped to card */
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 60u);
+        ig_layout_solve(ctx, win);
+        CHECK(ig_hints_is_open(app.hints) && ig_hints_count(app.hints) == 2u,
+              "v05-scoped: bare 'f' opens hints scoped to popover controls only");
+        ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 62u);
+        CHECK(!ig_hints_is_open(app.hints) && ig_sig_get_bool(ctx, pop_open),
+              "v05-scoped: Escape closes hints before popover");
+
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'j', IG_MOD_CTRL, true, 70u);
+        CHECK(ig_hints_is_open(app.hints), "v05-scoped: Ctrl+J opens popover-hosted hints");
+        /* While hints open, bare ':' is blocked by IG_OVL_HINTS */
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 72u);
+        CHECK(!ig_palette_is_open(app.pal), "v05-scoped: open hints block bare ':'");
+        ig_hints_close(app.hints);
+
+        /* Focused text input still blocks bare ':' and 'f' */
+        ig_focus_set(ctx, app.input);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 80u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 82u);
+        CHECK(!ig_palette_is_open(app.pal) && !ig_hints_is_open(app.hints),
+              "v05-scoped: focused text input blocks bare ':' and 'f'");
+        ig_focus_set(ctx, app.btn);
+
+        /* Higher overlay (MODAL) still blocks bare ':' and 'f' inside popover */
+        ig_sig_set_bool(ctx, modal_open, true);
+        ig_layout_solve(ctx, win);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 90u);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 92u);
+        CHECK(!ig_palette_is_open(app.pal) && !ig_hints_is_open(app.hints),
+              "v05-scoped: open MODAL blocks bare ':' and 'f' inside popover");
+        ig_sig_set_bool(ctx, modal_open, false);
+
+        /* Repeated IG_SHOW unmount/remount cycles detach cleanly with 0 stale listeners/leaks */
+        for (int cyc = 0; cyc < 5; cyc++) {
+            ig_sig_set_bool(ctx, pop_open, false);
+            ig_layout_solve(ctx, win);
+            ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 100u + (uint64_t)cyc * 10u);
+            ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 102u + (uint64_t)cyc * 10u);
+            ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 104u + (uint64_t)cyc * 10u);
+            ig_sig_set_bool(ctx, pop_open, true);
+            ig_layout_solve(ctx, win);
+        }
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 200u);
+        CHECK(ig_palette_is_open(app.pal), "v05-scoped: palette stays working across 5 IG_SHOW remount cycles");
+        ig_sig_set_bool(ctx, pop_open, false);
+        ig_ctx_destroy(ctx);
+    }
+
+    /* 3. Multi-app routing: root shell palette + popover palette + hidden popover + side-by-side panels */
+    {
+        ig_ctx_t *ctx = ig_ctx_create();
+        ig_win_t  win = ig_win_create(ctx, "V05_MultiApp", 1100.0f, 700.0f, 1.0f);
+        ig_sig_t  pop_app_open   = ig_sig_bool(ctx, false);
+        ig_sig_t  pop_plain_open = ig_sig_bool(ctx, false);
+        ig_palette_t *shell_pal = NULL, *pop_pal = NULL, *panel_a_pal = NULL, *panel_b_pal = NULL;
+        ig_hints_t   *panel_a_h = NULL, *panel_b_h = NULL;
+        ig_node_t btn_shell = IG_NODE_NULL, btn_a = IG_NODE_NULL, btn_b = IG_NODE_NULL;
+
+        IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+            /* Outer stage wrapper with portal_root=true (like Workbench stage_node / bar_mod shell root) */
+            ig_node_t shell_root = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_COL, .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+                .portal_root = true, .clip_overflow = true,
+            });
+            ig_builder_push(ctx, shell_root);
+            shell_pal = ig_palette_create(ctx, win);
+            ig_palette_add_cmd(shell_pal, 1u, "Shell", "Shell Command", "", NULL, NULL);
+            btn_shell = ig_build_button(ctx, &(const ig_btn_t){ .label = "ShellBar" });
+
+            ig_node_t row = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_ROW, .w = ig_pct(100.0f), .h = ig_grow(1.0f),
+            });
+            ig_builder_push(ctx, row);
+            ig_node_t pa = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_COL, .w = ig_px(300.0f), .h = ig_px(300.0f), .portal_root = true,
+            });
+            ig_builder_push(ctx, pa);
+            panel_a_pal = ig_palette_create(ctx, win);
+            panel_a_h   = ig_hints_create(ctx, win);
+            ig_palette_add_cmd(panel_a_pal, 2u, "A", "Alpha Cmd", "", NULL, NULL);
+            btn_a = ig_build_button(ctx, &(const ig_btn_t){ .label = "BtnA" });
+            ig_builder_pop(ctx);
+
+            ig_node_t pb = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_COL, .w = ig_px(300.0f), .h = ig_px(300.0f), .portal_root = true,
+            });
+            ig_builder_push(ctx, pb);
+            panel_b_pal = ig_palette_create(ctx, win);
+            panel_b_h   = ig_hints_create(ctx, win);
+            ig_palette_add_cmd(panel_b_pal, 3u, "B", "Beta Cmd", "", NULL, NULL);
+            btn_b = ig_build_button(ctx, &(const ig_btn_t){ .label = "BtnB" });
+            ig_builder_pop(ctx);
+            ig_builder_pop(ctx);
+
+            /* Direct-mounted popover WITHOUT IG_SHOW (display:none when closed!) */
+            ig_node_t pop_app = ig_build_popover(ctx, &(const ig_popover_t){
+                .anchor = btn_shell, .open = pop_app_open, .frameless = true,
+                .w = ig_px(320.0f), .h = ig_px(240.0f), .a11y_label = "PopoverApp",
+            });
+            ig_builder_push(ctx, pop_app);
+            ig_node_t pcard = ig_build_box(ctx, &(const ig_box_t){
+                .dir = IG_DIR_COL, .w = ig_px(320.0f), .h = ig_px(240.0f), .portal_root = true,
+            });
+            ig_builder_push(ctx, pcard);
+            pop_pal = ig_palette_create(ctx, win);
+            ig_palette_add_cmd(pop_pal, 4u, "Pop", "Pop Cmd", "", NULL, NULL);
+            (void)ig_build_button(ctx, &(const ig_btn_t){ .label = "PopBtn" });
+            ig_builder_pop(ctx);
+            ig_builder_pop(ctx);
+
+            /* Plain popover WITHOUT its own palette */
+            ig_node_t pop_plain = ig_build_popover(ctx, &(const ig_popover_t){
+                .anchor = btn_shell, .open = pop_plain_open, .w = ig_px(200.0f), .a11y_label = "PlainPop",
+            });
+            ig_builder_push(ctx, pop_plain);
+            (void)ig_build_button(ctx, &(const ig_btn_t){ .label = "PlainBtn" });
+            ig_builder_pop(ctx);
+            ig_builder_pop(ctx);
+        }
+        ig_layout_solve(ctx, win);
+
+        /* Focus in Panel A: Panel A wins Ctrl+K / ':' / 'f'; hidden popover never hijacks! */
+        ig_focus_set(ctx, btn_a);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 10u);
+        CHECK(ig_palette_is_open(panel_a_pal) && !ig_palette_is_open(panel_b_pal) &&
+              !ig_palette_is_open(shell_pal) && !ig_palette_is_open(pop_pal),
+              "v05-multi: focus in Panel A opens ONLY Panel A palette");
+        /* Second Ctrl+K closes Panel A without opening Panel B or Shell */
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 12u);
+        CHECK(!ig_palette_is_open(panel_a_pal) && !ig_palette_is_open(panel_b_pal) &&
+              !ig_palette_is_open(shell_pal),
+              "v05-multi: second Ctrl+K closes active palette cleanly");
+
+        /* Focus in Panel B: Panel B wins ':' and 'f' */
+        ig_focus_set(ctx, btn_b);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 20u);
+        CHECK(ig_palette_is_open(panel_b_pal) && !ig_palette_is_open(panel_a_pal) && !ig_palette_is_open(shell_pal),
+              "v05-multi: focus in Panel B opens ONLY Panel B palette on bare ':'");
+        ig_palette_close(panel_b_pal);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 22u);
+        CHECK(ig_hints_is_open(panel_b_h) && !ig_hints_is_open(panel_a_h),
+              "v05-multi: focus in Panel B opens ONLY Panel B hints on bare 'f'");
+        ig_hints_close(panel_b_h);
+
+        /* Focus on Shell bar: Shell root palette wins */
+        ig_focus_set(ctx, btn_shell);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 30u);
+        CHECK(ig_palette_is_open(shell_pal) && !ig_palette_is_open(panel_a_pal) && !ig_palette_is_open(panel_b_pal),
+              "v05-multi: focus on Shell bar opens Shell palette");
+        ig_palette_close(shell_pal);
+
+        /* Plain popover open (no palette inside): non-popover bare ':' stays blocked even on portal_root stage! */
+        ig_sig_set_bool(ctx, pop_plain_open, true);
+        ig_layout_solve(ctx, win);
+        ig_focus_set(ctx, btn_shell);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 40u);
+        CHECK(!ig_palette_is_open(shell_pal) && !ig_palette_is_open(panel_a_pal) && !ig_palette_is_open(pop_pal),
+              "v05-multi: non-popover bare ':' stays blocked behind plain open popover");
+        ig_sig_set_bool(ctx, pop_plain_open, false);
+
+        /* App popover open: popover palette beats Shell/Panel palettes even if focus is on Shell bar! */
+        ig_sig_set_bool(ctx, pop_app_open, true);
+        ig_layout_solve(ctx, win);
+        ig_focus_set(ctx, btn_shell);
+        ig_input_key(ctx, win, IG_KEY_CHAR + 'k', IG_MOD_CTRL, true, 50u);
+        CHECK(ig_palette_is_open(pop_pal) && !ig_palette_is_open(shell_pal) && !ig_palette_is_open(panel_a_pal),
+              "v05-multi: open popover app palette beats background Shell/Panel palettes on Ctrl+K");
+        ig_palette_close(pop_pal);
+        ig_input_key(ctx, win, IG_KEY_CHAR + ':', 0u, true, 52u);
+        CHECK(ig_palette_is_open(pop_pal) && !ig_palette_is_open(shell_pal),
+              "v05-multi: open popover app palette beats background Shell palette on bare ':'");
+        ig_palette_close(pop_pal);
+
+        ig_ctx_destroy(ctx);
+    }
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -5902,6 +6206,7 @@ int main(void) {
     test_adversarial_qa_r2_link_menu_and_resolve_url();
     test_v04_nav_menu_open_prefetches_items();
     test_v05_tooling_and_audit_defenses();
+    test_v05_scoped_multiapp_palette_and_hints();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;
