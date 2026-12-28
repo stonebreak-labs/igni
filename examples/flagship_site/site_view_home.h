@@ -202,7 +202,7 @@ static SITE_NOINLINE void home_mount_hero_card(ig_ctx_t *ctx, site_app_t *app, h
                 .href = "#/studio",
                 .variant = IG_BTN_SOLID, .on_click = home_on_go_studio, .ud = app
             );
-            ig_router_wire_prefetch(ctx, studio_cta, "/studio");
+            site_wire_prefetch(ctx, studio_cta, "/studio");
 
             ig_node_t docs_cta = BUTTON(
                 .label = "Read the Docs",
@@ -210,14 +210,14 @@ static SITE_NOINLINE void home_mount_hero_card(ig_ctx_t *ctx, site_app_t *app, h
                 .href = "#/docs",
                 .variant = IG_BTN_SURFACE, .on_click = home_on_go_docs, .ud = app
             );
-            ig_router_wire_prefetch(ctx, docs_cta, "/docs");
+            site_wire_prefetch(ctx, docs_cta, "/docs");
 
             ig_node_t why_link = ig_build_box(ctx, &(const ig_box_t){
                 .dir = IG_DIR_COL, .align_x = IG_STRETCH, .align_y = IG_CENTER,
                             .gap = ig_rem(0.12f),
                             .pad = ig_pad_xy_rem(0.55f, 0.32f),
                             .min_h = ig_rem(2.15f), .cursor = IG_CURSOR_POINTER,
-                .radius_rem = 0.35f,
+                .radius_rem = 0.35f, .interactive = true, .hover_bg_tok = IG_TOK_SURFACE_ELEVATED,
                 .role   = IG_A11Y_ROLE_LINK,
                 .a11y_label = "Why C11? Read engineering manifesto",
             });
@@ -233,9 +233,7 @@ static SITE_NOINLINE void home_mount_hero_card(ig_ctx_t *ctx, site_app_t *app, h
             ig_a11y_set_href(ctx, why_link, "#/manifesto");
             ig_a11y_set_states(ctx, why_link, IG_A11Y_STATE_FOCUSABLE, true);
             ig_node_on(ctx, why_link, IG_EV_CLICK,         false, home_on_go_manifesto, app);
-            ig_node_on(ctx, why_link, IG_EV_POINTER_ENTER, false, home_on_link_enter,   NULL);
-            ig_node_on(ctx, why_link, IG_EV_POINTER_LEAVE, false, home_on_link_leave,   NULL);
-            ig_router_wire_prefetch(ctx, why_link, "/manifesto");
+            site_wire_prefetch(ctx, why_link, "/manifesto");
         }
 
         /* Separated Dogfood Proof Footer + Interactive Built-In C11 Inspector Pill */
@@ -262,7 +260,9 @@ static SITE_NOINLINE void home_mount_hero_card(ig_ctx_t *ctx, site_app_t *app, h
                                 .gap = ig_rem(0.38f),
                                 .pad = ig_pad_xy_rem(0.75f, 0.28f),
                                 .min_h = ig_rem(2.05f), .cursor = IG_CURSOR_POINTER, .no_shrink = true,
-                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .hover_bg_tok = IG_TOK_SURFACE_HIGHEST,
+                                .hover_lift_px = 1.5f, .press_scale = 0.98f, .interactive = true,
+                                .border_tok = IG_TOK_NONE,
                                 .border_w = 0.0f, .radius_rem = 9.0f,
                                 .inner_rim = 0.14f, .tactile_sheen = true,
                     .role   = IG_A11Y_ROLE_BUTTON,
@@ -279,8 +279,6 @@ static SITE_NOINLINE void home_mount_hero_card(ig_ctx_t *ctx, site_app_t *app, h
                 ig_a11y_set_states(ctx, insp_pill, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, insp_pill, IG_EV_CLICK,         false, home_on_inspect_live, app);
                 ig_node_on(ctx, insp_pill, IG_EV_KEY_DOWN,      false, home_on_inspect_key,  app);
-                ig_node_on(ctx, insp_pill, IG_EV_POINTER_ENTER, false, home_on_pill_enter,   NULL);
-                ig_node_on(ctx, insp_pill, IG_EV_POINTER_LEAVE, false, home_on_pill_leave,   NULL);
             }
         }
     }
@@ -354,9 +352,11 @@ static SITE_NOINLINE void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app,
                 const char *const *k_igni_desc = (const char *const *)SC_GET_ARR(home_cli_desc);
                 for (uint32_t i = 0u; i < (uint32_t)IG_BENCH_TOOL_COUNT; i++) {
                     ig_node_t pill = ig_build_box(ctx, &(const ig_box_t){
-                        .pad = ig_pad_xy_rem(0.52f, 0.24f), .max_w = ig_pct(100.0f),
-                        .bg_tok = IG_TOK_SURFACE_BASE, .border_tok = IG_TOK_BORDER_SUBTLE,
-                                    .border_w = 1.0f, .radius_rem = 0.40f,
+                        .align_y = IG_CENTER, .min_h = ig_rem(1.75f),
+                        .pad = ig_pad_xy_rem(0.55f, 0.24f), .max_w = ig_pct(100.0f),
+                        .bg_tok = IG_TOK_SURFACE_BASE, .hover_bg_tok = IG_TOK_SURFACE_ELEVATED,
+                        .interactive = true, .border_tok = IG_TOK_BORDER_SUBTLE,
+                        .border_w = 1.0f, .radius_rem = 0.40f,
                     });
                     INTO(pill) {
                         TEXT(k_igni_cmd[i],
@@ -416,7 +416,7 @@ static SITE_NOINLINE void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app,
                     .on_click   = home_on_go_docs_cli,
                     .ud         = app
                 );
-                ig_router_wire_prefetch(ctx, cli_docs_btn, "/docs/igni-cli");
+                site_wire_prefetch(ctx, cli_docs_btn, "/docs/igni-cli");
 
                 ig_node_t cli_man_btn = BUTTON(
                     .label      = "Why Agent-Native Tooling",
@@ -427,7 +427,7 @@ static SITE_NOINLINE void home_mount_cli_section(ig_ctx_t *ctx, site_app_t *app,
                     .on_click   = home_on_go_manifesto_agents,
                     .ud         = app
                 );
-                ig_router_wire_prefetch(ctx, cli_man_btn, "/manifesto#agent-tooling");
+                site_wire_prefetch(ctx, cli_man_btn, "/manifesto#agent-tooling");
             }
         }
     }
@@ -479,7 +479,7 @@ static SITE_NOINLINE void home_mount_next_steps(ig_ctx_t *ctx, site_app_t *app, 
                     .on_click   = home_on_go_studio,
                     .ud         = app
                 );
-                ig_router_wire_prefetch(ctx, cta_studio, "/studio");
+                site_wire_prefetch(ctx, cta_studio, "/studio");
 
                 ig_node_t cta_man = BUTTON(
                     .label      = "Read the Manifesto",
@@ -490,7 +490,7 @@ static SITE_NOINLINE void home_mount_next_steps(ig_ctx_t *ctx, site_app_t *app, 
                     .on_click   = home_on_go_manifesto,
                     .ud         = app
                 );
-                ig_router_wire_prefetch(ctx, cta_man, "/manifesto");
+                site_wire_prefetch(ctx, cta_man, "/manifesto");
             }
         }
 
@@ -543,10 +543,11 @@ static SITE_NOINLINE void home_mount_next_steps(ig_ctx_t *ctx, site_app_t *app, 
                                 .gap = ig_rem(0.55f),
                                 .pad = ig_pad_xy_rem(1.00f, 0.90f),
                                 .w = ig_pct(100.0f), .min_h = ig_rem(6.5f),
-                                .cursor = IG_CURSOR_POINTER,
-                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .border_tok = IG_TOK_NONE,
-                                .border_w = 0.0f, .radius_rem = 0.60f,
-                                .elev = IG_ELEV_1, .inner_rim = 0.14f,
+                                .cursor = IG_CURSOR_POINTER, .interactive = true,
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .hover_bg_tok = IG_TOK_SURFACE_HIGHEST,
+                                .hover_lift_px = 2.0f, .press_scale = 0.985f,
+                                .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+                                .radius_rem = 0.60f, .elev = IG_ELEV_1, .inner_rim = 0.14f,
                     .role   = IG_A11Y_ROLE_LINK,
                     .a11y_label = k_next_cards[ci].a11y,
                 });
@@ -587,9 +588,7 @@ static SITE_NOINLINE void home_mount_next_steps(ig_ctx_t *ctx, site_app_t *app, 
                 if (duds) {
                     ig_node_on(ctx, tile, IG_EV_CLICK,         false, home_on_dest_click, &duds[ci]);
                 }
-                ig_node_on(ctx, tile, IG_EV_POINTER_ENTER, false, home_on_pill_enter, NULL);
-                ig_node_on(ctx, tile, IG_EV_POINTER_LEAVE, false, home_on_pill_leave, NULL);
-                ig_router_wire_prefetch(ctx, tile, k_next_cards[ci].path);
+                site_wire_prefetch(ctx, tile, k_next_cards[ci].path);
             }
         }
     }

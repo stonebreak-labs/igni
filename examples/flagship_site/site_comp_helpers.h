@@ -280,7 +280,7 @@ static void cw_prose_on_link(ig_ctx_t *ctx, ig_node_t node, uint32_t link_id, vo
         "Click any highlighted inline code chip above to inspect its signature.",
         "void *ig_scope_alloc(ig_ctx_t *ctx, size_t size) — auto-freed on scope disposal.",
         "IG_BATCH(ctx) { ... } — coalesces multi-signal writes into one diamond-free flush.",
-        "bool ig_audit_window(ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) — 20 WCAG & layout rules.",
+        "bool ig_audit_window(ig_ctx_t *ctx, ig_win_t win, ig_audit_report_t *rep) — " IG_BENCH_AUDIT_RULE_COUNT_STR " WCAG & layout rules.",
     };
     uint32_t idx = (link_id < 4u) ? link_id : 0u;
     ig_sig_set_str(ctx, app->cw_prose_status, k_msgs[idx]);
@@ -631,9 +631,11 @@ static void cw_overview_catalog_sync(ig_ctx_t *ctx, void *ud) {
                         .dir = IG_DIR_COL, .align_y = IG_SPACE_BETWEEN,
                                     .pad = ig_pad_rem(0.95f), .gap = ig_rem(0.50f),
                                     .w = ig_pct(100.0f), .cursor = IG_CURSOR_POINTER,
-                        .bg_tok = IG_TOK_SURFACE_CARD, .border_tok = IG_TOK_NONE,
-                                    .border_w = 0.0f, .radius_rem = 0.65f, .elev = IG_ELEV_1,
-                                    .inner_rim = 0.145f,
+                        .bg_tok = IG_TOK_SURFACE_CARD, .hover_bg_tok = IG_TOK_SURFACE_CARD_HOVER,
+                                    .hover_lift_px = 2.0f, .press_scale = 0.985f,
+                                    .border_tok = IG_TOK_NONE, .border_w = 0.0f,
+                                    .radius_rem = 0.65f, .elev = IG_ELEV_1,
+                                    .inner_rim = 0.145f, .interactive = true,
                         .role   = IG_A11Y_ROLE_LINK, .a11y_label = open_a11y,
                     });
                     {

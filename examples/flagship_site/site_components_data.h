@@ -64,11 +64,11 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Shader Playground",  "Canvas, Media & Shaders", 11u, "Live GLSL",  "Interactive GLSL 450 editor, in-memory WGSL/WebGL2 transpiler, inline diagnostics & split/external preview.", IG_ICON_CODE },
     /* DataGrid & Loading States (Page 12: data-async) */
     { "DataGrid",           "Lists, Tables & Grids",  12u, "100k Grid",   "100,000-row virtualized data grid with sortable headers, drag-resizable columns & zero-churn pooled rows.", IG_ICON_LAYERS },
-    { "Skeleton",           "Lists, Tables & Grids",  12u, "Shimmer",     "Rect, text-line, and circle loading placeholders that freeze calmly under prefers-reduced-motion.", IG_ICON_LAYERS },
+    { "Skeleton",           "Lists, Tables & Grids",  12u, "GPU Shimmer", "World-space GPU diagonal IG_BG_SHIMMER rect/text/circle placeholders across VK/WGSL/WebGL2; freezes under reduced motion.", IG_ICON_LAYERS },
     { "Spinner",            "Lists, Tables & Grids",  12u, "4x MSAA",     "Analytical 2D vector arc spinner with accessible status role and zero-CPU pause gating.", IG_ICON_SPARKLES },
     { "Alert",              "Lists, Tables & Grids",  12u, "Live Region", "Tone-coded Info/Success/Warning/Error banner with assertive/polite live regions and dismiss button.", IG_ICON_WARNING },
     { "EmptyState",         "Lists, Tables & Grids",  12u, "Action CTA",  "Centered icon medallion, heading, explanation, and optional primary action/retry button.", IG_ICON_SEARCH },
-    { "ResourceView",       "Lists, Tables & Grids",  12u, "Async View",  "Declarative IG_RESOURCE_VIEW wiring Skeletons, EmptyState, retryable Error Alert & Ready content.", IG_ICON_ZAP },
+    { "ResourceView",       "Lists, Tables & Grids",  12u, "SWR + View",  "Declarative IG_RESOURCE_VIEW wiring GPU shimmer skeletons, keyed SWR cache_cap, 2px refresh bar, .transition & retry banners.", IG_ICON_ZAP },
     /* Forms & Pickers (Page 13: forms-pickers) */
     { "FormField",          "Controls & Forms",       13u, "Validation",  "Accessible input wrapper pairing bound label, required mark, helper copy & reactive inline error.", IG_ICON_CHECK },
     { "Combobox",           "Controls & Forms",       13u, "Multi+Filter","Searchable single- and multi-select dropdown with live substring filtering & removable chips.", IG_ICON_SEARCH },
@@ -104,7 +104,9 @@ static const site_comp_prop_t g_props_buttons[] = {
     { "disabled / _sig",    "bool / bool sig",   "false",           "Blocks pointer/keyboard activation and publishes A11Y_DISABLED." },
     { "on_click",           "ig_ev_fn",          "NULL",            "Scope-owned click & Space/Enter handler (auto-unregistered)." },
     { "tone / tone_sig",    "ig_tone_t / i32",   "IG_TONE_DEFAULT", "Semantic tone (DEFAULT, ACCENT, SUCCESS, WARNING, DANGER, MUTED); ACCENT on SOLID paints accent fill." },
-    { "flat",               "bool",              "false",           "Zero-elevation surface: strips drop shadow, top specular rim & gloss sheen (hairline border on TINTED/active buttons & badges) for dense bars/HUDs." },
+    { "flat",               "bool",              "false",           "Zero-elevation surface: strips drop shadow/rim/sheen; on IG_BTN_GHOST active toggles stays transparent with crisp colored/filled silhouette (no boxy circle)." },
+    { "action",             "ig_action_t *",     "NULL",            "Scope-owned single-flight async mutation binding busy state, optimistic rollback & keyed toasts." },
+    { "stop_click_propagation","bool",           "false",           "Stops click bubbling to parent clickable rows/cards so inline row actions work cleanly." },
 };
 
 static const site_comp_prop_t g_props_selection[] = {
@@ -178,6 +180,12 @@ static const site_comp_prop_t g_props_layout[] = {
     { "open",           "ig_sig_t (bool)",      "auto-created",    "Reactive disclosure state for smooth-expanding ACCORDION." },
     { "ratio",          "ig_sig_t (f32)",       "0.5f",            "Reactive split ratio clamped within [min_ratio..max_ratio]." },
     { "scroll_y",       "bool",                 "true",            "Enables 144Hz smooth scrolling with sticky headers and 0 layout passes." },
+    { "hover_bg_tok",   "ig_color_tok_t",       "IG_TOK_NONE",     "Opaque hover step (use IG_TOK_SURFACE_CARD_HOVER on opaque cards for zero grey flash)." },
+    { "hover_lift_px",  "float",                "0.0f",            "Subtle GPU translateY lift on hover (e.g. 1.5-2.0 px) with 0 layout passes." },
+    { "press_scale",    "float",                "0.0f",            "Tactile GPU scale on active press (e.g. 0.985f) with 0 layout passes." },
+    { "enter_trans",    "ig_trans_t",           "IG_TRANS_NONE",   "Declarative mount transition (IG_TRANS_FADE, FADE_UP, SCALE_FADE); calm-motion safe." },
+    { "on_wheel_step",  "ig_wheel_step_fn",     "NULL",            "Normalized notched/touchpad wheel step callback (+1/-1) for volume/scrub strips." },
+    { "show_on_parent_hover","bool",            "false",           "Fades child overlay on parent hover with safe IG_PE_NONE when hidden (no mouseleave thrash)." },
 };
 
 static const site_comp_prop_t g_props_data[] = {
@@ -198,7 +206,8 @@ static const site_comp_prop_t g_props_overlays[] = {
     { "from_left",  "bool",              "false",           "Slides Drawer from left edge instead of right edge." },
     { "frosted",    "bool",              "false",           "Tier-2 optical crystal frosted glass (24px backdrop blur + bevel rim) on Popover & Hover Card." },
     { "duration_ms","uint64_t",          "2000u",           "Auto-dismiss lifetime for ig_toast_push() notifications." },
-    { "shortcuts",  "global chords",     "built-in",        "Ctrl+K Palette, Ctrl+J Vimium Hints, Ctrl+Shift+I Inspector." },
+    { "ig_on_escape","ig_escape_fn",     "scope-owned",     "LIFO scope-owned Escape unwind hook running before Popover/Modal dismissal." },
+    { "shortcuts",  "global chords",     "built-in",        "Ctrl+K Palette, Ctrl+J Home-Row Non-Occluding Vimium Hints, Ctrl+Shift+I Inspector." },
 };
 
 static const site_comp_prop_t g_props_shader_canvas[] = {
@@ -237,12 +246,13 @@ static const site_comp_prop_t g_props_data_async[] = {
     { "resizable_cols",      "bool",                 "false",           "Enables interactive EW-resize handles on column headers with min/max rem clamps." },
     { "sort_col / sort_asc", "i32 / bool sig",       "auto-created",    "Reactive sort column index (-1 = unsorted) and ascending/descending flag." },
     { "get_cell_text",       "callback",             "NULL",            "Zero-allocation cell formatter (or use on_bind_row for signal-bound cells)." },
-    { "kind / lines",        "ig_skeleton_kind_t",   "RECT / 3",        "Skeleton shape (RECT, TEXT, CIRCLE) and line count for text blocks." },
-    { "active_sig",          "ig_sig_t (bool)",      "IG_SIG_NULL",     "Gates Skeleton shimmer and Spinner rotation (false pauses at 0% idle CPU)." },
+    { "kind / lines",        "ig_skeleton_kind_t",   "RECT / 3",        "Skeleton shape (RECT, TEXT, CIRCLE) rendered with world-space GPU IG_BG_SHIMMER sweep." },
+    { "active_sig",          "ig_sig_t (bool)",      "IG_SIG_NULL",     "Gates Skeleton GPU shimmer and Spinner rotation (false pauses at 0% idle CPU)." },
     { "tone / dismissible",  "ig_alert_tone_t",      "INFO / false",    "Alert severity (INFO, SUCCESS, WARNING, ERROR) and optional WCAG close button." },
     { "action_label",        "const char *",         "NULL",            "Optional primary CTA/Retry button mounted inside EmptyState." },
-    { "resource / mount_ready","ig_resource_t* / fn","required",        "Resource handle and ready-state mount callback for IG_RESOURCE_VIEW." },
-    { "action (buttons/menu)","ig_action_t *",       "NULL",            "Scope-owned async mutation binding single-flight busy state, optimistic rollback & toasts." },
+    { "resource / mount_ready","ig_resource_t* / fn","required",        "Resource handle (with optional keyed SWR cache_cap & revalidate_on_hit) and ready callback." },
+    { "transition",          "ig_trans_t",           "IG_TRANS_NONE",   "Declarative ready-content transition (e.g. IG_TRANS_FADE_UP); adds 2px hairline shimmer bar while refreshing." },
+    { "action (buttons/menu)","ig_action_t *",       "NULL",            "Scope-owned async mutation binding single-flight busy state, optimistic rollback & keyed toasts." },
 };
 
 static const site_comp_prop_t g_props_forms_pickers[] = {
@@ -261,7 +271,7 @@ static const site_comp_prop_t g_props_desktop_media[] = {
     { "menus / menu_count",  "ig_menubar_menu_t *",  "required",        "Top-level MenuBar menus (File, Edit, View) with items, checkables & shortcut hints." },
     { "fit / radius_rem",    "ig_image_fit_t / f32", "CONTAIN / 0",     "GPU Image aspect fit (CONTAIN, COVER, FILL) and anti-aliased rounded corner clip." },
     { "blur_px / saturation","float / float",        "0.0f / 1.0f",     "Hardware mip-assisted Gaussian blur radius and color saturation for image backdrops." },
-    { "image_sig",           "ig_sig_t (i32)",       "IG_SIG_NULL",     "Reactive ig_image_t handle signal for zero-layout texture swaps on Image & Avatar." },
+    { "image_sig",           "ig_sig_t (i32)",       "IG_SIG_NULL",     "Reactive ig_image_t handle signal for zero-layout swaps (URL loads hit built-in decoded RGBA LRU)." },
     { "name / initials",     "const char *",         "NULL",            "Avatar auto-extracts 1-2 uppercase initials with WCAG ink when no GPU image is set." },
     { "status / status_sig", "ig_avatar_status_t",   "NONE",            "Online, Busy, Away, or Offline presence dot with reactive signal binding." },
     { "series / mode",       "ig_chart_series_t *",  "LINE",            "1..8 data series rendered as 4x MSAA LINE, AREA, or grouped BAR vector geometry." },
@@ -567,9 +577,11 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "}\n"
             "DRAWER(.title = \"Inspector Drawer\", .open = drawer.sig) { /* ... */ }\n"
             "HOVER_CARD(.anchor = btn_node, .align = IG_CENTER, .delay_ms = 420, .frosted = true, .suppress_sig = pop.sig) { /* ... */ }\n"
-            "POPOVER(.anchor = btn_node, .align = IG_CENTER, .open = pop.sig, .frosted = true) { /* ... */ }\n"
+            "POPOVER(.anchor = btn_node, .align = IG_CENTER, .open = pop.sig, .frosted = true) {\n"
+            "    ig_on_escape(ctx, win, on_unwind_inner_drawer, app); /* LIFO before popover closes */\n"
+            "}\n"
             "ig_toast_push(ig_win_toasts(ctx, win), \"Saved cleanly\", IG_TONE_SUCCESS, 2000u);",
-        .kb_contract  = "Escape follows strict dismissal hierarchy (Hints/Palette -> Context Menu -> Modal -> Drawer -> Popover). Tab traps strictly inside open Modals and restores focus on close.",
+        .kb_contract  = "Escape follows strict dismissal hierarchy (Hints/Palette -> Context Menu -> scope-owned ig_on_escape unwind -> Modal -> Drawer -> Popover). Tab traps strictly inside open Modals and restores focus on close.",
         .wcag_contract= "Tooltips and Popovers clamp inside viewport margins automatically; Modals expose IG_A11Y_ROLE_DIALOG + IG_A11Y_STATE_MODAL; Toasts expose IG_A11Y_ROLE_ALERT.",
         .props        = g_props_overlays,
         .prop_count   = (uint32_t)(sizeof(g_props_overlays) / sizeof(g_props_overlays[0])),
@@ -677,6 +689,7 @@ static const site_comp_page_t g_comp_pages[SITE_COMP_COUNT] = {
             "BUTTON(.label = \"Save\", .variant = IG_BTN_SOLID, .action = save);\n"
             "\n"
             "RESOURCE_VIEW(.resource = fleet_res, .mount_ready = mount_grid,\n"
+            "              .transition = IG_TRANS_FADE_UP,\n"
             "              .empty_title = \"No matching services\", .ud = app);\n"
             "\n"
             "/* 2. 100k-row DataGrid + standalone loading/status primitives */\n"

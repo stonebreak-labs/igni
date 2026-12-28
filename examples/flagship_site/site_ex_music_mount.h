@@ -6,26 +6,19 @@
 static void ex_swamp_init_keymap(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
     rt->keymap = ig_keymap_create(ctx, rt->app->win);
     if (!rt->keymap) return;
-    ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
-        .id = EX_SWAMP_CMD_PLAY, .category = "Music Player", .label = "Play / Pause",
-        .chord = "P", .icon = IG_ICON_PLAY, .on_exec = ex_swamp_on_cmd, .ud = rt,
-    });
-    ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
-        .id = EX_SWAMP_CMD_NEXT, .category = "Music Player", .label = "Next Track",
-        .chord = "N", .icon = IG_ICON_SKIP_NEXT, .on_exec = ex_swamp_on_cmd, .ud = rt,
-    });
-    ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
-        .id = EX_SWAMP_CMD_QUEUE, .category = "Music Player", .label = "Toggle Play Queue",
-        .chord = "Q", .icon = IG_ICON_QUEUE, .on_exec = ex_swamp_on_cmd, .ud = rt,
-    });
-    ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
-        .id = EX_SWAMP_CMD_LYRICS, .category = "Music Player", .label = "Toggle Synced Lyrics",
-        .chord = "L", .icon = IG_ICON_LYRICS, .on_exec = ex_swamp_on_cmd, .ud = rt,
-    });
-    ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
-        .id = EX_SWAMP_CMD_RADIO, .category = "Music Player", .label = "Start Track Radio",
-        .chord = "R", .icon = IG_ICON_RADIO, .on_exec = ex_swamp_on_cmd, .ud = rt,
-    });
+    static const struct { uint32_t id; ig_icon_t icon; char lbl[24]; char ch[4]; } k_cmds[5] = {
+        { EX_SWAMP_CMD_PLAY,   IG_ICON_PLAY,      "Play / Pause",      "P" },
+        { EX_SWAMP_CMD_NEXT,   IG_ICON_SKIP_NEXT, "Next Track",        "N" },
+        { EX_SWAMP_CMD_QUEUE,  IG_ICON_QUEUE,     "Toggle Play Queue", "Q" },
+        { EX_SWAMP_CMD_LYRICS, IG_ICON_LYRICS,    "Toggle Synced Lyrics", "L" },
+        { EX_SWAMP_CMD_RADIO,  IG_ICON_RADIO,     "Start Track Radio", "R" },
+    };
+    for (uint32_t i = 0u; i < 5u; i++) {
+        ig_keymap_add(rt->keymap, &(const ig_cmd_spec_t){
+            .id = k_cmds[i].id, .category = "Music Player", .label = k_cmds[i].lbl,
+            .chord = k_cmds[i].ch, .icon = k_cmds[i].icon, .on_exec = ex_swamp_on_cmd, .ud = rt,
+        });
+    }
     ig_keymap_sync_palette(rt->keymap);
 }
 
@@ -198,6 +191,18 @@ static SITE_NOINLINE void ex_swamp_mount_showcase_stage(ig_ctx_t *ctx, ex_swamp_
     }
 }
 
+static void ex_swamp_ghost_ib(ig_ctx_t *ctx, ig_icon_t icon, ig_sig_t icon_sig,
+                              float sz, ig_sig_t active_sig, const char *a11y,
+                              const char *tip, ig_ev_fn on_click, ex_swamp_rt_t *rt) {
+    ig_build_icon_button(ctx, &(const ig_icon_btn_t){
+        .icon = icon, .icon_sig = icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = sz,
+        .variant = IG_BTN_GHOST, .flat = true,
+        .tone = !ig_sig_is_null(active_sig) ? IG_TONE_ACCENT : IG_TONE_DEFAULT,
+        .active_sig = active_sig, .a11y_label = a11y, .tooltip = tip,
+        .on_click = on_click, .ud = rt,
+    });
+}
+
 static SITE_NOINLINE void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t *rt) {
     site_app_t *app = rt->app;
     char tip_play[48], tip_next[48], tip_radio[48];
@@ -267,48 +272,26 @@ static SITE_NOINLINE void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t 
             }
         }
 
-        /* Circular IG_BTN_CIRCLE Media Transport Controls */
+        /* Circular IG_BTN_CIRCLE Media Transport Controls (Solid Hero CTA + Quiet Flat Ghost Toggles) */
         ROW(.gap = rem(0.65f), .align_x = IG_CENTER, .align_y = IG_CENTER, .wrap = true) {
-            ICON_BUTTON(
-                .icon = IG_ICON_SHUFFLE, .shape = IG_BTN_CIRCLE, .size_rem = 2.25f,
-                .variant = IG_BTN_SURFACE, .active_sig = app->ex_swamp_shuffle,
-                .a11y_label = "Toggle shuffle playback", .tooltip = "Shuffle",
-                .on_click = ex_swamp_on_shuffle, .ud = rt
-            );
-            ICON_BUTTON(
-                .icon = IG_ICON_SKIP_PREV, .shape = IG_BTN_CIRCLE, .size_rem = 2.25f,
-                .variant = IG_BTN_SURFACE, .a11y_label = "Previous track", .tooltip = "Previous Track",
-                .on_click = ex_swamp_on_prev, .ud = rt
-            );
+            ex_swamp_ghost_ib(ctx, IG_ICON_SHUFFLE, IG_SIG_NULL, 2.25f, app->ex_swamp_shuffle, "Toggle shuffle playback", "Shuffle", ex_swamp_on_shuffle, rt);
+            ex_swamp_ghost_ib(ctx, IG_ICON_SKIP_PREV, IG_SIG_NULL, 2.25f, IG_SIG_NULL, "Previous track", "Previous Track", ex_swamp_on_prev, rt);
             ICON_BUTTON(
                 .icon_sig = rt->play_icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = 3.0f, .icon_rem = 1.30f,
                 .variant = IG_BTN_SOLID, .tone = IG_TONE_ACCENT,
                 .a11y_label = "Play or pause music playback", .tooltip = tip_play,
                 .on_click = ex_swamp_on_play_toggle, .ud = rt
             );
-            ICON_BUTTON(
-                .icon = IG_ICON_SKIP_NEXT, .shape = IG_BTN_CIRCLE, .size_rem = 2.25f,
-                .variant = IG_BTN_SURFACE, .a11y_label = "Next track", .tooltip = tip_next,
-                .on_click = ex_swamp_on_next, .ud = rt
-            );
-            ICON_BUTTON(
-                .icon = IG_ICON_REPEAT, .shape = IG_BTN_CIRCLE, .size_rem = 2.25f,
-                .variant = IG_BTN_SURFACE, .active_sig = app->ex_swamp_repeat,
-                .a11y_label = "Toggle repeat track", .tooltip = "Repeat Track",
-                .on_click = ex_swamp_on_repeat, .ud = rt
-            );
+            ex_swamp_ghost_ib(ctx, IG_ICON_SKIP_NEXT, IG_SIG_NULL, 2.25f, IG_SIG_NULL, "Next track", tip_next, ex_swamp_on_next, rt);
+            ex_swamp_ghost_ib(ctx, IG_ICON_REPEAT, IG_SIG_NULL, 2.25f, app->ex_swamp_repeat, "Toggle repeat track", "Repeat Track", ex_swamp_on_repeat, rt);
         }
 
-        /* Slim Volume Slider + Mute, Track Radio & Favorite Circle Buttons */
+        /* Slim Volume Slider + Mute, Track Radio & Favorite Flat Ghost Buttons */
         BOX(
             .dir = IG_DIR_ROW, .align_y = IG_CENTER, .gap = rem(0.50f),
                         .w = pct(100.0f), .max_w = rem(34.0f)
         ) {
-            ICON_BUTTON(
-                .icon_sig = rt->vol_icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = 2.0f,
-                .variant = IG_BTN_GHOST, .a11y_label = "Mute or unmute volume", .tooltip = "Mute / Unmute",
-                .on_click = ex_swamp_on_mute_toggle, .ud = rt
-            );
+            ex_swamp_ghost_ib(ctx, IG_ICON_NONE, rt->vol_icon_sig, 2.0f, IG_SIG_NULL, "Mute or unmute volume", "Mute / Unmute", ex_swamp_on_mute_toggle, rt);
             SLIDER(
                 .a11y_label = "Master volume slider",
                 .variant    = IG_SLIDER_SLIM,
@@ -322,18 +305,8 @@ static SITE_NOINLINE void ex_swamp_mount_transport(ig_ctx_t *ctx, ex_swamp_rt_t 
                 .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY,
                 .monospace = true, .overflow = IG_TEXT_ELLIPSIS, .no_shrink = true, .fixed_box = true
             );
-            ICON_BUTTON(
-                .icon = IG_ICON_RADIO, .shape = IG_BTN_CIRCLE, .size_rem = 2.15f,
-                .variant = IG_BTN_SURFACE, .active_sig = rt->radio_active_sig,
-                .a11y_label = "Start track radio from active track", .tooltip = tip_radio,
-                .on_click = ex_swamp_on_radio_btn, .ud = rt
-            );
-            ICON_BUTTON(
-                .icon_sig = rt->heart_icon_sig, .shape = IG_BTN_CIRCLE, .size_rem = 2.15f,
-                .variant = IG_BTN_SURFACE, .active_sig = rt->heart_active_sig,
-                .a11y_label = "Like current track", .tooltip = "Favorite Track",
-                .on_click = ex_swamp_on_like_cur, .ud = rt
-            );
+            ex_swamp_ghost_ib(ctx, IG_ICON_RADIO, IG_SIG_NULL, 2.15f, rt->radio_active_sig, "Start track radio from active track", tip_radio, ex_swamp_on_radio_btn, rt);
+            ex_swamp_ghost_ib(ctx, IG_ICON_NONE, rt->heart_icon_sig, 2.15f, rt->heart_active_sig, "Like current track", "Favorite Track", ex_swamp_on_like_cur, rt);
         }
     }
 }

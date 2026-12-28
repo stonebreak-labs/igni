@@ -738,20 +738,23 @@ static void test_loading_status_widgets_audit(void) {
     /* Frame animation tick: paint-only (0 layout passes!) */
     CHECK(ig_ctx_has_active_frame_cbs(ctx), "skeleton + spinner register frame callbacks");
     uint32_t passes_pre_tick = ig_layout_pass_count(ctx);
-    float op_before = ig_node_get_style(ctx, skel_rect)->opacity;
+    float phase_before = ig_node_get_style(ctx, skel_rect)->grad_angle_deg;
     ig_ctx_tick_frames(ctx, 100.0);
     ig_ctx_tick_frames(ctx, 250.0);
-    float op_after = ig_node_get_style(ctx, skel_rect)->opacity;
+    float phase_after = ig_node_get_style(ctx, skel_rect)->grad_angle_deg;
     CHECK(!ig_layout_solve(ctx, win) && ig_layout_pass_count(ctx) == passes_pre_tick,
           "skeleton shimmer + spinner rotation cause 0 layout passes");
-    CHECK(fabsf(op_after - op_before) > 0.001f, "skeleton shimmer animates opacity when motion enabled");
+    CHECK(ig_node_get_style(ctx, skel_rect)->bg_kind == IG_BG_SHIMMER &&
+          fabsf(phase_after - phase_before) > 0.001f,
+          "skeleton shimmer advances GPU IG_BG_SHIMMER phase when motion enabled");
 
     /* Reduced-motion freeze (WCAG 2.3.3) */
     ig_theme_set_reduced_motion(ctx, true);
     CHECK(!ig_ctx_has_active_frame_cbs(ctx), "reduced-motion disables frame callbacks (0% idle CPU)");
     ig_ctx_tick_frames(ctx, 400.0);
-    CHECK(fabsf(ig_node_get_style(ctx, skel_rect)->opacity - 0.78f) < 0.01f,
-          "skeleton freezes calmly at 0.78 opacity under reduced-motion");
+    CHECK(ig_node_get_style(ctx, skel_rect)->bg_kind == IG_BG_SHIMMER &&
+          ig_node_get_style(ctx, skel_rect)->grad_angle_deg < 0.0f,
+          "skeleton freezes calmly (phase < 0) under reduced-motion");
 
     /* Full WCAG + layout audit matrix: Dark & Light x 310..1280px x reduced-motion ON/OFF */
     const float vp_w[4] = { 310.0f, 450.0f, 760.0f, 1280.0f };

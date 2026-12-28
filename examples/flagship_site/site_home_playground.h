@@ -540,7 +540,7 @@ static SITE_NOINLINE void site_home_mount_playground(ig_ctx_t *ctx, site_app_t *
                 .on_click   = home_play_on_open_studio,
                 .ud         = app
             );
-            ig_router_wire_prefetch(ctx, hdr_studio_btn, "/studio");
+            site_wire_prefetch(ctx, hdr_studio_btn, "/studio");
             site_node_style_compact_btn_(ctx, hdr_studio_btn, 0.55f, 0.24f, 2.05f, IG_TOK_ACCENT_FG);
         }
 

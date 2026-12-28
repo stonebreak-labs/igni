@@ -194,24 +194,6 @@ static void bench_on_go_backends(ig_ev_t *ev, void *ud) {
     ig_router_go(ev->ctx, "/docs/backends");
 }
 
-static void bench_on_link_enter(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
-    ig_style_t st = *ig_node_get_style(ev->ctx, ev->current_target);
-    st.bg_kind = IG_BG_SOLID;
-    st.bg_tok  = IG_TOK_SURFACE_ELEVATED;
-    ig_node_set_style(ev->ctx, ev->current_target, &st);
-}
-
-static void bench_on_link_leave(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
-    ig_style_t st = *ig_node_get_style(ev->ctx, ev->current_target);
-    st.bg_kind = IG_BG_NONE;
-    st.bg_tok  = IG_TOK_NONE;
-    ig_node_set_style(ev->ctx, ev->current_target, &st);
-}
-
 static SITE_NOINLINE void bench_mount_footnote_with_link(ig_ctx_t *ctx, const char *text, bool on_card, bool compact,
                                            const char *link_label, const char *link_a11y,
                                            const char *link_path) {
@@ -245,8 +227,8 @@ static SITE_NOINLINE void bench_mount_footnote_with_link(ig_ctx_t *ctx, const ch
                                 .gap = ig_rem(0.10f),
                                 .pad = ig_pad_xy_rem(0.35f, 0.25f),
                                 .max_w = ig_pct(100.0f),
-                                .min_h = ig_rem(2.0f), .cursor = IG_CURSOR_POINTER,
-                    .radius_rem = 0.32f,
+                                .min_h = ig_rem(2.0f), .cursor = IG_CURSOR_POINTER, .interactive = true,
+                    .hover_bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.32f,
                     .role   = IG_A11Y_ROLE_LINK,
                     .a11y_label = link_a11y ? link_a11y : link_label,
                 });
@@ -267,9 +249,7 @@ static SITE_NOINLINE void bench_mount_footnote_with_link(ig_ctx_t *ctx, const ch
                 }
                 ig_a11y_set_states(ctx, lnk, IG_A11Y_STATE_FOCUSABLE, true);
                 ig_node_on(ctx, lnk, IG_EV_CLICK,         false, bench_on_go_backends,     NULL);
-                ig_node_on(ctx, lnk, IG_EV_POINTER_ENTER, false, bench_on_link_enter,      NULL);
-                ig_node_on(ctx, lnk, IG_EV_POINTER_LEAVE, false, bench_on_link_leave,      NULL);
-                ig_router_wire_prefetch(ctx, lnk, link_path);
+                site_wire_prefetch(ctx, lnk, link_path);
             }
         }
     }

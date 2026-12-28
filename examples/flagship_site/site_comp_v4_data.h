@@ -251,7 +251,7 @@ static void cw_mount_resource_action_card(ig_ctx_t *ctx, cw_v4_data_rt_t *rt) {
     rt->rv_query       = ig_tsig_str(ctx, "");
     rt->rv_save_status = ig_tsig_str(ctx, "Single-flight ACTION prevents duplicate clicks and duplicate toasts.");
     rt->rv_res         = ig_resource_create(ctx, &(const ig_resource_desc_t){
-        .fetch = cw_rv_fetch, .is_empty = cw_rv_is_empty, .ud = rt,
+        .fetch = cw_rv_fetch, .is_empty = cw_rv_is_empty, .cache_cap = 4u, .ud = rt,
     });
     rt->save_act = ACTION(ctx,
         .policy     = IG_ACT_DROP_WHILE_PENDING,
@@ -299,6 +299,7 @@ static void cw_mount_resource_action_card(ig_ctx_t *ctx, cw_v4_data_rt_t *rt) {
             RESOURCE_VIEW(
                 .resource    = rt->rv_res,
                 .mount_ready = cw_rv_mount_ready,
+                .transition  = IG_TRANS_FADE_UP,
                 .empty_icon  = IG_ICON_SEARCH,
                 .empty_title = "No matching snapshot",
                 .empty_desc  = "Clear the debounced filter to restore cluster-ready.",

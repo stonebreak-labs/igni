@@ -206,34 +206,6 @@ static void home_bp_sync_effect(ig_ctx_t *ctx, void *ud) {
     }
 }
 
-static void home_on_link_enter(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (ev && ev->ctx && ig_node_is_alive(ev->ctx, ev->current_target)) {
-        ig_node_set_bg_tok(ev->ctx, ev->current_target, IG_TOK_SURFACE_ELEVATED);
-    }
-}
-
-static void home_on_link_leave(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (ev && ev->ctx && ig_node_is_alive(ev->ctx, ev->current_target)) {
-        ig_node_set_bg_tok(ev->ctx, ev->current_target, IG_TOK_NONE);
-    }
-}
-
-static void home_on_pill_enter(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (ev && ev->ctx && ig_node_is_alive(ev->ctx, ev->current_target)) {
-        ig_node_set_bg_tok(ev->ctx, ev->current_target, IG_TOK_SURFACE_TINTED);
-    }
-}
-
-static void home_on_pill_leave(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (ev && ev->ctx && ig_node_is_alive(ev->ctx, ev->current_target)) {
-        ig_node_set_bg_tok(ev->ctx, ev->current_target, IG_TOK_SURFACE_ELEVATED);
-    }
-}
-
 static void home_on_go_docs(ig_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_DOCS, 0); }
 static void home_on_go_studio(ig_ev_t *ev, void *ud)     { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_STUDIO, -1); }
 static void home_on_go_manifesto(ig_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }

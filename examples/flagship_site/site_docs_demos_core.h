@@ -589,10 +589,10 @@ static void doc_cli_mount_slot(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
     const char *const *k_cmds  = (const char *const *)SC_GET_ARR(docs_cmds);
     const char *const *k_descs = (const char *const *)SC_GET_ARR(docs_descs);
     static const char *const k_badges[4] = {
-        "< 15 ms index",
-        "< 1 s build",
-        "< 2 ms reload",
-        "1 contact sheet",
+        IG_BENCH_INDEX_MS_STR " index",
+        IG_BENCH_BUILD_HELLO_STR " build",
+        IG_BENCH_WB_RELOAD_MS_STR " reload",
+        IG_BENCH_CHECK_S_STR " check",
     };
     uint32_t idx = (m >= 0 && m < 4) ? (uint32_t)m : 0u;
     MOUNT(ctx, parent) {

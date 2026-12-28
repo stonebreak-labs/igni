@@ -83,27 +83,9 @@ static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
             .initial_param_count = 4u,
             .a11y_label          = "Dual-texture GPU crossfade shader preview"
         );
-        if (compact) {
-            COL(.gap = rem(0.55f), .w = pct(100.0f)) {
-                ROW(.gap = rem(0.65f), .align_y = IG_CENTER, .w = pct(100.0f)) {
-                    TEXT("Mix", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true);
-                    SLIDER(
-                        .variant    = IG_SLIDER_SLIM,
-                        .a11y_label = "Dual-texture crossfade mix",
-                        .value      = rt->mix_sig,
-                        .min_val    = 0.0f,
-                        .max_val    = 1.0f,
-                        .step       = 0.05f,
-                        .w          = grow(1.0f)
-                    );
-                }
-                BUTTON(
-                    .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
-                    .on_click = cw_dual_tex_swap_b, .ud = rt
-                );
-            }
-        } else {
-            ROW(.gap = rem(0.75f), .align_y = IG_CENTER, .w = pct(100.0f)) {
+        ROW(.gap = rem(0.65f), .align_y = IG_CENTER, .wrap = compact, .w = pct(100.0f)) {
+            BOX(.dir = IG_DIR_ROW, .gap = rem(0.65f), .align_y = IG_CENTER,
+                .w = compact ? pct(100.0f) : grow(1.0f), .min_w = px(0.0f)) {
                 TEXT("Mix", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .no_shrink = true);
                 SLIDER(
                     .variant    = IG_SLIDER_SLIM,
@@ -114,11 +96,11 @@ static void cw_mount_pg_dual_tex_card(ig_ctx_t *ctx, bool compact) {
                     .step       = 0.05f,
                     .w          = grow(1.0f)
                 );
-                BUTTON(
-                    .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
-                    .on_click = cw_dual_tex_swap_b, .ud = rt
-                );
             }
+            BUTTON(
+                .label = "Swap Texture B", .icon = IG_ICON_LAYERS, .variant = IG_BTN_SURFACE,
+                .on_click = cw_dual_tex_swap_b, .ud = rt
+            );
         }
         TEXT_BIND(rt->status_sig,
             .role = IG_TYPE_CODE_SM, .fg_tok = IG_TOK_ACCENT_FG, .wrap = true

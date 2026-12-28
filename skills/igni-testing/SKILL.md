@@ -3,7 +3,7 @@ name: igni-testing
 description: Zero-browser pure-C11 verification with igni check (--stress-text, --ref), detached Workbench hot-reload, single-call igni ctl diagnose, and WASM parity.
 ---
 
-# Igni Testing — Pure-C11 Verification (`642 KB` Static `bin/musl/igni`)
+# Igni Testing — Pure-C11 Verification (`665 KB` Static `bin/musl/igni`)
 
 Never write throwaway Python, Node, Playwright, or multi-PNG bash loops. Use `igni` natively:
 

@@ -430,7 +430,7 @@ static void btest_run_explore_site(const ig_bcfg_t *c) {
     bt_build_examples(c, false);
     be_vec_t v = {0};
     be_vec_push_words(&v, "./bin/igni audit --bin ./bin/igni-site --explore --routes");
-    be_vec_push(&v, "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/custom-components,#/benchmarks,#/studio");
+    be_vec_push(&v, "/,#/manifesto,#/components,#/components/buttons,#/components/selection,#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,#/components/lists-collections,#/components/canvas-2d,#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/native-ux-craft,#/docs/custom-components,#/benchmarks,#/studio");
     be_vec_push(&v, "--json");
     be_must_run_vec(&v);
     be_vec_free(&v);

@@ -400,7 +400,11 @@ static SITE_NOINLINE void docs_mount_demo_part_b(ig_ctx_t *ctx, site_app_t *app,
                 doc_mount_demo_m5_smooth_card(ctx, app);
                 break;
 
-            case 17u: /* Ch. 18: custom-components */
+            case 17u: /* Ch. 18: native-ux-craft */
+                doc_mount_demo_native_craft(ctx, app, compact);
+                break;
+
+            case 18u: /* Ch. 19: custom-components */
                 doc_mount_demo_custom_components(ctx, app, compact);
                 break;
 

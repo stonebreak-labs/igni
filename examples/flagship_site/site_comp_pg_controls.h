@@ -30,29 +30,16 @@ static SITE_NOINLINE void cw_mount_pg_overview(ig_ctx_t *ctx, site_app_t *app, b
         .gap      = rem(0.65f)
     ) {
         GRID(.cols = "repeat(auto-fit, minmax(13rem, 1fr))", .gap = rem(0.55f)) {
-            BOX(.dir = IG_DIR_COL, .gap = rem(0.20f), .pad = pad_xy_rem(0.75f, 0.55f),
-                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f) {
-                TEXT("Custom Widgets",
-                     .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
-                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
-                TEXT(SC_GET_ARR(cw_copy)[2],
-                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
-            }
-            BOX(.dir = IG_DIR_COL, .gap = rem(0.20f), .pad = pad_xy_rem(0.75f, 0.55f),
-                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f) {
-                TEXT("Slotted Containers",
-                     .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
-                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
-                TEXT(SC_GET_ARR(cw_copy)[3],
-                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
-            }
-            BOX(.dir = IG_DIR_COL, .gap = rem(0.20f), .pad = pad_xy_rem(0.75f, 0.55f),
-                .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f) {
-                TEXT("Composable Behavior",
-                     .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
-                     .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
-                TEXT(SC_GET_ARR(cw_copy)[4],
-                     .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+            static const char *const k_ov_titles[3] = { "Custom Widgets", "Slotted Containers", "Composable Behavior" };
+            for (uint32_t i = 0u; i < 3u; i++) {
+                BOX(.dir = IG_DIR_COL, .gap = rem(0.20f), .pad = pad_xy_rem(0.75f, 0.55f),
+                    .bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.45f) {
+                    TEXT(k_ov_titles[i],
+                         .role = IG_TYPE_SMALL, .weight = IG_WEIGHT_SEMIBOLD,
+                         .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true);
+                    TEXT(SC_GET_ARR(cw_copy)[2u + i],
+                         .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
+                }
             }
         }
         ROW(.gap = rem(0.50f), .wrap = true, .align_y = IG_CENTER) {
@@ -168,48 +155,66 @@ static SITE_NOINLINE void cw_mount_pg_buttons(ig_ctx_t *ctx, site_app_t *app, bo
         .gap  = rem(0.85f)
     ) {
         CARD(.title = "All Button Variants", .elev = IG_ELEV_1, .gap = rem(0.55f)) {
+            static const struct { char lbl[14]; uint8_t icon, var, tone, dis; } k_btns[] = {
+                { "Solid",        IG_ICON_ZAP,      IG_BTN_SOLID,   IG_TONE_DEFAULT, 0 },
+                { "Solid Accent", IG_ICON_SPARKLES, IG_BTN_SOLID,   IG_TONE_ACCENT,  0 },
+                { "Tinted",       IG_ICON_PLAY,     IG_BTN_TINTED,  IG_TONE_DEFAULT, 0 },
+                { "Surface",      IG_ICON_NONE,     IG_BTN_SURFACE, IG_TONE_DEFAULT, 0 },
+                { "Outline",      IG_ICON_NONE,     IG_BTN_OUTLINE, IG_TONE_DEFAULT, 0 },
+                { "Ghost",        IG_ICON_NONE,     IG_BTN_GHOST,   IG_TONE_DEFAULT, 0 },
+                { "Danger",       IG_ICON_CLOSE,    IG_BTN_DANGER,  IG_TONE_DEFAULT, 0 },
+                { "Disabled",     IG_ICON_NONE,     IG_BTN_SURFACE, IG_TONE_DEFAULT, 1 },
+                { "Flat Tinted",  IG_ICON_PLAY,     IG_BTN_TINTED,  IG_TONE_DEFAULT, 0 },
+                { "Flat Surface", IG_ICON_NONE,     IG_BTN_SURFACE, IG_TONE_DEFAULT, 0 },
+                { "Flat Accent",  IG_ICON_NONE,     IG_BTN_SOLID,   IG_TONE_ACCENT,  0 },
+                { "Flat Outline", IG_ICON_NONE,     IG_BTN_OUTLINE, IG_TONE_ACCENT,  0 },
+            };
             TEXT("Tactile Elevated (default: shadow + top rim + sheen)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             ROW(.gap = rem(0.45f), .wrap = true) {
-                BUTTON(.label = "Solid",        .icon = IG_ICON_ZAP,      .variant = IG_BTN_SOLID,   .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Solid Accent", .icon = IG_ICON_SPARKLES, .variant = IG_BTN_SOLID,   .tone = IG_TONE_ACCENT, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Tinted",       .icon = IG_ICON_PLAY,     .variant = IG_BTN_TINTED,  .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Surface",      .variant = IG_BTN_SURFACE, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Outline",      .variant = IG_BTN_OUTLINE, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Ghost",        .variant = IG_BTN_GHOST,   .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Danger",       .icon = IG_ICON_CLOSE,    .variant = IG_BTN_DANGER,  .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Disabled",     .variant = IG_BTN_SURFACE, .disabled = true);
+                for (uint32_t i = 0u; i < 8u; i++) {
+                    BUTTON(.label = k_btns[i].lbl, .icon = (ig_icon_t)k_btns[i].icon, .variant = (ig_btn_variant_t)k_btns[i].var,
+                           .tone = (ig_tone_t)k_btns[i].tone, .disabled = k_btns[i].dis != 0u,
+                           .on_click = k_btns[i].dis ? NULL : cw_btn_on_preview_click, .ud = app);
+                }
             }
             TEXT("Zero-Elevation Flat (.flat = true: no shadow/rim/sheen; hairline on Tinted/active)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             ROW(.gap = rem(0.45f), .wrap = true) {
-                BUTTON(.label = "Flat Tinted",  .icon = IG_ICON_PLAY, .variant = IG_BTN_TINTED,  .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Flat Surface", .variant = IG_BTN_SURFACE, .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Flat Accent",  .variant = IG_BTN_SOLID,   .tone = IG_TONE_ACCENT, .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
-                BUTTON(.label = "Flat Outline", .variant = IG_BTN_OUTLINE, .tone = IG_TONE_ACCENT, .flat = true, .on_click = cw_btn_on_preview_click, .ud = app);
+                for (uint32_t i = 8u; i < 12u; i++) {
+                    BUTTON(.label = k_btns[i].lbl, .icon = (ig_icon_t)k_btns[i].icon, .variant = (ig_btn_variant_t)k_btns[i].var,
+                           .tone = (ig_tone_t)k_btns[i].tone, .flat = true,
+                           .on_click = cw_btn_on_preview_click, .ud = app);
+                }
             }
         }
         CARD(.title = "Icon Buttons & Badges", .elev = IG_ELEV_1, .gap = rem(0.55f)) {
+            static const struct { uint8_t icon, var, tone, flat, act; char a11y[26]; char tip[68]; } k_ibs[] = {
+                { IG_ICON_SEARCH,   IG_BTN_SOLID,   IG_TONE_DEFAULT, 0, 0, "Search action",            "Solid Icon Button" },
+                { IG_ICON_COPY,     IG_BTN_TINTED,  IG_TONE_DEFAULT, 0, 0, "Copy action",              "Tinted Icon Button" },
+                { IG_ICON_SETTINGS, IG_BTN_SURFACE, IG_TONE_DEFAULT, 0, 0, "Settings action",          "Surface Icon Button" },
+                { IG_ICON_EYE,      IG_BTN_OUTLINE, IG_TONE_DEFAULT, 0, 0, "Inspect action",           "Outline Icon Button" },
+                { IG_ICON_ZAP,      IG_BTN_TINTED,  IG_TONE_DEFAULT, 1, 0, "Flat tinted action",       "Zero-Elevation Flat Icon Button (.flat = true)" },
+                { IG_ICON_SPARKLES, IG_BTN_GHOST,   IG_TONE_ACCENT,  1, 1, "Flat ghost active toggle", "Flat Ghost Active Toggle (transparent fill + accent silhouette)" },
+            };
+            static const struct { char txt[8]; uint8_t tone; } k_bgs[] = {
+                { "DEFAULT", IG_TONE_DEFAULT }, { "ACCENT", IG_TONE_ACCENT }, { "SUCCESS", IG_TONE_SUCCESS },
+                { "WARNING", IG_TONE_WARNING }, { "DANGER", IG_TONE_DANGER }, { "MUTED",   IG_TONE_MUTED   },
+            };
             ROW(.gap = rem(0.45f), .wrap = true, .align_y = IG_CENTER) {
-                ICON_BUTTON(.icon = IG_ICON_SEARCH,   .a11y_label = "Search action",   .tooltip = "Solid Icon Button",   .variant = IG_BTN_SOLID,   .on_click = cw_btn_on_icon_action, .ud = app);
-                ICON_BUTTON(.icon = IG_ICON_COPY,     .a11y_label = "Copy action",     .tooltip = "Tinted Icon Button",  .variant = IG_BTN_TINTED,  .on_click = cw_btn_on_icon_action, .ud = app);
-                ICON_BUTTON(.icon = IG_ICON_SETTINGS, .a11y_label = "Settings action", .tooltip = "Surface Icon Button", .variant = IG_BTN_SURFACE, .on_click = cw_btn_on_icon_action, .ud = app);
-                ICON_BUTTON(.icon = IG_ICON_EYE,      .a11y_label = "Inspect action",  .tooltip = "Outline Icon Button", .variant = IG_BTN_OUTLINE, .on_click = cw_btn_on_icon_action, .ud = app);
-                ICON_BUTTON(.icon = IG_ICON_ZAP,      .a11y_label = "Flat tinted action", .tooltip = "Zero-Elevation Flat Icon Button (.flat = true)", .variant = IG_BTN_TINTED, .flat = true, .on_click = cw_btn_on_icon_action, .ud = app);
+                for (uint32_t i = 0u; i < 6u; i++) {
+                    ICON_BUTTON(.icon = (ig_icon_t)k_ibs[i].icon, .a11y_label = k_ibs[i].a11y, .tooltip = k_ibs[i].tip,
+                                .variant = (ig_btn_variant_t)k_ibs[i].var, .tone = (ig_tone_t)k_ibs[i].tone,
+                                .flat = k_ibs[i].flat != 0u,
+                                .active_sig = k_ibs[i].act ? app->cw_btn_icon : IG_SIG_NULL,
+                                .on_click = cw_btn_on_icon_action, .ud = app);
+                }
             }
             TEXT("Default Badges (subtle top rim + neutral border)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             ROW(.gap = rem(0.22f), .wrap = true) {
-                BADGE(.text = "DEFAULT", .tone = IG_TONE_DEFAULT);
-                BADGE(.text = "ACCENT",  .tone = IG_TONE_ACCENT);
-                BADGE(.text = "SUCCESS", .tone = IG_TONE_SUCCESS);
-                BADGE(.text = "WARNING", .tone = IG_TONE_WARNING);
-                BADGE(.text = "DANGER",  .tone = IG_TONE_DANGER);
-                BADGE(.text = "MUTED",   .tone = IG_TONE_MUTED);
+                for (uint32_t i = 0u; i < 6u; i++) BADGE(.text = k_bgs[i].txt, .tone = (ig_tone_t)k_bgs[i].tone);
             }
             TEXT("Zero-Elevation Flat Badges (.flat = true: no rim + tone hairline)", .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_SECONDARY, .wrap = true);
             ROW(.gap = rem(0.22f), .wrap = true) {
-                BADGE(.text = "ACCENT",  .tone = IG_TONE_ACCENT,  .flat = true);
-                BADGE(.text = "SUCCESS", .tone = IG_TONE_SUCCESS, .flat = true);
-                BADGE(.text = "WARNING", .tone = IG_TONE_WARNING, .flat = true);
-                BADGE(.text = "DANGER",  .tone = IG_TONE_DANGER,  .flat = true);
+                for (uint32_t i = 1u; i < 5u; i++) BADGE(.text = k_bgs[i].txt, .tone = (ig_tone_t)k_bgs[i].tone, .flat = true);
             }
         }
     }

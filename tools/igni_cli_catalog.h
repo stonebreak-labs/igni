@@ -16,12 +16,16 @@
  *   - site_summary: crisp 1-line summary for the Home CLI showcase card
  */
 
-#if defined(IG_BENCH_COMPONENT_COUNT_STR) && defined(IG_BENCH_SKILL_COUNT_STR)
+#if defined(IG_BENCH_COMPONENT_COUNT_STR) && defined(IG_BENCH_SKILL_COUNT_STR) && defined(IG_BENCH_DOC_MS_STR)
 #define IG_CLI_DOC_SUMMARY_ \
-    "Offline <3ms batched TOON/JSON reference for C11 structs, enums, callbacks, " IG_BENCH_COMPONENT_COUNT_STR " widgets & " IG_BENCH_SKILL_COUNT_STR " skills"
+    "Offline " IG_BENCH_DOC_MS_STR " batched TOON/JSON reference for C11 structs, enums, callbacks, " IG_BENCH_COMPONENT_COUNT_STR " widgets & " IG_BENCH_SKILL_COUNT_STR " skills"
+#define IG_CLI_DOC_SITE_SUMMARY_ \
+    "Read offline C11 types, API docs, widgets & skills in " IG_BENCH_DOC_MS_STR
 #else
 #define IG_CLI_DOC_SUMMARY_ \
-    "Offline <3ms batched TOON/JSON reference for C11 structs, enums, callbacks, widgets & skills"
+    "Offline batched TOON/JSON reference for C11 structs, enums, callbacks, widgets & skills"
+#define IG_CLI_DOC_SITE_SUMMARY_ \
+    "Read offline C11 types, API docs, widgets & skills fast"
 #endif
 
 #define IG_CLI_COMMANDS(X) \
@@ -44,33 +48,33 @@
       "Incrementally build and launch native or WASM app") \
     X(workbench, \
       "workbench (<app_dir|entry.c> | --module <mod.so> | --shader <file.frag>) [-I <dir>] [-l <lib>] [--bare] [--live|--detach]", \
-      "Sub-second .so (state_scope/mod_scope + on_unmount/on_destroy) & GLSL 450 hot-reload studio", \
-      "Live .so & GLSL shader hot-reload studio with Inspector & pins") \
+      "Live .so & GLSL 450 hot-reload studio with Inspector, review pins & live PERF cycle badge", \
+      "Live .so & GLSL hot-reload studio with Inspector & PERF badge") \
     X(check, \
       "check <app-dir|bin|mod.so> [--routes <list>] [--size <WxH>] [--journey <file.ctl>] [--backdrop <png>] [--ref <png>] [--wasm <dir>] [--stress-text] [--json]", \
-      "One-command gate for dirs/bins/.so: build + strict-hygiene lint + verify + audit + --journey + contact_sheet.png", \
-      "Build, lint, verify, audit .so/apps & stitch contact_sheet.png") \
+      "One-command gate for dirs/bins/.so: build + strict lint + verify + dynamic perf-smell audit + contact_sheet.png", \
+      "Build, lint, verify, perf-smell audit & stitch contact_sheet.png") \
     X(lint, \
       "lint [--json] [--strict-hygiene] [--max-file-lines N] [--max-fn-lines N] <files-or-dirs...>", \
-      "Recursive token-aware design-system, call-graph anti-slop, UI-thread IO & core-isolation C11 linter", \
-      "Catch raw pixels, demo bypasses, UI-thread IO & OS leaks") \
+      "Recursive token-aware design-system, build-time perf-smell (effect cycles, hot allocs, hover alpha) & isolation C11 linter", \
+      "Catch effect cycles, hover-alpha flashes, UI-thread IO & leaks") \
     X(verify, \
       "verify --bin <app> [--view \"name:args\" ...] [--dpi S,...] [--stress-text] [--wasm <site_dir> [--routes r1,r2]]", \
       "Parallel warm-worker WCAG/overflow/--stress-text matrix & multi-route Native-vs-Browser WASM parity", \
       "Test viewports, DPI, stress-text, themes & WASM parity") \
     X(audit, \
-      "audit --bin <app> [--explore] [--routes ...] [--backdrop <png>] [--screenshots-dir <dir>]", \
-      "Multi-route headless audit, Dark<->Light roundtrip, flicker, --backdrop & --explore overlay capture", \
-      "Crawl routes & overlays for WCAG, flicker & theme roundtrip") \
+      "audit --bin <app> [--explore] [--dynamic-gate] [--routes ...] [--backdrop <png>] [--screenshots-dir <dir>]", \
+      "Multi-route headless audit: WCAG, Dark<->Light roundtrip, flicker, hover flash, idle wakeups & thrash gates", \
+      "Crawl routes & overlays for WCAG, flicker & render-loop smells") \
     X(ctl, \
       "ctl [run --bin <app> | [--sock <path>] [--audit-each] [--keep-going] --cmd \"...\" | <cmd...>]", \
-      "Playwright-grade live socket driver (auto-connects to Workbench), assertions & motion filmstrips", \
-      "Drive live windows, touch swipes, assertions & filmstrips") \
+      "Playwright-grade live socket driver (auto-connects to Workbench), assertions, perf telemetry & filmstrips", \
+      "Drive live windows, perf telemetry, assertions & filmstrips") \
     /* Reference & Health */ \
     X(doc, \
       "doc [short|list|api|show <t1> <t2>...|search|skills] [query]", \
       IG_CLI_DOC_SUMMARY_, \
-      "Read offline C11 types, API docs, widgets & skills in <3 ms") \
+      IG_CLI_DOC_SITE_SUMMARY_) \
     X(doctor, \
       "doctor [--wasm <site_dir>] [--skip-native-deps] [--json]", \
       "Local C11/Wayland/Vulkan/WASM toolchain diagnostics & app web-shell/chunk health check", \

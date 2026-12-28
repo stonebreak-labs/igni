@@ -8,9 +8,10 @@
 #ifndef IGNI_SITE_COPY_TYPES_DEFINED
 #define IGNI_SITE_COPY_TYPES_DEFINED
 
-#define HOME_PLAY_PRESET_COUNT 4u
-#define SITE_PEER_COUNT        8u
-#define MANIFESTO_REF_COUNT    18u
+#define HOME_PLAY_PRESET_COUNT   4u
+#define SITE_PEER_COUNT          8u
+#define MANIFESTO_REF_COUNT      18u
+#define MANIFESTO_IGNI_ROW_COUNT 7u
 
 typedef struct {
     const char *pill;
@@ -391,7 +392,7 @@ static const char *const k_sc_peer_rows[SITE_PEER_COUNT][7 * 3] = {
         "Linux (Wayland + Vulkan) and lightweight freestanding WebAssembly from one .c file",
         "iOS, Android, macOS, Windows, Linux, and Web from a single Dart codebase",
         "Testing & accessibility",
-        "Single " IG_BENCH_IGNI_MUSL_STR " static igni CLI with built-in " IG_BENCH_AUDIT_RULE_COUNT_STR "-rule WCAG/overflow auditing and < 2 ms hot-reload",
+        "Single " IG_BENCH_IGNI_MUSL_STR " static igni CLI with built-in " IG_BENCH_AUDIT_RULE_COUNT_STR "-rule WCAG/overflow auditing and " IG_BENCH_WB_RELOAD_MS_STR " hot-reload",
         "Separate Flutter DevTools, integration_test runners, and Semantics tree inside the multi-hundred-MB SDK",
         "Where Flutter is ahead",
         IGNI_VERSION_TAG " focuses on lean native desktop tools and tiny WASM apps in pure C",
@@ -504,22 +505,28 @@ static const manifesto_ref_t k_sc_manifesto_refs[MANIFESTO_REF_COUNT] = {
       "https://artificialanalysis.ai/leaderboards/models" },
 };
 
-static const site_man_igni_row_t k_sc_man_igni_rows[5] = {
+static const site_man_igni_row_t k_sc_man_igni_rows[MANIFESTO_IGNI_ROW_COUNT] = {
+    { "igni index",
+      "Pure-C11 static map, outlines, semantic refs, call graphs, signal flow & #include graphs",
+      IG_BENCH_INDEX_MS_STR },
     { "igni lint",
-      "Token-aware static lint and pure-C11 core isolation check (" IG_BENCH_LINT_FILES_STR " files)",
+      "Token-aware design-system, build-time perf-smell & core isolation check (" IG_BENCH_LINT_FILES_STR " files)",
       IG_BENCH_LINT_MS_STR },
+    { "igni check",
+      "One-command build, strict lint, stress-text, dynamic perf-smell audit & contact sheet",
+      IG_BENCH_CHECK_S_STR },
     { "igni verify",
-      "Parallel viewport, font-size, and Dark/Light WCAG + overflow matrix",
+      "Parallel viewport, font-size, Dark/Light WCAG & browser WASM parity matrix",
       IG_BENCH_VERIFY_FAST_S_STR },
     { "igni audit",
-      "Stateful multi-route exploration, 0.0000% roundtrip diff, and anti-flicker",
+      "Stateful multi-route exploration, 0.0000% roundtrip diff, flicker & render-loop smell gates",
       IG_BENCH_AUDIT_EXPLORE_S_STR },
     { "igni ctl",
-      "Playwright-grade live window automation and inspection over a local socket",
-      "< 1 ms" },
+      "Playwright-grade live window automation, perf telemetry & filmstrips over a local socket",
+      IG_BENCH_CTL_MS_STR },
     { "igni workbench",
-      "Live inotify shared-library hot-reload host with route preservation",
-      "~0.5 ms" },
+      "Live inotify shared-library hot-reload studio with route preservation & live PERF badge",
+      IG_BENCH_WB_RELOAD_MS_STR },
 };
 
 static const char *const k_sc_man_shipped[5] = {

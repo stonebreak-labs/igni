@@ -387,8 +387,8 @@ static void test_interactive_and_hover_reveal(void) {
     CHECK(ig_anim_active_count(ctx) > 0u, "hover starts 120ms tonal bg transition");
     tick_to_rest(ctx);
     CHECK(ig_layout_pass_count(ctx) == lp0, "hover tonal transition causes 0 layout passes");
-    ig_rgba_t want_hov = ig_ctx_tokens(ctx)->surface_hover;
-    CHECK(ig_rgba_eq(ctx->nodes.style_hot[bidx].bg_color, want_hov), "hover bg settles to SURFACE_HOVER");
+    ig_rgba_t want_hov = ig_ctx_tokens(ctx)->surface_card_hover;
+    CHECK(ig_rgba_eq(ctx->nodes.style_hot[bidx].bg_color, want_hov), "hover bg settles to SURFACE_CARD_HOVER");
 
     /* Click + double-click */
     ig_input_pointer_down(ctx, win, rb.x + 12.0f, rb.y + 12.0f, IG_MOUSE_LEFT, 200u);
@@ -1032,8 +1032,8 @@ static void test_bg_transition_token_audit_regression(void) {
         (void)ig_anim_tick(ctx, 0.10f);
         (void)ig_anim_tick(ctx, 0.10f);
         CHECK(ctx->nodes.style_hot[card_idx].bg_kind == (uint8_t)IG_BG_SOLID &&
-              ctx->nodes.style_hot[card_idx].bg_tok == (uint8_t)IG_TOK_SURFACE_HOVER,
-              "bg-tok: interactive card hover settles to IG_TOK_SURFACE_HOVER");
+              ctx->nodes.style_hot[card_idx].bg_tok == (uint8_t)IG_TOK_SURFACE_CARD_HOVER,
+              "bg-tok: interactive card hover settles to IG_TOK_SURFACE_CARD_HOVER");
         CHECK(count_audit_code(ctx, win, IG_AUDIT_NON_TEXT_CONTRAST) == 0u,
               "bg-tok: interactive card hover settled has 0 NON_TEXT_CONTRAST");
 

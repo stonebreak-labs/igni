@@ -6,6 +6,7 @@
 #include "site_data/site_api_blob_z.h"
 #include "site_view_docs_v4.h"
 #include "site_docs_demo_canvas.h"
+#include "site_docs_demo_craft.h"
 #include "site_docs_demo_m5.h"
 #include "site_docs_demo_custom.h"
 
@@ -399,6 +400,7 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                 BOX(
                     .dir = IG_DIR_COL, .gap = rem(1.35f),
                                 .w = pct(100.0f), .max_w = rem(56.0f),
+                    .enter_trans = IG_TRANS_FADE_UP,
                     .role   = IG_A11Y_ROLE_REGION, .a11y_label = pg->title
                 ) {
                     /* 1. Breadcrumbs + Chapter Progress + API Reference Jump + Sidebar Toggle */
@@ -415,13 +417,13 @@ static void docs_mount_page_content(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
                             BUTTON(
                                 .label = "API Reference", .a11y_label = "Open central C11 API Reference",
                                 .href = "#/docs/api",
-                                .icon = IG_ICON_CODE, .variant = IG_BTN_GHOST,
+                                .icon = IG_ICON_CODE, .variant = IG_BTN_GHOST, .flat = true,
                                 .on_click = docs_on_open_api_ref, .ud = app,
                                 .show_from_bp = IG_FROM_BP(IG_BP_MD)
                             );
                             topics_btn = BUTTON(
                                 .label = "Topics", .a11y_label = "Toggle docs sidebar",
-                                .icon = IG_ICON_MENU, .variant = IG_BTN_GHOST,
+                                .icon = IG_ICON_MENU, .variant = IG_BTN_GHOST, .flat = true,
                                 .on_click = docs_on_toggle_sidebar, .ud = app
                             );
                         }

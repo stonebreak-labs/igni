@@ -13,7 +13,7 @@
 #define SITE_COMP_COUNT        18u
 #define SITE_COMP_CATALOG_MAX  66u
 #define SITE_EX_COUNT          2u
-#define SITE_DOC_COUNT         19u
+#define SITE_DOC_COUNT         20u
 #define SITE_STUDIO_FILE_COUNT 5u
 
 typedef struct {
@@ -40,6 +40,7 @@ static const site_slug_meta_t k_site_doc_meta[SITE_DOC_COUNT] = {
     { "async-data",    "Async Data & Networking",                      "Async Data"    },
     { "platform-apis",     "GPU Images, Temporal & OS Plumbing",                 "Platform APIs"     },
     { "canvas-motion",     "2D Canvas, Custom Vectors & Motion",                 "Canvas & Motion"   },
+    { "native-ux-craft",   "Crafting Tactile Native Interfaces",                 "Native UX Craft"   },
     { "custom-components", "Authoring Custom Components & C11 Widget Libraries", "Custom Components" },
     { "api",               "C11 API Reference",                                  "API Reference"     },
 };
@@ -76,6 +77,9 @@ static inline uint32_t site_find_doc_slug(const char *slug) {
     if (strcmp(slug, "reactivity") == 0)             eff = "signals";
     else if (strcmp(slug, "accessibility") == 0)     eff = "wcag";
     else if (strcmp(slug, "backends-devtools") == 0) eff = "backends";
+    else if (strcmp(slug, "native_ux_craft") == 0 ||
+             strcmp(slug, "native-ux") == 0 ||
+             strcmp(slug, "ux-craft") == 0)          eff = "native-ux-craft";
     else if (strcmp(slug, "custom_components") == 0 ||
              strcmp(slug, "custom-component") == 0 ||
              strcmp(slug, "slotted-containers") == 0) eff = "custom-components";

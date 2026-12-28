@@ -27,7 +27,7 @@ enum {
     SC_CNT_MAN_REFS         = MANIFESTO_REF_COUNT * 5u,
 
     SC_IDX_MAN_IGNI_ROWS    = SC_IDX_MAN_REFS + SC_CNT_MAN_REFS,
-    SC_CNT_MAN_IGNI_ROWS    = 5u * 3u,
+    SC_CNT_MAN_IGNI_ROWS    = MANIFESTO_IGNI_ROW_COUNT * 3u,
 
     SC_IDX_MAN_SHIPPED      = SC_IDX_MAN_IGNI_ROWS + SC_CNT_MAN_IGNI_ROWS,
     SC_CNT_MAN_SHIPPED      = 5u,
@@ -153,10 +153,12 @@ static void sc_bind_all_copy_(strpool_t *sp_ptr, uint32_t *offs) {
         ig_sp_bind(sp_ptr, &offs[SC_IDX_MAN_REFS + i * 5u + 3u], k_sc_manifesto_refs[i].note,      IG_SP_DOM_PROSE);
         ig_sp_bind(sp_ptr, &offs[SC_IDX_MAN_REFS + i * 5u + 4u], k_sc_manifesto_refs[i].url,       IG_SP_DOM_META);
     }
-    for (uint32_t i = 0u; i < 5u; i++) {
+    for (uint32_t i = 0u; i < MANIFESTO_IGNI_ROW_COUNT; i++) {
         ig_sp_bind(sp_ptr, &offs[SC_IDX_MAN_IGNI_ROWS + i * 3u + 0u], k_sc_man_igni_rows[i].cmd,    IG_SP_DOM_CODE);
         ig_sp_bind(sp_ptr, &offs[SC_IDX_MAN_IGNI_ROWS + i * 3u + 1u], k_sc_man_igni_rows[i].desc,   IG_SP_DOM_PROSE);
         ig_sp_bind(sp_ptr, &offs[SC_IDX_MAN_IGNI_ROWS + i * 3u + 2u], k_sc_man_igni_rows[i].timing, IG_SP_DOM_META);
+    }
+    for (uint32_t i = 0u; i < 5u; i++) {
         ig_sp_bind(sp_ptr, &offs[SC_IDX_MAN_SHIPPED + i], k_sc_man_shipped[i], IG_SP_DOM_PROSE);
     }
     for (uint32_t i = 0u; i < 4u; i++) {

@@ -459,6 +459,11 @@ typedef struct {
     uint64_t site_wasm_br;
     uint64_t igni_musl_bytes;
     double   igni_build_s;
+    double   index_ms;
+    double   hello_build_s;
+    double   check_s;
+    double   ctl_ms;
+    double   wb_reload_ms;
     double   verify_fast_ms;
     uint32_t verify_fast_cases;
     double   audit_explore_s;
@@ -520,6 +525,11 @@ static baseline_t load_baseline(const char *path) {
     b.site_linux_bytes  = 942080u;
     b.igni_musl_bytes   = 284672u;
     b.igni_build_s      = 0.72;
+    b.index_ms          = 35.0;
+    b.hello_build_s     = 0.55;
+    b.check_s           = 1.20;
+    b.ctl_ms            = 0.9;
+    b.wb_reload_ms      = 0.6;
     b.verify_fast_ms    = 280.0;
     b.verify_fast_cases = 20u;
     b.audit_explore_s   = 5.2;
@@ -548,6 +558,11 @@ static baseline_t load_baseline(const char *path) {
     (void)parse_define_u64(buf, "IG_BENCH_SITE_WASM_BR_BYTES",   &b.site_wasm_br);
     (void)parse_define_u64(buf, "IG_BENCH_IGNI_MUSL_BYTES",      &b.igni_musl_bytes);
     (void)parse_define_f64(buf, "IG_BENCH_IGNI_BUILD_S",         &b.igni_build_s);
+    (void)parse_define_f64(buf, "IG_BENCH_INDEX_MS",             &b.index_ms);
+    (void)parse_define_f64(buf, "IG_BENCH_BUILD_HELLO_S",        &b.hello_build_s);
+    (void)parse_define_f64(buf, "IG_BENCH_CHECK_S",              &b.check_s);
+    (void)parse_define_f64(buf, "IG_BENCH_CTL_MS",               &b.ctl_ms);
+    (void)parse_define_f64(buf, "IG_BENCH_WB_RELOAD_MS",         &b.wb_reload_ms);
     (void)parse_define_f64(buf, "IG_BENCH_VERIFY_FAST_MS",       &b.verify_fast_ms);
     uint64_t vcases = 0u;
     if (parse_define_u64(buf, "IG_BENCH_VERIFY_FAST_CASES", &vcases) && vcases > 0u) {
@@ -1155,6 +1170,8 @@ int main(int argc, char **argv) {
     if (igni_build_s <= 0.0) igni_build_s = base.igni_build_s;
 
     double   lint_ms = 0.0, doc_ms = 0.0, schema_ms = 0.0, doctor_ms = 0.0;
+    double   index_ms = base.index_ms, hello_build_s = base.hello_build_s;
+    double   check_s = base.check_s, ctl_ms = base.ctl_ms, wb_reload_ms = base.wb_reload_ms;
     uint32_t lint_files = 0u;
     uint32_t comp_count = 56u, tool_count = 15u, audit_rule_count = 20u;
     uint32_t icon_count = count_builtin_icons();
@@ -1195,6 +1212,7 @@ int main(int argc, char **argv) {
         char *doc_av[]    = { (char *)igni_bin, "doc", "list", "--json", NULL };
         char *schema_av[] = { (char *)igni_bin, "schema", "--compact", NULL };
         char *cli_av[]    = { (char *)igni_bin, "schema", "--cli", "--compact", NULL };
+        char *index_av[]  = { (char *)igni_bin, "index", "examples/flagship_site", "--json", NULL };
         char *doctor_av[6];
         int dk = 0;
         doctor_av[dk++] = (char *)igni_bin;
@@ -1204,10 +1222,21 @@ int main(int argc, char **argv) {
         if (ci_mode) doctor_av[dk++] = "--skip-native-deps";
         doctor_av[dk] = NULL;
 
-        int rc_doc = 0, rc_schema = 0, rc_doctor = 0;
+        int rc_doc = 0, rc_schema = 0, rc_doctor = 0, rc_index = 0;
         doc_ms    = measure_cmd_median3(doc_av, &rc_doc);
         schema_ms = measure_cmd_median3(schema_av, &rc_schema);
         doctor_ms = measure_cmd_median3(doctor_av, &rc_doctor);
+        double idx_m = measure_cmd_median3(index_av, &rc_index);
+        if (rc_index == 0 && idx_m > 0.0) index_ms = idx_m;
+
+        /* Measure live `igni build` on hello_app into /tmp */
+        unlink("/tmp/ig_bench_hello_bin");
+        char *hb_av[] = { (char *)igni_bin, "build", "examples/hello_app", "--out", "/tmp/ig_bench_hello_bin", NULL };
+        double hb0 = now_ms();
+        int hb_rc = run_silent(hb_av);
+        double hb_ms = now_ms() - hb0;
+        unlink("/tmp/ig_bench_hello_bin");
+        if (hb_rc == 0 && hb_ms > 0.0) hello_build_s = hb_ms / 1000.0;
         if (rc_doc != 0 || rc_schema != 0) {
             fprintf(stderr,
                     "ERROR: igni self-checks failed during benchmark generation (doc=%d, schema=%d)\n",
@@ -1244,7 +1273,7 @@ int main(int argc, char **argv) {
         "#/components/sliders,#/components/text-inputs,#/components/prose,#/components/textarea,"
         "#/components/layout-nav,#/components/data-views,#/components/overlays-nav,#/components/shader-canvas,#/components/shader-playground,"
         "#/components/lists-collections,#/components/canvas-2d,"
-        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/custom-components,#/benchmarks,#/studio";
+        "#/examples,#/examples/topology,#/examples/music-player,#/docs,#/docs/short-syntax,#/docs/native-ux-craft,#/docs/custom-components,#/benchmarks,#/studio";
     uint32_t explore_routes = 1u;
     for (const char *rp = k_audit_routes; *rp; rp++) {
         if (*rp == ',') explore_routes++;
@@ -1283,6 +1312,96 @@ int main(int argc, char **argv) {
             return 1;
         }
         audit_explore_s = as;
+
+        /* Measure live `igni check ./bin/igni-hello --stress-text --no-ref` */
+        if (is_executable("./bin/igni-hello")) {
+            char *chk_av[] = {
+                (char *)igni_bin, "check", "./bin/igni-hello",
+                "--stress-text", "--no-ref", "--json", NULL
+            };
+            double ct0 = now_ms();
+            if (run_silent(chk_av) == 0) {
+                double cs = (now_ms() - ct0) / 1000.0;
+                if (cs > 0.0) check_s = cs;
+            }
+            /* Measure live `igni ctl` roundtrip against headless ./bin/igni-hello */
+            const char *csock = "/tmp/ig_bench_ctl.sock";
+            unlink(csock);
+            pid_t hpid = fork();
+            if (hpid == 0) {
+                int dn = open("/dev/null", O_WRONLY);
+                if (dn >= 0) { dup2(dn, STDOUT_FILENO); dup2(dn, STDERR_FILENO); close(dn); }
+                char *hav[] = { "./bin/igni-hello", "--headless", "--ctl-sock", (char *)csock, NULL };
+                execv(hav[0], hav);
+                _exit(127);
+            } else if (hpid > 0) {
+                for (int w = 0; w < 40; w++) {
+                    struct stat st;
+                    if (stat(csock, &st) == 0) break;
+                    struct timespec ts = { 0, 15000000L };
+                    nanosleep(&ts, NULL);
+                }
+                char *ctl_av[] = { (char *)igni_bin, "ctl", "--sock", (char *)csock, "--cmd", "perf", NULL };
+                int rc_ctl = 0;
+                double cm = measure_cmd_median3(ctl_av, &rc_ctl);
+                if (rc_ctl == 0 && cm > 0.0) ctl_ms = cm;
+                kill(hpid, SIGTERM);
+                (void)waitpid(hpid, NULL, 0);
+                unlink(csock);
+            }
+        }
+        /* Measure live `igni workbench` .so hot-reload latency (last_reload_ms) */
+        const char *wb_mod = "build/demo_mod.so";
+        bool tmp_wb_mod = false;
+        if (!file_exists_nonempty(wb_mod, NULL)) {
+            char *mb_av[] = {
+                (char *)igni_bin, "build", "examples/hello/main.c",
+                "--mod", "-o", "/tmp/ig_bench_wb.so", NULL
+            };
+            if (run_silent(mb_av) == 0 && file_exists_nonempty("/tmp/ig_bench_wb.so", NULL)) {
+                wb_mod = "/tmp/ig_bench_wb.so";
+                tmp_wb_mod = true;
+            }
+        }
+        if (file_exists_nonempty(wb_mod, NULL)) {
+            const char *wsock = "/tmp/ig_bench_wb.sock";
+            unlink(wsock);
+            char *wb_av[] = {
+                (char *)igni_bin, "workbench", "--module", (char *)wb_mod,
+                "--bare", "--headless", "--detach", "--ctl-sock", (char *)wsock, NULL
+            };
+            if (run_silent(wb_av) == 0) {
+                char *wbuf = (char *)malloc(8192u);
+                if (wbuf) {
+                    char *rel_av[] = { (char *)igni_bin, "ctl", "--sock", (char *)wsock, "reload", "--json", NULL };
+                    double vals[3] = { 0.0, 0.0, 0.0 };
+                    int okc = 0;
+                    for (int ri = 0; ri < 3; ri++) {
+                        if (run_capture(rel_av, wbuf, 8192u, NULL, false) == 0) {
+                            const char *rp = strstr(wbuf, "\"last_reload_ms\"");
+                            if (rp) {
+                                rp = strchr(rp, ':');
+                                if (rp) {
+                                    double v = strtod(rp + 1, NULL);
+                                    if (v > 0.0) vals[okc++] = v;
+                                }
+                            }
+                        }
+                    }
+                    if (okc > 0) {
+                        for (int a = 0; a < okc; a++)
+                            for (int b = a + 1; b < okc; b++)
+                                if (vals[b] < vals[a]) { double t = vals[a]; vals[a] = vals[b]; vals[b] = t; }
+                        wb_reload_ms = vals[okc / 2];
+                    }
+                    free(wbuf);
+                }
+                char *q_av[] = { (char *)igni_bin, "ctl", "--sock", (char *)wsock, "quit", NULL };
+                (void)run_silent(q_av);
+                unlink(wsock);
+            }
+        }
+        if (tmp_wb_mod) unlink("/tmp/ig_bench_wb.so");
     }
 
     /* 6. Format Clean Human-Readable Strings */
@@ -1423,6 +1542,14 @@ int main(int argc, char **argv) {
     char build_s_str[32], build_cell[96];
     snprintf(build_s_str, sizeof(build_s_str), "%.2f s", igni_build_s);
     snprintf(build_cell,  sizeof(build_cell),  "%.2f s cold build (%s, 0 deps)", igni_build_s, igni_musl_s);
+
+    char index_ms_s[32], hello_build_s_str[32], check_s_str[32], ctl_ms_s[32], wb_reload_s[32], wb_reload_cell[96];
+    snprintf(index_ms_s,        sizeof(index_ms_s),        "%.0f ms", index_ms);
+    snprintf(hello_build_s_str, sizeof(hello_build_s_str), "%.2f s",  hello_build_s);
+    snprintf(check_s_str,       sizeof(check_s_str),       "%.2f s",  check_s);
+    snprintf(ctl_ms_s,          sizeof(ctl_ms_s),          "%.1f ms", ctl_ms);
+    snprintf(wb_reload_s,       sizeof(wb_reload_s),       "%.2f ms", wb_reload_ms);
+    snprintf(wb_reload_cell,    sizeof(wb_reload_cell),    "%s (.so swap in igni workbench --live)", wb_reload_s);
 
     float bar_hello_w = linear_bar_pct(hello_wasm_raw);
     float bar_hello_l = linear_bar_pct(hello_linux);
@@ -1642,6 +1769,17 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_IGNI_BUILD_S          %.2ff\n"
         "#define IG_BENCH_IGNI_BUILD_S_STR      \"%s\"\n"
         "#define IG_BENCH_IGNI_BUILD_CELL_STR   \"%s\"\n"
+        "#define IG_BENCH_INDEX_MS              %.1ff\n"
+        "#define IG_BENCH_INDEX_MS_STR          \"%s\"\n"
+        "#define IG_BENCH_BUILD_HELLO_S         %.2ff\n"
+        "#define IG_BENCH_BUILD_HELLO_STR       \"%s\"\n"
+        "#define IG_BENCH_CHECK_S               %.2ff\n"
+        "#define IG_BENCH_CHECK_S_STR           \"%s\"\n"
+        "#define IG_BENCH_CTL_MS                %.1ff\n"
+        "#define IG_BENCH_CTL_MS_STR            \"%s\"\n"
+        "#define IG_BENCH_WB_RELOAD_MS          %.2ff\n"
+        "#define IG_BENCH_WB_RELOAD_MS_STR      \"%s\"\n"
+        "#define IG_BENCH_WB_RELOAD_CELL_STR    \"%s\"\n"
         "#define IG_BENCH_LINT_MS               %.1ff\n"
         "#define IG_BENCH_LINT_FILES            %uu\n"
         "#define IG_BENCH_LINT_MS_STR           \"%s\"\n"
@@ -1666,6 +1804,11 @@ int main(int argc, char **argv) {
         "#define IG_BENCH_GPU_TIMINGS_LIVE      %d\n"
         "\n",
         igni_build_s, build_s_str, build_cell,
+        index_ms, index_ms_s,
+        hello_build_s, hello_build_s_str,
+        check_s, check_s_str,
+        ctl_ms, ctl_ms_s,
+        wb_reload_ms, wb_reload_s, wb_reload_cell,
         lint_ms, lint_files, lint_ms_s, lint_files, lint_ms_s, lint_files,
         doc_ms, schema_ms, doc_ms_s, schema_ms_s, doc_schema_cell,
         doctor_ms, doctor_ms_s,
@@ -1755,7 +1898,8 @@ int main(int argc, char **argv) {
            cons_min_s, cons_hello_s, hello_lin_s, site_lin_s, native_live ? "live" : "baseline", igni_musl_s, build_s_str);
     printf("  Core 100k: mount=%.1f ms (%.1f MB), layout=%.1f ms, subtree=%.2f ms (%uv), paint=%.0f ns, vscroll=%.2f us/fr\n",
            cb.mount_ms, cb.mount_ram_mb, cb.layout_ms, cb.subtree_ms, cb.subtree_visits, cb.paint_ns, cb.vscroll_us);
-    printf("  igni CLI:  lint=%s (%u files), doc=%s, schema=%s, doctor=%s, verify=%s, audit=%s (%s)\n",
+    printf("  igni CLI:  index=%s, build=%s, check=%s, ctl=%s, wb_reload=%s, lint=%s (%u files), doc=%s, schema=%s, doctor=%s, verify=%s, audit=%s (%s)\n",
+           index_ms_s, hello_build_s_str, check_s_str, ctl_ms_s, wb_reload_s,
            lint_ms_s, lint_files, doc_ms_s, schema_ms_s, doctor_ms_s,
            verify_s_str, audit_s_str, gpu_timings_live ? "live" : "baseline");
     printf("  Catalog:   %u components, %u icons, %u skills, %u API syms, %u igni subcommands, %u audit rules (commit %s, %s)\n",

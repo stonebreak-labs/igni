@@ -30,7 +30,7 @@ static SITE_NOINLINE void manifesto_build_igni_strip(ig_ctx_t *ctx) {
             TEXT(IG_BENCH_IGNI_MUSL_STR " static musl \xC2\xB7 " IG_BENCH_TOOL_COUNT_STR " subcommands \xC2\xB7 doc/schema " IG_BENCH_DOC_MS_STR, .role = IG_TYPE_CODE, .fg_tok = IG_TOK_FG_TERTIARY, .monospace = true, .wrap = true);
         }
 
-        for (int r = 0; r < 5; r++) {
+        for (uint32_t r = 0u; r < MANIFESTO_IGNI_ROW_COUNT; r++) {
             manifesto_build_divider(ctx);
             /* Desktop & tablet (>= MD): sleek 3-column single row */
             ROW(.align_y = IG_CENTER, .gap = rem(0.85f), .pad = pad_xy_rem(0.95f, 0.65f), .w = pct(100.0f), .show_from_bp = IG_FROM_BP(IG_BP_MD)) {

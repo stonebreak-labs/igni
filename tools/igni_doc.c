@@ -712,6 +712,8 @@ static int cmd_show(const char *topic, bool json) {
 
     /* 0. Intuitive handbook, typedef & <igni/short.h> macro aliases */
     static const struct { const char *alias; const char *target; } k_aliases[] = {
+        { "native_ux_craft",    "native-ux-craft" },         { "native-ux", "native-ux-craft" },
+        { "ux-craft",           "native-ux-craft" },         { "craft", "native-ux-craft" },
         { "custom_components",  "custom-components" },       { "custom-component", "custom-components" },
         { "containers",         "custom-components" },       { "slotted-containers", "custom-components" },
         { "ig_icon_button_t",   "ig_icon_btn_t"     },       { "ig_button_t", "ig_btn_t" },

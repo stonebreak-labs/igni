@@ -200,7 +200,7 @@ static const char *const k_sc_bench_tr[6 * 4] = {
     "~7-28x faster, zero test scripts",
 
     "Live UI Hot-Reload",
-    "~0.5-2 ms (.so swap in igni workbench --live)",
+    IG_BENCH_WB_RELOAD_CELL_STR,
     "Storybook / Vite / Cargo rebuild: 2-15 s",
     "Instant route-preserving reload",
 };
@@ -248,7 +248,7 @@ static const char *const k_sc_bench_copy[15] = {
     /* 1: toolchain intro */
     "One " IG_BENCH_IGNI_MUSL_STR " static C11 binary (igni) packs all " IG_BENCH_TOOL_COUNT_STR
     " subcommands \xE2\x80\x94 replacing hundreds of megabytes of indexers, bundlers, Playwright, Storybook, and axe-core with "
-    "igni index (pure-C11 static refs, call graphs & signal flow), igni build (< 1 s), igni workbench --live (< 2 ms .so swap), and 1-command igni check --stress-text straight on native metal.",
+    "igni index (" IG_BENCH_INDEX_MS_STR "), igni build (" IG_BENCH_BUILD_HELLO_STR "), igni workbench --live (" IG_BENCH_WB_RELOAD_MS_STR " .so swap), and 1-command igni check --stress-text (" IG_BENCH_CHECK_S_STR ") straight on native metal.",
     /* 2: toolchain footnote */
     "Igni CLI timings are measured live on Linux x86_64 (" IG_BENCH_DATE_UTC "). "
     "Typical Stack ranges reflect standard ecosystem times for Playwright, ESLint, Vite, Storybook, and Cargo.",
@@ -291,11 +291,11 @@ static const site_title_body_t k_sc_home_cli_loops[3] = {
     },
     {
         "Fast Builds & Detached Studio",
-        "`igni build` compiles native Linux and freestanding WebAssembly in under a second, while `igni workbench --detach` hot-reloads views in under 2 ms with live breakpoints, review pins, and A/B diffs.",
+        "`igni build` compiles native Linux and freestanding WebAssembly in " IG_BENCH_BUILD_HELLO_STR ", while `igni workbench --detach` hot-reloads views in " IG_BENCH_WB_RELOAD_MS_STR " with live breakpoints, review pins, a live `PERF` cycle badge, and A/B diffs.",
     },
     {
-        "One-Command Verification",
-        "`igni check` runs build, strict lint, hostile text wrapping, live-tick click stability, auto-discovered `refs/<app>` visual diffs, and multi-route WCAG audits in one pass, returning compact TOON (`--json` opt-in) and a single contact sheet.",
+        "One-Command Perf & WCAG Gate",
+        "`igni check` runs build, strict lint (including build-time effect-cycle & hover-alpha checks), hostile text wrapping, runtime hover-flash/idle-wakeup/thrash gates, auto-discovered `refs/<app>` visual diffs, and multi-route WCAG audits in " IG_BENCH_CHECK_S_STR ".",
     },
 };
 
@@ -371,10 +371,10 @@ static const char *const k_sc_docs_cmds[4] = {
 };
 
 static const char *const k_sc_docs_descs[4] = {
-    "Maps files, routes, and shaders, then runs pure-C11 static analysis (`outline`, `refs`, `callers`/`callees`, `signals`, `includes`) straight from disk with zero daemon.",
-    "Compiles native Linux binaries and freestanding WebAssembly in under a second, discovering local C files, compiling shaders, and splitting lazy route chunks automatically.",
-    "Opens a native Workbench studio with < 2 ms .so hot-reload, responsive breakpoints, Element Inspector, and side-by-side A/B variant comparison.",
-    "Builds, runs strict lint (" IG_BENCH_LINT_MS_STR "), stress-tests text wrapping, audits routes and overlays, auto-diffs against refs/<app> when present, and saves a single contact_sheet.png.",
+    "Maps files, routes, and shaders (" IG_BENCH_INDEX_MS_STR "), then runs pure-C11 static analysis (`outline`, `refs`, `callers`/`callees`, `signals`, `includes`) straight from disk with zero daemon.",
+    "Compiles native Linux binaries (" IG_BENCH_BUILD_HELLO_STR ") and freestanding WebAssembly, discovering local C files, compiling shaders, and splitting lazy route chunks automatically.",
+    "Opens a native Workbench studio with " IG_BENCH_WB_RELOAD_MS_STR " .so hot-reload, live PERF cycle badge, responsive breakpoints, Element Inspector, and side-by-side A/B variant comparison.",
+    "Builds, runs strict lint (" IG_BENCH_LINT_MS_STR "), stress-tests text wrapping, audits WCAG + runtime perf smells, auto-diffs against refs/<app>, and saves contact_sheet.png (" IG_BENCH_CHECK_S_STR ").",
 };
 
 static const char *const k_sc_docs_br[4 * 4] = {
@@ -499,7 +499,7 @@ static const char *const k_sc_cw_copy[52] = {
     "Single-source GLSL 450 shaders -> SPIR-V, WGSL & WebGL2",
     "igni index: pure-C11 static analysis (refs, callers, signals, includes)",
     "igni build: sub-second -O0 native, --mod & --wasm builds",
-    "igni workbench --live: < 2 ms .so hot-reload & A/B diffs",
+    "igni workbench --live: " IG_BENCH_WB_RELOAD_MS_STR " .so hot-reload & A/B diffs",
     "igni check --stress-text: 1-shot audit + contact sheet",
     /* 30..31: Layout & Nav subtitles */
     "IG_NAV_MENU renders inline tabs on wide screens and swaps automatically to an accessible Hamburger popover below collapse_rem.",

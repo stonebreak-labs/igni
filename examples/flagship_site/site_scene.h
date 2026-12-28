@@ -23,22 +23,6 @@
 /* ==================== Top Navigation Bar & Global Shell ==================== */
 
 static void nav_on_home(ig_ev_t *ev, void *ud)       { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_HOME, -1); }
-static void nav_on_brand_enter(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
-    ig_style_t st = *ig_node_get_style(ev->ctx, ev->current_target);
-    st.bg_kind = IG_BG_SOLID;
-    st.bg_tok  = IG_TOK_SURFACE_ELEVATED;
-    ig_node_set_style(ev->ctx, ev->current_target, &st);
-}
-static void nav_on_brand_leave(ig_ev_t *ev, void *ud) {
-    (void)ud;
-    if (!ev || !ev->ctx || !ig_node_is_alive(ev->ctx, ev->current_target)) return;
-    ig_style_t st = *ig_node_get_style(ev->ctx, ev->current_target);
-    st.bg_kind = IG_BG_NONE;
-    st.bg_tok  = IG_TOK_NONE;
-    ig_node_set_style(ev->ctx, ev->current_target, &st);
-}
 static void nav_on_manifesto(ig_ev_t *ev, void *ud)  { (void)ev; site_navigate((site_app_t *)ud, SITE_ROUTE_MANIFESTO, -1); }
 static void nav_on_components(ig_ev_t *ev, void *ud) { (void)ev; site_navigate_comp((site_app_t *)ud, -1); }
 static void nav_on_examples(ig_ev_t *ev, void *ud)   { (void)ev; site_navigate_example((site_app_t *)ud, -1); }
@@ -498,8 +482,8 @@ static SITE_NOINLINE void site_mount_topbar(ig_ctx_t *ctx, site_app_t *app, cons
         ig_node_t brand_link = ig_build_box(ctx, &(const ig_box_t){
             .dir = IG_DIR_ROW, .gap = ig_rem(0.45f), .align_y = IG_CENTER,
                         .pad = ig_pad_xy_rem(0.35f, 0.22f), .min_w = ig_px(0.0f), .min_h = ig_rem(2.05f),
-                        .cursor = IG_CURSOR_POINTER,
-            .radius_rem = 0.40f,
+                        .cursor = IG_CURSOR_POINTER, .interactive = true,
+            .hover_bg_tok = IG_TOK_SURFACE_ELEVATED, .radius_rem = 0.40f,
             .role   = IG_A11Y_ROLE_LINK, .a11y_label = "Igni Home",
         });
         INTO(brand_link) {
@@ -519,8 +503,6 @@ static SITE_NOINLINE void site_mount_topbar(ig_ctx_t *ctx, site_app_t *app, cons
         ig_a11y_set_href(ctx, brand_link, "#/");
         ig_a11y_set_states(ctx, brand_link, IG_A11Y_STATE_FOCUSABLE, true);
         ig_node_on(ctx, brand_link, IG_EV_CLICK,         false, nav_on_home,        app);
-        ig_node_on(ctx, brand_link, IG_EV_POINTER_ENTER, false, nav_on_brand_enter, NULL);
-        ig_node_on(ctx, brand_link, IG_EV_POINTER_LEAVE, false, nav_on_brand_leave, NULL);
 
         /* Center: Clean Quiet Rounded Tonal Pill Nav Menu */
         NAV_MENU(
@@ -723,63 +705,83 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
     }
 #endif
 
-    static const struct {
-        const char *label; ig_icon_t icon; ig_ev_fn fn; const char *pref;
+#ifdef __wasm__
+#define SN_P(p) , p
+#define SR_W(ch, sym) ch, sym,
+#else
+#define SN_P(p)
+#define SR_W(ch, sym)
+#endif
+    static const struct { const char *label; ig_icon_t icon; ig_ev_fn fn;
+#ifdef __wasm__
+        const char *pref;
+#endif
     } k_nav_defs[SITE_NAV_COUNT] = {
-        { "Home",       IG_ICON_WINDOW,   nav_on_home,       "/"           },
-        { "Manifesto",  IG_ICON_INFO,     nav_on_manifesto,  "/manifesto"  },
-        { "Components", IG_ICON_LAYERS,   nav_on_components, "/components" },
-        { "Docs",       IG_ICON_FILE,     nav_on_docs,       "/docs"       },
-        { "Benchmarks", IG_ICON_ZAP,      nav_on_benchmarks, "/benchmarks" },
-        { "Studio",     IG_ICON_TERMINAL, nav_on_studio,     "/studio"     },
-        { "Examples",   IG_ICON_SPARKLES, nav_on_examples,   "/examples"   },
+        { "Home",       IG_ICON_WINDOW,   nav_on_home       SN_P("/")           },
+        { "Manifesto",  IG_ICON_INFO,     nav_on_manifesto  SN_P("/manifesto")  },
+        { "Components", IG_ICON_LAYERS,   nav_on_components SN_P("/components") },
+        { "Docs",       IG_ICON_FILE,     nav_on_docs       SN_P("/docs")       },
+        { "Benchmarks", IG_ICON_ZAP,      nav_on_benchmarks SN_P("/benchmarks") },
+        { "Studio",     IG_ICON_TERMINAL, nav_on_studio     SN_P("/studio")     },
+        { "Examples",   IG_ICON_SPARKLES, nav_on_examples   SN_P("/examples")   },
     };
     ig_nav_item_t nav_items[SITE_NAV_COUNT];
     memset(nav_items, 0, sizeof(nav_items));
     for (uint32_t i = 0u; i < SITE_NAV_COUNT; i++) {
-        nav_items[i].label         = k_nav_defs[i].label;
-        nav_items[i].icon          = k_nav_defs[i].icon;
-        nav_items[i].on_select     = k_nav_defs[i].fn;
-        nav_items[i].ud            = app;
+        nav_items[i].label = k_nav_defs[i].label; nav_items[i].icon = k_nav_defs[i].icon;
+        nav_items[i].on_select = k_nav_defs[i].fn; nav_items[i].ud = app;
+#ifdef __wasm__
         nav_items[i].prefetch_path = k_nav_defs[i].pref;
+#endif
     }
-
     static const struct {
         const char *pattern; const char *title; ig_mount_fn mount;
-        const char *chunk; const char *chunk_sym; bool keep_shell;
+#ifdef __wasm__
+        const char *chunk; const char *chunk_sym;
+#endif
+        bool keep_shell;
     } k_route_defs[] = {
-        { "/",                 "Igni " IGNI_VERSION_TAG " — Native & WebAssembly UI in Plain C11", home_mount_section,                       NULL,         NULL,                        false },
-        { "/home",             "Igni " IGNI_VERSION_TAG " — Native & WebAssembly UI in Plain C11", home_mount_section,                       NULL,         NULL,                        false },
-        { "/manifesto",        "Manifesto — Igni " IGNI_VERSION_TAG,                               SITE_NATIVE_MOUNT(manifesto_mount_section),  "manifesto",  "ig_chunk_manifesto_mount",  false },
-        { "/components",                   "Component Wiki — Igni " IGNI_VERSION_TAG,     SITE_NATIVE_MOUNT(components_mount_section), "components", "ig_chunk_components_mount", true  },
-        { "/components/shader-playground", "Shader Playground — Igni " IGNI_VERSION_TAG,  SITE_NATIVE_MOUNT(components_mount_section), "shader_pg",  "ig_chunk_shader_pg_mount",  true  },
-        { "/components/ai-chat",           "AI & Agent Components — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "ai_chat", "ig_chunk_ai_chat_mount",    true  },
-        { "/components/lists-collections", "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/vgrid",             "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/list-item",         "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/inline-edit",       "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/canvas-2d",         "Canvas2D Painter & Pan/Zoom Viewport — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/canvas",            "Canvas2D Painter & Pan/Zoom Viewport — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/prose",             "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/arc-text",          "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/arctext",           "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/typography",        "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/forms-pickers",     "Forms & Pickers — Igni " IGNI_VERSION_TAG,                           SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/forms",             "Forms & Pickers — Igni " IGNI_VERSION_TAG,                           SITE_NATIVE_MOUNT(components_mount_section), "v5_comp", "ig_chunk_v5_comp_mount", true },
-        { "/components/:slug",             "Component Wiki — Igni " IGNI_VERSION_TAG,     SITE_NATIVE_MOUNT(components_mount_section), "components", "ig_chunk_components_mount", true  },
-        { "/examples",         "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   "examples",   "ig_chunk_examples_mount",   true  },
-        { "/examples/:slug",   "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   "examples",   "ig_chunk_examples_mount",   true  },
-        { "/docs",             "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       "docs",       "ig_chunk_docs_mount",       true  },
-        { "/docs/:slug",       "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       "docs",       "ig_chunk_docs_mount",       true  },
-        { "/benchmarks",       "Benchmarks — Igni " IGNI_VERSION_TAG,                              SITE_NATIVE_MOUNT(bench_mount_section),      "benchmarks", "ig_chunk_benchmarks_mount", false },
-        { "/studio",           "Agentic Studio — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(studio_mount_section),     "studio",     "ig_chunk_studio_mount",     false },
+        { "/",                 "Igni " IGNI_VERSION_TAG " — Native & WebAssembly UI in Plain C11", home_mount_section,                       SR_W(NULL,         NULL)                        false },
+        { "/home",             "Igni " IGNI_VERSION_TAG " — Native & WebAssembly UI in Plain C11", home_mount_section,                       SR_W(NULL,         NULL)                        false },
+        { "/manifesto",        "Manifesto — Igni " IGNI_VERSION_TAG,                               SITE_NATIVE_MOUNT(manifesto_mount_section),  SR_W("manifesto",  "ig_chunk_manifesto_mount")  false },
+        { "/components",       "Component Wiki — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(components_mount_section), SR_W("components", "ig_chunk_components_mount") true  },
+#ifdef __wasm__
+        { "/components/shader-playground", "Shader Playground — Igni " IGNI_VERSION_TAG,           SITE_NATIVE_MOUNT(components_mount_section), SR_W("shader_pg",  "ig_chunk_shader_pg_mount")  true  },
+        { "/components/ai-chat",           "AI & Agent Components — Igni " IGNI_VERSION_TAG,       SITE_NATIVE_MOUNT(components_mount_section), SR_W("ai_chat",    "ig_chunk_ai_chat_mount")    true  },
+        { "/components/lists-collections", "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/vgrid",             "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/list-item",         "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/inline-edit",       "List Items, Inline Edit & 2D Virtual Grid — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/canvas-2d",         "Canvas2D Painter & Pan/Zoom Viewport — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/canvas",            "Canvas2D Painter & Pan/Zoom Viewport — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/prose",             "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/arc-text",          "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/arctext",           "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/typography",        "Prose, Arched Text & Editorial Typography — Igni " IGNI_VERSION_TAG, SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp", "ig_chunk_v5_comp_mount") true },
+        { "/components/forms-pickers",     "Forms & Pickers — Igni " IGNI_VERSION_TAG,             SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp",    "ig_chunk_v5_comp_mount")    true  },
+        { "/components/forms",             "Forms & Pickers — Igni " IGNI_VERSION_TAG,             SITE_NATIVE_MOUNT(components_mount_section), SR_W("v5_comp",    "ig_chunk_v5_comp_mount")    true  },
+#endif
+        { "/components/:slug", "Component Wiki — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(components_mount_section), SR_W("components", "ig_chunk_components_mount") true  },
+        { "/examples",         "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("examples",   "ig_chunk_examples_mount")   true  },
+        { "/examples/:slug",   "Real App Examples — Igni " IGNI_VERSION_TAG,                       SITE_NATIVE_MOUNT(examples_mount_section),   SR_W("examples",   "ig_chunk_examples_mount")   true  },
+        { "/docs",             "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs",       "ig_chunk_docs_mount")       true  },
+        { "/docs/:slug",       "Docs — Igni " IGNI_VERSION_TAG,                                    SITE_NATIVE_MOUNT(docs_mount_section),       SR_W("docs",       "ig_chunk_docs_mount")       true  },
+        { "/benchmarks",       "Benchmarks — Igni " IGNI_VERSION_TAG,                              SITE_NATIVE_MOUNT(bench_mount_section),      SR_W("benchmarks", "ig_chunk_benchmarks_mount") false },
+        { "/studio",           "Agentic Studio — Igni " IGNI_VERSION_TAG,                          SITE_NATIVE_MOUNT(studio_mount_section),     SR_W("studio",     "ig_chunk_studio_mount")     false },
+#undef SN_P
+#undef SR_W
     };
     enum { SITE_ROUTE_DEF_COUNT = (int)(sizeof(k_route_defs) / sizeof(k_route_defs[0])) };
     ig_route_t site_routes[SITE_ROUTE_DEF_COUNT];
     for (uint32_t i = 0u; i < (uint32_t)SITE_ROUTE_DEF_COUNT; i++) {
         site_routes[i] = (ig_route_t){
             k_route_defs[i].pattern, k_route_defs[i].title, k_route_defs[i].mount, app,
-            k_route_defs[i].chunk, k_route_defs[i].chunk_sym, k_route_defs[i].keep_shell
+#ifdef __wasm__
+            k_route_defs[i].chunk, k_route_defs[i].chunk_sym,
+#else
+            NULL, NULL,
+#endif
+            k_route_defs[i].keep_shell
         };
     }
 
@@ -862,8 +864,10 @@ static void site_app_mount_into(ig_ctx_t *ctx, ig_win_t win, ig_node_t mount_roo
                     .initial_path = init_route,
                     .fallback     = home_mount_section,
                     .fallback_ud  = app,
+#ifdef __wasm__
                     .loading      = site_mount_chunk_loading,
                     .loading_ud   = app,
+#endif
                     .on_change    = site_on_route_change,
                     .on_change_ud = app
                 );

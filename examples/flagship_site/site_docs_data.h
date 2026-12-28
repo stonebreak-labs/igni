@@ -6,11 +6,11 @@
 #include "site_benchmarks_data.h"
 
 #undef SITE_DOC_COUNT
-#define SITE_DOC_COUNT          19u
-#define SITE_DOC_HANDBOOK_COUNT 18u
-#define SITE_DOC_API_IDX        18u
+#define SITE_DOC_COUNT          20u
+#define SITE_DOC_HANDBOOK_COUNT 19u
+#define SITE_DOC_API_IDX        19u
 
-/* ==================== 18-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
+/* ==================== 19-Chapter Reactive UI Handbook + Auto-Generated API Reference ==================== */
 
 static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
     /* 00: quick-start */
@@ -608,7 +608,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .body_b       = "Drive native builds, hot-reload modules, and WebAssembly releases with `igni build` (or link directly via `pkg-config --cflags --libs igni` in an existing Makefile/CMake project).",
         .code_title   = "deploy/build_user_app.sh",
         .code_snippet =
-            "# 1. Fast native dev build (< 1 s) & stripped release binary\n"
+            "# 1. Fast native dev build (" IG_BENCH_BUILD_HELLO_STR ") & stripped release binary\n"
             "igni build my_app && igni run my_app\n"
             "igni build my_app --release\n"
             "\n"
@@ -638,7 +638,7 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
             "igni init my-studio --blueprint ide-inspector\n"
             "igni index my-studio && igni doc show ig_box_t ig_popover_t\n"
             "\n"
-            "# 2. Launch live Workbench with < 2 ms .so hot-reload\n"
+            "# 2. Launch live Workbench with " IG_BENCH_WB_RELOAD_MS_STR " .so hot-reload\n"
             "igni workbench my-studio --live\n"
             "\n"
             "# 3. Build, lint, stress-test wrapping, audit contrast, and save contact_sheet.png\n"
@@ -775,13 +775,51 @@ static const site_doc_page_t g_site_docs[SITE_DOC_COUNT] = {
         .demo_caption = "Drag to pan, scroll or click Zoom buttons to scale, and click any control node to inspect live coordinates with 0 layout passes.",
     },
 
-    /* 17: custom-components */
+    /* 17: native-ux-craft */
+    {
+        .slug         = "native-ux-craft",
+        .section      = "Application Patterns",
+        .title        = "Crafting Tactile Native Interfaces",
+        .subtitle     = "Turning functional views into crisp, zero-flicker native apps using declarative motion, SWR caching, and render-loop checks.",
+        .badge        = "Ch. 18",
+        .lead         = "A fast engine alone does not make an app feel native. Small defects—cards flashing grey on hover, dead loading placeholders, boxy active buttons, or tabs refetching on every click—break tactile confidence faster than slow layout ever could.",
+        .body_a       = "Igni models these details as one-field declarative primitives so you never have to hand-roll brittle pointer listeners, ad-hoc caches, or frame-loop boilerplate. The compiler and auditor verify the same invariants automatically on every build.",
+        .heading_b    = "Declarative Craft in Practice",
+        .body_b       = "Notice how opaque hover stepping, GPU lift and press feedback, keyed SWR caching, GPU shimmer skeletons, flat-ghost toggles, and scope-owned Escape unwinding compose without a single manual animation timer.",
+        .code_title   = "craft/tactile_media_view.c",
+        .code_snippet =
+            "/* 1. Keyed SWR resource: 0 ms cached tab revisits + GPU shimmer on first load */\n"
+            "c->res_lib = ig_resource_create(ctx, &(ig_resource_desc_t){\n"
+            "    .source_sig = c->sig_tab.sig, .fetch = fetch_tab, .cache_cap = 4u, .ud = c,\n"
+            "});\n"
+            "RESOURCE_VIEW(.resource = c->res_lib, .mount_ready = mount_cards,\n"
+            "              .transition = IG_TRANS_FADE_UP, .ud = c);\n"
+            "\n"
+            "/* 2. Zero-flicker opaque card: stepped surface hover + GPU micro-motion (0 layout) */\n"
+            "BOX(.bg_tok = IG_TOK_SURFACE_CARD, .hover_bg_tok = IG_TOK_SURFACE_CARD_HOVER,\n"
+            "    .hover_lift_px = 2.0f, .press_scale = 0.985f, .radius_rem = 0.65f,\n"
+            "    .interactive = true, .on_click = on_open, .ud = item) {\n"
+            "    /* Hover-reveal inline action stops click bubbling cleanly */\n"
+            "    BOX(.show_on_parent_hover = true) {\n"
+            "        ICON_BUTTON(.icon = IG_ICON_PLUS, .variant = IG_BTN_GHOST, .flat = true,\n"
+            "                    .stop_click_propagation = true, .a11y_label = \"Add to queue\",\n"
+            "                    .on_click = on_queue, .ud = item);\n"
+            "    }\n"
+            "}\n"
+            "\n"
+            "/* 3. Scope-owned LIFO Escape unwind (runs before outer Popover/Modal closes) */\n"
+            "ig_on_escape(ctx, win, on_unwind_drawer_or_view, c);",
+        .demo_title   = "Try It Live: Tactile Native Craft Sandbox",
+        .demo_caption = "Switch tabs to watch GPU shimmer on first load and 0 ms SWR hits on revisit, hover cards for opaque GPU lift, and test flat-ghost toggles with live layout/cycle counters.",
+    },
+
+    /* 18: custom-components */
     {
         .slug         = "custom-components",
         .section      = "Application Patterns",
         .title        = "Authoring Custom Components & C11 Widget Libraries",
         .subtitle     = "Designing small, composable widgets and slotted containers in pure C11.",
-        .badge        = "Ch. 18",
+        .badge        = "Ch. 19",
         .lead         = "Good UI libraries resist bloated props structs. In Igni, your own components are built from the exact same primitives as the " IG_BENCH_COMPONENT_COUNT_STR " built-ins: mount-once C functions returning ordinary `ig_node_t` handles.",
         .body_a       = "Use `COMPONENT` for leaf widgets and `CONTAINER` when you want callers to nest children inside `{ ... }`. Keep each spec focused on domain data, and let callers layer tooltips, clicks, menus, or accents externally with `ig_node_*` decorators.",
         .heading_b    = "A Slotted Panel & Channel Row Kit",
@@ -905,7 +943,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num   = "01",
                 .title = "Create and run a starter project",
-                .body  = "`igni init my_app` writes `my_app/main.c` plus a small standalone `Makefile` escape hatch (or pass `--blueprint <name>` for a fuller layout). Day to day, `igni run my_app` builds and launches directly, and `igni workbench my_app --live` hot-reloads edits in place in under 2 ms.",
+                .body  = "`igni init my_app` writes `my_app/main.c` plus a small standalone `Makefile` escape hatch (or pass `--blueprint <name>` for a fuller layout). Day to day, `igni run my_app` builds and launches directly, and `igni workbench my_app --live` hot-reloads edits in place in " IG_BENCH_WB_RELOAD_MS_STR ".",
             },
             {
                 .num        = "02",
@@ -1594,7 +1632,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num       = "01",
                 .title     = "Start a Project & Look Up C11 Types (`igni init`, `igni doc`)",
-                .body      = "Scaffold a `<igni/short.h>` app with `igni init my-app` (complete with a standalone `Makefile` escape hatch) or pick a `--blueprint` (`ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, `ai-workstation`). Pull the source-generated `<igni/short.h>` cheat-sheet with `igni doc short`, or look up any of the " IG_BENCH_API_SYM_COUNT_STR " API symbols, structs, enums, or callbacks offline in under 3 ms with `igni doc show`.",
+                .body      = "Scaffold a `<igni/short.h>` app with `igni init my-app` (complete with a standalone `Makefile` escape hatch) or pick a `--blueprint` (`ide-inspector`, `media-shader`, `utility-popout`, `data-saas`, `ai-workstation`). Pull the source-generated `<igni/short.h>` cheat-sheet with `igni doc short`, or look up any of the " IG_BENCH_API_SYM_COUNT_STR " API symbols, structs, enums, or callbacks offline in " IG_BENCH_DOC_MS_STR " with `igni doc show`.",
                 .shell_cmd = "igni init my-app --blueprint ide-inspector && igni doc short",
             },
             {
@@ -1612,7 +1650,7 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             {
                 .num        = "04",
                 .title      = "Iterate Live with Hot-Reload (`igni workbench`, `igni ctl`)",
-                .body       = "Launch `igni workbench my-app --live` (or `--detach` / `--bare`) to preview your UI with < 2 ms `.so` hot-reload, persistent `on_init` state scopes, route preservation, and clean unmount hooks. Inspect bounds, test breakpoints, edit GLSL live (`--shader`), or drive the live window via `igni ctl --audit-each --cmd \"...\"` and `capture-filmstrip`. `ig_ab_register()` compares variants side by side (zero-cost no-op outside Workbench).",
+                .body       = "Launch `igni workbench my-app --live` (or `--detach` / `--bare`) to preview your UI with " IG_BENCH_WB_RELOAD_MS_STR " `.so` hot-reload, persistent `on_init` state scopes, a live `PERF` cycle-breaker badge, route preservation, and clean unmount hooks. Inspect bounds, test breakpoints, edit GLSL live (`--shader`), or drive the live window in " IG_BENCH_CTL_MS_STR " via `igni ctl --audit-each --cmd \"...; perf; diagnose\"` and `capture-filmstrip`. `ig_ab_register()` compares variants side by side (zero-cost no-op outside Workbench).",
                 .code_title = "my_app/main.c",
                 .code       =
                     "/* Register live variants inside on_mount(); zero-cost no-op outside Workbench */\n"
@@ -1626,14 +1664,14 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
             },
             {
                 .num       = "05",
-                .title     = "Verify Layout, Contrast & Browser Parity (`igni check`, `igni verify`)",
-                .body      = "Run `igni check` on a source folder, a compiled binary, or a standalone `.so` plugin. In one pass it builds, runs strict lint hygiene, exercises controls and overlays, runs optional `--journey <file.ctl>` motion filmstrips, tests hostile text wrapping (`--stress-text`), auto-discovers `refs/<app>` visual regression baselines when present (`--no-ref` to skip), and saves a multi-viewport `contact_sheet.png`. Add `--backdrop <png>` to check frosted surfaces over a real wallpaper, or `igni verify --wasm` to verify pixel parity against Chromium and Firefox/Zen.",
+                .title     = "Verify Layout, Contrast & Perf Smells (`igni check`, `igni verify`)",
+                .body      = "Run `igni check` on a source folder, a compiled binary, or a standalone `.so` plugin (" IG_BENCH_CHECK_S_STR " on hello_app). In one pass it builds, runs strict lint hygiene, exercises controls and overlays, runs runtime perf-smell gates (`INFINITE_EFFECT_LOOP`, `IDLE_WAKEUP_STORM`, `HOVER_THRASH`, `HOVER_FLASH_DEFECT`, `SCROLL_LAYOUT_THRASH`, `TAB_SWITCH_THRASH`), runs optional `--journey <file.ctl>` motion filmstrips, tests hostile text wrapping (`--stress-text`), auto-discovers `refs/<app>` visual regression baselines (`--no-ref` to skip), and saves a multi-viewport `contact_sheet.png`. Add `--backdrop <png>` for frosted surfaces over a real wallpaper, or `igni verify --wasm` for pixel parity against Chromium and Firefox/Zen.",
                 .shell_cmd = "igni check my-app --stress-text",
             },
             {
                 .num       = "06",
-                .title     = "Keep Code & Toolchains Healthy (`igni lint`, `igni doctor`)",
-                .body      = "Run `igni lint --strict-hygiene` across any directory to catch oversized files or functions, unbounded dynamic text, UI-thread `popen()`/`system()` stalls, hand-rolled boxes where a built-in widget belongs, and OS headers leaking into shared views. When setting up a new workstation or CI runner, `igni doctor` checks your compilers, Vulkan/Wayland headers, and WebAssembly tools in one command.",
+                .title     = "Catch Perf Smells & Toolchain Drift (`igni lint`, `igni doctor`)",
+                .body      = "Run `igni lint --strict-hygiene` across any directory (" IG_BENCH_LINT_MS_STR " across " IG_BENCH_LINT_FILES_STR " files) to catch 1/2-hop `SIGNAL_EFFECT_CYCLE` loops, `TICK_OR_FRAME_REMOUNT`, `ALLOC_IN_HOT_CALLBACK`, `OPAQUE_HOVER_ALPHA_MISMATCH`, oversized files or functions, unbounded dynamic text, UI-thread `popen()`/`system()` stalls, hand-rolled raw-box controls, and OS headers leaking into shared views. `igni doctor` checks compilers, Vulkan/Wayland headers, and WebAssembly tools in " IG_BENCH_DOCTOR_MS_STR ".",
                 .shell_cmd = "igni lint --strict-hygiene my-app/ && igni doctor",
             },
             {
@@ -1879,10 +1917,80 @@ static const site_doc_guide_t g_site_doc_guides[SITE_DOC_COUNT] = {
         .gotcha_body  = "`on_paint` runs after layout is solved. Never allocate heap memory or mutate scene nodes inside it; store state in `STATE(ctx, T)` and bump `.watch_sig` from event handlers to trigger a paint-only redraw.",
     },
 
-    /* 17: custom-components */
+    /* 17: native-ux-craft */
     {
         .chapter_num   = "18",
-        .sidebar_label = "18. Custom Components",
+        .sidebar_label = "18. Native UX Craft",
+        .shell_cmd     = "igni check my-app --stress-text",
+        .shell_desc    = "Run static perf-smell lint plus runtime hover-flash, idle-wakeup, and scroll/tab thrash gates in one command.",
+        .steps_heading = "Four Habits That Make Native Apps Feel Effortless",
+        .step_count    = 4u,
+        .steps = {
+            {
+                .num        = "01",
+                .title      = "Step opaque cards cleanly and animate on the GPU",
+                .body       = "Never pair an opaque `IG_TOK_SURFACE_CARD` background with translucent `IG_TOK_SURFACE_HOVER`—interpolating alpha from `1.0` down to `0.08` causes a visible grey flash. Pair opaque cards with `.hover_bg_tok = IG_TOK_SURFACE_CARD_HOVER`, add `.hover_lift_px = 1.5f..2.0f` and `.press_scale = 0.985f`, and let premultiplied GPU interpolation run with zero layout passes.",
+                .code_title = "craft/opaque_hover_card.c",
+                .code       =
+                    "BOX(.bg_tok = IG_TOK_SURFACE_CARD, .hover_bg_tok = IG_TOK_SURFACE_CARD_HOVER,\n"
+                    "    .hover_lift_px = 2.0f, .press_scale = 0.985f, .enter_trans = IG_TRANS_FADE_UP,\n"
+                    "    .radius_rem = 0.65f, .elev = IG_ELEV_1, .inner_rim = 0.14f,\n"
+                    "    .interactive = true, .on_click = on_select, .ud = item) {\n"
+                    "    TEXT(item->title, .role = IG_TYPE_BODY, .overflow = IG_TEXT_ELLIPSIS);\n"
+                    "}",
+            },
+            {
+                .num        = "02",
+                .title      = "Keep async views alive with GPU shimmer and keyed SWR caching",
+                .body       = "Static grey boxes feel frozen. `SKELETON` renders a synchronized world-space diagonal `IG_BG_SHIMMER` sweep across Vulkan, WebGPU, and WebGL2 (freezing calmly under reduced motion). Pair it with `ig_resource_desc_t.cache_cap` and `RESOURCE_VIEW(.transition = IG_TRANS_FADE_UP)` so revisiting a tab renders in `0 ms` while background revalidation shows a subtle 2px hairline shimmer bar.",
+                .code_title = "craft/swr_resource_tabs.c",
+                .code       =
+                    "ig_resource_t *res = ig_resource_create(ctx, &(ig_resource_desc_t){\n"
+                    "    .source_sig        = active_tab.sig,\n"
+                    "    .fetch             = fetch_section,\n"
+                    "    .cache_cap         = 4u,\n"
+                    "    .revalidate_on_hit = false,\n"
+                    "    .ud                = app,\n"
+                    "});\n"
+                    "RESOURCE_VIEW(.resource = res, .mount_ready = mount_section,\n"
+                    "              .transition = IG_TRANS_FADE_UP, .ud = app);",
+            },
+            {
+                .num        = "03",
+                .title      = "Reserve solid buttons for the primary CTA and unwind Escape in LIFO order",
+                .body       = "Keep one solid accent button (`IG_BTN_SOLID`) for the main action and style secondary toggles (Like, Pin, Shuffle, More) as flat ghost icons (`IG_BTN_GHOST`, `.flat = true`) that stay transparent and tint their silhouette when active. On wide desktop screens, surface frequent row actions inline with `.show_on_parent_hover = true` and `.stop_click_propagation = true`, and register `ig_on_escape()` so nested drawers and sub-views unwind one layer at a time.",
+                .code_title = "craft/hierarchy_and_escape.c",
+                .code       =
+                    "ICON_BUTTON(.icon = IG_ICON_PLAY, .variant = IG_BTN_SOLID, .tone = IG_TONE_ACCENT,\n"
+                    "            .shape = IG_BTN_CIRCLE, .a11y_label = \"Play\", .action = app->act_play);\n"
+                    "ICON_BUTTON(.icon = IG_ICON_STAR, .variant = IG_BTN_GHOST, .flat = true,\n"
+                    "            .tone = IG_TONE_SUCCESS, .active_sig = app->pinned.sig,\n"
+                    "            .a11y_label = \"Pin offline\", .action = app->act_pin);\n"
+                    "ig_on_escape(ctx, win, on_unwind_layer, app);",
+            },
+            {
+                .num        = "04",
+                .title      = "Catch render-loop thrash at build time instead of by feel",
+                .body       = "Keep 60 Hz continuous visual motion (like a spinning vinyl disc or shader uniform) in `ig_on_frame` mutating transforms directly with `ig_node_set_transform()` instead of writing a signal every frame. Run `igni lint --strict-hygiene` and `igni check` to catch effect cycles, opaque hover alpha mismatches, idle wakeup storms, hover flashes, and scroll/tab layout thrash automatically.",
+                .code_title = "craft/direct_frame_transform.c",
+                .code       =
+                    "static void on_spin_frame(ig_ctx_t *ctx, double now_ms, double dt, void *ud) {\n"
+                    "    (void)now_ms; player_t *p = (player_t *)ud;\n"
+                    "    if (ig_theme_reduced_motion(ctx) || !ig_node_is_alive(ctx, p->disc)) return;\n"
+                    "    p->rot_rad += (float)dt * 0.45f;\n"
+                    "    ig_affine2d_t tf = ig_affine_identity(); tf.rot_rad = p->rot_rad;\n"
+                    "    ig_node_set_transform(ctx, p->disc, tf); /* 0 signals, 0 layout passes */\n"
+                    "}",
+            },
+        },
+        .gotcha_title = "Never write a signal subscribed by the same effect, and never drive 60 Hz visuals through signals",
+        .gotcha_body  = "Writing back to a signal your effect reads triggers a cascade up to the cycle breaker (flagged live by Workbench's `PERF` badge and statically by `SIGNAL_EFFECT_CYCLE`). Use monotonic sequence counters or `IG_UNTRACK(ctx)` for one-way side effects, and update continuous 60 Hz transforms directly in `ig_on_frame()`.",
+    },
+
+    /* 18: custom-components */
+    {
+        .chapter_num   = "19",
+        .sidebar_label = "19. Custom Components",
         .shell_cmd     = "igni doc show custom-components",
         .shell_desc    = "Read the offline C11 custom component, slotted container, and decorator reference in your terminal.",
         .steps_heading = "Four Habits for Clean C11 Widget Libraries",

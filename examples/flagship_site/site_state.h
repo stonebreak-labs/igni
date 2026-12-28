@@ -8,10 +8,12 @@
 #include <string.h>
 
 #ifdef __wasm__
+#define site_wire_prefetch(ctx, node, path) ig_router_wire_prefetch((ctx), (node), (path))
 #ifndef IG_WASM_CHUNK
 #include <igni/backends/wasm/ig_wasm.h>
 #endif
 #else
+#define site_wire_prefetch(ctx, node, path) ((void)(ctx), (void)(node), (void)(path))
 #include <time.h>
 #endif
 
