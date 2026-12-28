@@ -89,102 +89,104 @@ static void docs_mount_api_reference_page(ig_ctx_t *ctx, ig_node_t parent, site_
     char sym_pill[48];
     snprintf(sym_pill, sizeof(sym_pill), "%u public symbols", (unsigned)SITE_API_SYM_COUNT);
 
+    ig_node_t api_scroll = IG_NODE_NULL;
     MOUNT(ctx, parent) {
-        COL(.fill = true, .align_x = IG_CENTER, .w = pct(100.0f), .h = pct(100.0f),
-            .pad = compact ? pad_trbl_rem(0.65f, 0.50f, 0.75f, 0.50f)
-                           : pad_trbl_rem(0.25f, 1.25f, 0.90f, 1.25f)) {
-            BOX(
-                .dir = IG_DIR_COL, .fill = true, .gap = rem(compact ? 0.60f : 0.80f),
-                .w = pct(100.0f), .h = pct(100.0f), .max_w = rem(64.0f),
-                .role = IG_A11Y_ROLE_REGION, .a11y_label = pg->title
-            ) {
-                /* Breadcrumbs + Symbol Count + Topics Toggle */
-                ROW(.gap = rem(0.55f), .align_x = IG_SPACE_BETWEEN,
-                    .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
-                    const char *bc[3] = { "Igni", "Docs", "Reference" };
-                    ig_node_t bc_row = BREADCRUMBS(.items = bc, .count = 3u, .on_click = docs_on_bc_click, .ud = app);
-                    docs_wire_bc_hrefs(ctx, bc_row);
-                    ROW(.gap = rem(0.5f), .align_y = IG_CENTER, .wrap = true) {
-                        TEXT(sym_pill,
-                            .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
-                            .monospace = true, .overflow = IG_TEXT_ELLIPSIS
-                        );
-                        topics_btn = BUTTON(
-                            .label = "Topics", .a11y_label = "Toggle docs sidebar",
-                            .icon = IG_ICON_MENU, .variant = IG_BTN_GHOST, .flat = true,
-                            .on_click = docs_on_toggle_sidebar, .ud = app
-                        );
+        SCROLL(
+            .scroll_y = true, .fill = true,
+            .pad = compact ? pad_trbl_rem(0.75f, 0.50f, 1.5f, 0.50f)
+                           : pad_trbl_rem(0.25f, 1.25f, 2.25f, 1.25f)
+        ) {
+            api_scroll = ig_builder_parent(ctx);
+            COL(.gap = rem(1.15f), .align_x = IG_CENTER, .w = pct(100.0f)) {
+                BOX(
+                    .dir = IG_DIR_COL, .gap = rem(1.10f),
+                    .w = pct(100.0f), .max_w = rem(64.0f),
+                    .role = IG_A11Y_ROLE_REGION, .a11y_label = pg->title
+                ) {
+                    /* Breadcrumbs + Symbol Count + Topics Toggle */
+                    ROW(.gap = rem(0.55f), .align_x = IG_SPACE_BETWEEN,
+                        .align_y = IG_CENTER, .wrap = true, .w = pct(100.0f)) {
+                        const char *bc[3] = { "Igni", "Docs", "Reference" };
+                        ig_node_t bc_row = BREADCRUMBS(.items = bc, .count = 3u, .on_click = docs_on_bc_click, .ud = app);
+                        docs_wire_bc_hrefs(ctx, bc_row);
+                        ROW(.gap = rem(0.5f), .align_y = IG_CENTER, .wrap = true) {
+                            TEXT(sym_pill,
+                                .role = IG_TYPE_SMALL, .fg_tok = IG_TOK_FG_TERTIARY,
+                                .monospace = true, .overflow = IG_TEXT_ELLIPSIS
+                            );
+                            topics_btn = BUTTON(
+                                .label = "Topics", .a11y_label = "Toggle docs sidebar",
+                                .icon = IG_ICON_MENU, .variant = IG_BTN_GHOST, .flat = true,
+                                .on_click = docs_on_toggle_sidebar, .ud = app
+                            );
+                        }
                     }
-                }
 
-                /* Compact Title & Intro */
-                COL(.gap = rem(0.30f), .w = pct(100.0f)) {
-                    ig_node_t h1 = TEXT(pg->title,
-                        .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
-                    );
-                    ig_a11y_set_role(ctx, h1, IG_A11Y_ROLE_HEADING);
-                    ig_a11y_set_heading_level(ctx, h1, 1u);
-                    docs_mount_prose(ctx, pg->subtitle, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
-                }
+                    /* Title & Intro */
+                    COL(.gap = rem(0.50f), .w = pct(100.0f)) {
+                        ig_node_t h1 = TEXT(pg->title,
+                            .role = IG_TYPE_H1, .fg_tok = IG_TOK_FG_PRIMARY, .wrap = true
+                        );
+                        ig_a11y_set_role(ctx, h1, IG_A11Y_ROLE_HEADING);
+                        ig_a11y_set_heading_level(ctx, h1, 1u);
+                        docs_mount_prose(ctx, pg->subtitle, IG_TYPE_BODY, IG_TOK_FG_PRIMARY);
+                        docs_mount_prose(ctx, pg->lead, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+                        if (pg->body_a && pg->body_a[0]) {
+                            docs_mount_prose(ctx, pg->body_a, IG_TYPE_BODY, IG_TOK_FG_SECONDARY);
+                        }
+                    }
 
-                /* Terminal lookup bar */
-                if (!compact) {
+                    /* Terminal lookup bar */
                     SHELL_CMD(
                         .cmd             = "igni doc show ig_scope_alloc",
                         .desc            = "Look up any function, macro, or type from your terminal in ~" IG_BENCH_DOC_MS_STR ".",
                         .a11y_label      = "Copy igni doc show command",
                         .show_copy_toast = true
                     );
-                }
 
-                /* Live Search Input + Clear Button + Category Chips + Virtualized 2D Grid */
-                if (drt) {
-                    COL(.gap = rem(0.50f), .w = pct(100.0f)) {
-                        ROW(.gap = rem(0.50f), .align_y = IG_CENTER,
-                            .wrap = true, .w = pct(100.0f)) {
-                            BOX(
-                                .w = compact ? pct(100.0f) : grow(1.0f),
-                                .min_w = compact ? ig_auto() : rem(10.0f)
-                            ) {
-                                TEXTFIELD(
-                                    .doc         = drt->api_search_doc,
-                                    .placeholder = "Filter symbols, headers...",
-                                    .a11y_label  = "Search C11 API reference",
-                                    .w           = pct(100.0f),
-                                    .on_change   = docs_api_on_search_change,
-                                    .ud          = drt
+                    /* Live Search Input + Clear Button + Category Chips */
+                    if (drt) {
+                        COL(.gap = rem(0.65f), .w = pct(100.0f)) {
+                            ROW(.gap = rem(0.50f), .align_y = IG_CENTER,
+                                .wrap = true, .w = pct(100.0f)) {
+                                BOX(
+                                    .w = compact ? pct(100.0f) : grow(1.0f),
+                                    .min_w = compact ? ig_auto() : rem(10.0f)
+                                ) {
+                                    TEXTFIELD(
+                                        .doc         = drt->api_search_doc,
+                                        .placeholder = "Filter symbols, headers...",
+                                        .a11y_label  = "Search C11 API reference",
+                                        .w           = pct(100.0f),
+                                        .on_change   = docs_api_on_search_change,
+                                        .ud          = drt
+                                    );
+                                }
+                                BUTTON(
+                                    .label = "Clear", .a11y_label = "Clear API search filter",
+                                    .variant = IG_BTN_SURFACE,
+                                    .on_click = docs_api_on_clear, .ud = drt
                                 );
                             }
-                            BUTTON(
-                                .label = "Clear", .a11y_label = "Clear API search filter",
-                                .variant = IG_BTN_SURFACE,
-                                .on_click = docs_api_on_clear, .ud = drt
+                            CHIP_FLOW(
+                                .labels     = k_site_api_cats,
+                                .count      = SITE_API_CAT_COUNT,
+                                .active_sig = drt->api_cat_sig.sig,
+                                .on_select  = docs_api_on_cat_select,
+                                .ud         = drt
                             );
                         }
-                        CHIP_FLOW(
-                            .labels     = k_site_api_cats,
-                            .count      = SITE_API_CAT_COUNT,
-                            .active_sig = drt->api_cat_sig.sig,
-                            .on_select  = docs_api_on_cat_select,
-                            .ud         = drt
-                        );
-                    }
 
-                    /* Reactive O(visible) Virtualized Symbol Grid (IG_VGRID) */
-                    ig_node_t slot = IG_REACTIVE_SLOT(drt->api_filter_rev.sig, docs_api_mount_results, drt);
-                    if (ig_node_is_alive(ctx, slot)) {
-                        ig_layout_in_t sli = *ig_node_get_layout(ctx, slot);
-                        sli.dir         = IG_DIR_COL;
-                        sli.width       = ig_pct(100.0f);
-                        sli.height      = ig_grow(1.0f);
-                        sli.flex_grow   = 1.0f;
-                        sli.flex_shrink = 1.0f;
-                        sli.min_h       = ig_px(0.0f);
-                        ig_node_set_layout(ctx, slot, &sli);
+                        /* Reactive Progressive-Window Symbol Cards (Full-Page Single Scroll) */
+                        IG_REACTIVE_SLOT(drt->api_filter_rev.sig, docs_api_mount_results, drt);
                     }
                 }
             }
         }
+    }
+    if (drt && ig_node_is_alive(ctx, api_scroll)) {
+        drt->api_scroll_node = api_scroll;
+        ig_node_on(ctx, api_scroll, IG_EV_SCROLL, false, docs_api_on_scroll, drt);
     }
 
     docs_topics_btn_rt_t *trt = (docs_topics_btn_rt_t *)ig_scope_calloc(ctx, 1u, sizeof(docs_topics_btn_rt_t));

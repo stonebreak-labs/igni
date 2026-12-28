@@ -346,9 +346,11 @@ static void docs_mount_section(ig_ctx_t *ctx, ig_node_t parent, void *ud) {
         drt->qd_sym_idx     = ig_tsig_i32(ctx, -1);
         drt->api_search_doc = ig_doc_create(ctx, "");
         drt->api_query_sig  = ig_tsig_str(ctx, "");
-        drt->api_cat_sig    = ig_tsig_i32(ctx, 0);
-        drt->api_filter_rev = ig_tsig_i32(ctx, 0);
-        drt->api_match_sig  = ig_tsig_i32(ctx, 0);
+        drt->api_cat_sig      = ig_tsig_i32(ctx, 0);
+        drt->api_filter_rev   = ig_tsig_i32(ctx, 0);
+        drt->api_status_sig   = ig_tsig_str(ctx, "");
+        drt->api_more_lbl_sig = ig_tsig_str(ctx, "");
+        drt->api_has_more_sig = ig_tsig_bool(ctx, false);
         ig_on_cleanup(ctx, docs_rt_cleanup, drt);
         ig_provide(ctx, docs_rt_ctx_key(), drt);
 

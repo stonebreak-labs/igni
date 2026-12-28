@@ -26,10 +26,18 @@ typedef struct {
     ig_sig_str_t  api_query_sig;
     ig_sig_i32_t  api_cat_sig;     /* 0 = All, 1..8 = category */
     ig_sig_i32_t  api_filter_rev;
-    ig_sig_i32_t  api_match_sig;
+    ig_sig_str_t  api_status_sig;
+    ig_sig_str_t  api_more_lbl_sig;
+    ig_sig_bool_t api_has_more_sig;
     uint16_t      api_matches[SITE_API_SYM_COUNT];
+    uint16_t      api_cat_hits[SITE_API_CAT_COUNT];
     uint32_t      api_match_count;
-    uint8_t       api_cols;
+    uint32_t      api_shown;
+    uint8_t       api_last_cat;
+    ig_node_t     api_scroll_node;
+    ig_node_t     api_cards_host;
+    ig_scope_t    api_results_scope;
+    bool          api_compact;
     bool          api_syncing;
 } docs_rt_t;
 
