@@ -3,19 +3,27 @@
 
 /* Interactive sandbox for Ch. 18: Crafting Tactile Native Interfaces (#/docs/native-ux-craft) */
 
-typedef struct {
-    site_app_t    *app;
-    ig_sig_i32_t   tab_sig;
-    ig_sig_bool_t  toggles[3]; /* 0=shuffle, 1=pinned, 2=liked */
-    ig_sig_str_t   perf_str;
-    ig_sig_str_t   row_str;
-    ig_resource_t *res;
-    uint32_t       fetch_count;
-    uint32_t       base_layout;
-} doc_craft_rt_t;
-
+typedef struct doc_craft_rt_ doc_craft_rt_t;
 typedef struct { doc_craft_rt_t *rt; uint8_t idx; } doc_craft_tog_t;
 typedef struct { doc_craft_rt_t *rt; ig_res_req_t req; int32_t tab; } doc_craft_fetch_t;
+
+struct doc_craft_rt_ {
+    site_app_t       *app;
+    ig_sig_i32_t      tab_sig;
+    ig_sig_bool_t     toggles[3]; /* 0=shuffle, 1=pinned, 2=liked */
+    ig_sig_str_t      perf_str;
+    ig_sig_str_t      row_str;
+    ig_resource_t    *res;
+    uint32_t          fetch_count;
+    uint32_t          base_layout;
+    doc_craft_fetch_t jobs[4];
+    uint32_t          job_seq;
+};
+
+static void doc_craft_free_val(void *data, void *ud) {
+    (void)ud;
+    free(data);
+}
 
 static void doc_craft_sync_perf(ig_ctx_t *ctx, doc_craft_rt_t *rt, const char *note) {
     if (!ctx || !rt) return;
@@ -33,17 +41,15 @@ static void doc_craft_fetch_done(ig_ctx_t *ctx, void *ud) {
     if (!f) return;
     int32_t *val = (int32_t *)malloc(sizeof(int32_t));
     if (val) *val = f->tab;
-    ig_resource_resolve(f->req, val, (ig_res_data_free_fn)(void *)free, NULL);
+    ig_resource_resolve(f->req, val, doc_craft_free_val, NULL);
     doc_craft_sync_perf(ctx, f->rt, "Loaded (cached in SWR)");
-    free(f);
 }
 
 static void doc_craft_fetch(ig_ctx_t *ctx, ig_res_req_t req, void *ud) {
     doc_craft_rt_t *rt = (doc_craft_rt_t *)ud;
     if (!rt) return;
     rt->fetch_count++;
-    doc_craft_fetch_t *f = (doc_craft_fetch_t *)calloc(1u, sizeof(*f));
-    if (!f) { ig_resource_reject(req, "OOM"); return; }
+    doc_craft_fetch_t *f = &rt->jobs[rt->job_seq++ & 3u];
     f->rt = rt; f->req = req; f->tab = ig_get(ctx, rt->tab_sig);
     doc_craft_sync_perf(ctx, rt, "Cache miss -> GPU shimmer");
     (void)ig_timer_after(ctx, 260u, doc_craft_fetch_done, f);

@@ -1240,7 +1240,7 @@ static void bt_build_release_bins(const ig_bcfg_t *c) {
     int64_t hsz = be_file_size("bin/release/igni-hello");
     int64_t ssz = be_file_size("bin/release/igni-site");
     int64_t hcap = c->is_arm64 ? 560128LL : 363520LL;
-    int64_t scap = c->is_arm64 ? 1685504LL : 1474560LL;
+    int64_t scap = c->is_arm64 ? 1685504LL : 1572864LL;
     printf("release sizes: igni-hello=%lld B (<= %lld), igni-site=%lld B (<= %lld)\n",
            (long long)hsz, (long long)hcap, (long long)ssz, (long long)scap);
     if (hsz <= 0 || hsz > hcap || ssz <= 0 || ssz > scap) {

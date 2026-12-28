@@ -24,9 +24,13 @@ typedef struct {
     /* Central API Reference (#/docs/api) */
     ig_doc_t      api_search_doc;
     ig_sig_str_t  api_query_sig;
-    ig_sig_i32_t  api_cat_sig;     /* 0 = All, 1..7 = category */
+    ig_sig_i32_t  api_cat_sig;     /* 0 = All, 1..8 = category */
     ig_sig_i32_t  api_filter_rev;
-    bool           api_syncing;
+    ig_sig_i32_t  api_match_sig;
+    uint16_t      api_matches[SITE_API_SYM_COUNT];
+    uint32_t      api_match_count;
+    uint8_t       api_cols;
+    bool          api_syncing;
 } docs_rt_t;
 
 static inline ig_ctx_key_t docs_rt_ctx_key(void) {
@@ -402,8 +406,9 @@ static docs_qd_geom_t docs_qd_compute_geom(ig_ctx_t *ctx, const docs_rt_t *drt,
     }
     float max_fit_h = avail_h - margin_px - pos_y;
     if (max_fit_h < 1.0f) max_fit_h = 1.0f;
-    if (card_max_h > max_fit_h) card_max_h = max_fit_h;
-    if (card_max_h < min_card_h) card_max_h = fminf(min_card_h, max_fit_h);
+    /* Expand-first: let the Quick-Doc card use all free vertical room down to the bottom margin
+     * so it never adds an unnecessary scrollbar while free viewport space exists below it. */
+    card_max_h = max_fit_h;
 
     g.pos_x      = pos_x;
     g.pos_y      = pos_y;
