@@ -184,7 +184,7 @@ static void ig_li_mount_leading(ig_ctx_t *ctx, const ig_list_item_t *spec) {
         float sz  = (spec->leading_size_rem > 0.0f) ? spec->leading_size_rem
                   : (spec->compact ? 1.55f : 2.0f);
         float rad = (spec->leading_radius_rem > 0.0f) ? spec->leading_radius_rem : 0.35f;
-        ig_node_t img = ig_build_image(ctx, spec->leading_image, &(const ig_image_spec_t){
+        ig_node_t img = ig_build_image_plain_(ctx, spec->leading_image, &(const ig_image_spec_t){
             .image_sig  = spec->leading_image_sig,
             .w          = ig_rem(sz),
             .h          = ig_rem(sz),

@@ -142,7 +142,7 @@ ig_node_t ig_build_avatar(ig_ctx_t *ctx, const ig_avatar_t *spec) {
     });
     ig_builder_push(ctx, circle);
 
-    ig_node_t img_node = ig_build_image(ctx, spec ? spec->image : IG_IMAGE_NULL, &(const ig_image_spec_t){
+    ig_node_t img_node = ig_build_image_plain_(ctx, spec ? spec->image : IG_IMAGE_NULL, &(const ig_image_spec_t){
         .w = ig_pct(100.0f), .h = ig_pct(100.0f),
         .fit = IG_FIT_COVER, .radius_rem = rad_rem,
         .decorative = true,
