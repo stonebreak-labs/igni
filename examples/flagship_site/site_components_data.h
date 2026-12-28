@@ -57,7 +57,7 @@ static const site_comp_catalog_item_t g_comp_catalog[SITE_COMP_CATALOG_MAX] = {
     { "Tooltip",            "Layout & Overlays",      9u, "450ms Delay",  "Viewport-clamped hover tooltip with 450 ms desktop delay and keyboard support.", IG_ICON_EYE },
     { "Toast",              "Layout & Overlays",      9u, "Alert",        "Auto-dismissing tone-coded notification stack with IG_A11Y_ROLE_ALERT.",      IG_ICON_ZAP },
     { "Command Palette",    "Layout & Overlays",      9u, "Ctrl+K",       "Fuzzy-search global command launcher indexing routes, docs & actions.",        IG_ICON_SEARCH },
-    { "Vimium Hints",       "Layout & Overlays",      9u, "Ctrl+J",       "Keyboard-only link/button hint overlay for zero-mouse navigation.",            IG_ICON_ZAP },
+    { "Vimium Hints",       "Layout & Overlays",      9u, "f / Ctrl+J",   "Prefix-free home-row-outward 1-letter hint badges with non-occluding placement.", IG_ICON_ZAP },
     { "Element Inspector",  "Layout & Overlays",      9u, "Ctrl+Shift+I", "Live interactive box-model, layout & WCAG contrast inspector overlay.",       IG_ICON_EYE },
     /* Canvas, Media & Shaders (Pages 10, 11, 14, 17) */
     { "Shader Canvas",      "Canvas, Media & Shaders", 10u, "SPIR-V+WGSL","First-class custom fragment shader surface (512B UBO, 0-layout, 144Hz/0% idle).", IG_ICON_SPARKLES },

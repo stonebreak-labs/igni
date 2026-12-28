@@ -6172,6 +6172,216 @@ static void test_v05_scoped_multiapp_palette_and_hints(void) {
     }
 }
 
+typedef struct {
+    int clicks[40];
+} hints_v2_ud_t;
+
+static void hints_v2_click(ig_ev_t *ev, void *ud) {
+    (void)ev;
+    int *slot = (int *)ud;
+    if (slot) (*slot)++;
+}
+
+static bool rect_overlaps_gt(ig_rect_t a, ig_rect_t b, float min_area) {
+    float x0 = a.x > b.x ? a.x : b.x;
+    float y0 = a.y > b.y ? a.y : b.y;
+    float x1 = (a.x + a.w) < (b.x + b.w) ? (a.x + a.w) : (b.x + b.w);
+    float y1 = (a.y + a.h) < (b.y + b.h) ? (a.y + a.h) : (b.y + b.h);
+    return (x1 > x0 && y1 > y0) && ((x1 - x0) * (y1 - y0) > min_area);
+}
+
+static void test_v05_hints_ergonomic_and_non_occluding(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t win  = ig_win_create(ctx, "HintsV2", 420.0f, 520.0f, 1.0f);
+    hints_v2_ud_t st;
+    memset(&st, 0, sizeof(st));
+
+    ig_node_t primary_play = IG_NODE_NULL;
+    ig_node_t toolbar_btns[8];
+    memset(toolbar_btns, 0, sizeof(toolbar_btns));
+
+    ig_hints_t *hints = NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        IG_COL(&(ig_col_t){
+            .w = ig_pct(100.0f), .h = ig_pct(100.0f),
+            .pad = ig_pad_rem(1.0f), .gap = ig_rem(1.25f),
+            .align_y = IG_SPACE_BETWEEN,
+        }) {
+            /* Top chrome bar: 8 tight 28x28 icon buttons */
+            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .gap = ig_px(8.0f), .align_x = IG_END }) {
+                for (int i = 0; i < 8; i++) {
+                    char lbl[24];
+                    snprintf(lbl, sizeof(lbl), "Top %d", i + 1);
+                    toolbar_btns[i] = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                        .icon = IG_ICON_SETTINGS, .a11y_label = lbl,
+                        .size_rem = 2.0f, .variant = IG_BTN_GHOST,
+                        .on_click = hints_v2_click, .ud = &st.clicks[i],
+                    });
+                }
+            }
+            /* Center primary play CTA + 14 middle controls -> total 31 controls */
+            IG_COL(&(ig_col_t){ .w = ig_pct(100.0f), .gap = ig_rem(1.2f), .align_x = IG_CENTER }) {
+                IG_ROW(&(ig_row_t){ .gap = ig_px(12.0f), .align_y = IG_CENTER }) {
+                    for (int i = 0; i < 2; i++) {
+                        char lbl[24];
+                        snprintf(lbl, sizeof(lbl), "Prev %d", i + 1);
+                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                            .icon = IG_ICON_CHEVRON_LEFT, .a11y_label = lbl,
+                            .size_rem = 2.2f, .variant = IG_BTN_SURFACE,
+                            .on_click = hints_v2_click, .ud = &st.clicks[8 + i],
+                        });
+                    }
+                    primary_play = IG_ICON_BUTTON(&(ig_icon_btn_t){
+                        .icon = IG_ICON_PLAY, .a11y_label = "Play",
+                        .size_rem = 3.2f, .variant = IG_BTN_SOLID, .tone = IG_TONE_ACCENT,
+                        .shape = IG_BTN_CIRCLE,
+                        .on_click = hints_v2_click, .ud = &st.clicks[10],
+                    });
+                    for (int i = 0; i < 2; i++) {
+                        char lbl[24];
+                        snprintf(lbl, sizeof(lbl), "Next %d", i + 1);
+                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                            .icon = IG_ICON_CHEVRON_RIGHT, .a11y_label = lbl,
+                            .size_rem = 2.2f, .variant = IG_BTN_SURFACE,
+                            .on_click = hints_v2_click, .ud = &st.clicks[11 + i],
+                        });
+                    }
+                }
+                IG_ROW(&(ig_row_t){ .gap = ig_px(8.0f), .align_y = IG_CENTER }) {
+                    for (int i = 0; i < 8; i++) {
+                        char lbl[24];
+                        snprintf(lbl, sizeof(lbl), "Mid %d", i + 1);
+                        IG_ICON_BUTTON(&(ig_icon_btn_t){
+                            .icon = IG_ICON_STAR, .a11y_label = lbl,
+                            .size_rem = 2.0f, .variant = IG_BTN_GHOST,
+                            .on_click = hints_v2_click, .ud = &st.clicks[13 + i],
+                        });
+                    }
+                }
+            }
+            /* Bottom chrome bar: 10 tight icon buttons -> total 31 controls */
+            IG_ROW(&(ig_row_t){ .w = ig_pct(100.0f), .gap = ig_px(6.0f), .align_x = IG_CENTER }) {
+                for (int i = 0; i < 10; i++) {
+                    char lbl[24];
+                    snprintf(lbl, sizeof(lbl), "Bottom %d", i + 1);
+                    IG_ICON_BUTTON(&(ig_icon_btn_t){
+                        .icon = IG_ICON_SEARCH, .a11y_label = lbl,
+                        .size_rem = 2.0f, .variant = IG_BTN_GHOST,
+                        .on_click = hints_v2_click, .ud = &st.clicks[21 + i],
+                    });
+                }
+            }
+        }
+        hints = ig_hints_create(ctx, win);
+    }
+    ig_layout_solve(ctx, win);
+
+    /* Open hints via bare 'f' and inspect code distribution + non-occluding badge geometry */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 10u);
+    ig_layout_solve(ctx, win);
+    uint32_t cnt = ig_hints_count(hints);
+    CHECK(ig_hints_is_open(hints) && cnt == 31u,
+          "hints_v2: collects all 31 visible controls cleanly");
+
+    /* Verify prefix-free home-row-outward split: 19 single-letter + 12 two-letter */
+    uint32_t singles = 0u, doubles = 0u, bad_prefix = 0u, dup_codes = 0u;
+    int32_t  f_idx = -1, two_idx = -1;
+    for (uint32_t i = 0u; i < cnt; i++) {
+        const char *ki = ig_hints_key_for_index(hints, i);
+        size_t li = strlen(ki);
+        if (li == 1u) {
+            singles++;
+            if (ki[0] == 'f') f_idx = (int32_t)i;
+        } else if (li == 2u) {
+            doubles++;
+            if (two_idx < 0) two_idx = (int32_t)i;
+        }
+        for (uint32_t j = 0u; j < cnt; j++) {
+            if (i == j) continue;
+            const char *kj = ig_hints_key_for_index(hints, j);
+            if (strcmp(ki, kj) == 0) dup_codes++;
+            if (li == 1u && strlen(kj) == 2u && ki[0] == kj[0]) bad_prefix++;
+        }
+    }
+    CHECK(singles == 19u && doubles == 12u && bad_prefix == 0u && dup_codes == 0u,
+          "hints_v2: 31 targets yield 19 1-letter + 12 2-letter prefix-free unique codes");
+
+    /* Verify primary accent Play CTA received home-row #1 key 'f' */
+    ig_rect_t play_r = ig_node_rect(ctx, primary_play);
+    ig_node_t h_layer = ig_node_last_child(ctx, ig_win_root(ctx, win));
+    ig_rect_t badge_rects[40];
+    uint32_t  bi = 0u;
+    for (ig_node_t b = ig_node_first_child(ctx, h_layer);
+         !ig_node_is_null(b) && bi < 40u;
+         b = ig_node_next_sibling(ctx, b)) {
+        badge_rects[bi++] = ig_node_rect(ctx, b);
+    }
+    CHECK(bi == cnt && f_idx >= 0, "hints_v2: every collected target has a rendered badge");
+
+    /* Verify top toolbar icons are NOT occluded at their center and badges do not collide */
+    uint32_t occluded_icons = 0u, badge_collisions = 0u;
+    for (int t = 0; t < 8; t++) {
+        ig_rect_t ir = ig_node_rect(ctx, toolbar_btns[t]);
+        ig_rect_t center = { ir.x + ir.w * 0.28f, ir.y + ir.h * 0.28f, ir.w * 0.44f, ir.h * 0.44f };
+        for (uint32_t b = 0u; b < bi; b++) {
+            if (rect_overlaps_gt(badge_rects[b], center, 4.0f)) occluded_icons++;
+        }
+    }
+    for (uint32_t a = 0u; a < bi; a++) {
+        for (uint32_t b = a + 1u; b < bi; b++) {
+            if (rect_overlaps_gt(badge_rects[a], badge_rects[b], 2.0f)) badge_collisions++;
+        }
+    }
+    CHECK(occluded_icons == 0u && badge_collisions == 0u,
+          "hints_v2: badges leave icon centers unobstructed with zero badge-on-badge collisions");
+
+    /* Audit passes cleanly while Hint Mode overlay is open */
+    ig_audit_report_t rep;
+    ig_audit_report_init(&rep, ig_alloc_default());
+    bool audit_ok = ig_audit_window(ctx, win, &rep) && rep.count == 0u;
+    if (!audit_ok) {
+        for (uint32_t ai = 0u; ai < rep.count && ai < 5u; ai++) {
+            fprintf(stderr, "  hints_v2 audit[%u] code=%u: %s\n",
+                    ai, (unsigned)rep.issues[ai].code, rep.issues[ai].detail);
+        }
+    }
+    CHECK(audit_ok, "hints_v2: open Hint Mode passes WCAG audit with 0 issues");
+    ig_audit_report_free(&rep);
+
+    /* Pressing 'f' activates primary accent Play button immediately in 1 keystroke! */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 20u);
+    CHECK(!ig_hints_is_open(hints) && st.clicks[10] == 1 && play_r.w > 40.0f,
+          "hints_v2: home-row 'f' fires primary accent CTA immediately in 1 keystroke");
+
+    /* Reopen, test 2-letter prefix dimming + Backspace restore + Backspace-on-empty close */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 30u);
+    ig_layout_solve(ctx, win);
+    const char *two_key = (two_idx >= 0) ? ig_hints_key_for_index(hints, (uint32_t)two_idx) : "";
+    CHECK(strlen(two_key) == 2u, "hints_v2: has 2-letter tail hint for prefix test");
+    ig_input_key(ctx, win, IG_KEY_CHAR + (uint32_t)(unsigned char)two_key[0], 0u, true, 35u);
+    CHECK(ig_hints_is_open(hints), "hints_v2: typing 2-letter prefix keeps Hint Mode open");
+    ig_input_key(ctx, win, IG_KEY_BACKSPACE, 0u, true, 40u);
+    CHECK(ig_hints_is_open(hints), "hints_v2: Backspace pops typed prefix without closing");
+    ig_input_key(ctx, win, IG_KEY_BACKSPACE, 0u, true, 45u);
+    CHECK(!ig_hints_is_open(hints), "hints_v2: Backspace on empty buffer closes Hint Mode");
+
+    /* Reopen, verify clicking a badge directly activates its target, and clicking blank scrim cancels */
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 50u);
+    ig_layout_solve(ctx, win);
+    ig_rect_t fb = badge_rects[f_idx];
+    ig_input_pointer_down(ctx, win, fb.x + fb.w * 0.5f, fb.y + fb.h * 0.5f, 0u, 55u);
+    CHECK(!ig_hints_is_open(hints) && st.clicks[10] == 2,
+          "hints_v2: clicking a hint badge activates its target directly");
+
+    ig_input_key(ctx, win, IG_KEY_CHAR + 'f', 0u, true, 60u);
+    ig_layout_solve(ctx, win);
+    ig_input_pointer_down(ctx, win, 6.0f, 260.0f, 0u, 65u);
+    CHECK(!ig_hints_is_open(hints) && st.clicks[10] == 2,
+          "hints_v2: clicking blank scrim space cancels Hint Mode cleanly");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -6207,6 +6417,7 @@ int main(void) {
     test_v04_nav_menu_open_prefetches_items();
     test_v05_tooling_and_audit_defenses();
     test_v05_scoped_multiapp_palette_and_hints();
+    test_v05_hints_ergonomic_and_non_occluding();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

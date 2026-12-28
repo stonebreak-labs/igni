@@ -333,12 +333,17 @@ static bool bld_check_inrepo_wasm_sdk_fresh(const bld_sdk_t *sdk, const char *wa
     m = bld_max_ext_mtime(wasm_src_dir, ".h");
     if (m > be_newest) be_newest = m;
 
-    char core_obj[BLD_PATH_CAP], be_obj[BLD_PATH_CAP];
+    char core_obj[BLD_PATH_CAP], opt_obj[BLD_PATH_CAP], be_obj[BLD_PATH_CAP];
     snprintf(core_obj, sizeof(core_obj), "%.900s/wasm_core_unity.o", wasm_obj_dir);
+    snprintf(opt_obj,  sizeof(opt_obj),  "%.900s/wasm_opt_unity.o",  wasm_obj_dir);
     snprintf(be_obj,   sizeof(be_obj),   "%.900s/wasm_backend.o",    wasm_obj_dir);
     int64_t core_m = bld_mtime_ns(core_obj);
+    int64_t opt_m  = bld_mtime_ns(opt_obj);
     int64_t be_m   = bld_mtime_ns(be_obj);
-    if ((core_newest > 0 && core_m < core_newest) || (be_newest > 0 && be_m < be_newest)) {
+    int64_t latest_core = (opt_m > core_m) ? opt_m : core_m;
+    if (core_m <= 0 || opt_m <= 0 || be_m <= 0 ||
+        (core_newest > 0 && latest_core < core_newest) ||
+        (be_newest > 0 && be_m < be_newest)) {
         snprintf(err_buf, err_cap,
                  "in-repo WASM SDK objects are stale — run 'make wasm-sdk-objs' first");
         return false;
