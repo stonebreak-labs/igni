@@ -175,7 +175,7 @@ static uint32_t cursor_to_wp_shape(ig_cursor_t c) {
 }
 
 static void wl_sync_cursor(ig_wl_backend_t *be) {
-    if (!be || !be->cursor_dev || !be->ctx || ig_win_is_null(be->ptr_win)) return;
+    if (!be || !be->cursor_dev || !be->ctx || ig_win_is_null(be->ptr_win) || be->ptr_enter_serial == 0u) return;
     ig_cursor_t cur = ig_effective_cursor(be->ctx);
     uint32_t want = cursor_to_wp_shape(cur);
     if (want != be->cur_cursor_shape) {
@@ -3816,7 +3816,7 @@ static void wl_drain_nonblock(ig_wl_backend_t *be) {
     }
     int wl_fd = wl_display_get_fd(be->dpy);
     if (wl_fd < 0) return;
-    for (int pass = 0; pass < 4 && be->running; pass++) {
+    for (int pass = 0; pass < 64 && be->running; pass++) {
         while (wl_display_prepare_read(be->dpy) != 0) {
             if (wl_dispatch_pending_guarded(be) < 0) {
                 wl_report_disconnect(be, "dispatch_pending", errno, 0);
@@ -4230,8 +4230,10 @@ static uint32_t ctl_advance_sim(ig_wl_backend_t *be, uint64_t total_ms, uint64_t
         ig_layout_solve(be->ctx, win);
         ig_frame_end(be->ctx);
         steps++;
+        if ((steps & 3u) == 0u) wl_drain_nonblock(be);
     }
     if (steps == 0u) ctl_settle_frame(be);
+    else wl_drain_nonblock(be);
     return steps;
 }
 
@@ -5188,6 +5190,7 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                 float dpi = ig_win_dpi_scale(ctx, win);
                 uint8_t *px = (pw > 0u && ph > 0u) ? (uint8_t *)malloc((size_t)pw * (size_t)ph * 4u) : NULL;
                 bool ok = px && ig_wl_backend_render_win(be, win, true, NULL, px);
+                wl_drain_nonblock(be);
                 int cx0 = (int)floorf((r.x - (float)pad) * dpi);
                 int cy0 = (int)floorf((r.y - (float)pad) * dpi);
                 int cx1 = (int)ceilf((r.x + r.w + (float)pad) * dpi);
@@ -5284,6 +5287,7 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
                     all_ok = false;
                     break;
                 }
+                wl_drain_nonblock(be);
                 if (fold_count > 0) ig_str_buf_append_cstr(&folds_arr, ",");
                 ig_str_buf_append_cstr(&folds_arr, "{\"path\":");
                 ctl_json_append_escaped(&folds_arr, fpath);
@@ -5313,6 +5317,7 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         char out_path[512];
         ctl_unquote_copy(line + 11, out_path, sizeof(out_path));
         bool ok = ig_wl_backend_render_win(be, win, true, out_path, NULL);
+        wl_drain_nonblock(be);
         ig_str_fmt(&resp, "{\"ok\":%s,\"path\":", ok ? "true" : "false");
         ctl_json_append_escaped(&resp, out_path);
         ig_str_buf_append_cstr(&resp, "}\n");
@@ -5322,6 +5327,7 @@ static void wl_handle_ctl_client(ig_wl_backend_t *be, int cfd) {
         ig_wl_backend_win_phys_size(be, win, &pw, &ph);
         uint8_t *px = (pw > 0u && ph > 0u) ? (uint8_t *)malloc((size_t)pw * (size_t)ph * 4u) : NULL;
         bool ok = px && ig_wl_backend_render_win(be, win, true, NULL, px);
+        wl_drain_nonblock(be);
         uint64_t h = ok ? ig_hash_bytes(px, (size_t)pw * (size_t)ph * 4u) : 0u;
         free(px);
         ig_str_fmt(&resp, "{\"ok\":%s,\"hash\":\"%016llx\",\"w\":%u,\"h\":%u}\n",

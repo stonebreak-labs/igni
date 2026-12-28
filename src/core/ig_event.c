@@ -455,13 +455,20 @@ bool ig_event_dispatch(ig_ctx_t *ctx, ig_ev_t *ev) {
             }
         }
 
-        /* 2. TARGET phase */
+        /* 2. TARGET phase (capture listeners before bubble listeners on target) */
         if (!ev->stop_propagation) {
             uint32_t tidx = 0u;
             if (ig_node_resolve(ctx, chain[len - 1u], &tidx)) {
                 ev->phase          = IG_PHASE_TARGET;
                 ev->current_target = chain[len - 1u];
-                ig_fire_node_listeners(ctx, tidx, ev, false, true);
+                if (has_capture) {
+                    ig_fire_node_listeners(ctx, tidx, ev, true, false);
+                    if (!ev->stop_propagation && ig_node_resolve(ctx, chain[len - 1u], &tidx)) {
+                        ig_fire_node_listeners(ctx, tidx, ev, false, false);
+                    }
+                } else {
+                    ig_fire_node_listeners(ctx, tidx, ev, false, true);
+                }
             }
         }
 

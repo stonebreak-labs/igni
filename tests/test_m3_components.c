@@ -6446,6 +6446,84 @@ static void test_v05_tooltip_clears_on_target_unmount(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    int       layers_open;
+    ig_node_t inner_btn;
+} v05_pop_esc_state_t;
+
+static void v05_pop_esc_child_cb(ig_ev_t *ev, void *ud) {
+    v05_pop_esc_state_t *st = (v05_pop_esc_state_t *)ud;
+    if (!ev || !st || ev->key != IG_KEY_ESCAPE || ev->prevent_default) return;
+    if (st->layers_open > 0) {
+        st->layers_open--;
+        ev->prevent_default = true;
+        ev->stop_propagation = true;
+    }
+}
+
+static void test_v05_popover_escape_yields_to_child_unwind(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "V05_PopEsc", 900.0f, 600.0f, 1.0f);
+    ig_sig_t  pop_open = ig_sig_bool(ctx, false);
+    v05_pop_esc_state_t st = { .layers_open = 2, .inner_btn = IG_NODE_NULL };
+
+    ig_node_t anchor = IG_NODE_NULL;
+    ig_node_t inner_root = IG_NODE_NULL;
+    IG_MOUNT(ctx, ig_win_root(ctx, win)) {
+        anchor = ig_build_button(ctx, &(const ig_btn_t){ .label = "Trigger" });
+        ig_node_t pop = ig_build_popover(ctx, &(const ig_popover_t){
+            .anchor = anchor, .open = pop_open, .w = ig_px(320.0f), .h = ig_px(200.0f),
+            .a11y_label = "Layered Popover",
+        });
+        ig_builder_push(ctx, pop);
+        inner_root = ig_build_box(ctx, &(const ig_box_t){ .dir = IG_DIR_COL, .gap = ig_rem(0.5f) });
+        ig_node_on(ctx, inner_root, IG_EV_KEY_DOWN, false, v05_pop_esc_child_cb, &st);
+        ig_builder_push(ctx, inner_root);
+        st.inner_btn = ig_build_button(ctx, &(const ig_btn_t){ .label = "InnerControl" });
+        ig_builder_pop(ctx);
+        ig_builder_pop(ctx);
+    }
+    ig_layout_solve(ctx, win);
+
+    /* Open popover and focus inner control */
+    ig_focus_set(ctx, anchor);
+    ig_sig_set_bool(ctx, pop_open, true);
+    ig_layout_solve(ctx, win);
+    ig_focus_set(ctx, st.inner_btn);
+
+    /* Escape #1: child unwinds layer 2 -> 1; popover stays open */
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 10u);
+    CHECK(st.layers_open == 1 && ig_sig_get_bool(ctx, pop_open),
+          "v05-pop-esc: first Escape unwinds inner drawer without closing popover");
+
+    /* Escape #2: child unwinds layer 1 -> 0; popover stays open */
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 20u);
+    CHECK(st.layers_open == 0 && ig_sig_get_bool(ctx, pop_open),
+          "v05-pop-esc: second Escape unwinds inner view without closing popover");
+
+    /* Escape #3: child does not consume -> popover closes and restores focus to anchor */
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 30u);
+    ig_layout_solve(ctx, win);
+    CHECK(!ig_sig_get_bool(ctx, pop_open) && ig_node_eq(ig_focus_get(ctx), anchor),
+          "v05-pop-esc: unconsumed Escape closes popover and restores anchor focus");
+
+    /* Also verify capture listener on wroot unwinds even when focus is cleared (0) */
+    ig_sig_set_bool(ctx, pop_open, true);
+    ig_layout_solve(ctx, win);
+    st.layers_open = 1;
+    ig_node_on(ctx, ig_win_root(ctx, win), IG_EV_KEY_DOWN, true, v05_pop_esc_child_cb, &st);
+    ig_focus_clear(ctx);
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 40u);
+    CHECK(st.layers_open == 0 && ig_sig_get_bool(ctx, pop_open),
+          "v05-pop-esc: wroot capture listener unwinds before bubble popover dismiss even with no focus");
+    ig_input_key(ctx, win, IG_KEY_ESCAPE, 0u, true, 50u);
+    ig_layout_solve(ctx, win);
+    CHECK(!ig_sig_get_bool(ctx, pop_open),
+          "v05-pop-esc: subsequent unconsumed Escape closes popover even with no focus");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_doc_megabyte_and_lines();
     test_doc_editing_ime_clipboard_undo();
@@ -6483,6 +6561,7 @@ int main(void) {
     test_v05_scoped_multiapp_palette_and_hints();
     test_v05_hints_ergonomic_and_non_occluding();
     test_v05_tooltip_clears_on_target_unmount();
+    test_v05_popover_escape_yields_to_child_unwind();
 
     printf("test_m3_components: %d passed, %d failed\n", g_pass, g_fail);
     return g_fail == 0 ? 0 : 1;

@@ -276,6 +276,7 @@ typedef struct {
     uint32_t   exclude_count;
     uint32_t   down_lid;
     uint32_t   key_lid;
+    uint32_t   esc_lid;
     uint32_t   trig_lid;
     ig_sig_t   open;
     bool       is_open;
@@ -300,6 +301,7 @@ static void ig_pop_cleanup(void *ud) {
     if (rt->trig_lid && ig_node_is_alive(rt->ctx, rt->anchor))   ig_node_off(rt->ctx, rt->anchor,   rt->trig_lid);
     if (rt->down_lid && ig_node_is_alive(rt->ctx, rt->win_root)) ig_node_off(rt->ctx, rt->win_root, rt->down_lid);
     if (rt->key_lid  && ig_node_is_alive(rt->ctx, rt->win_root)) ig_node_off(rt->ctx, rt->win_root, rt->key_lid);
+    if (rt->esc_lid  && ig_node_is_alive(rt->ctx, rt->win_root)) ig_node_off(rt->ctx, rt->win_root, rt->esc_lid);
     if (ig_node_is_alive(rt->ctx, rt->pop)) ig_node_destroy(rt->ctx, rt->pop);
     ig_alloc_t a = rt->alloc;
     ig_mem_free(&a, rt->exclude_roots);
@@ -375,21 +377,25 @@ static void ig_pop_auto_toggle(ig_ev_t *ev, void *ud) {
     ig_sig_set_bool(ev->ctx, rt->open, !ig_sig_get_bool(ev->ctx, rt->open));
 }
 
+static void ig_pop_esc(ig_ev_t *ev, void *ud) {
+    ig_pop_rt_t *rt = (ig_pop_rt_t *)ud;
+    if (ev->key != IG_KEY_ESCAPE || ev->stop_propagation || ev->prevent_default) return;
+    if (!rt->is_open || !ig_sig_get_bool(ev->ctx, rt->open)) return;
+    if (ig_comp_ovl_higher_open(ev->ctx, IG_OVL_POPOVER)) return;
+    if (!ig_node_is_effectively_visible(ev->ctx, rt->pop)) return;
+    ig_focus_enter_keyboard_mode(ev->ctx);
+    rt->skip_restore_once = false;
+    ig_sig_set_bool(ev->ctx, rt->open, false);
+    ev->stop_propagation = true;
+    ev->prevent_default  = true;
+}
+
 static void ig_pop_key(ig_ev_t *ev, void *ud) {
     ig_pop_rt_t *rt = (ig_pop_rt_t *)ud;
     if (ev->stop_propagation || ev->prevent_default) return;
     if (!rt->is_open || !ig_sig_get_bool(ev->ctx, rt->open)) return;
     if (ig_comp_ovl_higher_open(ev->ctx, IG_OVL_POPOVER)) return;
     if (!ig_node_is_effectively_visible(ev->ctx, rt->pop)) return;
-
-    if (ev->key == IG_KEY_ESCAPE) {
-        ig_focus_enter_keyboard_mode(ev->ctx);
-        rt->skip_restore_once = false;
-        ig_sig_set_bool(ev->ctx, rt->open, false);
-        ev->stop_propagation = true;
-        ev->prevent_default  = true;
-        return;
-    }
 
     if (ev->key == IG_KEY_TAB) {
         uint32_t pidx = 0u;
@@ -585,8 +591,9 @@ ig_node_t ig_build_popover(ig_ctx_t *ctx, const ig_popover_t *spec) {
         if (spec->auto_toggle && !ig_node_is_null(spec->anchor)) {
             rt->trig_lid = ig_node_on_passive(ctx, spec->anchor, IG_EV_CLICK, false, ig_pop_auto_toggle, rt);
         }
-        rt->down_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN, true, ig_pop_outside, rt);
-        rt->key_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     true, ig_pop_key,     rt);
+        rt->down_lid = ig_node_on(ctx, wroot, IG_EV_POINTER_DOWN, true,  ig_pop_outside, rt);
+        rt->key_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     true,  ig_pop_key,     rt);
+        rt->esc_lid  = ig_node_on(ctx, wroot, IG_EV_KEY_DOWN,     false, ig_pop_esc,     rt);
         ig_on_cleanup(ctx, ig_pop_cleanup, rt);
         ig_effect_create(ctx, ig_pop_sync, rt);
     }

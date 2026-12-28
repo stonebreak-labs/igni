@@ -144,9 +144,7 @@ static bool surf_create_postfx(ig_vk_t *v, ig_vk_surf_t *s, uint32_t w, uint32_t
         }
         s->off_fb = vk_make_fb(v->device, v->rp_present_off, s->off_view, s->width, s->height);
         VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
-        if (!vk_create_buf(v, rsz, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                           &s->readback_buf, &s->readback_mem, NULL)) {
+        if (!vk_create_readback_buf(v, rsz, &s->readback_buf, &s->readback_mem)) {
             return false;
         }
     }

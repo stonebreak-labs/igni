@@ -160,6 +160,8 @@ bool ig_vk_write_png(const char *path, const uint8_t *rgba, uint32_t w, uint32_t
         return false;
     }
     png_init_io(png, fp);
+    png_set_compression_level(png, 1);
+    png_set_filter(png, 0, PNG_FILTER_SUB);
     png_set_IHDR(png, info, w, h, 8, PNG_COLOR_TYPE_RGBA, PNG_INTERLACE_NONE,
                  PNG_COMPRESSION_TYPE_DEFAULT, PNG_FILTER_TYPE_DEFAULT);
     png_write_info(png, info);
@@ -483,9 +485,7 @@ static void vk_record_present_and_readback_copy(ig_vk_t *v, VkCommandBuffer cmd,
     bool want_live_readback = (!s->headless && want_readback && s->swap_transfer_src);
     if (want_live_readback && !s->readback_buf) {
         VkDeviceSize rsz = (VkDeviceSize)s->width * (VkDeviceSize)s->height * 4u;
-        if (!vk_create_buf(v, rsz, VK_BUFFER_USAGE_TRANSFER_DST_BIT,
-                           VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT,
-                           &s->readback_buf, &s->readback_mem, NULL)) {
+        if (!vk_create_readback_buf(v, rsz, &s->readback_buf, &s->readback_mem)) {
             want_live_readback = false;
         }
     }
@@ -566,11 +566,13 @@ static bool vk_submit_and_readback_live(ig_vk_t *v, ig_vk_surf_t *s, uint32_t fi
                 uint8_t *dst = out_rgba8_or_null ? out_rgba8_or_null : (rgba_tmp = (uint8_t *)malloc((size_t)rsz));
                 if (dst) {
                     size_t npx = (size_t)s->width * (size_t)s->height;
+                    const uint32_t *src32 = (const uint32_t *)mapped;
+                    uint32_t *dst32 = (uint32_t *)dst;
                     for (size_t i = 0u; i < npx; i++) {
-                        dst[i * 4u + 0u] = src[i * 4u + 2u];
-                        dst[i * 4u + 1u] = src[i * 4u + 1u];
-                        dst[i * 4u + 2u] = src[i * 4u + 0u];
-                        dst[i * 4u + 3u] = src[i * 4u + 3u];
+                        uint32_t px = src32[i];
+                        dst32[i] = (px & 0xFF00FF00u) |
+                                   ((px & 0x00FF0000u) >> 16) |
+                                   ((px & 0x000000FFu) << 16);
                     }
                     rgba_src = dst;
                     cap_ok = true;

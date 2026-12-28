@@ -301,6 +301,18 @@ static bool vk_create_buf(ig_vk_t *v, VkDeviceSize sz, VkBufferUsageFlags usage,
     return true;
 }
 
+static bool vk_create_readback_buf(ig_vk_t *v, VkDeviceSize sz, VkBuffer *out_b, VkDeviceMemory *out_m) {
+    VkMemoryPropertyFlags cached = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                   VK_MEMORY_PROPERTY_HOST_COHERENT_BIT |
+                                   VK_MEMORY_PROPERTY_HOST_CACHED_BIT;
+    if (vk_create_buf(v, sz, VK_BUFFER_USAGE_TRANSFER_DST_BIT, cached, out_b, out_m, NULL)) {
+        return true;
+    }
+    VkMemoryPropertyFlags uncached = VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT |
+                                     VK_MEMORY_PROPERTY_HOST_COHERENT_BIT;
+    return vk_create_buf(v, sz, VK_BUFFER_USAGE_TRANSFER_DST_BIT, uncached, out_b, out_m, NULL);
+}
+
 static bool vk_create_img2d_ms(ig_vk_t *v, uint32_t w, uint32_t h, VkFormat fmt,
                                VkSampleCountFlagBits samples, VkImageUsageFlags usage,
                                VkImage *out_img, VkDeviceMemory *out_mem, VkImageView *out_view) {
