@@ -901,6 +901,22 @@ void ig_memo_ensure_fresh(ig_ctx_t *ctx, uint32_t idx) {
     }
 }
 
+static bool ig_scope_is_empty(const ig_ctx_t *ctx, ig_scope_t scope) {
+    uint32_t sidx = 0u;
+    if (!ig_scope_resolve(ctx, scope, &sidx)) return false;
+    const ig_scopes_soa_t *s = &ctx->scopes;
+    return s->first_child[sidx]      == IG_INVALID_IDX &&
+           s->first_sig[sidx]        == IG_INVALID_IDX &&
+           s->first_eff[sidx]        == IG_INVALID_IDX &&
+           s->first_cleanup[sidx]    == IG_INVALID_IDX &&
+           s->first_timer[sidx]      == IG_INVALID_IDX &&
+           s->first_kv[sidx]         == IG_INVALID_IDX &&
+           s->first_node[sidx]       == IG_INVALID_IDX &&
+           s->first_listener[sidx]   == IG_INVALID_IDX &&
+           s->first_frame_sub[sidx]  == IG_INVALID_IDX &&
+           s->first_layout_obs[sidx] == IG_INVALID_IDX;
+}
+
 static void ig_eff_run_idx(ig_ctx_t *ctx, uint32_t eidx) {
     ig_effs_soa_t *e = &ctx->effs;
     if (!e->alive[eidx]) return;
@@ -928,20 +944,28 @@ static void ig_eff_run_idx(ig_ctx_t *ctx, uint32_t eidx) {
         }
     }
 
-    /* Dispose previous execution's inner scope before re-running effect */
+    /* Reuse previous empty inner scope in O(1) (0 scope churn on pure ig_bind_* /
+     * stateless effects); only dispose & recreate when the previous run owned resources. */
+    ig_scope_t inner = IG_SCOPE_NULL;
     if (!ig_scope_is_null(e->inner_scope[eidx])) {
         ig_scope_t old_inner = e->inner_scope[eidx];
-        e->inner_scope[eidx] = IG_SCOPE_NULL;
-        ig_scope_dispose(ctx, old_inner);
+        if (ig_scope_is_empty(ctx, old_inner)) {
+            inner = old_inner;
+        } else {
+            e->inner_scope[eidx] = IG_SCOPE_NULL;
+            ig_scope_dispose(ctx, old_inner);
+        }
     }
     if (!e->alive[eidx]) return;
 
-    ig_scope_t owner_h = IG_SCOPE_NULL;
-    if (e->owner_scope[eidx] != IG_INVALID_IDX && ctx->scopes.alive[e->owner_scope[eidx]]) {
-        owner_h.raw = ig_handle_make(e->owner_scope[eidx], ctx->scopes.generation[e->owner_scope[eidx]]);
+    if (ig_scope_is_null(inner)) {
+        ig_scope_t owner_h = IG_SCOPE_NULL;
+        if (e->owner_scope[eidx] != IG_INVALID_IDX && ctx->scopes.alive[e->owner_scope[eidx]]) {
+            owner_h.raw = ig_handle_make(e->owner_scope[eidx], ctx->scopes.generation[e->owner_scope[eidx]]);
+        }
+        inner = ig_scope_create(ctx, owner_h);
+        e->inner_scope[eidx] = inner;
     }
-    ig_scope_t inner = ig_scope_create(ctx, owner_h);
-    e->inner_scope[eidx] = inner;
 
     ig_eff_clear_deps(ctx, eidx);
     e->state[eidx] = IG_REACT_CLEAN;

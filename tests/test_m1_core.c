@@ -6878,8 +6878,54 @@ static void test_first_grid_node_on_fresh_process(void) {
     ig_ctx_destroy(ctx);
 }
 
+typedef struct {
+    ig_sig_t sig;
+    int      cleanup_count;
+} test_empty_scope_ud_t;
+
+static void test_empty_scope_cleanup_cb(void *ud) {
+    ((test_empty_scope_ud_t *)ud)->cleanup_count++;
+}
+
+static void test_stateful_effect_cb(ig_ctx_t *ctx, void *ud) {
+    test_empty_scope_ud_t *s = (test_empty_scope_ud_t *)ud;
+    int32_t v = ig_sig_get_i32(ctx, s->sig);
+    if (v > 0) ig_on_cleanup(ctx, test_empty_scope_cleanup_cb, s);
+}
+
+static void test_effect_empty_inner_scope_reuse(void) {
+    ig_ctx_t *ctx = ig_ctx_create();
+    ig_win_t  win = ig_win_create(ctx, "ScopeReuse", 320.0f, 200.0f, 1.0f);
+    ig_sig_t  rot = ig_sig_f32(ctx, 0.0f);
+    ig_node_t box = ig_node_create(ctx, IG_NODE_BOX);
+    ig_node_append(ctx, ig_win_root(ctx, win), box);
+    ig_bind_rotate(ctx, box, rot);
+
+    ig_perf_stats_t p0 = ig_ctx_perf_stats(ctx);
+    for (int i = 1; i <= 50; i++) {
+        ig_sig_set_f32(ctx, rot, (float)i * 0.1f);
+    }
+    ig_perf_stats_t p1 = ig_ctx_perf_stats(ctx);
+    CHECK(p1.effect_runs >= p0.effect_runs + 50u,
+          "scope-reuse: pure ig_bind_rotate still runs 50 times");
+    CHECK(p1.scopes_disposed == p0.scopes_disposed && p1.scopes_created == p0.scopes_created,
+          "scope-reuse: pure paint-only ig_bind_* reuses empty inner scope (0 scope churn)");
+
+    /* Stateful effect registering cleanups must still dispose & run cleanup on re-run */
+    test_empty_scope_ud_t sud = { .sig = ig_sig_i32(ctx, 0), .cleanup_count = 0 };
+    ig_effect_create(ctx, test_stateful_effect_cb, &sud);
+    ig_sig_set_i32(ctx, sud.sig, 1); /* registers cleanup in reused empty scope */
+    ig_sig_set_i32(ctx, sud.sig, 2); /* must dispose previous non-empty scope -> cleanup #1 */
+    ig_sig_set_i32(ctx, sud.sig, 0); /* must dispose previous non-empty scope -> cleanup #2 */
+    CHECK(sud.cleanup_count == 2,
+          "scope-reuse: stateful effect still disposes non-empty inner scope & runs cleanups");
+
+    ig_ctx_destroy(ctx);
+}
+
 int main(void) {
     test_first_grid_node_on_fresh_process();
+    test_effect_empty_inner_scope_reuse();
     test_dod_packed_descriptors_and_const_macros();
     test_m6_components_containers_and_decorators();
     test_scene_generational_soa();
