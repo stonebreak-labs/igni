@@ -251,7 +251,7 @@ static void btest_build_igni_index_bin(const ig_bcfg_t *c, be_pool_t *pool, cons
     cfg_push_strict_c11(&v);
     if (tc == IG_TC_ASAN) be_vec_push_words(&v, "-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer -Iinclude -Iinclude/igni/core");
     else {
-        be_vec_push_words(&v, c->opt);
+        be_vec_push(&v, "-O2");
         if (tc != IG_TC_GCC && c->dev_ld_flag[0]) be_vec_push(&v, c->dev_ld_flag);
     }
     be_vec_push(&v, "-MMD");
@@ -440,6 +440,151 @@ static void btest_run_explore_site(const ig_bcfg_t *c) {
     be_vec_push(&v, "--json");
     be_must_run_vec(&v);
     be_vec_free(&v);
+}
+
+/* ==================== Single-Source CI Targets (Run Identically Locally & in GitHub Actions) ==================== */
+
+static bool btest_suite_is_headless_ci(const ig_core_suite_t *s) {
+    /* Pure-C11 core suites + musl-driven lint suite (no Wayland/Vulkan libs required) */
+    if (!s->needs_tools) return true;
+    return strcmp(s->target, "test-v5-m4-lint") == 0;
+}
+
+static void btest_run_ci_gcc_wasm(const ig_bcfg_t *c) {
+    bt_build_core_gcc(c);
+    bt_build_musl_tools(c);
+    bt_build_core_wasm(c);
+    bt_build_wasm_sdk_objs(c);
+    bt_build_studio_sdk(c);
+    bt_build_check_sdk_drift(c);
+    btest_build_bench_m1(c);
+
+    be_pool_t p = {0};
+    for (size_t i = 0u; i < IG_CORE_SUITE_COUNT; i++) {
+        if (!btest_suite_is_headless_ci(&k_core_suites[i])) continue;
+        btest_queue_core_suite(c, &p, &k_core_suites[i], IG_TC_GCC);
+    }
+    btest_build_igni_index_bin(c, &p, "bin/test_igni_index", IG_TC_GCC);
+    be_pool_run(&p);
+
+    for (size_t i = 0u; i < IG_CORE_SUITE_COUNT; i++) {
+        if (!btest_suite_is_headless_ci(&k_core_suites[i])) continue;
+        char b[BE_PATH_MAX];
+        btest_suite_bin_path(&k_core_suites[i], IG_TC_GCC, b, sizeof(b));
+        btest_run_bin(b, false, false, false, NULL);
+    }
+    btest_run_bin("bin/test_igni_index", false, false, false, NULL);
+    btest_run_bin("bin/bench_m1_core", false, false, false, "--check-budgets");
+
+    ig_bcfg_t ci_cfg = *c;
+    snprintf(ci_cfg.igni_cli_bin, sizeof(ci_cfg.igni_cli_bin), "bin/musl/igni");
+    bt_build_wasm_hello(&ci_cfg);
+    bt_build_wasm_site(&ci_cfg);
+    btest_run_bin("bin/check_sdk_drift", false, false, false, "--check-wasm-chunks");
+    be_must_run_sh("./bin/musl/igni doctor --wasm site --skip-native-deps --json >/dev/null");
+    be_must_run_sh("./bin/musl/igni shader check examples/flagship_site/shaders/*.frag");
+}
+
+static void btest_run_ci_clang_musl_asan(const ig_bcfg_t *c) {
+    bt_build_core_clang(c);
+    bt_build_core_musl(c);
+    bt_build_core_asan(c);
+    bt_build_musl_tools(c);
+    bt_build_check_sdk_drift(c);
+    {
+        const char *s[1] = { "tools/gen_api_docs.c" };
+        bt_build_simple_tool(c, "bin/gen_api_docs", s, 1u, "-O2", false);
+    }
+
+    be_pool_t p = {0};
+    for (size_t i = 0u; i < IG_CORE_SUITE_COUNT; i++) {
+        if (!btest_suite_is_headless_ci(&k_core_suites[i])) continue;
+        btest_queue_core_suite(c, &p, &k_core_suites[i], IG_TC_CLANG);
+        if (!k_core_suites[i].no_musl) btest_queue_core_suite(c, &p, &k_core_suites[i], IG_TC_MUSL);
+        btest_queue_core_suite(c, &p, &k_core_suites[i], IG_TC_ASAN);
+    }
+    btest_build_igni_index_bin(c, &p, "bin/test_igni_index_clang", IG_TC_CLANG);
+    btest_build_igni_index_bin(c, &p, "bin/test_igni_index_asan",  IG_TC_ASAN);
+    be_pool_run(&p);
+
+    for (size_t i = 0u; i < IG_CORE_SUITE_COUNT; i++) {
+        if (!btest_suite_is_headless_ci(&k_core_suites[i])) continue;
+        char b[BE_PATH_MAX];
+        btest_suite_bin_path(&k_core_suites[i], IG_TC_CLANG, b, sizeof(b));
+        btest_run_bin(b, false, false, false, NULL);
+        if (!k_core_suites[i].no_musl) {
+            btest_suite_bin_path(&k_core_suites[i], IG_TC_MUSL, b, sizeof(b));
+            btest_run_bin(b, false, false, false, NULL);
+        }
+        btest_suite_bin_path(&k_core_suites[i], IG_TC_ASAN, b, sizeof(b));
+        btest_run_bin(b, true, k_core_suites[i].stack_uar, false, NULL);
+    }
+    btest_run_bin("bin/test_igni_index_clang", false, false, false, NULL);
+    btest_run_bin("bin/test_igni_index_asan",  true,  false, false, NULL);
+
+    be_must_run_sh("./bin/musl/igni lint src/core/*.c include/igni/core/*.h");
+    be_must_run_sh("./bin/musl/igni lint --strict-hygiene "
+                   "examples/flagship_site/*.h examples/flagship_site/main.c "
+                   "examples/flagship_site/chunks/*.c examples/flagship_site/swampbox/swampbox_*.h "
+                   "examples/hello_app/main.c examples/sysmon/main.c examples/notes/main.c");
+    btest_run_bin("bin/gen_api_docs", false, false, false, "--check");
+    btest_run_bin("bin/check_sdk_drift", false, false, false, NULL);
+}
+
+static void btest_run_ci_native(const ig_bcfg_t *c) {
+    bt_build_native_lib(c);
+    bt_build_tools(c);
+    bt_build_examples(c, true);
+    bt_build_release_lib(c);
+    bt_build_pkgconfig(c);
+
+    if (c->is_arm64) {
+        bt_build_musl_tools(c);
+        be_pool_t p = {0};
+        static const char *const k_arm_suites[] = {
+            "test-m1", "test-m3-unit", "test-agent", "test-v5-state-store"
+        };
+        for (size_t k = 0u; k < sizeof(k_arm_suites) / sizeof(k_arm_suites[0]); k++) {
+            for (size_t i = 0u; i < IG_CORE_SUITE_COUNT; i++) {
+                if (strcmp(k_core_suites[i].target, k_arm_suites[k]) == 0) {
+                    btest_queue_core_suite(c, &p, &k_core_suites[i], IG_TC_DEV);
+                }
+            }
+        }
+        be_pool_run(&p);
+        for (size_t k = 0u; k < sizeof(k_arm_suites) / sizeof(k_arm_suites[0]); k++) {
+            for (size_t i = 0u; i < IG_CORE_SUITE_COUNT; i++) {
+                if (strcmp(k_core_suites[i].target, k_arm_suites[k]) == 0) {
+                    char b[BE_PATH_MAX];
+                    btest_suite_bin_path(&k_core_suites[i], IG_TC_DEV, b, sizeof(b));
+                    btest_run_bin(b, false, false, false, NULL);
+                }
+            }
+        }
+        be_must_run_sh("./bin/musl/igni doc list >/dev/null");
+        be_must_run_sh("readelf -lW bin/musl/igni | awk '$1==\"LOAD\"{n++; if($NF!=\"0x10000\"){bad=1; exit 1}} END{if(bad || n==0) exit 1}'");
+    }
+
+    /* Smoke-test consumer igni build (dev + --release budget) & staged SDK pkg-config compile */
+    be_must_run_sh("./bin/igni build examples/hello_app --out build/ci_hello_igni --force && test -x build/ci_hello_igni");
+    be_must_run_sh("./bin/igni build examples/hello_app --release --out build/ci_hello_igni_rel --force && test -x build/ci_hello_igni_rel");
+    int64_t csz  = be_file_size("build/ci_hello_igni_rel");
+    int64_t ccap = IG_REL_HELLO_CAP(c);
+    printf("consumer release hello size: %lld B (budget <= %lld B)\n", (long long)csz, (long long)ccap);
+    if (csz <= 0 || csz > ccap) {
+        fprintf(stderr, "FAIL: consumer release hello (%lld B) > %lld B\n", (long long)csz, (long long)ccap);
+        exit(1);
+    }
+
+    ig_bcfg_t ic = *c;
+    snprintf(ic.prefix, sizeof(ic.prefix), "%s/build/ci-sdk", getenv("PWD") ? getenv("PWD") : ".");
+    ic.destdir[0] = '\0';
+    g_done.pkgconfig = false;
+    bt_do_install(&ic);
+    be_must_run_sh("PKG_CONFIG_PATH=\"$PWD/build/ci-sdk/lib/pkgconfig\" "
+                   "cc -std=c11 -Wall -Wextra -Werror examples/hello_app/main.c "
+                   "$(PKG_CONFIG_PATH=\"$PWD/build/ci-sdk/lib/pkgconfig\" pkg-config --static --cflags --libs igni) "
+                   "-o build/ci_hello_sdk && test -x build/ci_hello_sdk");
 }
 
 /* Direct bin/<name> target resolver (keeps .github/workflows/ci.yml 100% compatible) */

@@ -99,6 +99,9 @@ static void run_target(const ig_bcfg_t *c, const char *t) {
     if (strcmp(t, "check-m1") == 0)  { run_check_m1(c); return; }
     if (strcmp(t, "check-drift") == 0) { bt_build_check_sdk_drift(c); btest_run_bin("bin/check_sdk_drift", false, false, false, NULL); return; }
     if (strcmp(t, "check-fast") == 0)  { btest_run_check_fast(c); return; }
+    if (strcmp(t, "ci-gcc-wasm") == 0)        { btest_run_ci_gcc_wasm(c); return; }
+    if (strcmp(t, "ci-clang-musl-asan") == 0) { btest_run_ci_clang_musl_asan(c); return; }
+    if (strcmp(t, "ci-native") == 0)          { btest_run_ci_native(c); return; }
     if (strcmp(t, "bench-tools") == 0) {
         bt_build_tools(c);
         bt_build_examples(c, false);
@@ -285,8 +288,11 @@ static void run_target(const ig_bcfg_t *c, const char *t) {
              "  wasm         Core WASM + hello + m2/m3 + Flagship Site + 11 lazy chunks + studio-sdk\n"
              "  release      Stripped -Oz -flto native binaries (bin/release/igni-{hello,notes,sysmon,site})\n"
              "  install      Stage full SDK (PREFIX=/usr/local DESTDIR=...)\n"
-             "  check-fast   All dev core/native/v0.5 suites + bench-m1 + lint + check-drift + 40-case site matrix\n"
-             "  check        Full 5-toolchain CI gate (gcc, clang, musl, ASan, wasm32) + explore\n"
+             "  check-fast         All dev core/native/v0.5 suites + bench-m1 + lint + check-drift + 40-case site matrix\n"
+             "  ci-gcc-wasm        Single-source CI gate: all GCC core suites, budgets & freestanding WASM\n"
+             "  ci-clang-musl-asan Single-source CI gate: Clang + static musl + ASan/UBSan/LSan + strict lint + drift\n"
+             "  ci-native          Single-source CI gate: Native Linux SDK, consumer --release cap & pkg-config smoke\n"
+             "  check              Full 5-toolchain CI gate (gcc, clang, musl, ASan, wasm32) + explore\n"
              "  bench-tools  10 pure-C11 CLI latency budgets\n"
              "  clean        Remove build/ and bin/\n"
              "Options: -v (verbose), -jN (workers), KEY=VALUE (CC, OPT, PREFIX, DESTDIR, WASM_LD)");

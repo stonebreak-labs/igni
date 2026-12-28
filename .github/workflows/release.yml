@@ -30,7 +30,7 @@ jobs:
       is_prerelease: ${{ steps.meta.outputs.is_prerelease }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve release metadata
         id: meta
@@ -60,11 +60,12 @@ jobs:
 
       - name: Run core verification & drift gates
         run: |
-          make -j$(nproc) WASM_LD=wasm-ld bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core test-m3-unit bin/test_agent musl-tools bin/gen_api_docs bin/check_sdk_drift
+          make -j$(nproc) WASM_LD=wasm-ld bin/test_m1_core bin/test_wasm_alloc bin/bench_m1_core test-m3-unit bin/test_agent bin/test_v5_state_store musl-tools bin/gen_api_docs bin/check_sdk_drift
           ./bin/test_m1_core
           ./bin/test_wasm_alloc
           ./bin/bench_m1_core --check-budgets
           ./bin/test_agent
+          ./bin/test_v5_state_store
           ./bin/gen_api_docs --check
           make check-drift
 
@@ -84,9 +85,6 @@ jobs:
           test -f site/.nojekyll
           test -s site/index.html
           test -s site/igni_host.js
-          for chunk in manifesto components examples ex_music docs docs_adv benchmarks studio shader_pg ai_chat v5_comp; do
-            test -s "site/chunks/igni_site_${chunk}.wasm"
-          done
           ./bin/check_sdk_drift --check-wasm-chunks
           ./bin/musl/igni doctor --wasm site --skip-native-deps --json >/dev/null
           ./bin/musl/igni shader check examples/flagship_site/shaders/*.frag
@@ -98,7 +96,7 @@ jobs:
           ls -lh site/igni_site.wasm site/chunks/igni_site_*.wasm
 
       - name: Upload GitHub Pages site/ artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: "site"
 
@@ -115,7 +113,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Resolve version tag
         id: meta
@@ -140,10 +138,11 @@ jobs:
         run: |
           VER="${{ steps.meta.outputs.version }}"
           ARCH="${{ matrix.arch }}"
-          make -j$(nproc) bin/test_m1_core bin/test_m3_components bin/test_agent musl-tools all release tools wasm-sdk-objs
+          make -j$(nproc) bin/test_m1_core bin/test_m3_components bin/test_agent bin/test_v5_state_store musl-tools all release tools wasm-sdk-objs
           ./bin/test_m1_core
           ./bin/test_m3_components
           ./bin/test_agent
+          ./bin/test_v5_state_store
           mkdir -p dist/sdk-stage dist/demos-stage/bin dist/out
 
           # 1. Zero-dependency static Linux CLI (64 KB page-aligned on arm64 for Apple Silicon Linux)
@@ -165,7 +164,7 @@ jobs:
           ls -lh dist/out
 
       - name: Upload ${{ matrix.arch }} release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.arch }}
           path: dist/out/*
@@ -185,11 +184,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Setup GitHub Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Deploy to GitHub Pages
         id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
   publish-release:
     name: Publish GitHub Release
@@ -203,7 +202,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Download x86_64 & arm64 release artifacts
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           pattern: release-linux-*
           merge-multiple: true

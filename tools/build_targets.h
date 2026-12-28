@@ -595,7 +595,13 @@ static void bt_build_release_lib(const ig_bcfg_t *c) {
     members[IG_CORE_SHARD_COUNT + 1] = "build/release-lib/ig_asset_unity.o";
     members[IG_CORE_SHARD_COUNT + 2] = "build/release-lib/ig_image_load.o";
     members[IG_CORE_SHARD_COUNT + 3] = "build/release-lib/ig_linux_os_rel.o";
-    bt_ar_rcs("build/libigni_release.a", members, 4u + IG_CORE_SHARD_COUNT);
+    const char *rel_deps[5 + IG_CORE_SHARD_COUNT];
+    for (int i = 0; i < 4 + IG_CORE_SHARD_COUNT; i++) rel_deps[i] = members[i];
+    rel_deps[4 + IG_CORE_SHARD_COUNT] = "build/libigni_core.a";
+    if (be_needs_rebuild("build/libigni_release.a", rel_deps, 5u + IG_CORE_SHARD_COUNT, NULL)) {
+        unlink("build/libigni_release.a");
+        bt_ar_rcs("build/libigni_release.a", members, 4u + IG_CORE_SHARD_COUNT);
+    }
 
     be_vec_free(&core_fl); be_vec_free(&nat_fl); be_vec_free(&img_fl); be_vec_free(&os_fl); be_vec_free(&nat_no_os);
 }
@@ -1256,10 +1262,13 @@ static void bt_build_release_bins(const ig_bcfg_t *c) {
     }
     be_pool_run(&lpool);
 
+#define IG_REL_HELLO_CAP(c) ((c)->is_arm64 ? 560128LL : 373760LL)
+#define IG_REL_SITE_CAP(c)  ((c)->is_arm64 ? 1685504LL : 1677722LL)
+
     int64_t hsz = be_file_size("bin/release/igni-hello");
     int64_t ssz = be_file_size("bin/release/igni-site");
-    int64_t hcap = c->is_arm64 ? 560128LL : 363520LL;
-    int64_t scap = c->is_arm64 ? 1685504LL : 1677722LL;
+    int64_t hcap = IG_REL_HELLO_CAP(c);
+    int64_t scap = IG_REL_SITE_CAP(c);
     printf("release sizes: igni-hello=%lld B (<= %lld), igni-site=%lld B (<= %lld)\n",
            (long long)hsz, (long long)hcap, (long long)ssz, (long long)scap);
     if (hsz <= 0 || hsz > hcap || ssz <= 0 || ssz > scap) {

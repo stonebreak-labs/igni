@@ -716,42 +716,53 @@ static void check_no_leftover_workbench_ab(const char *root) {
 }
 
 static void check_ci_workflow_drift(const char *root) {
-    static const char *const k_workflows[2] = {
-        ".github/workflows/ci.yml",
-        ".github/workflows/release.yml"
+    static const char *const k_ci_req[] = {
+        "ci-gcc-wasm",
+        "ci-clang-musl-asan",
+        "ci-native",
+        "spirv-tools",
+        "actions/checkout@v7"
     };
-    static const char *const k_req[3] = {
-        "v5_comp",
+    static const char *const k_rel_req[] = {
+        "check_sdk_drift --check-wasm-chunks",
         "make check-drift",
-        "215040"
+        "spirv-tools",
+        "215040",
+        "actions/checkout@v7"
     };
-    static const char *const k_banned[4] = {
+    static const struct { const char *path; const char *const *req; size_t nreq; } k_wf[2] = {
+        { ".github/workflows/ci.yml",      k_ci_req,  sizeof(k_ci_req) / sizeof(k_ci_req[0]) },
+        { ".github/workflows/release.yml", k_rel_req, sizeof(k_rel_req) / sizeof(k_rel_req[0]) }
+    };
+    static const char *const k_banned[] = {
         "249856",
         "237568",
         "15-Chapter Docs",
-        "doctor --check-drift"
+        "doctor --check-drift",
+        "actions/checkout@v4",
+        "upload-pages-artifact@v3"
     };
     for (size_t wi = 0u; wi < 2u; wi++) {
         char p[512];
-        snprintf(p, sizeof(p), "%s/%s", root, k_workflows[wi]);
+        snprintf(p, sizeof(p), "%s/%s", root, k_wf[wi].path);
         char *txt = read_file_text(p);
         if (!txt) {
-            add_drift(k_workflows[wi], 0, "CI_WORKFLOW_DRIFT", "Missing GitHub Actions workflow file");
+            add_drift(k_wf[wi].path, 0, "CI_WORKFLOW_DRIFT", "Missing GitHub Actions workflow file");
             continue;
         }
-        for (size_t ri = 0u; ri < 3u; ri++) {
-            if (strstr(txt, k_req[ri]) == NULL) {
+        for (size_t ri = 0u; ri < k_wf[wi].nreq; ri++) {
+            if (strstr(txt, k_wf[wi].req[ri]) == NULL) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "%s missing required token '%s'", k_workflows[wi], k_req[ri]);
-                add_drift(k_workflows[wi], 0, "CI_WORKFLOW_DRIFT", msg);
+                snprintf(msg, sizeof(msg), "%s missing required token '%s'", k_wf[wi].path, k_wf[wi].req[ri]);
+                add_drift(k_wf[wi].path, 0, "CI_WORKFLOW_DRIFT", msg);
             }
         }
-        for (size_t bi = 0u; bi < 4u; bi++) {
+        for (size_t bi = 0u; bi < sizeof(k_banned) / sizeof(k_banned[0]); bi++) {
             const char *hit = strstr(txt, k_banned[bi]);
             if (hit != NULL) {
                 char msg[256];
-                snprintf(msg, sizeof(msg), "%s contains stale token '%s'", k_workflows[wi], k_banned[bi]);
-                add_drift(k_workflows[wi], line_number_at(txt, hit), "CI_WORKFLOW_DRIFT", msg);
+                snprintf(msg, sizeof(msg), "%s contains stale token '%s'", k_wf[wi].path, k_banned[bi]);
+                add_drift(k_wf[wi].path, line_number_at(txt, hit), "CI_WORKFLOW_DRIFT", msg);
             }
         }
         free(txt);
